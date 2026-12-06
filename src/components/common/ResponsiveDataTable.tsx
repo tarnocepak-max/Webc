@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, CheckSquare, Square } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { ActionDropdownMenu, DropdownActionItem } from './ActionDropdownMenu';
@@ -101,6 +101,13 @@ export interface ResponsiveDataTableProps<T> {
   allowDestructiveRowActions?: boolean;
   renderDesktopActions?: (row: T) => React.ReactNode;
   desktopActionHeader?: string;
+  /** Keep desktop action column pinned on the right edge (default true for backward compatibility) */
+  stickyActions?: boolean;
+  /** Optional class override for desktop action column header/cells (e.g. min-w-[160px]) */
+  actionThClassName?: string;
+  actionTdClassName?: string;
+  /** Show subtle right-edge gradient hint when horizontal scroll remains */
+  showHorizontalScrollFade?: boolean;
   /** Desktop sticky header & max-height scroll container */
   stickyHeader?: boolean;
   maxTableHeightClass?: string;
@@ -140,6 +147,10 @@ export function ResponsiveDataTable<T>({
   allowDestructiveRowActions = false,
   renderDesktopActions,
   desktopActionHeader = 'ACTION',
+  stickyActions = true,
+  actionThClassName = '',
+  actionTdClassName = '',
+  showHorizontalScrollFade = false,
   stickyHeader = true,
   maxTableHeightClass = 'max-h-[600px]',
   pagination,
@@ -149,8 +160,40 @@ export function ResponsiveDataTable<T>({
 }: ResponsiveDataTableProps<T>) {
   const { isCompactUI } = useResponsiveViewport();
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [hasMoreRightScroll, setHasMoreRightScroll] = useState(false);
 
   const useCardLayout = layoutMode === 'cards' || (layoutMode === 'auto' && isCompactUI);
+
+  useEffect(() => {
+    if (useCardLayout || !showHorizontalScrollFade) {
+      setHasMoreRightScroll(false);
+      return;
+    }
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const updateScrollFade = () => {
+      const remaining = el.scrollWidth - el.clientWidth - el.scrollLeft;
+      setHasMoreRightScroll(remaining > 4);
+    };
+
+    updateScrollFade();
+    el.addEventListener('scroll', updateScrollFade, { passive: true });
+    window.addEventListener('resize', updateScrollFade);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateScrollFade);
+      observer.observe(el);
+    }
+
+    return () => {
+      el.removeEventListener('scroll', updateScrollFade);
+      window.removeEventListener('resize', updateScrollFade);
+      observer?.disconnect();
+    };
+  }, [useCardLayout, showHorizontalScrollFade, data.length, columns.length]);
 
   const toggleExpand = (key: string) => {
     setExpandedKeys(prev => ({ ...prev, [key]: !prev[key] }));
@@ -415,46 +458,56 @@ export function ResponsiveDataTable<T>({
           </div>
         ) : (
           /* DESKTOP & TABLET STICKY-HEADER INTERACTIVE TABLE */
-          <div className={`overflow-x-auto ${maxTableHeightClass}`}>
-            <table className="w-full text-left border-collapse text-xs mj-zebra-table">
-              <thead
-                className={`${
-                  stickyHeader ? 'sticky top-0 z-10' : ''
-                } bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B] text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-slate-300 uppercase tracking-wide border-b border-[var(--theme-border)] dark:border-slate-800`}
-              >
-                <tr>
-                  {selectable && (
-                    <th className="py-2.5 px-3 w-10 text-center">
-                      <button
-                        type="button"
-                        onClick={onToggleSelectAll}
-                        aria-label="Pilih semua baris"
-                        className="text-[var(--theme-primary)] dark:text-[#38BDF8] cursor-pointer inline-flex items-center justify-center"
-                      >
-                        {allSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 opacity-70" />}
-                      </button>
-                    </th>
-                  )}
-                  {columns.map(col => {
-                    const alignClass =
-                      col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left';
-
-                    return (
-                      <th
-                        key={col.key}
-                        className={`py-2.5 px-3 whitespace-nowrap ${alignClass} ${col.widthClass || ''} ${col.thClassName || ''}`}
-                      >
-                        {renderColumnHeader(col)}
+          <div className="relative">
+            <div
+              ref={scrollContainerRef}
+              className={`overflow-x-auto [-webkit-overflow-scrolling:touch] ${maxTableHeightClass}`}
+            >
+              <table className="w-full text-left border-collapse text-xs mj-zebra-table">
+                <thead
+                  className={`${
+                    stickyHeader ? 'sticky top-0 z-10' : ''
+                  } bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B] text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-slate-300 uppercase tracking-wide border-b border-[var(--theme-border)] dark:border-slate-800`}
+                >
+                  <tr>
+                    {selectable && (
+                      <th className="py-2.5 px-3 w-10 text-center">
+                        <button
+                          type="button"
+                          onClick={onToggleSelectAll}
+                          aria-label="Pilih semua baris"
+                          className="text-[var(--theme-primary)] dark:text-[#38BDF8] cursor-pointer inline-flex items-center justify-center"
+                        >
+                          {allSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 opacity-70" />}
+                        </button>
                       </th>
-                    );
-                  })}
-                  {hasActionsColumn && (
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 z-20 bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B] shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)]">
-                      {desktopActionHeader}
-                    </th>
-                  )}
-                </tr>
-              </thead>
+                    )}
+                    {columns.map(col => {
+                      const alignClass =
+                        col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left';
+
+                      return (
+                        <th
+                          key={col.key}
+                          className={`py-2.5 px-3 whitespace-nowrap ${alignClass} ${col.widthClass || ''} ${col.thClassName || ''}`}
+                        >
+                          {renderColumnHeader(col)}
+                        </th>
+                      );
+                    })}
+                    {hasActionsColumn && (
+                      <th
+                        className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                          stickyActions
+                            ? 'sticky right-0 z-20 bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B] shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)]'
+                            : ''
+                        } ${actionThClassName}`}
+                      >
+                        {desktopActionHeader}
+                      </th>
+                    )}
+                  </tr>
+                </thead>
               <tbody className="divide-y divide-[var(--theme-border)] dark:divide-slate-800">
                 {data.length === 0 ? (
                   <tr>
@@ -526,7 +579,11 @@ export function ResponsiveDataTable<T>({
                         })}
                         {hasActionsColumn && (
                           <td
-                            className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 z-10 bg-inherit shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.04)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.03)]"
+                            className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                              stickyActions
+                                ? 'sticky right-0 z-10 bg-inherit shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.04)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.03)]'
+                                : ''
+                            } ${actionTdClassName}`}
                             onClick={e => e.stopPropagation()}
                           >
                             {renderDesktopActions ? (
@@ -546,7 +603,15 @@ export function ResponsiveDataTable<T>({
                   })
                 )}
               </tbody>
-            </table>
+              </table>
+            </div>
+            {showHorizontalScrollFade && hasMoreRightScroll && (
+              <div
+                aria-hidden="true"
+                data-testid="table-scroll-fade-right"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white/95 via-white/50 to-transparent dark:from-[#0F172A]/95 dark:via-[#0F172A]/50 dark:to-transparent z-20"
+              />
+            )}
           </div>
         )}
 

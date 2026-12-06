@@ -1073,6 +1073,10 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               data={sortedVendors}
               getRowKey={v => v.contractorId}
               stickyHeader
+              stickyActions={false}
+              actionThClassName="min-w-[160px]"
+              actionTdClassName="min-w-[160px]"
+              showHorizontalScrollFade
               sortKey={vendorSort.column}
               sortDirection={vendorSort.direction}
               onSort={col =>
@@ -1088,13 +1092,13 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 setVendorSort({ column: null, direction: null });
               }}
               mobileTitle={v => (
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-start gap-2 min-w-0">
                   <span
                     className={`inline-flex items-center justify-center w-6 h-6 rounded-full font-bold font-mono text-[11px] shrink-0 ${getTierStyles(v.slaStatus).rank}`}
                   >
                     #{v.rank}
                   </span>
-                  <span className="truncate">{v.contractorName}</span>
+                  <span className="line-clamp-2 break-words leading-snug">{v.contractorName}</span>
                 </div>
               )}
           mobileSubtitle={v => `Area: ${v.primaryArea} • ${v.activeTechniciansCount} Teknisi Aktif`}
@@ -1166,11 +1170,11 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           }}
           desktopActionHeader="Aksi Manajemen"
           renderDesktopActions={vendor => (
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setDrilldownVendor(vendor)}
-                className="btn-3d-lilac px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
+                className="btn-3d-lilac px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
               >
                 Detail WO
               </button>
@@ -1178,7 +1182,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               <button
                 type="button"
                 onClick={() => openVendorChat(vendor)}
-                className="p-1.5 rounded text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] transition-colors cursor-pointer"
+                className="p-1.5 rounded text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] transition-colors cursor-pointer shrink-0"
                 title="Kontak Koordinator Lapangan"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
@@ -1199,7 +1203,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                       defaultMessage: `[TEGURAN SLA] Kepada Yth. Korlap ${vendor.leaderName} (${vendor.contractorName}), pencapaian SLA saat ini berada di ${vendor.slaRate ?? 0}% (Target ${telemetry.config.globalSlaTarget}%). Mohon percepatan penyelesaian ${vendor.breachWoCount} WO kritis & optimasi respon teknisi.`
                     })
                   }
-                  className="px-2 py-1 rounded bg-[#FFF2D9] hover:bg-[#C88735]/20 text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-[#E59A27] text-[11px] font-bold transition-colors cursor-pointer"
+                  className="px-2 py-1 rounded bg-[#FFF2D9] hover:bg-[#C88735]/20 text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-[#E59A27] text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Tegur Korlap
                 </button>
@@ -1220,7 +1224,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                       defaultMessage: `[SURAT PERINGATAN 1 / SP-1] Kepada Mitra ${vendor.contractorName} (Korlap: ${vendor.leaderName}), tingkat kepatuhan SLA tercatat ${vendor.slaRate ?? 0}% di bawah ambang minimum ${telemetry.config.goodMin}% dengan ${vendor.lateCount} WO terlambat. Harap lakukan corrective action plan hari ini.`
                     })
                   }
-                  className="btn-3d-crimson px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
+                  className="btn-3d-crimson px-2 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Surat SP-1
                 </button>
@@ -1253,6 +1257,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 key: 'contractorName',
                 label: 'Mitra Kontraktor & Area Kerja',
                 priority: 'hidden_mobile',
+                widthClass: 'min-w-[220px] max-w-[280px]',
                 sortable: true,
                 headerControl: {
                   kind: 'search',
@@ -1263,17 +1268,19 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 render: vendor => {
                   const styles = getTierStyles(vendor.slaStatus);
                   return (
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-start gap-2.5">
                       <div
                         className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${styles.iconBox}`}
                       >
                         {vendor.contractorCode.slice(0, 3)}
                       </div>
                       <div className="min-w-0">
-                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{vendor.contractorName}</div>
-                        <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--theme-text-muted)] mt-0.5">
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white line-clamp-2 leading-snug break-words">
+                          {vendor.contractorName}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-[var(--theme-text-muted)] mt-0.5 leading-snug">
                           <span>Area: {vendor.primaryArea}</span>
-                          <span>•</span>
+                          <span aria-hidden="true">•</span>
                           <span className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold">
                             {vendor.activeTechniciansCount} Teknisi Aktif
                           </span>

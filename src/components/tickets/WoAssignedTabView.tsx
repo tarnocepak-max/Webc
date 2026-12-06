@@ -69,6 +69,21 @@ const COLUMNS: { key: WoAssignedSortKey; label: string }[] = [
   { key: 'statusApproval', label: 'Status Approval / Verification' }
 ];
 
+function formatWibClockTime(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).format(date);
+  } catch {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+}
+
 export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   onSelectTicket,
   onTotalAssignedChange,
@@ -81,7 +96,8 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     isProgressiveHydrating,
     ticketMyRepublicCount,
     isDataLoading,
-    revalidateWoView
+    revalidateWoView,
+    toast
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const ticketMyRepublicCountRef = useRef(ticketMyRepublicCount);
@@ -111,11 +127,19 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightRequestRef = useRef<{
+    key: string;
+    promise: Promise<void>;
+    controller: AbortController;
+  } | null>(null);
   const hasLoadedOnceRef = useRef(false);
+  const consecutiveFailureCountRef = useRef(0);
 
   // Debounce search input cleanly to avoid redundant server requests while typing
   useEffect(() => {
@@ -164,68 +188,129 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 
   const fetchAssignedWorkOrders = useCallback(
     async (mode: 'initial' | 'manual' | 'sync' = 'sync') => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
+      const requestKey = JSON.stringify({
+        search: debouncedSearch,
+        area: filters.area,
+        contractor: filters.contractor,
+        cluster: filters.cluster,
+        installer: filters.installer,
+        tanggalWo: filters.tanggalWo,
+        appointmentDate: filters.appointmentDate,
+        sortKey,
+        sortDir,
+        currentPage,
+        pageSize
+      });
+
+      const activeInFlight = inFlightRequestRef.current;
+      if (activeInFlight) {
+        if (activeInFlight.key === requestKey) {
+          if (mode === 'manual') {
+            setIsRefreshing(true);
+            try {
+              await activeInFlight.promise;
+            } finally {
+              setIsRefreshing(false);
+            }
+          }
+          return activeInFlight.promise;
+        }
+        activeInFlight.controller.abort();
+        inFlightRequestRef.current = null;
       }
+
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      if (!hasLoadedOnceRef.current || mode === 'initial') {
+      if (!hasLoadedOnceRef.current) {
         setIsLoading(true);
+        setLoadError(null);
       } else if (mode === 'manual') {
         setIsRefreshing(true);
+      } else {
+        setIsBackgroundSyncing(true);
       }
-      setLoadError(null);
 
-      try {
-        const res = await supabaseDb.fetchTicketMyRepublicAssigned(
-          {
-            search: debouncedSearch,
-            area: filters.area,
-            contractor: filters.contractor,
-            cluster: filters.cluster,
-            installer: filters.installer,
-            tanggalWo: filters.tanggalWo,
-            appointmentDate: filters.appointmentDate,
-            sortBy: sortKey,
-            sortDir,
-            page: currentPage,
-            limit: pageSize
-          },
-          controller.signal
-        );
+      const runPromise = (async () => {
+        try {
+          const res = await supabaseDb.fetchTicketMyRepublicAssigned(
+            {
+              search: debouncedSearch,
+              area: filters.area,
+              contractor: filters.contractor,
+              cluster: filters.cluster,
+              installer: filters.installer,
+              tanggalWo: filters.tanggalWo,
+              appointmentDate: filters.appointmentDate,
+              sortBy: sortKey,
+              sortDir,
+              page: currentPage,
+              limit: pageSize
+            },
+            controller.signal
+          );
 
-        if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return;
 
-        if (!res.success || !res.data) {
-          if (res.error?.code === 'ABORTED') return;
-          setLoadError(res.error?.message || 'Gagal memuat data WO Assigned Ticket MyRepublic.');
-          return;
-        }
-
-        hasLoadedOnceRef.current = true;
-        setServerTickets(res.data.tickets || []);
-        setServerTotal(Number(res.data.total || 0));
-        const nextTotalAssigned = Number(res.data.totalAssigned || 0);
-        onTotalAssignedChange?.(nextTotalAssigned);
-        if (nextTotalAssigned !== ticketMyRepublicCountRef.current) {
-          void revalidateWoView('ticket_myrepublic_assigned');
-        }
-        setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
-        setServerFacets(
-          res.data.facets || {
-            areas: [],
-            contractors: [],
-            clusters: [],
-            installers: []
+          if (!res.success || !res.data) {
+            if (res.error?.code === 'ABORTED') return;
+            consecutiveFailureCountRef.current += 1;
+            const errMessage = res.error?.message || 'Gagal memuat data WO Assigned Ticket MyRepublic.';
+            if (!hasLoadedOnceRef.current) {
+              setLoadError(errMessage);
+            } else if (consecutiveFailureCountRef.current >= 2) {
+              toast.error('Gagal sinkronisasi, coba lagi');
+            }
+            return;
           }
-        );
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-          setIsRefreshing(false);
+
+          hasLoadedOnceRef.current = true;
+          consecutiveFailureCountRef.current = 0;
+          setLoadError(null);
+          setServerTickets(res.data.tickets || []);
+          setServerTotal(Number(res.data.total || 0));
+          const nextTotalAssigned = Number(res.data.totalAssigned || 0);
+          onTotalAssignedChange?.(nextTotalAssigned);
+          if (nextTotalAssigned !== ticketMyRepublicCountRef.current) {
+            void revalidateWoView('ticket_myrepublic_assigned', { silent: true });
+          }
+          setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
+          setServerFacets(
+            res.data.facets || {
+              areas: [],
+              contractors: [],
+              clusters: [],
+              installers: []
+            }
+          );
+          setLastUpdatedLabel(formatWibClockTime(new Date()));
+        } catch {
+          if (controller.signal.aborted) return;
+          consecutiveFailureCountRef.current += 1;
+          if (!hasLoadedOnceRef.current) {
+            setLoadError('Gagal memuat data WO Assigned Ticket MyRepublic.');
+          } else if (consecutiveFailureCountRef.current >= 2) {
+            toast.error('Gagal sinkronisasi, coba lagi');
+          }
+        } finally {
+          if (inFlightRequestRef.current?.controller === controller) {
+            inFlightRequestRef.current = null;
+          }
+          if (!controller.signal.aborted) {
+            setIsLoading(false);
+            setIsRefreshing(false);
+            setIsBackgroundSyncing(false);
+          }
         }
-      }
+      })();
+
+      inFlightRequestRef.current = {
+        key: requestKey,
+        promise: runPromise,
+        controller
+      };
+
+      return runPromise;
     },
     [
       debouncedSearch,
@@ -240,16 +325,22 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       currentPage,
       pageSize,
       onTotalAssignedChange,
-      revalidateWoView
+      revalidateWoView,
+      toast
     ]
   );
 
   useEffect(() => {
     void fetchAssignedWorkOrders(hasLoadedOnceRef.current ? 'sync' : 'initial');
+  }, [fetchAssignedWorkOrders, reloadNonce, externalReloadNonce]);
+
+  useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
+      inFlightRequestRef.current?.controller.abort();
+      inFlightRequestRef.current = null;
     };
-  }, [fetchAssignedWorkOrders, reloadNonce, externalReloadNonce]);
+  }, []);
 
   const rows = useMemo<WoAssignedRowItem[]>(
     () => (serverTickets || []).map(toWoAssignedRow),
@@ -414,19 +505,29 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               </select>
             )}
 
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isRefreshing || isLoading}
-              className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
-            >
-              <RefreshCw
-                className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
-                  isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
-                }`}
-              />
-              <span>Refresh</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {lastUpdatedLabel && (
+                <span
+                  data-testid="wo-assigned-last-updated"
+                  className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#CEC0E8] tabular-nums whitespace-nowrap"
+                >
+                  Terakhir diperbarui: {lastUpdatedLabel}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isRefreshing || isLoading}
+                className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
+                    isRefreshing || isBackgroundSyncing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>{isRefreshing ? 'Memuat…' : 'Refresh'}</span>
+              </button>
+            </div>
           </div>
         </div>
 

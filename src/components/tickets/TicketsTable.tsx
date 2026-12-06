@@ -99,6 +99,21 @@ function cleanText(value: unknown): string {
   return str;
 }
 
+function formatWibClockTime(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).format(date);
+  } catch {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+}
+
 export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) => {
   const {
     tickets: contextTickets,
@@ -110,7 +125,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     isProgressiveHydrating,
     ticketMyRepublicCount,
     isDataLoading,
-    revalidateWoView
+    revalidateWoView,
+    toast
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
 
@@ -134,6 +150,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -141,7 +159,13 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   const [reopenTargetTicketId, setReopenTargetTicketId] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightRequestRef = useRef<{
+    key: string;
+    promise: Promise<void>;
+    controller: AbortController;
+  } | null>(null);
   const hasLoadedOnceRef = useRef(false);
+  const consecutiveFailureCountRef = useRef(0);
 
   // Debounce search query smoothly without firing excessive API calls
   useEffect(() => {
@@ -179,67 +203,134 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
 
   const fetchDailyMonitoring = useCallback(
     async (mode: 'initial' | 'manual' | 'sync' = 'sync') => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
+      const requestKey = JSON.stringify({
+        search: debouncedSearch,
+        sortKey,
+        sortDir,
+        currentPage,
+        pageSize,
+        todayWIB
+      });
+
+      const activeInFlight = inFlightRequestRef.current;
+      if (activeInFlight) {
+        if (activeInFlight.key === requestKey) {
+          if (mode === 'manual') {
+            setIsRefreshing(true);
+            try {
+              await activeInFlight.promise;
+            } finally {
+              setIsRefreshing(false);
+            }
+          }
+          return activeInFlight.promise;
+        }
+        activeInFlight.controller.abort();
+        inFlightRequestRef.current = null;
       }
+
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
       if (!hasLoadedOnceRef.current || mode === 'initial') {
-        setIsLoading(true);
+        if (!hasLoadedOnceRef.current) {
+          setIsLoading(true);
+          setLoadError(null);
+        } else if (mode === 'manual') {
+          setIsRefreshing(true);
+        } else {
+          setIsBackgroundSyncing(true);
+        }
       } else if (mode === 'manual') {
         setIsRefreshing(true);
+      } else {
+        setIsBackgroundSyncing(true);
       }
-      setLoadError(null);
 
-      try {
-        const res = await supabaseDb.fetchTicketMyRepublicDaily(
-          {
-            search: debouncedSearch,
-            sortBy: sortKey,
-            sortDir,
-            page: currentPage,
-            limit: pageSize
-          },
-          controller.signal
-        );
+      const runPromise = (async () => {
+        try {
+          const res = await supabaseDb.fetchTicketMyRepublicDaily(
+            {
+              search: debouncedSearch,
+              sortBy: sortKey,
+              sortDir,
+              page: currentPage,
+              limit: pageSize
+            },
+            controller.signal
+          );
 
-        if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return;
 
-        if (!res.success || !res.data) {
-          if (res.error?.code === 'ABORTED') return;
-          setLoadError(res.error?.message || 'Gagal memuat data Ticket MyRepublic.');
-          return;
-        }
+          if (!res.success || !res.data) {
+            if (res.error?.code === 'ABORTED') return;
+            consecutiveFailureCountRef.current += 1;
+            const errMessage = res.error?.message || 'Gagal memuat data Ticket MyRepublic.';
+            if (!hasLoadedOnceRef.current) {
+              setLoadError(errMessage);
+            } else if (consecutiveFailureCountRef.current >= 2) {
+              toast.error('Gagal sinkronisasi, coba lagi');
+            }
+            return;
+          }
 
-        hasLoadedOnceRef.current = true;
-        setServerTickets(res.data.tickets || []);
-        setServerSummary(res.data.summary || EMPTY_SUMMARY);
-        setServerTotal(Number(res.data.total || 0));
-        setTotalAuthorizedToday(Number(res.data.totalAuthorizedToday || 0));
-        setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
-        if (res.data.operationalDateWIB) {
-          setOperationalDateWIB(res.data.operationalDateWIB);
+          hasLoadedOnceRef.current = true;
+          consecutiveFailureCountRef.current = 0;
+          setLoadError(null);
+          setServerTickets(res.data.tickets || []);
+          setServerSummary(res.data.summary || EMPTY_SUMMARY);
+          setServerTotal(Number(res.data.total || 0));
+          setTotalAuthorizedToday(Number(res.data.totalAuthorizedToday || 0));
+          setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
+          if (res.data.operationalDateWIB) {
+            setOperationalDateWIB(res.data.operationalDateWIB);
+          }
+          if (res.data.wibRange?.label) {
+            setWibLabel(res.data.wibRange.label);
+          }
+          setLastUpdatedLabel(formatWibClockTime(new Date()));
+        } catch {
+          if (controller.signal.aborted) return;
+          consecutiveFailureCountRef.current += 1;
+          if (!hasLoadedOnceRef.current) {
+            setLoadError('Gagal memuat data Ticket MyRepublic.');
+          } else if (consecutiveFailureCountRef.current >= 2) {
+            toast.error('Gagal sinkronisasi, coba lagi');
+          }
+        } finally {
+          if (inFlightRequestRef.current?.controller === controller) {
+            inFlightRequestRef.current = null;
+          }
+          if (!controller.signal.aborted) {
+            setIsLoading(false);
+            setIsRefreshing(false);
+            setIsBackgroundSyncing(false);
+          }
         }
-        if (res.data.wibRange?.label) {
-          setWibLabel(res.data.wibRange.label);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-          setIsRefreshing(false);
-        }
-      }
+      })();
+
+      inFlightRequestRef.current = {
+        key: requestKey,
+        promise: runPromise,
+        controller
+      };
+
+      return runPromise;
     },
-    [debouncedSearch, sortKey, sortDir, currentPage, pageSize]
+    [debouncedSearch, sortKey, sortDir, currentPage, pageSize, todayWIB, toast]
   );
 
   useEffect(() => {
     void fetchDailyMonitoring(hasLoadedOnceRef.current ? 'sync' : 'initial');
+  }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
+
+  useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
+      inFlightRequestRef.current?.controller.abort();
+      inFlightRequestRef.current = null;
     };
-  }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
+  }, []);
 
   const evaluatedRows = useMemo<EvaluatedRow[]>(() => {
     const seenIds = new Set<string>();
@@ -318,7 +409,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     if (isRefreshing) return;
     await Promise.all([
       fetchDailyMonitoring('manual'),
-      revalidateWoView('ticket_myrepublic', { force: true })
+      revalidateWoView('ticket_myrepublic', { force: true, silent: true })
     ]);
   };
 
@@ -534,19 +625,29 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                 </select>
               )}
 
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={isRefreshing || isLoading}
-                className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
-              >
-                <RefreshCw
-                  className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
-                    isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
-                  }`}
-                />
-                <span>Refresh</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                {lastUpdatedLabel && (
+                  <span
+                    data-testid="daily-monitoring-last-updated"
+                    className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#CEC0E8] tabular-nums whitespace-nowrap"
+                  >
+                    Terakhir diperbarui: {lastUpdatedLabel}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={isRefreshing || isLoading}
+                  className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
+                      isRefreshing || isBackgroundSyncing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>{isRefreshing ? 'Memuat…' : 'Refresh'}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

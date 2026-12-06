@@ -852,7 +852,7 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     if (!isLoggedIn || currentUser?.mustChangePassword) return;
     if (WO_NAVIGATION_ROUTES.has(activeTab)) {
-      void revalidateWoView(activeTab);
+      void revalidateWoView(activeTab, { silent: true });
     }
   }, [isLoggedIn, currentUser?.mustChangePassword, activeTab, revalidateWoView]);
 

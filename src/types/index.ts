@@ -108,7 +108,14 @@ export type TechnicalPhotoSlotKey =
   | 'fat_port'
   | 'customer_install'
   | 'customer_house'
-  | 'fat_attenuation';
+  | 'fat_attenuation'
+  | 'speedtest';
+
+export interface SpeedTestMetadata {
+  downloadMbps?: number;
+  uploadMbps?: number;
+  pingMs?: number;
+}
 
 export type GeotagStatus =
   | 'valid'
@@ -170,6 +177,7 @@ export interface TechnicalPhotoSlot {
   uploadStatus?: 'uploaded' | 'uploading' | 'failed' | 'pending_offline';
   uploadError?: string;
   fieldNotes?: string;
+  speedtest?: SpeedTestMetadata;
 }
 
 export interface TechnicalReport {

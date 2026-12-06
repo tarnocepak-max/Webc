@@ -605,10 +605,21 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       const safe = getSafePreviewUrl(slot.url);
       if (!safe || seen.has(safe)) return;
       seen.add(safe);
+      const st = slot.speedtest;
+      const speedLabel = st
+        ? [
+            typeof st.downloadMbps === 'number' ? `DL ${st.downloadMbps} Mbps` : '',
+            typeof st.uploadMbps === 'number' ? `UL ${st.uploadMbps} Mbps` : '',
+            typeof st.pingMs === 'number' ? `Ping ${st.pingMs} ms` : ''
+          ]
+            .filter(Boolean)
+            .join(' / ')
+        : '';
+      const timeText = slot.capturedAtIso ? `${formatJakartaTimeOnly(slot.capturedAtIso)}` : '';
       extraPhotos.push({
         url: safe,
         title: slot.title || `Bukti Slot ${slot.slotKey || i + 1}`,
-        subtitle: slot.capturedAtIso ? `${formatJakartaTimeOnly(slot.capturedAtIso)}` : slot.badgeText || 'Lampiran SOP',
+        subtitle: [speedLabel, timeText].filter(Boolean).join(' · ') || slot.badgeText || 'Lampiran SOP',
         latitude: slot.latitude,
         longitude: slot.longitude,
         gpsAccuracyMeters: slot.gpsAccuracyMeters

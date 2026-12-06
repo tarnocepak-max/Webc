@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   Ticket,
   ChatAttachment,
-  TechnicalPhotoSlot
+  TechnicalPhotoSlot,
+  SpeedTestMetadata
 } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
@@ -43,6 +44,7 @@ import { lazyWithChunkRetry } from '../../utils/lazyChunkRecovery';
 import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
 import { QuickCopyWoPanel } from '../tickets/QuickCopyWoPanel';
 import { formatWorkOrderAddress } from '../../utils/addressFormatter';
+import { compressGalleryImageFile } from '../../utils/imageCompression';
 
 const BarcodeScannerModal = lazyWithChunkRetry(
   () => import('../camera/BarcodeScannerModal').then(m => ({ default: m.BarcodeScannerModal })),
@@ -106,9 +108,12 @@ import {
   resolveWorkOrderHeaderStatusBadges
 } from '../../utils/fullviewWorkflow';
 import {
+  MANDATORY_PHOTO_SLOT_DESCRIPTORS,
+  REQUIRED_MANDATORY_PHOTO_COUNT,
   evaluatePhotoEvidenceCompleteness,
   evaluateReportPhotoEvidenceRequirement,
-  isVerifiedPersistedPhotoSlot
+  isVerifiedPersistedPhotoSlot,
+  validateSpeedTestMetadata
 } from '../../utils/photoEvidenceValidation';
 
 export type FullviewFocusSection = 'checkin' | 'installation' | 'photos' | 'report' | 'checkout';
@@ -153,6 +158,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     tickets,
     saveProgressReport,
     uploadWoPhotoEvidence,
+    updateWoPhotoEvidenceMetadata,
     deleteWoPhotoEvidence,
     currentUser,
     getMessagesForTicket,
@@ -214,6 +220,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const technicalAccordionRef = useRef<HTMLDetailsElement>(null);
   const signatureSectionRef = useRef<HTMLDetailsElement>(null);
   const uploadingSlotKeysRef = useRef<Set<PhotoSlotKey>>(new Set());
+  const speedtestPatchTimerRef = useRef<number | null>(null);
+  const speedtestPendingPatchRef = useRef<{
+    slotKey: PhotoSlotKey;
+    speedtest: SpeedTestMetadata | undefined;
+  } | null>(null);
+  const speedtestEditDirtyUntilRef = useRef<number>(0);
 
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
@@ -713,8 +725,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     };
   }, [opmNumeric]);
 
+  useEffect(() => {
+    return () => {
+      if (speedtestPatchTimerRef.current !== null) {
+        window.clearTimeout(speedtestPatchTimerRef.current);
+      }
+    };
+  }, []);
+
   // -------------------------------------------------------------
-  // 7-POINT SOP GEOTAG CAMERA & PHOTO UPLOAD HANDLERS
+  // GEOTAG CAMERA & PHOTO UPLOAD HANDLERS
   // -------------------------------------------------------------
   useEffect(() => {
     const serverSlots = activeTicket.technicalReport?.photoSlots;
@@ -730,6 +750,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         }
       });
 
+      const isSpeedtestEditPending = Date.now() < speedtestEditDirtyUntilRef.current;
+
       (Object.keys(next) as PhotoSlotKey[]).forEach(slotKey => {
         if (uploadingSlotKeysRef.current.has(slotKey)) return;
         const current = next[slotKey];
@@ -743,6 +765,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               current.uploadStatus !== 'failed') ||
             (serverSlot.clientCaptureId && current.clientCaptureId === serverSlot.clientCaptureId)
           ) {
+            const currentSpeedtestJson = JSON.stringify(current?.speedtest || null);
+            const serverSpeedtestJson = JSON.stringify(serverSlot.speedtest || null);
+            const speedtestDiffers = currentSpeedtestJson !== serverSpeedtestJson;
+            const preserveLocalSpeedtest =
+              isSpeedtestEditPending &&
+              (speedtestPendingPatchRef.current?.slotKey === slotKey || slotKey === 'speedtest');
+
             if (
               !current ||
               current.url !== serverSlot.url ||
@@ -751,9 +780,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               current.capturedAtIso !== serverSlot.capturedAtIso ||
               current.latitude !== serverSlot.latitude ||
               current.longitude !== serverSlot.longitude ||
-              current.uploadStatus !== serverSlot.uploadStatus
+              current.uploadStatus !== serverSlot.uploadStatus ||
+              (!preserveLocalSpeedtest && speedtestDiffers)
             ) {
-              next[slotKey] = serverSlot;
+              next[slotKey] = preserveLocalSpeedtest && current
+                ? { ...serverSlot, speedtest: current.speedtest }
+                : serverSlot;
               changed = true;
             }
           }
@@ -885,6 +917,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         const badgeValue = computeSlotBadgeText(slotDef);
         const localCapturedLabel = formatJakartaTimeOnly(payload.capturedAtIso);
 
+        const existingSpeedtest = photoSlots[slotDef.slotKey]?.speedtest;
+
         setPhotoSlots(prev => ({
           ...prev,
           [slotDef.slotKey]: {
@@ -909,7 +943,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             geotagStatus: gps?.geotagStatus || 'missing',
             captureMethod: payload.captureMethod,
             uploadStatus: 'uploading',
-            clientCaptureId: payload.clientCaptureId
+            clientCaptureId: payload.clientCaptureId,
+            ...(existingSpeedtest ? { speedtest: existingSpeedtest } : {})
           }
         }));
 
@@ -938,7 +973,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           badgeText: badgeValue,
           statusTag: hasValidGps ? slotDef.verifiedTag : 'NO GPS',
           clientCaptureId: payload.clientCaptureId,
-          woNumber: activeTicket.woNumber
+          woNumber: activeTicket.woNumber,
+          ...(existingSpeedtest ? { speedtest: existingSpeedtest } : {})
         });
 
         if (res.success && res.photoSlot) {
@@ -995,7 +1031,100 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         uploadingSlotKeysRef.current.delete(slotDef.slotKey);
       }
     },
-    [activeTicket.id, activeTicket.woNumber, computeSlotBadgeText, toast, uploadWoPhotoEvidence]
+    [
+      activeTicket.id,
+      activeTicket.woNumber,
+      computeSlotBadgeText,
+      photoSlots,
+      toast,
+      uploadWoPhotoEvidence
+    ]
+  );
+
+  const handlePickFromGallery = useCallback(
+    async (slotDef: PhotoSlotDefinition, file: File) => {
+      if (ticketClosed || uploadingSlotKeysRef.current.has(slotDef.slotKey)) return;
+      try {
+        const compressed = await compressGalleryImageFile(file, {
+          fallbackFileName: `${activeTicket.woNumber || activeTicket.id}_${slotDef.slotKey}_${Date.now()}`
+        });
+        const gpsRes = await acquireCurrentDeviceGps({
+          timeoutMs: 3500,
+          maximumAgeMs: 30000
+        }).catch(() => ({ snapshot: undefined }));
+
+        const payload: CapturedPhotoPayload = {
+          slotKey: slotDef.slotKey,
+          title: slotDef.title,
+          fileData: compressed.fileData,
+          fileName: compressed.fileName,
+          fileSizeBytes: compressed.fileSizeBytes,
+          mimeType: compressed.mimeType,
+          capturedAtIso: new Date().toISOString(),
+          captureMethod: 'gallery',
+          gps: gpsRes.snapshot || null,
+          clientCaptureId: `cap_${activeTicket.woNumber || activeTicket.id}_${slotDef.slotKey}_${Date.now()}_${Math.random()
+            .toString(36)
+            .slice(2, 7)}`
+        };
+        await executeSlotUpload(slotDef, payload);
+      } catch (err: any) {
+        toast.error(err?.message || 'Gagal memproses gambar dari galeri.', 'Pilih Gambar Gagal');
+      }
+    },
+    [activeTicket.id, activeTicket.woNumber, executeSlotUpload, ticketClosed, toast]
+  );
+
+  const flushPendingSpeedTestPatch = useCallback(async () => {
+    if (speedtestPatchTimerRef.current !== null) {
+      window.clearTimeout(speedtestPatchTimerRef.current);
+      speedtestPatchTimerRef.current = null;
+    }
+    const pending = speedtestPendingPatchRef.current;
+    if (!pending) return;
+    speedtestPendingPatchRef.current = null;
+    await updateWoPhotoEvidenceMetadata(activeTicket.id, pending.slotKey, {
+      speedtest: pending.speedtest ?? null
+    }).catch(() => null);
+  }, [activeTicket.id, updateWoPhotoEvidenceMetadata]);
+
+  const handleChangeSpeedTest = useCallback(
+    (slotDef: PhotoSlotDefinition, nextSpeedtest: SpeedTestMetadata | undefined) => {
+      if (ticketClosed) return;
+      speedtestEditDirtyUntilRef.current = Date.now() + 2500;
+      setPhotoSlots(prev => {
+        const curr = prev[slotDef.slotKey];
+        if (!curr) return prev;
+        const updatedSlot: TechnicalPhotoSlot = { ...curr };
+        if (nextSpeedtest) {
+          updatedSlot.speedtest = nextSpeedtest;
+        } else {
+          delete updatedSlot.speedtest;
+        }
+        return {
+          ...prev,
+          [slotDef.slotKey]: updatedSlot
+        };
+      });
+
+      const currentSlot = photoSlots[slotDef.slotKey];
+      const isPersistedOnServer = Boolean(
+        currentSlot && (currentSlot.storagePath || currentSlot.uploadedAt)
+      );
+      if (!isPersistedOnServer) return;
+
+      speedtestPendingPatchRef.current = {
+        slotKey: slotDef.slotKey,
+        speedtest: nextSpeedtest
+      };
+      if (speedtestPatchTimerRef.current !== null) {
+        window.clearTimeout(speedtestPatchTimerRef.current);
+      }
+      speedtestPatchTimerRef.current = window.setTimeout(() => {
+        void flushPendingSpeedTestPatch();
+      }, 600);
+    },
+    [flushPendingSpeedTestPatch, photoSlots, ticketClosed]
   );
 
   const handleConfirmCameraCapture = useCallback(
@@ -1410,6 +1539,24 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       return false;
     }
 
+    for (const slotDef of PHOTO_SLOT_DEFINITIONS) {
+      if (!slotDef.fields?.length) continue;
+      const slotData = photoSlots[slotDef.slotKey];
+      if (!slotData?.url && !slotDef.required) continue;
+      const stCheck = validateSpeedTestMetadata(slotData?.speedtest, {
+        required: slotDef.required
+      });
+      if (!stCheck.valid) {
+        playErrorSound();
+        const msg = stCheck.error || `Data ${slotDef.title} tidak valid.`;
+        setReportError(msg);
+        toast.warning(msg, 'Validasi SpeedTest');
+        if (photoAccordionRef.current) photoAccordionRef.current.open = true;
+        photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return false;
+      }
+    }
+
     if (!targetStatus) {
       const msg = 'LEVEL 1: Status WO wajib dipilih.';
       setReportError(msg);
@@ -1471,6 +1618,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     startFloatingLoading(floatingCheckoutKey, 'Menyimpan report & Check-Out...');
 
     try {
+      await flushPendingSpeedTestPatch();
       const normalizedOpm = opmDbm.trim()
         ? opmDbm.trim().toLowerCase().includes('dbm')
           ? opmDbm.trim()
@@ -2307,7 +2455,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           ) : (
             <>
 
-              {/* SECTION 5: BUKTI FOTO FISIK (ORDERED 1-7) */}
+              {/* SECTION 5: BUKTI FOTO FISIK (ORDERED) */}
               <details
                 ref={photoAccordionRef}
                 open
@@ -2323,13 +2471,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                         Bukti Foto Fisik
                       </h2>
                       <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
-                        7 Foto SOP berurutan (Wajib min. 3: Rumah, FAT, Redaman FAT)
+                        {totalPhotoSlots} Foto SOP berurutan (Wajib min. {REQUIRED_MANDATORY_PHOTO_COUNT}:{' '}
+                        {MANDATORY_PHOTO_SLOT_DESCRIPTORS.map(d => d.title).join(', ')})
                       </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[11px] font-bold tabular-nums border border-[var(--theme-border)] dark:border-[#d8ccf3]">
-                      Wajib {mandatoryPhotoCount}/3 · {verifiedUploadedPhotoCount}/{totalPhotoSlots}
+                      Wajib {mandatoryPhotoCount}/{REQUIRED_MANDATORY_PHOTO_COUNT} · {verifiedUploadedPhotoCount}/{totalPhotoSlots}
                     </span>
                     <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
                   </div>
@@ -2351,6 +2500,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     fatPort={fatPort}
                     ontSerialNumber={ontSerialNumber}
                     onOpenCamera={openCameraForSlot}
+                    onPickFromGallery={handlePickFromGallery}
+                    onChangeSpeedTest={handleChangeSpeedTest}
                     onRetryUpload={handleRetrySlotUpload}
                     onViewPhoto={(url, slotDef) => setLightboxState({ url, slotDef })}
                     onDeletePhoto={handleDeletePhotoSlot}
@@ -2824,7 +2975,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       : 'text-[#9B2C37] dark:text-rose-300'
                   }
                 >
-                  {mandatoryPhotoCount}/3
+                  {mandatoryPhotoCount}/{REQUIRED_MANDATORY_PHOTO_COUNT}
                 </strong>{' '}
                 <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">(Total {verifiedUploadedPhotoCount}/{totalPhotoSlots})</span>
               </span>
@@ -2842,7 +2993,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               ) : !isMandatoryEvidenceReady ? (
                 <span className="text-[#9B2C37] dark:text-rose-300 font-bold inline-flex items-center gap-1">
                   <Camera className="w-3.5 h-3.5" />
-                  <span>Unggah Foto Wajib ({mandatoryPhotoCount}/3)</span>
+                  <span>Unggah Foto Wajib ({mandatoryPhotoCount}/{REQUIRED_MANDATORY_PHOTO_COUNT})</span>
                 </span>
               ) : !isCheckoutFormReady ? (
                 <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1">
@@ -3039,7 +3190,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     Bukti Foto Fisik
                   </h4>
                   <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                    Wajib {mandatoryPhotoCount}/3 · {verifiedUploadedPhotoCount}/{totalPhotoSlots} Terverifikasi
+                    Wajib {mandatoryPhotoCount}/{REQUIRED_MANDATORY_PHOTO_COUNT} · {verifiedUploadedPhotoCount}/{totalPhotoSlots} Terverifikasi
                   </span>
                 </div>
 
@@ -3067,7 +3218,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 ) : (
                   <div className="p-3 rounded-lg border border-dashed border-[#CBD5E1] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-center space-y-2">
                     <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
-                      Belum ada foto bukti SOP yang tersimpan di server. Unggah 3 foto wajib sebelum Check-Out.
+                      Belum ada foto bukti SOP yang tersimpan di server. Unggah {REQUIRED_MANDATORY_PHOTO_COUNT} foto wajib sebelum Check-Out.
                     </p>
                     <button
                       type="button"
@@ -3326,6 +3477,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
           customerName={activeTicket.customerName}
           customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
+          allowGallery={Boolean(cameraModalSlot.allowGallery)}
           onConfirmPhoto={handleConfirmCameraCapture}
         />
       )}

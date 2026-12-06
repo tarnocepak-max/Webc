@@ -247,7 +247,7 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
                   : 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F2BCC2] dark:border-rose-700'
               }`}
             >
-              Wajib: {effectiveMandatoryCount}/3
+              Wajib: {effectiveMandatoryCount}/{effectiveEval.requiredMandatoryCount}
             </span>
             <span
               data-testid="unsuccess-valid-photo-counter"
@@ -257,7 +257,7 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
                   : 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700'
               }`}
             >
-              Foto Valid: {effectiveVerifiedCount}/7
+              Foto Valid: {effectiveVerifiedCount}/{effectiveEval.totalSlotCount}
             </span>
             {uploadingCount > 0 && (
               <span className="px-2 py-0.5 rounded-full font-bold border bg-[var(--theme-primary-soft)] dark:bg-violet-950/60 text-[var(--theme-primary-deep)] dark:text-violet-300 border-[var(--theme-border)] dark:border-violet-700">

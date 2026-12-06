@@ -10,7 +10,8 @@ import {
   Satellite,
   SwitchCamera,
   ShieldAlert,
-  Clock
+  Clock,
+  ImagePlus
 } from 'lucide-react';
 import {
   GpsPositionSnapshot,
@@ -28,6 +29,7 @@ import { TechnicalPhotoSlotKey } from '../../types/index.ts';
 import { formatJakartaTimeOnly } from '../../services/workSessionService.ts';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { drawVideoWysiwygFrame } from '../../utils/cameraCrop.ts';
+import { compressGalleryImageFile } from '../../utils/imageCompression.ts';
 
 export interface CapturedPhotoPayload {
   slotKey: TechnicalPhotoSlotKey;
@@ -52,6 +54,7 @@ interface GeoTagCameraModalProps {
   technicianName: string;
   customerName?: string;
   customerId?: string;
+  allowGallery?: boolean;
   onConfirmPhoto: (payload: CapturedPhotoPayload) => Promise<void> | void;
 }
 
@@ -65,10 +68,12 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
   technicianName,
   customerName,
   customerId,
+  allowGallery = false,
   onConfirmPhoto
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const watchIdRef = useRef<number | null>(null);
 
@@ -91,7 +96,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     cleanDataUrl: string;
     watermarkedDataUrl: string;
     capturedAtIso: string;
-    captureMethod: 'camera';
+    captureMethod: 'camera' | 'gallery';
     gpsAtCapture: GpsPositionSnapshot | null;
     fileSizeBytes: number;
     fileName: string;
@@ -99,6 +104,8 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
 
   const [includeWatermark, setIncludeWatermark] = useState(true);
   const [isConfirming, setIsConfirming] = useState(false);
+  const [isProcessingGallery, setIsProcessingGallery] = useState(false);
+  const [galleryErrorMsg, setGalleryErrorMsg] = useState('');
   const cameraZ = useModalLayer(isOpen, {
     tier: 'nested',
     hidesBottomNav: true,
@@ -248,6 +255,8 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     }
 
     setRawCapturedCanvasData(null);
+    setIncludeWatermark(true);
+    setGalleryErrorMsg('');
     startCamera(facingMode);
     startGpsTracking();
 
@@ -352,6 +361,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     const watermarkedDataUrl = wmCanvas.toDataURL('image/jpeg', 0.86);
     const approxBytes = Math.round(((watermarkedDataUrl.split(',')[1] || '').length * 3) / 4);
 
+    setIncludeWatermark(true);
     setRawCapturedCanvasData({
       cleanDataUrl,
       watermarkedDataUrl,
@@ -364,8 +374,88 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     stopCameraStream();
   };
 
+  const handleGalleryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !allowGallery) return;
+
+    setGalleryErrorMsg('');
+    setIsProcessingGallery(true);
+    try {
+      const compressed = await compressGalleryImageFile(file, {
+        fallbackFileName: `${woNumber}_${slotKey}_${Date.now()}`
+      });
+
+      let activeGps = gpsSnapshot;
+      if (!activeGps) {
+        const quickGps = await acquireCurrentDeviceGps({ timeoutMs: 3500, maximumAgeMs: 30000 }).catch(
+          () => ({ snapshot: undefined })
+        );
+        if (quickGps.snapshot) {
+          activeGps = quickGps.snapshot;
+          setGpsSnapshot(quickGps.snapshot);
+          setGpsState(quickGps.snapshot.signalIndicator);
+        }
+      }
+
+      const capturedAtIso = new Date().toISOString();
+      let watermarkedDataUrl = compressed.fileData;
+      try {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Preview gagal dimuat.'));
+          img.src = compressed.fileData;
+        });
+        const wmCanvas = document.createElement('canvas');
+        wmCanvas.width = compressed.width;
+        wmCanvas.height = compressed.height;
+        const wmCtx = wmCanvas.getContext('2d');
+        if (wmCtx) {
+          wmCtx.drawImage(img, 0, 0, compressed.width, compressed.height);
+          applyGeoTagWatermarkToCanvas(wmCanvas, {
+            woNumber,
+            slotTitle,
+            technicianName,
+            customerName,
+            customerId,
+            kecamatan: areaInfo.kecamatan,
+            daerah: areaInfo.daerah,
+            capturedAtIso,
+            latitude: activeGps?.latitude,
+            longitude: activeGps?.longitude,
+            accuracyMeters: activeGps?.accuracyMeters,
+            geotagStatus: activeGps?.geotagStatus
+          });
+          watermarkedDataUrl = wmCanvas.toDataURL('image/jpeg', 0.85);
+        }
+      } catch {
+        watermarkedDataUrl = compressed.fileData;
+      }
+
+      // Default to clean screenshot for gallery uploads so speedtest numbers stay unobstructed
+      setIncludeWatermark(false);
+      setRawCapturedCanvasData({
+        cleanDataUrl: compressed.fileData,
+        watermarkedDataUrl,
+        capturedAtIso,
+        captureMethod: 'gallery',
+        gpsAtCapture: activeGps || null,
+        fileSizeBytes: compressed.fileSizeBytes,
+        fileName: compressed.fileName
+      });
+      stopCameraStream();
+    } catch (err: any) {
+      setGalleryErrorMsg(err?.message || 'Gagal memproses gambar dari galeri.');
+    } finally {
+      setIsProcessingGallery(false);
+    }
+  };
+
   const handleRetake = () => {
     setRawCapturedCanvasData(null);
+    setIncludeWatermark(true);
+    setGalleryErrorMsg('');
     startCamera(facingMode);
     if (!gpsSnapshot) {
       startGpsTracking();
@@ -388,7 +478,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
         fileSizeBytes: approxBytes,
         mimeType: 'image/jpeg',
         capturedAtIso: rawCapturedCanvasData.capturedAtIso,
-        captureMethod: 'camera',
+        captureMethod: rawCapturedCanvasData.captureMethod,
         gps: rawCapturedCanvasData.gpsAtCapture,
         clientCaptureId: `cap_${woNumber}_${slotKey}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
       });
@@ -585,6 +675,17 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
                   <RefreshCw className="w-4 h-4" />
                   <span>Coba Buka Kamera Lagi</span>
                 </button>
+                {allowGallery && (
+                  <button
+                    type="button"
+                    disabled={isProcessingGallery}
+                    onClick={() => galleryInputRef.current?.click()}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                    <span>{isProcessingGallery ? 'Memproses...' : 'Pilih dari Galeri'}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -602,10 +703,10 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
             </button>
           )}
 
-          {gpsErrorMsg && (
+          {(gpsErrorMsg || galleryErrorMsg) && (
             <div className="absolute top-3 left-3 right-44 max-w-xs p-2.5 rounded-xl bg-amber-950/85 border border-amber-500/60 text-[11px] text-amber-100 flex items-start gap-2 pointer-events-none">
               <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-              <span>{gpsErrorMsg}</span>
+              <span>{galleryErrorMsg || gpsErrorMsg}</span>
             </div>
           )}
 
@@ -688,25 +789,51 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
         </div>
       )}
 
+      {/* Hidden Gallery Picker (JPEG / PNG / WebP) */}
+      {allowGallery && (
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleGalleryFileChange}
+          className="hidden"
+          data-testid="camera-modal-gallery-input"
+        />
+      )}
+
       {/* Footer Controls */}
       <footer className="px-4 py-3 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-t border-[var(--theme-border-strong)] dark:border-white/15 shrink-0">
         {!rawCapturedCanvasData ? (
-          <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
+          <div className="max-w-lg mx-auto flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={onClose}
               aria-label="Batal Ambil Foto"
-              className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-slate-100 text-xs font-bold cursor-pointer"
+              className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-slate-100 text-xs font-bold cursor-pointer shrink-0"
             >
               Batal
             </button>
+
+            {allowGallery && (
+              <button
+                type="button"
+                disabled={isProcessingGallery}
+                onClick={() => galleryInputRef.current?.click()}
+                aria-label="Pilih dari Galeri"
+                data-testid="camera-modal-gallery-btn"
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/20 text-[var(--theme-primary-deep)] dark:text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <ImagePlus className="w-4 h-4 shrink-0" />
+                <span>{isProcessingGallery ? 'Memproses...' : 'Pilih dari Galeri'}</span>
+              </button>
+            )}
 
             <button
               type="button"
               disabled={cameraState !== 'ready'}
               onClick={handleTakePhoto}
               aria-label="Ambil Foto Sekarang"
-              className="flex-1 max-w-[240px] min-h-[48px] px-5 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] disabled:opacity-45 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              className="flex-1 max-w-[240px] min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] disabled:opacity-45 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
             >
               <Camera className="w-5 h-5" />
               <span>Ambil Foto</span>

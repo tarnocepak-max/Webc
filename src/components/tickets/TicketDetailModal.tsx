@@ -316,7 +316,17 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           const timeLabel = slot.capturedAtIso
             ? `${formatJakartaTimeOnly(slot.capturedAtIso)} WIB`
             : slot.capturedAt || '';
-          const sub = [slot.badgeText, timeLabel].filter(Boolean).join(' · ') || 'Bukti SOP';
+          const st = slot.speedtest;
+          const speedLabel = st
+            ? [
+                typeof st.downloadMbps === 'number' ? `DL ${st.downloadMbps} Mbps` : '',
+                typeof st.uploadMbps === 'number' ? `UL ${st.uploadMbps} Mbps` : '',
+                typeof st.pingMs === 'number' ? `Ping ${st.pingMs} ms` : ''
+              ]
+                .filter(Boolean)
+                .join(' / ')
+            : '';
+          const sub = [slot.badgeText, speedLabel, timeLabel].filter(Boolean).join(' · ') || 'Bukti SOP';
           pushPhoto(slot.url, slot.title || `Bukti SOP #${idx + 1}`, sub, `tr-slot-${slot.slotKey || idx}`, {
             slotKey: slot.slotKey,
             latitude: slot.latitude,

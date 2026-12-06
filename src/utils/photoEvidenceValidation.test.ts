@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_PHOTO_SLOT_KEYS,
   buildPhotoEvidenceIncompleteErrorMessage,
   evaluatePhotoEvidenceCompleteness,
   evaluateReportPhotoEvidenceRequirement,
   isPersistedStoragePhotoUrl,
   isVerifiedPersistedPhotoSlot,
-  MANDATORY_PHOTO_SLOT_KEYS
+  MANDATORY_PHOTO_SLOT_KEYS,
+  REQUIRED_MANDATORY_PHOTO_COUNT,
+  TOTAL_PHOTO_SLOT_COUNT,
+  validateSpeedTestMetadata
 } from './photoEvidenceValidation';
 import type { TechnicalPhotoSlot } from '../types/index.ts';
 
@@ -272,4 +276,80 @@ test('Unsuccess photo validation covers all 8 production scenarios with accurate
   assert.equal(case8.failureReason, 'UNSUCCESS_MIN_NOT_MET');
   assert.equal(case8.errorTitle, 'Foto Evidence Minimum Belum Terpenuhi');
 });
+
+test('Capture SpeedTest is configured as slot #8 (Opsional), keeps 7 SOP order, and reaches 8/8 valid total', () => {
+  assert.equal(REQUIRED_MANDATORY_PHOTO_COUNT, 3);
+  assert.equal(TOTAL_PHOTO_SLOT_COUNT, 8);
+  assert.deepEqual([...ALL_PHOTO_SLOT_KEYS], [
+    'customer_house',
+    'fat_pole',
+    'fat_attenuation',
+    'fat_port',
+    'customer_install',
+    'barcode_sn',
+    'opm',
+    'speedtest'
+  ]);
+
+  // All 8 slots uploaded -> 3/3 Wajib, 8/8 Valid
+  const full8 = evaluatePhotoEvidenceCompleteness({
+    customer_house: makeSlot('customer_house'),
+    fat_pole: makeSlot('fat_pole'),
+    fat_attenuation: makeSlot('fat_attenuation'),
+    fat_port: makeSlot('fat_port'),
+    customer_install: makeSlot('customer_install'),
+    barcode_sn: makeSlot('barcode_sn'),
+    opm: makeSlot('opm'),
+    speedtest: makeSlot('speedtest', {
+      captureMethod: 'gallery',
+      speedtest: { downloadMbps: 98.5, uploadMbps: 44.2, pingMs: 12 }
+    })
+  });
+  assert.equal(full8.mandatoryCount, 3);
+  assert.equal(full8.requiredMandatoryCount, 3);
+  assert.equal(full8.optionalCount, 5);
+  assert.equal(full8.verifiedTotalCount, 8);
+  assert.equal(full8.totalSlotCount, 8);
+  assert.equal(full8.isMandatoryComplete, true);
+
+  // Legacy WO without speedtest (3 mandatory only) still passes Completed
+  const legacy3 = evaluateReportPhotoEvidenceRequirement(
+    {
+      customer_house: makeSlot('customer_house'),
+      fat_pole: makeSlot('fat_pole'),
+      fat_attenuation: makeSlot('fat_attenuation')
+    },
+    'COMPLETE'
+  );
+  assert.equal(legacy3.isReady, true);
+  assert.equal(legacy3.evaluation.totalSlotCount, 8);
+});
+
+test('validateSpeedTestMetadata validates positive decimals and allows empty values when optional', () => {
+  assert.deepEqual(validateSpeedTestMetadata(undefined, { required: false }), { valid: true });
+  assert.deepEqual(validateSpeedTestMetadata({}, { required: false }), {
+    valid: true,
+    sanitized: undefined
+  });
+
+  const ok = validateSpeedTestMetadata(
+    { downloadMbps: '102.45', uploadMbps: '48,5', pingMs: 11.2 },
+    { required: false }
+  );
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.sanitized, { downloadMbps: 102.45, uploadMbps: 48.5, pingMs: 11.2 });
+
+  const zeroRes = validateSpeedTestMetadata({ downloadMbps: 0 }, { required: false });
+  assert.equal(zeroRes.valid, false);
+  assert.match(zeroRes.error || '', /Download/i);
+
+  const negRes = validateSpeedTestMetadata({ pingMs: -5 }, { required: false });
+  assert.equal(negRes.valid, false);
+  assert.match(negRes.error || '', /Ping/i);
+
+  const reqEmpty = validateSpeedTestMetadata({}, { required: true });
+  assert.equal(reqEmpty.valid, false);
+  assert.match(reqEmpty.error || '', /wajib diisi/i);
+});
+
 

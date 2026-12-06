@@ -114,6 +114,7 @@ import {
   getKendalaReportsByTicketFromSupabase,
   insertAttachmentToSupabase,
   upsertWoPhotoEvidenceToSupabase,
+  updateWoPhotoEvidenceMetadataInSupabase,
   deleteWoPhotoEvidenceRowFromSupabase,
   hydrateTicketPhotoEvidenceFromSupabase,
   findReplacementWorkOrderByOriginalIdInSupabase,
@@ -128,9 +129,12 @@ import {
   validateReverseGeocodeCoordinates
 } from './server/reverseGeocodeService.ts';
 import {
+  ALL_PHOTO_SLOT_KEYS,
   evaluateReportPhotoEvidenceRequirement,
-  isPersistedStoragePhotoUrl
+  isPersistedStoragePhotoUrl,
+  validateSpeedTestMetadata
 } from './src/utils/photoEvidenceValidation.ts';
+import { PHOTO_SLOT_CONFIG } from './src/constants/photoEvidenceConfig.ts';
 import { validateHierarchicalDroplistSelection } from './src/utils/hierarchicalValidation.ts';
 import { INITIAL_HIERARCHICAL_DROPLISTS } from './src/constants/hierarchicalDroplists.ts';
 import {
@@ -8629,16 +8633,8 @@ export async function createExpressApp(options?: {
     res.json({ success: true, technicalReport, ticket: updatedTicket });
   });
 
-  // Upload & Attach Geo-Tagged Field Photo Evidence (7 SOP Categories + Auto Rumah / FAT WO Location)
-  const ALLOWED_PHOTO_SLOT_KEYS = new Set([
-    'opm',
-    'barcode_sn',
-    'fat_pole',
-    'fat_port',
-    'customer_install',
-    'customer_house',
-    'fat_attenuation'
-  ]);
+  // Upload & Attach Geo-Tagged Field Photo Evidence (Ordered SOP Categories + Capture SpeedTest)
+  const ALLOWED_PHOTO_SLOT_KEYS = new Set<string>(ALL_PHOTO_SLOT_KEYS);
 
   const SLOT_TITLES_MAP: Record<string, string> = {
     customer_house: 'Fasad Depan Rumah',
@@ -8647,7 +8643,8 @@ export async function createExpressApp(options?: {
     fat_port: 'Terminasi Drop Cable',
     customer_install: 'Jalur Kabel Pelanggan',
     barcode_sn: 'Barcode & SN ONT',
-    opm: 'Redaman OPM'
+    opm: 'Redaman OPM',
+    speedtest: 'Capture SpeedTest'
   };
 
   const MIN_CHECKOUT_PHOTO_EVIDENCE = 3;
@@ -8961,7 +8958,8 @@ export async function createExpressApp(options?: {
       clientCaptureId,
       woNumber,
       requireLiveCamera,
-      fieldNotes
+      fieldNotes,
+      speedtest
     } = req.body || {};
 
     if (requireLiveCamera === true && captureMethod === 'gallery') {
@@ -8978,6 +8976,19 @@ export async function createExpressApp(options?: {
         code: 'INVALID_SLOT_KEY',
         error: 'Kategori foto (slotKey) tidak valid.'
       });
+    }
+
+    let validatedSpeedtest: ReturnType<typeof validateSpeedTestMetadata>['sanitized'];
+    if (speedtest !== undefined) {
+      const speedRes = validateSpeedTestMetadata(speedtest, { required: false });
+      if (!speedRes.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_SPEEDTEST_METADATA',
+          error: speedRes.error || 'Data hasil speedtest tidak valid.'
+        });
+      }
+      validatedSpeedtest = speedRes.sanitized;
     }
 
     if (!fileData || typeof fileData !== 'string') {
@@ -9193,7 +9204,8 @@ export async function createExpressApp(options?: {
       clientCaptureId: cleanClientCaptureId,
       sha256: storageRes.sha256,
       uploadStatus: 'uploaded',
-      ...(typeof fieldNotes === 'string' && fieldNotes.trim() ? { fieldNotes: fieldNotes.trim().slice(0, 300) } : {})
+      ...(typeof fieldNotes === 'string' && fieldNotes.trim() ? { fieldNotes: fieldNotes.trim().slice(0, 300) } : {}),
+      ...(validatedSpeedtest ? { speedtest: validatedSpeedtest } : {})
     };
 
     const nextSlots = [
@@ -9305,7 +9317,12 @@ export async function createExpressApp(options?: {
           captureMethod: slotRecord.captureMethod,
           sha256: slotRecord.sha256,
           clientCaptureId: slotRecord.clientCaptureId,
-          metadata: { badgeText: slotRecord.badgeText, statusTag: slotRecord.statusTag, fieldNotes: slotRecord.fieldNotes }
+          metadata: {
+            badgeText: slotRecord.badgeText,
+            statusTag: slotRecord.statusTag,
+            fieldNotes: slotRecord.fieldNotes,
+            ...(slotRecord.speedtest ? { speedtest: slotRecord.speedtest } : {})
+          }
         }),
         insertAttachmentToSupabase({
           id: slotRecord.id,
@@ -9390,6 +9407,137 @@ export async function createExpressApp(options?: {
       photoSlot: slotRecord,
       houseLocation: updatedTicket.houseLocation,
       fatLocation: updatedTicket.fatLocation,
+      ticket: updatedTicket
+    });
+  });
+
+  // Update metadata (e.g., SpeedTest Download/Upload/Ping) on an already-uploaded photo evidence slot
+  app.patch('/api/tickets/:id/photo-evidence/:slotKey', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
+    const cleanId = (req.params.id || '').trim();
+    const cleanSlotKey = (req.params.slotKey || '').trim();
+
+    if (!cleanSlotKey || !ALLOWED_PHOTO_SLOT_KEYS.has(cleanSlotKey)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_SLOT_KEY',
+        error: 'Kategori foto (slotKey) tidak valid.'
+      });
+    }
+
+    const speedRes = validateSpeedTestMetadata(req.body?.speedtest, { required: false });
+    if (!speedRes.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_SPEEDTEST_METADATA',
+        error: speedRes.error || 'Data hasil speedtest tidak valid.'
+      });
+    }
+
+    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+      return res.status(503).json({
+        success: false,
+        code: 'SUPABASE_NOT_CONFIGURED',
+        error: 'Database authoritative tidak tersedia.'
+      });
+    }
+
+    let ticket: any = null;
+    if (isSupabaseMode()) {
+      const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+      if (supaGet.success && supaGet.data) {
+        ticket = supaGet.data;
+      } else {
+        const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+        if (supaByWo.success && supaByWo.data) ticket = supaByWo.data;
+      }
+    }
+    if (!ticket && isLocalJsonModeAllowed()) {
+      ticket = db.tickets.find(t => t.id === cleanId || t.woNumber === cleanId);
+    }
+    if (!ticket) {
+      return res.status(404).json({ success: false, error: 'Work Order tidak ditemukan.' });
+    }
+    if (isSupabaseMode()) {
+      ticket = await hydrateTicketPhotoEvidenceFromSupabase(ticket);
+    }
+
+    if (!checkOperationalTicketAccess(ticket, req.user!)) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN_WO_ACCESS',
+        error: 'Akses Ditolak: Anda tidak memiliki wewenang memperbarui metadata foto Work Order ini.'
+      });
+    }
+
+    if (isTicketClosed(ticket) && req.user!.role === 'installer') {
+      return res.status(409).json({
+        success: false,
+        code: 'WO_CLOSED',
+        error: 'Work Order sudah berstatus CLOSED dan metadata foto tidak dapat diubah oleh teknisi.'
+      });
+    }
+
+    const existingTr = ticket.technicalReport && typeof ticket.technicalReport === 'object' ? ticket.technicalReport : {};
+    const existingSlots: any[] = Array.isArray(existingTr.photoSlots) ? [...existingTr.photoSlots] : [];
+    const targetSlot = existingSlots.find(s => s && s.slotKey === cleanSlotKey);
+
+    if (!targetSlot) {
+      return res.status(404).json({
+        success: false,
+        code: 'PHOTO_SLOT_NOT_FOUND',
+        error: 'Foto pada slot ini belum diunggah.'
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedSlot: Record<string, any> = { ...targetSlot };
+    if (speedRes.sanitized) {
+      updatedSlot.speedtest = speedRes.sanitized;
+    } else {
+      delete updatedSlot.speedtest;
+    }
+
+    const nextSlots = existingSlots.map(s => (s && s.slotKey === cleanSlotKey ? updatedSlot : s));
+    const updates: Record<string, any> = {
+      technicalReport: {
+        ...existingTr,
+        photoSlots: nextSlots,
+        updatedAt: nowIso
+      },
+      updatedAt: nowIso,
+      updatedBy: req.user!.name
+    };
+
+    let updatedTicket = { ...ticket, ...updates };
+    if (isSupabaseMode()) {
+      const supaRes = await updateWorkOrderInSupabase(ticket.id, updates);
+      if (!supaRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          code: 'DATABASE_UNAVAILABLE',
+          error: 'Gagal menyimpan metadata foto ke database authoritative Supabase.'
+        });
+      }
+      if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
+      await updateWoPhotoEvidenceMetadataInSupabase(ticket.id, cleanSlotKey, {
+        speedtest: speedRes.sanitized || null
+      });
+    }
+
+    if (isLocalJsonModeAllowed()) {
+      const localIdx = db.tickets.findIndex(t => t.id === ticket.id || t.woNumber === ticket.woNumber);
+      if (localIdx !== -1) {
+        db.tickets[localIdx] = updatedTicket;
+      }
+      saveDatabaseToDisk();
+    }
+
+    broadcastSupabaseChange('work_orders', 'UPDATE', updatedTicket, { previousRecord: ticket });
+
+    return res.json({
+      success: true,
+      photoSlot: updatedSlot,
       ticket: updatedTicket
     });
   });
@@ -9840,6 +9988,10 @@ export async function createExpressApp(options?: {
       serverSlots.forEach((s: any) => {
         if (s && s.slotKey) mergedSlotMap.set(String(s.slotKey), { ...s });
       });
+      const speedtestSlotCfg = PHOTO_SLOT_CONFIG.find(c => c.key === 'speedtest');
+      let speedtestValidationError: string | null = null;
+      let updatedSpeedtestMetaToSync: { sanitized: Record<string, any> | undefined } | null = null;
+
       rawSlots.forEach((slot: any) => {
         if (!slot || typeof slot !== 'object' || !slot.slotKey) return;
         const key = String(slot.slotKey);
@@ -9847,7 +9999,7 @@ export async function createExpressApp(options?: {
         if (!existingMatch) {
           return;
         }
-        const sanitizedSlot = {
+        const sanitizedSlot: Record<string, any> = {
           ...existingMatch,
           ...slot,
           url: existingMatch.url,
@@ -9855,6 +10007,20 @@ export async function createExpressApp(options?: {
           uploadedAt: existingMatch.uploadedAt || slot.uploadedAt,
           uploadStatus: existingMatch.uploadStatus || 'uploaded'
         };
+        if (key === 'speedtest') {
+          const speedRes = validateSpeedTestMetadata(slot.speedtest, {
+            required: Boolean(speedtestSlotCfg?.required && speedtestSlotCfg?.fields?.length)
+          });
+          if (!speedRes.valid) {
+            speedtestValidationError = speedRes.error || 'Data hasil speedtest tidak valid.';
+          } else if (speedRes.sanitized) {
+            sanitizedSlot.speedtest = speedRes.sanitized;
+            updatedSpeedtestMetaToSync = { sanitized: speedRes.sanitized };
+          } else {
+            delete sanitizedSlot.speedtest;
+            updatedSpeedtestMetaToSync = { sanitized: undefined };
+          }
+        }
         if (sanitizedSlot.latitude !== undefined || sanitizedSlot.longitude !== undefined) {
           if (!isValidServerGeoCoord(Number(sanitizedSlot.latitude), Number(sanitizedSlot.longitude))) {
             delete sanitizedSlot.latitude;
@@ -9864,6 +10030,29 @@ export async function createExpressApp(options?: {
         }
         mergedSlotMap.set(key, sanitizedSlot);
       });
+      if (speedtestValidationError) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_SPEEDTEST_METADATA',
+          error: speedtestValidationError
+        });
+      }
+      if (speedtestSlotCfg?.required && speedtestSlotCfg?.fields?.length) {
+        const mergedSpeedSlot = mergedSlotMap.get('speedtest');
+        const reqSpeedRes = validateSpeedTestMetadata(mergedSpeedSlot?.speedtest, { required: true });
+        if (!reqSpeedRes.valid) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_SPEEDTEST_METADATA',
+            error: reqSpeedRes.error || 'Nilai Download, Upload, dan Ping SpeedTest wajib diisi.'
+          });
+        }
+      }
+      if (updatedSpeedtestMetaToSync && isSupabaseMode()) {
+        void updateWoPhotoEvidenceMetadataInSupabase(ticket.id, 'speedtest', {
+          speedtest: (updatedSpeedtestMetaToSync as { sanitized: Record<string, any> | undefined }).sanitized || null
+        }).catch(() => {});
+      }
       const telemetryPhotoSlots = Array.from(mergedSlotMap.values());
       const telemetryPhotos = telemetryPhotoSlots.map((s: any) => s?.url).filter((u: unknown) => typeof u === 'string' && u.trim().length > 0);
 

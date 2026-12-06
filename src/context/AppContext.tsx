@@ -446,6 +446,7 @@ interface AppContextType {
       woNumber?: string;
       requireLiveCamera?: boolean;
       fieldNotes?: string;
+      speedtest?: import('../types/index.ts').SpeedTestMetadata;
     }
   ) => Promise<{
     success: boolean;
@@ -456,6 +457,19 @@ interface AppContextType {
     error?: string;
     code?: string;
     offline?: boolean;
+  }>;
+  updateWoPhotoEvidenceMetadata: (
+    ticketId: string,
+    slotKey: import('../types/index.ts').TechnicalPhotoSlotKey,
+    payload: {
+      speedtest?: import('../types/index.ts').SpeedTestMetadata | null;
+    }
+  ) => Promise<{
+    success: boolean;
+    photoSlot?: import('../types/index.ts').TechnicalPhotoSlot;
+    ticket?: Ticket;
+    error?: string;
+    code?: string;
   }>;
   checkInWorkOrder: (
     ticketId: string,
@@ -6522,6 +6536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       woNumber?: string;
       requireLiveCamera?: boolean;
       fieldNotes?: string;
+      speedtest?: import('../types/index.ts').SpeedTestMetadata;
     }
   ) => {
     const ticket = getTicketById(ticketId);
@@ -6574,6 +6589,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
         success: false,
         error: formatApiTransportError(err, 'Koneksi gagal saat mengunggah foto bukti.').message
+      };
+    }
+  };
+
+  const updateWoPhotoEvidenceMetadata = async (
+    ticketId: string,
+    slotKey: import('../types/index.ts').TechnicalPhotoSlotKey,
+    payload: {
+      speedtest?: import('../types/index.ts').SpeedTestMetadata | null;
+    }
+  ) => {
+    const ticket = getTicketById(ticketId);
+    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
+    if (!isOnline) {
+      return {
+        success: false,
+        error: 'Perangkat sedang offline. Metadata SpeedTest tersimpan di draft lokal.'
+      };
+    }
+
+    try {
+      const apiRes = await apiFetchJson<any>(
+        `/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence/${encodeURIComponent(slotKey)}`,
+        {
+          method: 'PATCH',
+          headers: getAuthHeaders(),
+          timeoutMs: 15_000,
+          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 }),
+          body: JSON.stringify(payload)
+        }
+      );
+      const json = apiRes.data;
+      if (!apiRes.ok || !json || json.success !== true) {
+        const errCode = apiRes.code || json?.code;
+        const errMsg = apiRes.error || json?.error || `Gagal memperbarui metadata foto (HTTP ${apiRes.status}).`;
+        notifyGpsVerificationRequiredIfNeeded(errCode, errMsg);
+        return {
+          success: false,
+          code: errCode,
+          error: errMsg
+        };
+      }
+
+      if (json.ticket && json.ticket.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
+      }
+      setLastSyncTime(new Date().toISOString());
+      return {
+        success: true,
+        photoSlot: json.photoSlot,
+        ticket: json.ticket
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: formatApiTransportError(err, 'Koneksi gagal saat menyimpan metadata SpeedTest.').message
       };
     }
   };
@@ -10979,6 +11050,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveTechnicalReport,
         saveProgressReport,
         uploadWoPhotoEvidence,
+        updateWoPhotoEvidenceMetadata,
         checkInWorkOrder,
         deleteWoPhotoEvidence,
         verifyTechnicalReport,

@@ -1,53 +1,38 @@
-import type { TechnicalPhotoSlot, TechnicalPhotoSlotKey } from '../types/index.ts';
+import type { SpeedTestMetadata, TechnicalPhotoSlot, TechnicalPhotoSlotKey } from '../types/index.ts';
+import { PHOTO_SLOT_CONFIG } from '../constants/photoEvidenceConfig.ts';
 
-export const MANDATORY_PHOTO_SLOT_KEYS = [
-  'customer_house',
-  'fat_pole',
-  'fat_attenuation'
-] as const satisfies readonly TechnicalPhotoSlotKey[];
+export const MANDATORY_PHOTO_SLOT_KEYS = PHOTO_SLOT_CONFIG.filter(s => s.required).map(
+  s => s.key
+) as readonly TechnicalPhotoSlotKey[];
 
-export const OPTIONAL_PHOTO_SLOT_KEYS = [
-  'fat_port',
-  'customer_install',
-  'barcode_sn',
-  'opm'
-] as const satisfies readonly TechnicalPhotoSlotKey[];
+export const OPTIONAL_PHOTO_SLOT_KEYS = PHOTO_SLOT_CONFIG.filter(s => !s.required).map(
+  s => s.key
+) as readonly TechnicalPhotoSlotKey[];
 
-export const ALL_PHOTO_SLOT_KEYS = [
-  ...MANDATORY_PHOTO_SLOT_KEYS,
-  ...OPTIONAL_PHOTO_SLOT_KEYS
-] as const satisfies readonly TechnicalPhotoSlotKey[];
+export const ALL_PHOTO_SLOT_KEYS = PHOTO_SLOT_CONFIG.map(
+  s => s.key
+) as readonly TechnicalPhotoSlotKey[];
 
 export interface MandatoryPhotoSlotDescriptor {
-  slotKey: (typeof MANDATORY_PHOTO_SLOT_KEYS)[number];
-  order: 1 | 2 | 3;
+  slotKey: TechnicalPhotoSlotKey;
+  order: number;
   label: string;
   title: string;
 }
 
-export const MANDATORY_PHOTO_SLOT_DESCRIPTORS: readonly MandatoryPhotoSlotDescriptor[] = [
-  {
-    slotKey: 'customer_house',
-    order: 1,
-    label: 'Bukti Foto Fisik No. 1',
-    title: 'Foto Lokasi Rumah'
-  },
-  {
-    slotKey: 'fat_pole',
-    order: 2,
-    label: 'Bukti Foto Fisik No. 2',
-    title: 'Foto Lokasi FAT'
-  },
-  {
-    slotKey: 'fat_attenuation',
-    order: 3,
-    label: 'Bukti Foto Fisik No. 3',
-    title: 'Foto Redaman FAT'
-  }
-] as const;
+export const MANDATORY_PHOTO_SLOT_DESCRIPTORS: readonly MandatoryPhotoSlotDescriptor[] =
+  PHOTO_SLOT_CONFIG.filter(s => s.required).map((s, idx) => ({
+    slotKey: s.key,
+    order: s.mandatoryOrder ?? idx + 1,
+    label: s.mandatoryLabel ?? `Bukti Foto Fisik No. ${idx + 1}`,
+    title: s.title
+  }));
 
 const ALLOWED_SLOT_KEY_SET = new Set<string>(ALL_PHOTO_SLOT_KEYS);
 const MANDATORY_SLOT_KEY_SET = new Set<string>(MANDATORY_PHOTO_SLOT_KEYS);
+
+export const REQUIRED_MANDATORY_PHOTO_COUNT = MANDATORY_PHOTO_SLOT_KEYS.length;
+export const TOTAL_PHOTO_SLOT_COUNT = ALL_PHOTO_SLOT_KEYS.length;
 
 export interface SlotUploadStateInput {
   status?: 'uploading' | 'failed' | string;
@@ -55,10 +40,10 @@ export interface SlotUploadStateInput {
 
 export interface PhotoEvidenceEvaluation {
   mandatoryCount: number;
-  requiredMandatoryCount: 3;
+  requiredMandatoryCount: number;
   optionalCount: number;
   verifiedTotalCount: number;
-  totalSlotCount: 7;
+  totalSlotCount: number;
   isMandatoryComplete: boolean;
   mandatorySlots: TechnicalPhotoSlot[];
   optionalSlots: TechnicalPhotoSlot[];
@@ -168,8 +153,8 @@ function resolveSlotStateBucket(
 
 /**
  * Normalizes either a photoSlots array or a Record<PhotoSlotKey, TechnicalPhotoSlot | null>
- * into a deduplicated map keyed by canonical slotKey, then evaluates mandatory (#1, #2, #3)
- * and optional (#4-#7) completion strictly using server-persisted evidence rules.
+ * into a deduplicated map keyed by canonical slotKey, then evaluates mandatory and optional
+ * completion strictly using server-persisted evidence rules driven by PHOTO_SLOT_CONFIG.
  */
 export function evaluatePhotoEvidenceCompleteness(
   slotsInput:
@@ -290,10 +275,10 @@ export function evaluatePhotoEvidenceCompleteness(
 
   return {
     mandatoryCount: mandatorySlots.length,
-    requiredMandatoryCount: 3,
+    requiredMandatoryCount: REQUIRED_MANDATORY_PHOTO_COUNT,
     optionalCount: optionalSlots.length,
     verifiedTotalCount: verifiedSlots.length,
-    totalSlotCount: 7,
+    totalSlotCount: TOTAL_PHOTO_SLOT_COUNT,
     isMandatoryComplete: mandatorySlots.length === MANDATORY_PHOTO_SLOT_KEYS.length,
     mandatorySlots,
     optionalSlots,
@@ -312,8 +297,8 @@ export function evaluatePhotoEvidenceCompleteness(
   };
 }
 
-export const MIN_COMPLETED_PHOTO_EVIDENCE = 3;
-export const MIN_UNSUCCESS_PHOTO_EVIDENCE = 4;
+export const MIN_COMPLETED_PHOTO_EVIDENCE = REQUIRED_MANDATORY_PHOTO_COUNT;
+export const MIN_UNSUCCESS_PHOTO_EVIDENCE = Math.max(4, REQUIRED_MANDATORY_PHOTO_COUNT);
 
 export function isMandatoryPhotoSlotKey(slotKey: unknown): boolean {
   return typeof slotKey === 'string' && MANDATORY_SLOT_KEY_SET.has(slotKey.trim());
@@ -341,12 +326,13 @@ export function buildPhotoEvidenceIncompleteErrorMessage(evaluation: PhotoEviden
   if (evaluation.isMandatoryComplete) {
     return '';
   }
-  const missingText = evaluation.missingMandatorySummary || 'Foto Wajib #1, #2, dan #3';
+  const missingFallback = MANDATORY_PHOTO_SLOT_DESCRIPTORS.map(d => `#${d.order}`).join(', ');
+  const missingText = evaluation.missingMandatorySummary || `Foto Wajib ${missingFallback}`;
   const extraHint =
     evaluation.optionalCount > 0
-      ? ' Catatan: foto tambahan (slot #4-#7) tidak dapat menggantikan slot foto wajib.'
+      ? ' Catatan: foto tambahan pada slot opsional tidak dapat menggantikan slot foto wajib.'
       : '';
-  return `Check-Out ditolak: Wajib mengunggah 3 foto bukti wajib (${missingText} belum terunggah & terverifikasi di server; saat ini Wajib ${evaluation.mandatoryCount}/3, Total ${evaluation.verifiedTotalCount}/7).${extraHint}`;
+  return `Check-Out ditolak: Wajib mengunggah ${evaluation.requiredMandatoryCount} foto bukti wajib (${missingText} belum terunggah & terverifikasi di server; saat ini Wajib ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Total ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}).${extraHint}`;
 }
 
 export function buildUnsuccessPhotoEvidenceIncompleteErrorMessage(
@@ -355,16 +341,18 @@ export function buildUnsuccessPhotoEvidenceIncompleteErrorMessage(
   if (evaluation.isMandatoryComplete && evaluation.verifiedTotalCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE) {
     return '';
   }
-  const baseMessage = 'Laporan Unsuccess membutuhkan minimal 4 foto evidence, termasuk seluruh foto wajib.';
+  const baseMessage = `Laporan Unsuccess membutuhkan minimal ${MIN_UNSUCCESS_PHOTO_EVIDENCE} foto evidence, termasuk seluruh foto wajib.`;
   if (!evaluation.isMandatoryComplete) {
-    const missingText = evaluation.missingMandatorySummary || 'Foto Wajib #1, #2, dan #3';
-    return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
+    const missingFallback = MANDATORY_PHOTO_SLOT_DESCRIPTORS.map(d => `#${d.order}`).join(', ');
+    const missingText = evaluation.missingMandatorySummary || `Foto Wajib ${missingFallback}`;
+    return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}).`;
   }
   const previewOrOfflineNote =
     evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount > 0
       ? ` ${evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount} foto pratinjau/offline belum terunggah ke server.`
       : '';
-  return `${baseMessage} Foto wajib sudah 3/3, lengkapi minimal 1 foto tambahan pada slot #4-#7 hingga minimal 4 foto valid terunggah (Foto Valid: ${evaluation.verifiedTotalCount}/7).${previewOrOfflineNote}`;
+  const neededOptional = Math.max(1, MIN_UNSUCCESS_PHOTO_EVIDENCE - evaluation.mandatoryCount);
+  return `${baseMessage} Foto wajib sudah ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, lengkapi minimal ${neededOptional} foto tambahan pada slot opsional hingga minimal ${MIN_UNSUCCESS_PHOTO_EVIDENCE} foto valid terunggah (Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}).${previewOrOfflineNote}`;
 }
 
 export interface ReportPhotoEvidenceRequirementResult {
@@ -401,11 +389,11 @@ export function evaluateReportPhotoEvidenceRequirement(
       evaluation,
       failureReason: 'UPLOAD_IN_PROGRESS',
       errorTitle: 'Foto Masih Upload',
-      errorMessage: `Masih ada ${evaluation.uploadingCount} foto yang sedang diunggah ke server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tunggu hingga proses upload selesai sebelum menyimpan laporan.`
+      errorMessage: `Masih ada ${evaluation.uploadingCount} foto yang sedang diunggah ke server (Foto Wajib: ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}). Tunggu hingga proses upload selesai sebelum menyimpan laporan.`
     };
   }
 
-  // A. Foto Wajib Belum Lengkap (mandatory < 3)
+  // A. Foto Wajib Belum Lengkap
   if (!evaluation.isMandatoryComplete) {
     return {
       isReady: false,
@@ -429,11 +417,11 @@ export function evaluateReportPhotoEvidenceRequirement(
       evaluation,
       failureReason: 'UPLOAD_FAILED',
       errorTitle: 'Upload Foto Gagal',
-      errorMessage: `Terdapat ${evaluation.failedCount} foto yang gagal diunggah dan belum tersimpan di server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tekan Retry untuk mengunggah ulang atau hapus draft foto gagal.`
+      errorMessage: `Terdapat ${evaluation.failedCount} foto yang gagal diunggah dan belum tersimpan di server (Foto Wajib: ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}). Tekan Retry untuk mengunggah ulang atau hapus draft foto gagal.`
     };
   }
 
-  // B. Foto Evidence Minimum Belum Terpenuhi (mandatory 3/3 terpenuhi, tetapi Unsuccess total valid < 4)
+  // B. Foto Evidence Minimum Belum Terpenuhi (mandatory lengkap, tetapi Unsuccess total valid < MIN_UNSUCCESS_PHOTO_EVIDENCE)
   if (isUnsuccess && evaluation.verifiedTotalCount < MIN_UNSUCCESS_PHOTO_EVIDENCE) {
     return {
       isReady: false,
@@ -457,4 +445,59 @@ export function evaluateReportPhotoEvidenceRequirement(
   };
 }
 
+export interface SpeedTestValidationResult {
+  valid: boolean;
+  error?: string;
+  sanitized?: SpeedTestMetadata;
+}
 
+/**
+ * Validates SpeedTest numeric metadata (Download Mbps, Upload Mbps, Ping ms).
+ * - Positive finite numbers (> 0), decimals allowed.
+ * - Empty values are allowed when the SpeedTest slot is configured as optional.
+ */
+export function validateSpeedTestMetadata(
+  raw: unknown,
+  options?: { required?: boolean }
+): SpeedTestValidationResult {
+  const isRequired = Boolean(options?.required);
+  if (raw === undefined || raw === null || raw === '') {
+    return isRequired
+      ? { valid: false, error: 'Nilai Download, Upload, dan Ping SpeedTest wajib diisi.' }
+      : { valid: true };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, error: 'Format metadata SpeedTest tidak valid.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const fields: Array<{ key: keyof SpeedTestMetadata; label: string }> = [
+    { key: 'downloadMbps', label: 'Download (Mbps)' },
+    { key: 'uploadMbps', label: 'Upload (Mbps)' },
+    { key: 'pingMs', label: 'Ping (ms)' }
+  ];
+
+  const sanitized: SpeedTestMetadata = {};
+  for (const { key, label } of fields) {
+    const val = obj[key];
+    if (val === undefined || val === null || val === '') {
+      if (isRequired) {
+        return { valid: false, error: `${label} pada Capture SpeedTest wajib diisi.` };
+      }
+      continue;
+    }
+    const normalizedStr = typeof val === 'string' ? val.replace(',', '.').trim() : val;
+    const num = typeof normalizedStr === 'number' ? normalizedStr : Number(normalizedStr);
+    if (!Number.isFinite(num) || num <= 0) {
+      return {
+        valid: false,
+        error: `${label} harus berupa angka positif lebih dari 0.`
+      };
+    }
+    sanitized[key] = Math.round(num * 100) / 100;
+  }
+
+  return {
+    valid: true,
+    sanitized: Object.keys(sanitized).length > 0 ? sanitized : undefined
+  };
+}

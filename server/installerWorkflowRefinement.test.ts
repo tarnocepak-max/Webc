@@ -101,6 +101,20 @@ test('Photo evidence validation enforces 3 mandatory for COMPLETE and 4 valid to
   ];
   const chatRes = evaluatePhotoEvidenceCompleteness(withChatAttachment);
   assert.equal(chatRes.verifiedTotalCount, 3);
+
+  // SpeedTest optional slot counts as valid optional evidence (3 mandatory + speedtest = 4 valid)
+  const withSpeedTest = [
+    ...threeMandatory,
+    makeValidSlot('speedtest', {
+      captureMethod: 'gallery',
+      speedtest: { downloadMbps: 120.5, uploadMbps: 60.2, pingMs: 9 }
+    })
+  ];
+  const unsuccessWithSpeedTest = evaluateReportPhotoEvidenceRequirement(withSpeedTest, 'PENDING');
+  assert.equal(unsuccessWithSpeedTest.isReady, true);
+  assert.equal(unsuccessWithSpeedTest.evaluation.mandatoryCount, 3);
+  assert.equal(unsuccessWithSpeedTest.evaluation.verifiedTotalCount, 4);
+  assert.equal(unsuccessWithSpeedTest.evaluation.totalSlotCount, 8);
 });
 
 test('Unsuccess categories strictly exclude standalone kendala and contain only pending, reschedule, cancel', () => {

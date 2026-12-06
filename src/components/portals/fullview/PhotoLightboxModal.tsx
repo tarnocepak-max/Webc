@@ -136,6 +136,44 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
               )}
             </div>
 
+            {matchedSlot?.speedtest &&
+              (matchedSlot.speedtest.downloadMbps !== undefined ||
+                matchedSlot.speedtest.uploadMbps !== undefined ||
+                matchedSlot.speedtest.pingMs !== undefined) && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="rounded-lg bg-white dark:bg-white border border-[var(--theme-border)] dark:border-[#e8ddff] px-2.5 py-1.5">
+                    <span className="block font-mono text-[9.5px] text-[var(--theme-text-muted)] dark:text-[#7d7484]">
+                      Download
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] tabular-nums">
+                      {matchedSlot.speedtest.downloadMbps !== undefined
+                        ? `${matchedSlot.speedtest.downloadMbps} Mbps`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-white border border-[var(--theme-border)] dark:border-[#e8ddff] px-2.5 py-1.5">
+                    <span className="block font-mono text-[9.5px] text-[var(--theme-text-muted)] dark:text-[#7d7484]">
+                      Upload
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] tabular-nums">
+                      {matchedSlot.speedtest.uploadMbps !== undefined
+                        ? `${matchedSlot.speedtest.uploadMbps} Mbps`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-white border border-[var(--theme-border)] dark:border-[#e8ddff] px-2.5 py-1.5">
+                    <span className="block font-mono text-[9.5px] text-[var(--theme-text-muted)] dark:text-[#7d7484]">
+                      Ping
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] tabular-nums">
+                      {matchedSlot.speedtest.pingMs !== undefined
+                        ? `${matchedSlot.speedtest.pingMs} ms`
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
             {hasZoomGps && matchedSlot && (
               <GeoLocationMiniMap
                 latitude={matchedSlot.latitude}

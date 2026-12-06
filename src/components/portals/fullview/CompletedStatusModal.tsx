@@ -14,6 +14,10 @@ import {
   getActiveReasonsForStatus,
   resolveCompletedStatusHierarchy
 } from '../../../utils/fullviewWorkflow';
+import {
+  MANDATORY_PHOTO_SLOT_DESCRIPTORS,
+  REQUIRED_MANDATORY_PHOTO_COUNT
+} from '../../../utils/photoEvidenceValidation';
 
 export interface CompletedStatusModalProps {
   isOpen: boolean;
@@ -155,8 +159,9 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
       return;
     }
     if (!isMandatoryEvidenceReady) {
+      const mandatoryNames = MANDATORY_PHOTO_SLOT_DESCRIPTORS.map(d => d.title).join(', ');
       setFormError(
-        `Foto bukti wajib belum lengkap (${mandatoryPhotoCount}/3). Unggah 3 foto wajib (Rumah, Tiang FAT, Redaman FAT) terlebih dahulu.`
+        `Foto bukti wajib belum lengkap (${mandatoryPhotoCount}/${REQUIRED_MANDATORY_PHOTO_COUNT}). Unggah ${REQUIRED_MANDATORY_PHOTO_COUNT} foto wajib (${mandatoryNames}) terlebih dahulu.`
       );
       return;
     }
@@ -353,7 +358,11 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
             <div className="flex items-start gap-2 min-w-0 text-[#9D661F] dark:text-amber-200">
               <Camera className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                Foto bukti wajib masih <strong>{mandatoryPhotoCount}/3</strong>. Lengkapi Foto Rumah, Tiang FAT &amp; Redaman FAT sebelum Check-Out.
+                Foto bukti wajib masih{' '}
+                <strong>
+                  {mandatoryPhotoCount}/{REQUIRED_MANDATORY_PHOTO_COUNT}
+                </strong>
+                . Lengkapi {MANDATORY_PHOTO_SLOT_DESCRIPTORS.map(d => d.title).join(', ')} sebelum Check-Out.
               </span>
             </div>
             <button

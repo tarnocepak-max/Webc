@@ -4620,7 +4620,8 @@ async function upsertWoPhotoEvidenceToSupabase(entry) {
       "fat_pole",
       "customer_install",
       "customer_house",
-      "fat_attenuation"
+      "fat_attenuation",
+      "speedtest"
     ]);
     if (!allowedSlots.has(entry.slotKey)) {
       return { persisted: false, error: `Slot key "${entry.slotKey}" tidak termasuk skema wo_photo_evidence.` };
@@ -4657,7 +4658,9 @@ async function upsertWoPhotoEvidenceToSupabase(entry) {
     };
     const { error } = await client.from("wo_photo_evidence").upsert([row], { onConflict: "id" });
     if (error) {
-      if (isMissingSchemaObjectError(error)) {
+      const errCode = String(error.code || "");
+      const errMsg = String(error.message || "");
+      if (isMissingSchemaObjectError(error) || errCode === "23514" || errMsg.includes("wo_photo_evidence_slot_key_check")) {
         return { persisted: false, skippedSchemaPending: true };
       }
       console.warn("[Supabase DAL] upsertWoPhotoEvidence warning:", error.message);
@@ -4666,6 +4669,32 @@ async function upsertWoPhotoEvidenceToSupabase(entry) {
     return { persisted: true };
   } catch (err) {
     return { persisted: false, error: err?.message };
+  }
+}
+async function updateWoPhotoEvidenceMetadataInSupabase(ticketId, slotKey, metadataPatch) {
+  const client = getSupabaseBackendClient();
+  if (!client) return { updated: false, error: "Supabase client belum dikonfigurasi." };
+  try {
+    const { data, error: fetchErr } = await client.from("wo_photo_evidence").select("id, metadata").eq("ticket_id", ticketId).eq("slot_key", slotKey).order("uploaded_at", { ascending: false }).limit(1);
+    if (fetchErr) {
+      if (isMissingSchemaObjectError(fetchErr)) {
+        return { updated: false, skippedSchemaPending: true };
+      }
+      return { updated: false, error: fetchErr.message };
+    }
+    const existingRow = Array.isArray(data) && data.length > 0 ? data[0] : null;
+    if (!existingRow) {
+      return { updated: false, skippedSchemaPending: true };
+    }
+    const prevMeta = existingRow.metadata && typeof existingRow.metadata === "object" ? existingRow.metadata : {};
+    const nextMeta = { ...prevMeta, ...metadataPatch };
+    const { error: updErr } = await client.from("wo_photo_evidence").update({ metadata: nextMeta, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", existingRow.id);
+    if (updErr) {
+      return { updated: false, error: updErr.message };
+    }
+    return { updated: true };
+  } catch (err) {
+    return { updated: false, error: err?.message };
   }
 }
 async function deleteWoPhotoEvidenceRowFromSupabase(ticketId, slotKey) {
@@ -4732,6 +4761,7 @@ async function getWoPhotoEvidenceByTicketFromSupabase(ticketId) {
         badgeText: typeof meta.badgeText === "string" ? meta.badgeText : void 0,
         statusTag: typeof meta.statusTag === "string" ? meta.statusTag : void 0,
         fieldNotes: typeof meta.fieldNotes === "string" ? meta.fieldNotes : void 0,
+        ...meta.speedtest && typeof meta.speedtest === "object" ? { speedtest: meta.speedtest } : {},
         uploadStatus: "uploaded"
       };
     });
@@ -4764,7 +4794,13 @@ async function hydrateTicketPhotoEvidenceFromSupabase(ticket) {
     const prevTs = prev.uploadedAt ? Date.parse(prev.uploadedAt) : 0;
     const nextTs = s.uploadedAt ? Date.parse(s.uploadedAt) : 0;
     if (Number.isFinite(nextTs) && (!Number.isFinite(prevTs) || nextTs >= prevTs)) {
-      mergedByKey.set(s.slotKey, s);
+      mergedByKey.set(s.slotKey, {
+        ...prev,
+        ...s,
+        ...s.speedtest !== void 0 ? { speedtest: s.speedtest } : prev.speedtest ? { speedtest: prev.speedtest } : {}
+      });
+    } else if (s.speedtest && !prev.speedtest) {
+      mergedByKey.set(s.slotKey, { ...prev, speedtest: s.speedtest });
     }
   }
   const mergedSlots = Array.from(mergedByKey.values());
@@ -9065,7 +9101,7 @@ async function verifyAccessToken(token) {
     }
   };
 }
-async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
+async function rotateRefreshToken(rawRefreshToken, _ipAddress, _userAgent) {
   if (!rawRefreshToken || typeof rawRefreshToken !== "string" || !rawRefreshToken.trim()) {
     return {
       success: false,
@@ -9310,7 +9346,7 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
     }
   };
 }
-async function revokeAllUserSessions(userId, revokedByUserId, options) {
+async function revokeAllUserSessions(userId, _revokedByUserId, options) {
   if (!userId) {
     return { success: false, error: { code: "INVALID_ID", message: "User ID wajib diisi." } };
   }
@@ -10657,44 +10693,157 @@ async function reverseGeocodeCoordinates(latitude, longitude, options) {
   }
 }
 
-// src/utils/photoEvidenceValidation.ts
-var MANDATORY_PHOTO_SLOT_KEYS = [
-  "customer_house",
-  "fat_pole",
-  "fat_attenuation"
-];
-var OPTIONAL_PHOTO_SLOT_KEYS = [
-  "fat_port",
-  "customer_install",
-  "barcode_sn",
-  "opm"
-];
-var ALL_PHOTO_SLOT_KEYS = [
-  ...MANDATORY_PHOTO_SLOT_KEYS,
-  ...OPTIONAL_PHOTO_SLOT_KEYS
-];
-var MANDATORY_PHOTO_SLOT_DESCRIPTORS = [
+// src/constants/photoEvidenceConfig.ts
+var PHOTO_SLOT_CONFIG = [
   {
+    key: "customer_house",
     slotKey: "customer_house",
-    order: 1,
-    label: "Bukti Foto Fisik No. 1",
-    title: "Foto Lokasi Rumah"
+    slotNumber: "01",
+    codeLabel: "LOKASI RUMAH",
+    title: "Foto Lokasi Rumah",
+    required: true,
+    icon: "home",
+    allowGallery: false,
+    defaultTag: "Lokasi Rumah",
+    verifiedTag: "LOKASI RUMAH",
+    validLabel: "Berhasil Diunggah",
+    emptyHint: "Ambil foto tampak depan rumah pelanggan (GPS Check-In)",
+    mandatoryOrder: 1,
+    mandatoryLabel: "Bukti Foto Fisik No. 1",
+    badgeMode: "sop"
   },
   {
+    key: "fat_pole",
     slotKey: "fat_pole",
-    order: 2,
-    label: "Bukti Foto Fisik No. 2",
-    title: "Foto Lokasi FAT"
+    slotNumber: "02",
+    codeLabel: "LOKASI FAT",
+    title: "Foto Lokasi FAT",
+    required: true,
+    icon: "git_branch",
+    allowGallery: false,
+    defaultTag: "Tiang FAT",
+    verifiedTag: "GPS OK",
+    validLabel: "Berhasil Diunggah",
+    emptyHint: "Foto tiang & kotak label FAT yang digunakan",
+    mandatoryOrder: 2,
+    mandatoryLabel: "Bukti Foto Fisik No. 2",
+    badgeMode: "sop"
   },
   {
+    key: "fat_attenuation",
     slotKey: "fat_attenuation",
-    order: 3,
-    label: "Bukti Foto Fisik No. 3",
-    title: "Foto Redaman FAT"
+    slotNumber: "03",
+    codeLabel: "REDAMAN FAT",
+    title: "Foto Redaman FAT",
+    required: true,
+    icon: "activity",
+    allowGallery: false,
+    defaultTag: "Redaman FAT",
+    verifiedTag: "LOKASI FAT",
+    validLabel: "Berhasil Diunggah",
+    emptyHint: "Foto hasil ukur OPM di titik FAT (Set Lokasi FAT)",
+    mandatoryOrder: 3,
+    mandatoryLabel: "Bukti Foto Fisik No. 3",
+    badgeMode: "sop"
+  },
+  {
+    key: "fat_port",
+    slotKey: "fat_port",
+    slotNumber: "04",
+    codeLabel: "PORT FAT",
+    title: "Foto Port FAT",
+    required: false,
+    icon: "cable",
+    allowGallery: false,
+    defaultTag: "Port FAT",
+    verifiedTag: "GPS OK",
+    validLabel: "Terkunci",
+    emptyHint: "Foto adaptor SC-UPC & nomor port aktif di dalam box FAT",
+    badgeMode: "sop"
+  },
+  {
+    key: "customer_install",
+    slotKey: "customer_install",
+    slotNumber: "05",
+    codeLabel: "INSTALASI",
+    title: "Foto Instalasi Pelanggan",
+    required: false,
+    icon: "router",
+    allowGallery: false,
+    defaultTag: "Routing Rapi SOP",
+    verifiedTag: "GPS OK",
+    validLabel: "Rapi & Tertutup",
+    emptyHint: "Foto jalur kabel dropcore, roset & lampu ONT menyala",
+    badgeMode: "sop"
+  },
+  {
+    key: "barcode_sn",
+    slotKey: "barcode_sn",
+    slotNumber: "06",
+    codeLabel: "SN & MAC ONT",
+    title: "Foto SN & MAC ONT",
+    required: false,
+    icon: "qr_code",
+    allowGallery: false,
+    defaultTag: "SN ONT",
+    verifiedTag: "GPS OK",
+    validLabel: "Terbaca Tajam",
+    emptyHint: "Pindai stiker barcode SN & MAC Address ONT via kamera barcode",
+    badgeMode: "sop"
+  },
+  {
+    key: "opm",
+    slotKey: "opm",
+    slotNumber: "07",
+    codeLabel: "REDAMAN OPM",
+    title: "Foto Redaman OPM",
+    required: false,
+    icon: "gauge",
+    allowGallery: false,
+    defaultTag: "OPM",
+    verifiedTag: "GPS OK",
+    validLabel: "SOP Valid",
+    emptyHint: "Foto hasil ukur redaman OPM di sisi roset pelanggan",
+    badgeMode: "sop"
+  },
+  {
+    key: "speedtest",
+    slotKey: "speedtest",
+    slotNumber: "08",
+    codeLabel: "SPEEDTEST",
+    title: "Capture SpeedTest",
+    required: false,
+    icon: "gauge",
+    allowGallery: true,
+    fields: ["download", "upload", "ping"],
+    defaultTag: "SpeedTest",
+    verifiedTag: "GPS OK",
+    validLabel: "Berhasil Diunggah",
+    emptyHint: "Screenshot hasil speedtest (download, upload, ping)",
+    badgeMode: "requirement"
   }
 ];
+
+// src/utils/photoEvidenceValidation.ts
+var MANDATORY_PHOTO_SLOT_KEYS = PHOTO_SLOT_CONFIG.filter((s) => s.required).map(
+  (s) => s.key
+);
+var OPTIONAL_PHOTO_SLOT_KEYS = PHOTO_SLOT_CONFIG.filter((s) => !s.required).map(
+  (s) => s.key
+);
+var ALL_PHOTO_SLOT_KEYS = PHOTO_SLOT_CONFIG.map(
+  (s) => s.key
+);
+var MANDATORY_PHOTO_SLOT_DESCRIPTORS = PHOTO_SLOT_CONFIG.filter((s) => s.required).map((s, idx) => ({
+  slotKey: s.key,
+  order: s.mandatoryOrder ?? idx + 1,
+  label: s.mandatoryLabel ?? `Bukti Foto Fisik No. ${idx + 1}`,
+  title: s.title
+}));
 var ALLOWED_SLOT_KEY_SET = new Set(ALL_PHOTO_SLOT_KEYS);
 var MANDATORY_SLOT_KEY_SET = new Set(MANDATORY_PHOTO_SLOT_KEYS);
+var REQUIRED_MANDATORY_PHOTO_COUNT = MANDATORY_PHOTO_SLOT_KEYS.length;
+var TOTAL_PHOTO_SLOT_COUNT = ALL_PHOTO_SLOT_KEYS.length;
 function isPersistedStoragePhotoUrl(rawUrl) {
   if (typeof rawUrl !== "string") return false;
   const url = rawUrl.trim();
@@ -10826,10 +10975,10 @@ function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
   const missingMandatorySummary = missingMandatorySlots.map((m) => `${m.label} (${m.title})`).join(", ");
   return {
     mandatoryCount: mandatorySlots.length,
-    requiredMandatoryCount: 3,
+    requiredMandatoryCount: REQUIRED_MANDATORY_PHOTO_COUNT,
     optionalCount: optionalSlots.length,
     verifiedTotalCount: verifiedSlots.length,
-    totalSlotCount: 7,
+    totalSlotCount: TOTAL_PHOTO_SLOT_COUNT,
     isMandatoryComplete: mandatorySlots.length === MANDATORY_PHOTO_SLOT_KEYS.length,
     mandatorySlots,
     optionalSlots,
@@ -10847,8 +10996,8 @@ function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
     unpersistedPreviewSlotKeys
   };
 }
-var MIN_COMPLETED_PHOTO_EVIDENCE = 3;
-var MIN_UNSUCCESS_PHOTO_EVIDENCE = 4;
+var MIN_COMPLETED_PHOTO_EVIDENCE = REQUIRED_MANDATORY_PHOTO_COUNT;
+var MIN_UNSUCCESS_PHOTO_EVIDENCE = Math.max(4, REQUIRED_MANDATORY_PHOTO_COUNT);
 function isUnsuccessCanonicalStatus(rawStatus) {
   const s = String(rawStatus || "").trim().toUpperCase();
   if (!s) return false;
@@ -10858,21 +11007,24 @@ function buildPhotoEvidenceIncompleteErrorMessage(evaluation) {
   if (evaluation.isMandatoryComplete) {
     return "";
   }
-  const missingText = evaluation.missingMandatorySummary || "Foto Wajib #1, #2, dan #3";
-  const extraHint = evaluation.optionalCount > 0 ? " Catatan: foto tambahan (slot #4-#7) tidak dapat menggantikan slot foto wajib." : "";
-  return `Check-Out ditolak: Wajib mengunggah 3 foto bukti wajib (${missingText} belum terunggah & terverifikasi di server; saat ini Wajib ${evaluation.mandatoryCount}/3, Total ${evaluation.verifiedTotalCount}/7).${extraHint}`;
+  const missingFallback = MANDATORY_PHOTO_SLOT_DESCRIPTORS.map((d) => `#${d.order}`).join(", ");
+  const missingText = evaluation.missingMandatorySummary || `Foto Wajib ${missingFallback}`;
+  const extraHint = evaluation.optionalCount > 0 ? " Catatan: foto tambahan pada slot opsional tidak dapat menggantikan slot foto wajib." : "";
+  return `Check-Out ditolak: Wajib mengunggah ${evaluation.requiredMandatoryCount} foto bukti wajib (${missingText} belum terunggah & terverifikasi di server; saat ini Wajib ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Total ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}).${extraHint}`;
 }
 function buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation) {
   if (evaluation.isMandatoryComplete && evaluation.verifiedTotalCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE) {
     return "";
   }
-  const baseMessage = "Laporan Unsuccess membutuhkan minimal 4 foto evidence, termasuk seluruh foto wajib.";
+  const baseMessage = `Laporan Unsuccess membutuhkan minimal ${MIN_UNSUCCESS_PHOTO_EVIDENCE} foto evidence, termasuk seluruh foto wajib.`;
   if (!evaluation.isMandatoryComplete) {
-    const missingText = evaluation.missingMandatorySummary || "Foto Wajib #1, #2, dan #3";
-    return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
+    const missingFallback = MANDATORY_PHOTO_SLOT_DESCRIPTORS.map((d) => `#${d.order}`).join(", ");
+    const missingText = evaluation.missingMandatorySummary || `Foto Wajib ${missingFallback}`;
+    return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}).`;
   }
   const previewOrOfflineNote = evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount > 0 ? ` ${evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount} foto pratinjau/offline belum terunggah ke server.` : "";
-  return `${baseMessage} Foto wajib sudah 3/3, lengkapi minimal 1 foto tambahan pada slot #4-#7 hingga minimal 4 foto valid terunggah (Foto Valid: ${evaluation.verifiedTotalCount}/7).${previewOrOfflineNote}`;
+  const neededOptional = Math.max(1, MIN_UNSUCCESS_PHOTO_EVIDENCE - evaluation.mandatoryCount);
+  return `${baseMessage} Foto wajib sudah ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, lengkapi minimal ${neededOptional} foto tambahan pada slot opsional hingga minimal ${MIN_UNSUCCESS_PHOTO_EVIDENCE} foto valid terunggah (Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}).${previewOrOfflineNote}`;
 }
 function evaluateReportPhotoEvidenceRequirement(slotsInput, reportStatus, runtimeUploadState) {
   const evaluation = evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState);
@@ -10886,7 +11038,7 @@ function evaluateReportPhotoEvidenceRequirement(slotsInput, reportStatus, runtim
       evaluation,
       failureReason: "UPLOAD_IN_PROGRESS",
       errorTitle: "Foto Masih Upload",
-      errorMessage: `Masih ada ${evaluation.uploadingCount} foto yang sedang diunggah ke server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tunggu hingga proses upload selesai sebelum menyimpan laporan.`
+      errorMessage: `Masih ada ${evaluation.uploadingCount} foto yang sedang diunggah ke server (Foto Wajib: ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}). Tunggu hingga proses upload selesai sebelum menyimpan laporan.`
     };
   }
   if (!evaluation.isMandatoryComplete) {
@@ -10908,7 +11060,7 @@ function evaluateReportPhotoEvidenceRequirement(slotsInput, reportStatus, runtim
       evaluation,
       failureReason: "UPLOAD_FAILED",
       errorTitle: "Upload Foto Gagal",
-      errorMessage: `Terdapat ${evaluation.failedCount} foto yang gagal diunggah dan belum tersimpan di server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tekan Retry untuk mengunggah ulang atau hapus draft foto gagal.`
+      errorMessage: `Terdapat ${evaluation.failedCount} foto yang gagal diunggah dan belum tersimpan di server (Foto Wajib: ${evaluation.mandatoryCount}/${evaluation.requiredMandatoryCount}, Foto Valid: ${evaluation.verifiedTotalCount}/${evaluation.totalSlotCount}). Tekan Retry untuk mengunggah ulang atau hapus draft foto gagal.`
     };
   }
   if (isUnsuccess && evaluation.verifiedTotalCount < MIN_UNSUCCESS_PHOTO_EVIDENCE) {
@@ -10930,6 +11082,44 @@ function evaluateReportPhotoEvidenceRequirement(slotsInput, reportStatus, runtim
     failureReason: "NONE",
     errorTitle: "",
     errorMessage: ""
+  };
+}
+function validateSpeedTestMetadata(raw, options) {
+  const isRequired = Boolean(options?.required);
+  if (raw === void 0 || raw === null || raw === "") {
+    return isRequired ? { valid: false, error: "Nilai Download, Upload, dan Ping SpeedTest wajib diisi." } : { valid: true };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { valid: false, error: "Format metadata SpeedTest tidak valid." };
+  }
+  const obj = raw;
+  const fields = [
+    { key: "downloadMbps", label: "Download (Mbps)" },
+    { key: "uploadMbps", label: "Upload (Mbps)" },
+    { key: "pingMs", label: "Ping (ms)" }
+  ];
+  const sanitized = {};
+  for (const { key, label } of fields) {
+    const val = obj[key];
+    if (val === void 0 || val === null || val === "") {
+      if (isRequired) {
+        return { valid: false, error: `${label} pada Capture SpeedTest wajib diisi.` };
+      }
+      continue;
+    }
+    const normalizedStr = typeof val === "string" ? val.replace(",", ".").trim() : val;
+    const num = typeof normalizedStr === "number" ? normalizedStr : Number(normalizedStr);
+    if (!Number.isFinite(num) || num <= 0) {
+      return {
+        valid: false,
+        error: `${label} harus berupa angka positif lebih dari 0.`
+      };
+    }
+    sanitized[key] = Math.round(num * 100) / 100;
+  }
+  return {
+    valid: true,
+    sanitized: Object.keys(sanitized).length > 0 ? sanitized : void 0
   };
 }
 
@@ -14395,7 +14585,7 @@ data: ${dataString}
   /**
    * Cleans up connection safely, decrementing per-user counters and clearing all timers.
    */
-  cleanupConnection(connectionId, reason = "unknown") {
+  cleanupConnection(connectionId, _reason = "unknown") {
     const conn = this.connections.get(connectionId);
     if (!conn) return;
     conn.status = "closed";
@@ -17835,6 +18025,43 @@ function normalizeGpsAccuracy(raw) {
   if (!Number.isFinite(num) || num < 0 || num > 1e5) return null;
   return Math.round(num * 10) / 10;
 }
+var PURE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function normalizeAttendanceUuid(rawId) {
+  if (typeof rawId !== "string") return null;
+  const stripped = rawId.trim().replace(/^att_/i, "").trim();
+  if (!stripped || !PURE_UUID_REGEX.test(stripped)) {
+    return null;
+  }
+  return stripped.toLowerCase();
+}
+function sanitizeClientProvidedAttendanceId(rawId) {
+  if (typeof rawId !== "string") {
+    return { normalizedUuid: null, hadLegacyPrefix: false };
+  }
+  const trimmed = rawId.trim();
+  const hadLegacyPrefix = /^att_/i.test(trimmed);
+  return {
+    normalizedUuid: normalizeAttendanceUuid(trimmed),
+    hadLegacyPrefix
+  };
+}
+function sanitizeAttendanceDbErrorMessage(rawError, fallbackMessage) {
+  const raw = typeof rawError === "string" ? rawError : rawError && typeof rawError === "object" && "message" in rawError ? String(rawError.message || "") : "";
+  const lower = raw.toLowerCase();
+  if (lower.includes("invalid input syntax for type uuid") || lower.includes("22p02")) {
+    return 'Terjadi ketidaksesuaian format ID absensi. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
+  }
+  if (lower.includes("relation") && lower.includes("does not exist")) {
+    return "Layanan penyimpanan absensi sedang disiapkan di server. Hubungi administrator.";
+  }
+  if (lower.includes("timeout") || lower.includes("network") || lower.includes("fetch failed")) {
+    return 'Koneksi ke server database sedang melambat. Silakan tekan "Kirim Ulang".';
+  }
+  if (lower.includes("bucket") || lower.includes("storage")) {
+    return "Gagal mengunggah foto selfie absensi ke server. Silakan coba kirim ulang.";
+  }
+  return fallbackMessage;
+}
 function parseAndValidateSelfiePayload(params) {
   const raw = typeof params.fileData === "string" ? params.fileData.trim() : "";
   if (!raw) {
@@ -17946,8 +18173,9 @@ function computeStaffOnlineStatus(presenceRow, nowMs = Date.now(), timeoutSecond
   };
 }
 function mapSupabaseAttendanceRow(row) {
+  const normalizedId = normalizeAttendanceUuid(row?.id);
   return {
-    id: String(row.id),
+    id: normalizedId || String(row.id || ""),
     userId: String(row.user_id),
     attendanceDate: String(row.attendance_date),
     checkInAt: String(row.check_in_at),
@@ -18078,18 +18306,27 @@ async function getStaffAttendanceForDate(params) {
         attendance: null,
         statusCode: 503,
         code: "SUPABASE_NOT_CONFIGURED",
-        error: "Database Supabase belum terkonfigurasi untuk pengecekan absensi."
+        error: "Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi."
       };
     }
     const { data, error } = await client.from("staff_attendance").select("*").eq("user_id", params.userId).eq("attendance_date", dateWIB).maybeSingle();
     if (error) {
+      console.error("[StaffAttendance][getStaffAttendanceForDate] Supabase query error:", {
+        userId: params.userId,
+        dateWIB,
+        code: error.code,
+        message: error.message
+      });
       const code = error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "ATTENDANCE_QUERY_FAILED";
       return {
         success: false,
         attendance: null,
         statusCode: 503,
         code,
-        error: error.message || "Gagal membaca status absensi dari database."
+        error: sanitizeAttendanceDbErrorMessage(
+          error,
+          "Gagal memeriksa status absensi harian dari server."
+        )
       };
     }
     return {
@@ -18108,7 +18345,13 @@ async function getStaffAttendanceForDate(params) {
   }
   const rows = params.ctx.localAttendanceRows || [];
   const found = rows.find((r) => r.userId === params.userId && r.attendanceDate === dateWIB) || null;
-  return { success: true, attendance: found };
+  return {
+    success: true,
+    attendance: found ? {
+      ...found,
+      id: normalizeAttendanceUuid(found.id) || found.id
+    } : null
+  };
 }
 async function submitStaffAttendanceCheckIn(params) {
   if (!params.user?.id || !isAttendanceEligibleRole(params.user.role)) {
@@ -18118,6 +18361,15 @@ async function submitStaffAttendanceCheckIn(params) {
       code: "ATTENDANCE_ROLE_FORBIDDEN",
       error: "Role pengguna tidak termasuk dalam cakupan absensi staf."
     };
+  }
+  if (params.clientAttemptId !== void 0 && params.clientAttemptId !== null) {
+    const attemptSanitized = sanitizeClientProvidedAttendanceId(params.clientAttemptId);
+    if (attemptSanitized.hadLegacyPrefix) {
+      console.warn("[StaffAttendance][check-in] Stripped legacy att_ prefix from clientAttemptId:", {
+        userId: params.user.id,
+        normalizedUuid: attemptSanitized.normalizedUuid
+      });
+    }
   }
   const now = params.now || /* @__PURE__ */ new Date();
   const todayWIB = getJakartaDateWib(now);
@@ -18180,11 +18432,20 @@ async function submitStaffAttendanceCheckIn(params) {
       upsert: false
     });
     if (!uploadRes.success) {
+      console.error("[StaffAttendance][check-in] Storage upload failed:", {
+        userId: params.user.id,
+        bucket: ATTENDANCE_STORAGE_BUCKET,
+        storagePath,
+        error: uploadRes.error
+      });
       return {
         success: false,
         statusCode: 503,
         code: "SELFIE_UPLOAD_FAILED",
-        error: uploadRes.error || `Gagal menyimpan foto selfie ke bucket privat ${ATTENDANCE_STORAGE_BUCKET}.`
+        error: sanitizeAttendanceDbErrorMessage(
+          uploadRes.error,
+          "Gagal mengunggah foto selfie absensi ke server. Silakan coba kirim ulang."
+        )
       };
     }
     const client = getSupabaseBackendClient();
@@ -18194,7 +18455,7 @@ async function submitStaffAttendanceCheckIn(params) {
         success: false,
         statusCode: 503,
         code: "SUPABASE_NOT_CONFIGURED",
-        error: "Supabase client tidak tersedia."
+        error: "Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi."
       };
     }
     const insertRow = {
@@ -18226,11 +18487,21 @@ async function submitStaffAttendanceCheckIn(params) {
           };
         }
       }
+      console.error("[StaffAttendance][check-in] Supabase insert error:", {
+        userId: params.user.id,
+        dateWIB: todayWIB,
+        code: error.code,
+        message: error.message,
+        details: error.details
+      });
       return {
         success: false,
         statusCode: 503,
         code: "ATTENDANCE_SAVE_FAILED",
-        error: error.message || "Gagal mencatat absensi staf ke PostgreSQL."
+        error: sanitizeAttendanceDbErrorMessage(
+          error,
+          'Gagal menyimpan data absensi harian ke server. Silakan tekan "Kirim Ulang".'
+        )
       };
     }
     const saved = mapSupabaseAttendanceRow(data);
@@ -18811,7 +19082,7 @@ var SandboxRealtimeCoordinator = class _SandboxRealtimeCoordinator {
     this.lastPolledSeq = 0;
     this.pollingTimer = null;
     this.isBrokerConnected = true;
-    this.brokerEmitter.on("WAKE_UP_SIGNAL", (signal) => {
+    this.brokerEmitter.on("WAKE_UP_SIGNAL", (_signal) => {
       if (this.isBrokerConnected) {
         this.drainNewEventsFromOutbox();
       }
@@ -24145,7 +24416,7 @@ function releaseRecordLock(lockKey, transactionId) {
     inFlightDeletionLocks.delete(lockKey);
   }
 }
-function isCategoryAllowedForRole(role, category, subEntity) {
+function isCategoryAllowedForRole(role, category, _subEntity) {
   if (role === "super_admin") return true;
   if (role === "dispatch") {
     if (category === "work_orders") return true;
@@ -35497,15 +35768,7 @@ async function createExpressApp(options) {
     await logServerAuditAsync("Technical Report Submitted", "report", ticket.woNumber, `Laporan teknis diserahkan oleh ${req.user.name} untuk WO ${ticket.woNumber}`, req.user);
     res.json({ success: true, technicalReport, ticket: updatedTicket });
   });
-  const ALLOWED_PHOTO_SLOT_KEYS = /* @__PURE__ */ new Set([
-    "opm",
-    "barcode_sn",
-    "fat_pole",
-    "fat_port",
-    "customer_install",
-    "customer_house",
-    "fat_attenuation"
-  ]);
+  const ALLOWED_PHOTO_SLOT_KEYS = new Set(ALL_PHOTO_SLOT_KEYS);
   const SLOT_TITLES_MAP = {
     customer_house: "Fasad Depan Rumah",
     fat_pole: "Posisi Tiang FAT",
@@ -35513,7 +35776,8 @@ async function createExpressApp(options) {
     fat_port: "Terminasi Drop Cable",
     customer_install: "Jalur Kabel Pelanggan",
     barcode_sn: "Barcode & SN ONT",
-    opm: "Redaman OPM"
+    opm: "Redaman OPM",
+    speedtest: "Capture SpeedTest"
   };
   const MIN_CHECKOUT_PHOTO_EVIDENCE = 3;
   function isValidServerGeoCoord(lat, lng) {
@@ -35773,7 +36037,8 @@ async function createExpressApp(options) {
       clientCaptureId,
       woNumber,
       requireLiveCamera,
-      fieldNotes
+      fieldNotes,
+      speedtest
     } = req.body || {};
     if (requireLiveCamera === true && captureMethod === "gallery") {
       return res.status(400).json({
@@ -35788,6 +36053,18 @@ async function createExpressApp(options) {
         code: "INVALID_SLOT_KEY",
         error: "Kategori foto (slotKey) tidak valid."
       });
+    }
+    let validatedSpeedtest;
+    if (speedtest !== void 0) {
+      const speedRes = validateSpeedTestMetadata(speedtest, { required: false });
+      if (!speedRes.valid) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SPEEDTEST_METADATA",
+          error: speedRes.error || "Data hasil speedtest tidak valid."
+        });
+      }
+      validatedSpeedtest = speedRes.sanitized;
     }
     if (!fileData || typeof fileData !== "string") {
       return res.status(400).json({
@@ -35974,7 +36251,8 @@ async function createExpressApp(options) {
       clientCaptureId: cleanClientCaptureId,
       sha256: storageRes.sha256,
       uploadStatus: "uploaded",
-      ...typeof fieldNotes === "string" && fieldNotes.trim() ? { fieldNotes: fieldNotes.trim().slice(0, 300) } : {}
+      ...typeof fieldNotes === "string" && fieldNotes.trim() ? { fieldNotes: fieldNotes.trim().slice(0, 300) } : {},
+      ...validatedSpeedtest ? { speedtest: validatedSpeedtest } : {}
     };
     const nextSlots = [
       ...existingSlots.filter((s) => s && s.slotKey !== slotRecord.slotKey),
@@ -36077,7 +36355,12 @@ async function createExpressApp(options) {
           captureMethod: slotRecord.captureMethod,
           sha256: slotRecord.sha256,
           clientCaptureId: slotRecord.clientCaptureId,
-          metadata: { badgeText: slotRecord.badgeText, statusTag: slotRecord.statusTag, fieldNotes: slotRecord.fieldNotes }
+          metadata: {
+            badgeText: slotRecord.badgeText,
+            statusTag: slotRecord.statusTag,
+            fieldNotes: slotRecord.fieldNotes,
+            ...slotRecord.speedtest ? { speedtest: slotRecord.speedtest } : {}
+          }
         }),
         insertAttachmentToSupabase({
           id: slotRecord.id,
@@ -36155,6 +36438,121 @@ async function createExpressApp(options) {
       photoSlot: slotRecord,
       houseLocation: updatedTicket.houseLocation,
       fatLocation: updatedTicket.fatLocation,
+      ticket: updatedTicket
+    });
+  });
+  app.patch("/api/tickets/:id/photo-evidence/:slotKey", requireAuth, async (req, res) => {
+    if (!await requireInstallerVerifiedGps(req, res)) return;
+    const cleanId = (req.params.id || "").trim();
+    const cleanSlotKey = (req.params.slotKey || "").trim();
+    if (!cleanSlotKey || !ALLOWED_PHOTO_SLOT_KEYS.has(cleanSlotKey)) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_SLOT_KEY",
+        error: "Kategori foto (slotKey) tidak valid."
+      });
+    }
+    const speedRes = validateSpeedTestMetadata(req.body?.speedtest, { required: false });
+    if (!speedRes.valid) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_SPEEDTEST_METADATA",
+        error: speedRes.error || "Data hasil speedtest tidak valid."
+      });
+    }
+    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+      return res.status(503).json({
+        success: false,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Database authoritative tidak tersedia."
+      });
+    }
+    let ticket = null;
+    if (isSupabaseMode()) {
+      const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+      if (supaGet.success && supaGet.data) {
+        ticket = supaGet.data;
+      } else {
+        const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+        if (supaByWo.success && supaByWo.data) ticket = supaByWo.data;
+      }
+    }
+    if (!ticket && isLocalJsonModeAllowed()) {
+      ticket = db.tickets.find((t) => t.id === cleanId || t.woNumber === cleanId);
+    }
+    if (!ticket) {
+      return res.status(404).json({ success: false, error: "Work Order tidak ditemukan." });
+    }
+    if (isSupabaseMode()) {
+      ticket = await hydrateTicketPhotoEvidenceFromSupabase(ticket);
+    }
+    if (!checkOperationalTicketAccess(ticket, req.user)) {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_WO_ACCESS",
+        error: "Akses Ditolak: Anda tidak memiliki wewenang memperbarui metadata foto Work Order ini."
+      });
+    }
+    if (isTicketClosed(ticket) && req.user.role === "installer") {
+      return res.status(409).json({
+        success: false,
+        code: "WO_CLOSED",
+        error: "Work Order sudah berstatus CLOSED dan metadata foto tidak dapat diubah oleh teknisi."
+      });
+    }
+    const existingTr = ticket.technicalReport && typeof ticket.technicalReport === "object" ? ticket.technicalReport : {};
+    const existingSlots = Array.isArray(existingTr.photoSlots) ? [...existingTr.photoSlots] : [];
+    const targetSlot = existingSlots.find((s) => s && s.slotKey === cleanSlotKey);
+    if (!targetSlot) {
+      return res.status(404).json({
+        success: false,
+        code: "PHOTO_SLOT_NOT_FOUND",
+        error: "Foto pada slot ini belum diunggah."
+      });
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const updatedSlot = { ...targetSlot };
+    if (speedRes.sanitized) {
+      updatedSlot.speedtest = speedRes.sanitized;
+    } else {
+      delete updatedSlot.speedtest;
+    }
+    const nextSlots = existingSlots.map((s) => s && s.slotKey === cleanSlotKey ? updatedSlot : s);
+    const updates = {
+      technicalReport: {
+        ...existingTr,
+        photoSlots: nextSlots,
+        updatedAt: nowIso
+      },
+      updatedAt: nowIso,
+      updatedBy: req.user.name
+    };
+    let updatedTicket = { ...ticket, ...updates };
+    if (isSupabaseMode()) {
+      const supaRes = await updateWorkOrderInSupabase(ticket.id, updates);
+      if (!supaRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          code: "DATABASE_UNAVAILABLE",
+          error: "Gagal menyimpan metadata foto ke database authoritative Supabase."
+        });
+      }
+      if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
+      await updateWoPhotoEvidenceMetadataInSupabase(ticket.id, cleanSlotKey, {
+        speedtest: speedRes.sanitized || null
+      });
+    }
+    if (isLocalJsonModeAllowed()) {
+      const localIdx = db.tickets.findIndex((t) => t.id === ticket.id || t.woNumber === ticket.woNumber);
+      if (localIdx !== -1) {
+        db.tickets[localIdx] = updatedTicket;
+      }
+      saveDatabaseToDisk();
+    }
+    broadcastSupabaseChange("work_orders", "UPDATE", updatedTicket, { previousRecord: ticket });
+    return res.json({
+      success: true,
+      photoSlot: updatedSlot,
       ticket: updatedTicket
     });
   });
@@ -36522,6 +36920,9 @@ async function createExpressApp(options) {
       serverSlots.forEach((s) => {
         if (s && s.slotKey) mergedSlotMap.set(String(s.slotKey), { ...s });
       });
+      const speedtestSlotCfg = PHOTO_SLOT_CONFIG.find((c) => c.key === "speedtest");
+      let speedtestValidationError = null;
+      let updatedSpeedtestMetaToSync = null;
       rawSlots.forEach((slot) => {
         if (!slot || typeof slot !== "object" || !slot.slotKey) return;
         const key = String(slot.slotKey);
@@ -36537,6 +36938,20 @@ async function createExpressApp(options) {
           uploadedAt: existingMatch.uploadedAt || slot.uploadedAt,
           uploadStatus: existingMatch.uploadStatus || "uploaded"
         };
+        if (key === "speedtest") {
+          const speedRes = validateSpeedTestMetadata(slot.speedtest, {
+            required: Boolean(speedtestSlotCfg?.required && speedtestSlotCfg?.fields?.length)
+          });
+          if (!speedRes.valid) {
+            speedtestValidationError = speedRes.error || "Data hasil speedtest tidak valid.";
+          } else if (speedRes.sanitized) {
+            sanitizedSlot.speedtest = speedRes.sanitized;
+            updatedSpeedtestMetaToSync = { sanitized: speedRes.sanitized };
+          } else {
+            delete sanitizedSlot.speedtest;
+            updatedSpeedtestMetaToSync = { sanitized: void 0 };
+          }
+        }
         if (sanitizedSlot.latitude !== void 0 || sanitizedSlot.longitude !== void 0) {
           if (!isValidServerGeoCoord(Number(sanitizedSlot.latitude), Number(sanitizedSlot.longitude))) {
             delete sanitizedSlot.latitude;
@@ -36546,6 +36961,30 @@ async function createExpressApp(options) {
         }
         mergedSlotMap.set(key, sanitizedSlot);
       });
+      if (speedtestValidationError) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SPEEDTEST_METADATA",
+          error: speedtestValidationError
+        });
+      }
+      if (speedtestSlotCfg?.required && speedtestSlotCfg?.fields?.length) {
+        const mergedSpeedSlot = mergedSlotMap.get("speedtest");
+        const reqSpeedRes = validateSpeedTestMetadata(mergedSpeedSlot?.speedtest, { required: true });
+        if (!reqSpeedRes.valid) {
+          return res.status(400).json({
+            success: false,
+            code: "INVALID_SPEEDTEST_METADATA",
+            error: reqSpeedRes.error || "Nilai Download, Upload, dan Ping SpeedTest wajib diisi."
+          });
+        }
+      }
+      if (updatedSpeedtestMetaToSync && isSupabaseMode()) {
+        void updateWoPhotoEvidenceMetadataInSupabase(ticket.id, "speedtest", {
+          speedtest: updatedSpeedtestMetaToSync.sanitized || null
+        }).catch(() => {
+        });
+      }
       const telemetryPhotoSlots = Array.from(mergedSlotMap.values());
       const telemetryPhotos = telemetryPhotoSlots.map((s) => s?.url).filter((u) => typeof u === "string" && u.trim().length > 0);
       if (Array.isArray(telemetryPhotoSlots)) {
@@ -41581,7 +42020,7 @@ async function createExpressApp(options) {
       });
     }
   });
-  app.get("/api/storage/readiness", async (req, res) => {
+  app.get("/api/storage/readiness", async (_req, res) => {
     try {
       const readiness = await checkSupabaseStorageReadiness();
       res.json({
@@ -41608,7 +42047,7 @@ async function createExpressApp(options) {
     const result = classifyFileSource(urlOrData);
     res.json({ success: true, classification: result });
   });
-  app.get("/api/storage/actual-bucket-status", async (req, res) => {
+  app.get("/api/storage/actual-bucket-status", async (_req, res) => {
     try {
       const bucketCheck = await checkActualBucketAvailability(MORAJAWS_STORAGE_BUCKET);
       res.json({
@@ -42157,7 +42596,7 @@ async function createExpressApp(options) {
       });
     }
   });
-  app.get("/api/storage/adapter/config", (req, res) => {
+  app.get("/api/storage/adapter/config", (_req, res) => {
     const config = getStorageProvider();
     res.json({
       success: true,
@@ -42404,7 +42843,7 @@ async function createExpressApp(options) {
     }
     res.json({ success: true, message: `File sandbox "${storagePath}" berhasil dihapus.` });
   });
-  app.get("/api/storage/adapter/reconciliation", requireAuth, async (req, res) => {
+  app.get("/api/storage/adapter/reconciliation", requireAuth, async (_req, res) => {
     const trackedPaths = (db.storageMetadata || []).map((m) => m.filePath);
     const orphans = await inspectStorageOrphans(trackedPaths, MORAJAWS_STORAGE_BUCKET);
     const logs = getStorageOperationLogs(50);
@@ -49287,7 +49726,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(500).json({ success: false, error: err?.message || "Gagal memicu Daily Summary Email." });
     }
   });
-  app.post("/api/email-notifications/trigger-daily-reset", requireSuperAdmin, async (req, res) => {
+  app.post("/api/email-notifications/trigger-daily-reset", requireSuperAdmin, async (_req, res) => {
     try {
       const opDate = getOperationalDate(getNow()).date;
       const result = await triggerDailyResetNotifications({
@@ -50034,16 +50473,37 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         } : null
       });
     } catch (err) {
+      console.error("[Attendance][/api/attendance/today] Unexpected error:", err);
       return res.status(503).json({
         success: false,
         code: "ATTENDANCE_CHECK_FAILED",
-        error: err?.message || "Gagal memeriksa status absensi harian."
+        error: "Gagal memeriksa status absensi harian dari server."
       });
     }
   });
   app.post("/api/attendance/check-in", requireAuth, async (req, res) => {
     const user = req.user;
-    const { latitude, longitude, gpsAccuracy, accuracy, fileData, selfieDataUrl, mimeType, fileName } = req.body || {};
+    const {
+      id: legacyClientId,
+      attendanceId: legacyAttendanceId,
+      attemptId,
+      clientAttemptId,
+      requestAttemptId,
+      latitude,
+      longitude,
+      gpsAccuracy,
+      accuracy,
+      fileData,
+      selfieDataUrl,
+      mimeType,
+      fileName
+    } = req.body || {};
+    if (legacyClientId !== void 0 || legacyAttendanceId !== void 0) {
+      console.warn("[Attendance][/api/attendance/check-in] Ignored client-supplied attendance id field:", {
+        userId: user.id,
+        hadAttPrefix: typeof legacyClientId === "string" && /^att_/i.test(legacyClientId) || typeof legacyAttendanceId === "string" && /^att_/i.test(legacyAttendanceId)
+      });
+    }
     try {
       const result = await submitStaffAttendanceCheckIn({
         ctx: getAttendanceCtx(),
@@ -50059,6 +50519,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         fileData: fileData ?? selfieDataUrl,
         mimeType,
         fileName,
+        clientAttemptId: clientAttemptId ?? attemptId ?? requestAttemptId,
         now: getNow()
       });
       if (!result.success || !result.attendance) {
@@ -50090,10 +50551,11 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         }
       });
     } catch (err) {
+      console.error("[Attendance][/api/attendance/check-in] Unexpected error:", err);
       return res.status(503).json({
         success: false,
         code: "ATTENDANCE_CHECKIN_ERROR",
-        error: err?.message || "Terjadi kesalahan saat menyimpan absensi staf."
+        error: 'Terjadi gangguan saat menyimpan absensi ke server. Silakan tekan "Kirim Ulang".'
       });
     }
   });

@@ -95,8 +95,19 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
     const targetTicket = assignRes.body?.ticket || assignRes.body?.workOrder;
     assert.ok(targetTicket?.id, 'Expected valid target ticket assigned to installer1');
 
-    // 1. Login as installer1
+    // 1. Login as installer1 and verify device GPS heartbeat for Portal Installer endpoints
     const cookieHeader = await loginAndActivate(baseUrl, 'installer1');
+    const gpsVerifyRes = await jsonReq(baseUrl, '/api/installer-tracking/location', {
+      method: 'POST',
+      cookie: cookieHeader,
+      body: JSON.stringify({
+        latitude: -6.2088,
+        longitude: 106.8456,
+        accuracy: 8,
+        timestamp: new Date().toISOString()
+      })
+    });
+    assert.equal(gpsVerifyRes.status, 200, `GPS verification failed: ${JSON.stringify(gpsVerifyRes.body)}`);
 
     // 2. Fetch installer's assigned tickets via bootstrap
     const bootRes = await jsonReq(baseUrl, '/api/bootstrap', { cookie: cookieHeader });
@@ -293,14 +304,89 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
     assert.equal(evalAfterOpt2.verifiedTotalCount, 5);
     assert.equal(evalAfterOpt2.isMandatoryComplete, true);
 
+    // Scenario 4c: Upload Capture SpeedTest (#8 speedtest) from gallery with numeric metadata -> mandatory stays 3/3, total becomes 6/8
+    const upSpeedtest = await jsonReq(baseUrl, `/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence`, {
+      method: 'POST',
+      cookie: cookieHeader,
+      body: JSON.stringify({
+        slotKey: 'speedtest',
+        title: 'Capture SpeedTest',
+        fileData: `data:image/png;base64,${VALID_PNG_BASE64}`,
+        fileName: 'speedtest_gallery.png',
+        mimeType: 'image/png',
+        capturedAt: new Date().toISOString(),
+        captureMethod: 'gallery',
+        latitude: -6.2092,
+        longitude: 106.8462,
+        gpsAccuracyMeters: 3,
+        speedtest: {
+          downloadMbps: 95.4,
+          uploadMbps: 42.1,
+          pingMs: 11
+        },
+        clientCaptureId: 'cap_opt_8_speedtest',
+        woNumber: ticket.woNumber
+      })
+    });
+    assert.equal(upSpeedtest.status, 200);
+    assert.equal(upSpeedtest.body?.photoSlot?.slotKey, 'speedtest');
+    assert.equal(upSpeedtest.body?.photoSlot?.captureMethod, 'gallery');
+    assert.deepEqual(upSpeedtest.body?.photoSlot?.speedtest, {
+      downloadMbps: 95.4,
+      uploadMbps: 42.1,
+      pingMs: 11
+    });
+
+    // Reject invalid SpeedTest metadata (negative/zero) via PATCH
+    const badPatch = await jsonReq(
+      baseUrl,
+      `/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence/speedtest`,
+      {
+        method: 'PATCH',
+        cookie: cookieHeader,
+        body: JSON.stringify({
+          speedtest: { downloadMbps: -10, uploadMbps: 20, pingMs: 5 }
+        })
+      }
+    );
+    assert.equal(badPatch.status, 400);
+    assert.equal(badPatch.body?.code, 'INVALID_SPEEDTEST_METADATA');
+
+    // Update SpeedTest metadata cleanly via PATCH
+    const goodPatch = await jsonReq(
+      baseUrl,
+      `/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence/speedtest`,
+      {
+        method: 'PATCH',
+        cookie: cookieHeader,
+        body: JSON.stringify({
+          speedtest: { downloadMbps: 102.5, uploadMbps: 50.25, pingMs: 9.5 }
+        })
+      }
+    );
+    assert.equal(goodPatch.status, 200);
+    assert.deepEqual(goodPatch.body?.photoSlot?.speedtest, {
+      downloadMbps: 102.5,
+      uploadMbps: 50.25,
+      pingMs: 9.5
+    });
+
     // Scenarios 5 & 6: Simulate F5 refresh + re-open WO detail via GET /api/work-orders/:id
     const detailRes = await jsonReq(baseUrl, `/api/work-orders/${encodeURIComponent(ticketId)}?include=messages`, {
       cookie: cookieHeader
     });
     assert.equal(detailRes.status, 200);
-    const hydratedEval = evaluatePhotoEvidenceCompleteness(detailRes.body?.ticket?.technicalReport?.photoSlots);
+    const hydratedSlots = detailRes.body?.ticket?.technicalReport?.photoSlots || [];
+    const hydratedSpeedtest = hydratedSlots.find((s: any) => s.slotKey === 'speedtest');
+    assert.deepEqual(hydratedSpeedtest?.speedtest, {
+      downloadMbps: 102.5,
+      uploadMbps: 50.25,
+      pingMs: 9.5
+    });
+    const hydratedEval = evaluatePhotoEvidenceCompleteness(hydratedSlots);
     assert.equal(hydratedEval.mandatoryCount, 3);
-    assert.equal(hydratedEval.verifiedTotalCount, 5);
+    assert.equal(hydratedEval.verifiedTotalCount, 6);
+    assert.equal(hydratedEval.totalSlotCount, 8);
     assert.equal(hydratedEval.isMandatoryComplete, true);
 
     // Scenarios 7 & 10: Check-Out succeeds AND repeated rapid/idempotent Check-Out creates only ONE report entry

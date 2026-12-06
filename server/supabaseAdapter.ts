@@ -3658,7 +3658,8 @@ export async function upsertWoPhotoEvidenceToSupabase(entry: {
       'fat_pole',
       'customer_install',
       'customer_house',
-      'fat_attenuation'
+      'fat_attenuation',
+      'speedtest'
     ]);
     if (!allowedSlots.has(entry.slotKey)) {
       return { persisted: false, error: `Slot key "${entry.slotKey}" tidak termasuk skema wo_photo_evidence.` };
@@ -3697,7 +3698,13 @@ export async function upsertWoPhotoEvidenceToSupabase(entry: {
 
     const { error } = await client.from('wo_photo_evidence').upsert([row], { onConflict: 'id' });
     if (error) {
-      if (isMissingSchemaObjectError(error)) {
+      const errCode = String((error as any).code || '');
+      const errMsg = String(error.message || '');
+      if (
+        isMissingSchemaObjectError(error) ||
+        errCode === '23514' ||
+        errMsg.includes('wo_photo_evidence_slot_key_check')
+      ) {
         return { persisted: false, skippedSchemaPending: true };
       }
       console.warn('[Supabase DAL] upsertWoPhotoEvidence warning:', error.message);
@@ -3706,6 +3713,51 @@ export async function upsertWoPhotoEvidenceToSupabase(entry: {
     return { persisted: true };
   } catch (err: any) {
     return { persisted: false, error: err?.message };
+  }
+}
+
+export async function updateWoPhotoEvidenceMetadataInSupabase(
+  ticketId: string,
+  slotKey: string,
+  metadataPatch: Record<string, any>
+): Promise<{ updated: boolean; skippedSchemaPending?: boolean; error?: string }> {
+  const client = getSupabaseBackendClient();
+  if (!client) return { updated: false, error: 'Supabase client belum dikonfigurasi.' };
+  try {
+    const { data, error: fetchErr } = await client
+      .from('wo_photo_evidence')
+      .select('id, metadata')
+      .eq('ticket_id', ticketId)
+      .eq('slot_key', slotKey)
+      .order('uploaded_at', { ascending: false })
+      .limit(1);
+
+    if (fetchErr) {
+      if (isMissingSchemaObjectError(fetchErr)) {
+        return { updated: false, skippedSchemaPending: true };
+      }
+      return { updated: false, error: fetchErr.message };
+    }
+    const existingRow = Array.isArray(data) && data.length > 0 ? data[0] : null;
+    if (!existingRow) {
+      return { updated: false, skippedSchemaPending: true };
+    }
+
+    const prevMeta =
+      existingRow.metadata && typeof existingRow.metadata === 'object' ? existingRow.metadata : {};
+    const nextMeta = { ...prevMeta, ...metadataPatch };
+
+    const { error: updErr } = await client
+      .from('wo_photo_evidence')
+      .update({ metadata: nextMeta, updated_at: new Date().toISOString() })
+      .eq('id', existingRow.id);
+
+    if (updErr) {
+      return { updated: false, error: updErr.message };
+    }
+    return { updated: true };
+  } catch (err: any) {
+    return { updated: false, error: err?.message };
   }
 }
 
@@ -3792,6 +3844,7 @@ export async function getWoPhotoEvidenceByTicketFromSupabase(
         badgeText: typeof meta.badgeText === 'string' ? meta.badgeText : undefined,
         statusTag: typeof meta.statusTag === 'string' ? meta.statusTag : undefined,
         fieldNotes: typeof meta.fieldNotes === 'string' ? meta.fieldNotes : undefined,
+        ...(meta.speedtest && typeof meta.speedtest === 'object' ? { speedtest: meta.speedtest } : {}),
         uploadStatus: 'uploaded'
       };
     });
@@ -3832,7 +3885,13 @@ export async function hydrateTicketPhotoEvidenceFromSupabase<T extends Record<st
     const prevTs = prev.uploadedAt ? Date.parse(prev.uploadedAt) : 0;
     const nextTs = s.uploadedAt ? Date.parse(s.uploadedAt) : 0;
     if (Number.isFinite(nextTs) && (!Number.isFinite(prevTs) || nextTs >= prevTs)) {
-      mergedByKey.set(s.slotKey, s);
+      mergedByKey.set(s.slotKey, {
+        ...prev,
+        ...s,
+        ...(s.speedtest !== undefined ? { speedtest: s.speedtest } : prev.speedtest ? { speedtest: prev.speedtest } : {})
+      });
+    } else if (s.speedtest && !prev.speedtest) {
+      mergedByKey.set(s.slotKey, { ...prev, speedtest: s.speedtest });
     }
   }
 

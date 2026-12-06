@@ -167,6 +167,75 @@ export function normalizeGpsAccuracy(raw: unknown): number | null {
   return Math.round(num * 10) / 10;
 }
 
+export const PURE_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Strips any legacy `att_` prefix and validates pure PostgreSQL UUID syntax.
+ * Returns lowercase UUID if valid, otherwise null.
+ */
+export function normalizeAttendanceUuid(rawId: unknown): string | null {
+  if (typeof rawId !== 'string') return null;
+  const stripped = rawId.trim().replace(/^att_/i, '').trim();
+  if (!stripped || !PURE_UUID_REGEX.test(stripped)) {
+    return null;
+  }
+  return stripped.toLowerCase();
+}
+
+export function generatePureAttendanceUuid(): string {
+  return crypto.randomUUID().toLowerCase();
+}
+
+/**
+ * Normalizes any legacy or client-supplied attendance ID while flagging `att_`-prefixed legacy values.
+ */
+export function sanitizeClientProvidedAttendanceId(rawId: unknown): {
+  normalizedUuid: string | null;
+  hadLegacyPrefix: boolean;
+} {
+  if (typeof rawId !== 'string') {
+    return { normalizedUuid: null, hadLegacyPrefix: false };
+  }
+  const trimmed = rawId.trim();
+  const hadLegacyPrefix = /^att_/i.test(trimmed);
+  return {
+    normalizedUuid: normalizeAttendanceUuid(trimmed),
+    hadLegacyPrefix
+  };
+}
+
+/**
+ * Maps raw PostgreSQL/Supabase error messages to friendly Indonesian user feedback,
+ * while ensuring technical details stay in server logs.
+ */
+export function sanitizeAttendanceDbErrorMessage(
+  rawError: unknown,
+  fallbackMessage: string
+): string {
+  const raw =
+    typeof rawError === 'string'
+      ? rawError
+      : rawError && typeof rawError === 'object' && 'message' in rawError
+      ? String((rawError as any).message || '')
+      : '';
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('invalid input syntax for type uuid') || lower.includes('22p02')) {
+    return 'Terjadi ketidaksesuaian format ID absensi. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
+  }
+  if (lower.includes('relation') && lower.includes('does not exist')) {
+    return 'Layanan penyimpanan absensi sedang disiapkan di server. Hubungi administrator.';
+  }
+  if (lower.includes('timeout') || lower.includes('network') || lower.includes('fetch failed')) {
+    return 'Koneksi ke server database sedang melambat. Silakan tekan "Kirim Ulang".';
+  }
+  if (lower.includes('bucket') || lower.includes('storage')) {
+    return 'Gagal mengunggah foto selfie absensi ke server. Silakan coba kirim ulang.';
+  }
+  return fallbackMessage;
+}
+
 /**
  * Parses and validates Base64 / Data URI selfie image buffer including magic bytes.
  */
@@ -347,8 +416,9 @@ export function computeStaffOnlineStatus(
 }
 
 function mapSupabaseAttendanceRow(row: any): StaffAttendanceRow {
+  const normalizedId = normalizeAttendanceUuid(row?.id);
   return {
-    id: String(row.id),
+    id: normalizedId || String(row.id || ''),
     userId: String(row.user_id),
     attendanceDate: String(row.attendance_date),
     checkInAt: String(row.check_in_at),
@@ -521,7 +591,7 @@ export async function getStaffAttendanceForDate(params: {
         attendance: null,
         statusCode: 503,
         code: 'SUPABASE_NOT_CONFIGURED',
-        error: 'Database Supabase belum terkonfigurasi untuk pengecekan absensi.'
+        error: 'Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi.'
       };
     }
 
@@ -533,13 +603,22 @@ export async function getStaffAttendanceForDate(params: {
       .maybeSingle();
 
     if (error) {
+      console.error('[StaffAttendance][getStaffAttendanceForDate] Supabase query error:', {
+        userId: params.userId,
+        dateWIB,
+        code: error.code,
+        message: error.message
+      });
       const code = error.code === '42P01' ? 'SCHEMA_NOT_INITIALIZED' : 'ATTENDANCE_QUERY_FAILED';
       return {
         success: false,
         attendance: null,
         statusCode: 503,
         code,
-        error: error.message || 'Gagal membaca status absensi dari database.'
+        error: sanitizeAttendanceDbErrorMessage(
+          error,
+          'Gagal memeriksa status absensi harian dari server.'
+        )
       };
     }
 
@@ -561,7 +640,15 @@ export async function getStaffAttendanceForDate(params: {
 
   const rows = params.ctx.localAttendanceRows || [];
   const found = rows.find(r => r.userId === params.userId && r.attendanceDate === dateWIB) || null;
-  return { success: true, attendance: found };
+  return {
+    success: true,
+    attendance: found
+      ? {
+          ...found,
+          id: normalizeAttendanceUuid(found.id) || found.id
+        }
+      : null
+  };
 }
 
 export async function submitStaffAttendanceCheckIn(params: {
@@ -573,6 +660,7 @@ export async function submitStaffAttendanceCheckIn(params: {
   fileData: unknown;
   mimeType?: unknown;
   fileName?: unknown;
+  clientAttemptId?: unknown;
   now?: Date;
 }): Promise<{
   success: boolean;
@@ -589,6 +677,16 @@ export async function submitStaffAttendanceCheckIn(params: {
       code: 'ATTENDANCE_ROLE_FORBIDDEN',
       error: 'Role pengguna tidak termasuk dalam cakupan absensi staf.'
     };
+  }
+
+  if (params.clientAttemptId !== undefined && params.clientAttemptId !== null) {
+    const attemptSanitized = sanitizeClientProvidedAttendanceId(params.clientAttemptId);
+    if (attemptSanitized.hadLegacyPrefix) {
+      console.warn('[StaffAttendance][check-in] Stripped legacy att_ prefix from clientAttemptId:', {
+        userId: params.user.id,
+        normalizedUuid: attemptSanitized.normalizedUuid
+      });
+    }
   }
 
   const now = params.now || new Date();
@@ -665,11 +763,20 @@ export async function submitStaffAttendanceCheckIn(params: {
     });
 
     if (!uploadRes.success) {
+      console.error('[StaffAttendance][check-in] Storage upload failed:', {
+        userId: params.user.id,
+        bucket: ATTENDANCE_STORAGE_BUCKET,
+        storagePath,
+        error: uploadRes.error
+      });
       return {
         success: false,
         statusCode: 503,
         code: 'SELFIE_UPLOAD_FAILED',
-        error: uploadRes.error || `Gagal menyimpan foto selfie ke bucket privat ${ATTENDANCE_STORAGE_BUCKET}.`
+        error: sanitizeAttendanceDbErrorMessage(
+          uploadRes.error,
+          'Gagal mengunggah foto selfie absensi ke server. Silakan coba kirim ulang.'
+        )
       };
     }
 
@@ -680,10 +787,11 @@ export async function submitStaffAttendanceCheckIn(params: {
         success: false,
         statusCode: 503,
         code: 'SUPABASE_NOT_CONFIGURED',
-        error: 'Supabase client tidak tersedia.'
+        error: 'Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi.'
       };
     }
 
+    // Never send client `id`; PostgreSQL generates pure UUID via DEFAULT gen_random_uuid()
     const insertRow = {
       user_id: params.user.id,
       attendance_date: todayWIB,
@@ -724,11 +832,22 @@ export async function submitStaffAttendanceCheckIn(params: {
         }
       }
 
+      console.error('[StaffAttendance][check-in] Supabase insert error:', {
+        userId: params.user.id,
+        dateWIB: todayWIB,
+        code: error.code,
+        message: error.message,
+        details: (error as any).details
+      });
+
       return {
         success: false,
         statusCode: 503,
         code: 'ATTENDANCE_SAVE_FAILED',
-        error: error.message || 'Gagal mencatat absensi staf ke PostgreSQL.'
+        error: sanitizeAttendanceDbErrorMessage(
+          error,
+          'Gagal menyimpan data absensi harian ke server. Silakan tekan "Kirim Ulang".'
+        )
       };
     }
 

@@ -25,7 +25,12 @@ import {
   type FaceStabilityState,
   type LocalFaceDetectorHandle
 } from '../../services/faceSelfieDetectionService.ts';
-import { submitAttendanceCheckIn } from '../../services/staffAttendanceService.ts';
+import {
+  formatFriendlyAttendanceError,
+  generatePureUuid,
+  sanitizeLegacyAttendanceLocalStorage,
+  submitAttendanceCheckIn
+} from '../../services/staffAttendanceService.ts';
 
 export interface StaffAttendanceDialogProps {
   user: User;
@@ -68,6 +73,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   const mountedRef = useRef(true);
   const hasCapturedRef = useRef(false);
   const submittingRef = useRef(false);
+  const submissionAttemptIdRef = useRef<string | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<'initializing' | 'streaming' | 'captured' | 'error'>('initializing');
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -177,6 +183,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
 
   useEffect(() => {
     mountedRef.current = true;
+    sanitizeLegacyAttendanceLocalStorage();
     void acquireAttendanceGps();
     return () => {
       mountedRef.current = false;
@@ -225,6 +232,16 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
       setFaceWarning(false);
       setStabilityProgress(0);
       setFaceMessage('Mengaktifkan kamera depan & model deteksi wajah...');
+
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        if (!cancelled) {
+          setCameraStatus('error');
+          setCameraError(
+            'Akses kamera membutuhkan koneksi aman (HTTPS). Buka aplikasi melalui URL HTTPS agar absensi selfie dapat berjalan.'
+          );
+        }
+        return;
+      }
 
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         if (!cancelled) {
@@ -342,6 +359,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
             const dataUrl = captureAutomaticSelfie(vid);
             if (dataUrl) {
               hasCapturedRef.current = true;
+              submissionAttemptIdRef.current = generatePureUuid();
               setCapturedSelfieUrl(dataUrl);
               setCameraStatus('captured');
               stopCameraTracks();
@@ -357,13 +375,18 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
       } catch (err: any) {
         if (cancelled || !mountedRef.current) return;
         stopCameraTracks();
+        console.error('[StaffAttendance][camera-init]', err);
         const errName = String(err?.name || '');
         const msg =
           errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
-            ? 'Izin kamera ditolak. Izinkan akses kamera depan pada browser Anda untuk melanjutkan absensi.'
+            ? 'Izin kamera ditolak oleh browser. Aktifkan izin Kamera pada pengaturan situs (ikon gembok di bilah alamat HTTPS) lalu tekan "Coba Aktifkan Kamera".'
             : errName === 'NotFoundError' || errName === 'DevicesNotFoundError'
             ? 'Kamera depan tidak ditemukan pada perangkat ini.'
-            : err?.message || 'Gagal memulai kamera depan atau model deteksi wajah.';
+            : errName === 'NotReadableError' || errName === 'TrackStartError'
+            ? 'Kamera sedang digunakan oleh aplikasi lain. Tutup aplikasi lain lalu coba lagi.'
+            : errName === 'OverconstrainedError'
+            ? 'Kamera depan tidak mendukung resolusi yang diminta. Silakan muat ulang halaman.'
+            : 'Gagal mengaktifkan kamera depan atau model deteksi wajah. Silakan coba lagi.';
         setCameraStatus('error');
         setCameraError(msg);
       }
@@ -378,36 +401,46 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   }, [cameraRetryNonce, captureAutomaticSelfie, closeDetector, stopCameraTracks]);
 
   // Automatic backend submission once both selfie & GPS are ready
-  const executeSubmission = useCallback(async () => {
-    if (submittingRef.current) return;
-    if (!capturedSelfieUrl) return;
-    if (gpsState.status !== 'ready' || gpsState.latitude === null || gpsState.longitude === null) return;
+  const executeSubmission = useCallback(
+    async (explicitAttemptId?: string) => {
+      if (submittingRef.current) return;
+      if (!capturedSelfieUrl) return;
+      if (gpsState.status !== 'ready' || gpsState.latitude === null || gpsState.longitude === null) return;
 
-    submittingRef.current = true;
-    setIsSubmitting(true);
-    setSubmitError(null);
+      const activeAttemptId =
+        explicitAttemptId || submissionAttemptIdRef.current || generatePureUuid();
+      submissionAttemptIdRef.current = activeAttemptId;
 
-    try {
-      const res = await submitAttendanceCheckIn({
-        latitude: gpsState.latitude,
-        longitude: gpsState.longitude,
-        gpsAccuracy: gpsState.accuracyMeters,
-        selfieDataUrl: capturedSelfieUrl,
-        mimeType: 'image/jpeg',
-        fileName: 'attendance_selfie.jpg'
-      });
-      if (!mountedRef.current) return;
-      onAttendanceCompleted(res.attendance);
-    } catch (err: any) {
-      if (!mountedRef.current) return;
-      setSubmitError(err?.message || 'Gagal menyimpan absensi ke server. Silakan coba ulang.');
-    } finally {
-      submittingRef.current = false;
-      if (mountedRef.current) {
-        setIsSubmitting(false);
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      setSubmitError(null);
+
+      try {
+        const res = await submitAttendanceCheckIn({
+          attemptId: activeAttemptId,
+          latitude: gpsState.latitude,
+          longitude: gpsState.longitude,
+          gpsAccuracy: gpsState.accuracyMeters,
+          selfieDataUrl: capturedSelfieUrl,
+          mimeType: 'image/jpeg',
+          fileName: 'attendance_selfie.jpg'
+        });
+        if (!mountedRef.current) return;
+        onAttendanceCompleted(res.attendance);
+      } catch (err: any) {
+        if (!mountedRef.current) return;
+        // Clear failed attempt ID so subsequent retry generates a brand new clean UUID
+        submissionAttemptIdRef.current = null;
+        setSubmitError(formatFriendlyAttendanceError(err, 'submit-check-in'));
+      } finally {
+        submittingRef.current = false;
+        if (mountedRef.current) {
+          setIsSubmitting(false);
+        }
       }
-    }
-  }, [capturedSelfieUrl, gpsState, onAttendanceCompleted]);
+    },
+    [capturedSelfieUrl, gpsState, onAttendanceCompleted]
+  );
 
   useEffect(() => {
     if (
@@ -420,10 +453,27 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     }
   }, [capturedSelfieUrl, gpsState.status, isSubmitting, submitError, executeSubmission]);
 
+  // Always generates a brand-new pure UUID so retry never repeats a previous failed ID
+  const handleRetrySubmission = () => {
+    if (submittingRef.current) return;
+    const freshAttemptId = generatePureUuid();
+    submissionAttemptIdRef.current = freshAttemptId;
+    setSubmitError(null);
+    void executeSubmission(freshAttemptId);
+  };
+
+  // Resets selfie, error, stability state, and attempt ID cleanly
   const handleRetakeSelfie = () => {
+    if (submittingRef.current) return;
     hasCapturedRef.current = false;
+    submissionAttemptIdRef.current = null;
+    stabilityRef.current = resetFaceStabilityState();
     setCapturedSelfieUrl(null);
     setSubmitError(null);
+    setCameraError(null);
+    setFaceStatus('NO_FACE');
+    setFaceWarning(false);
+    setStabilityProgress(0);
     setCameraRetryNonce(n => n + 1);
   };
 
@@ -436,7 +486,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   const roleLabel = ROLE_DISPLAY[user.role] || user.role;
 
   return (
-    <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-3 sm:p-5 relative overflow-hidden">
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#070B24] px-3 pt-4 pb-28 sm:px-5 sm:py-6 sm:pb-24 flex justify-center items-start sm:items-center">
       <ThemeBrandBackground variant="login" />
 
       <div
@@ -444,7 +494,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
         aria-modal="true"
         aria-labelledby="mj-attendance-dialog-title"
         data-testid="staff-attendance-dialog"
-        className="relative z-10 w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#130A26]/95 border border-[#DDD6FE] dark:border-[#8648F5]/35 shadow-[0_24px_60px_rgba(32,12,68,0.28)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl overflow-hidden"
+        className="relative z-10 my-auto w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#130A26]/95 border border-[#DDD6FE] dark:border-[#8648F5]/35 shadow-[0_24px_60px_rgba(32,12,68,0.28)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl overflow-hidden"
       >
         {/* Compact Header */}
         <div className="px-4 py-3.5 border-b border-[var(--theme-border)] dark:border-[#3D1D72] bg-gradient-to-r from-[#F4EEFF] via-white to-[#EEF4FF] dark:from-[#26114D] dark:via-[#1B0D37] dark:to-[#221044] flex items-center justify-between gap-3">
@@ -477,7 +527,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 space-y-3.5">
+        <div className="p-4 pb-5 space-y-3.5">
           {/* Camera Frame */}
           <div className="relative mx-auto w-full max-w-[300px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#0B0618] border border-[var(--theme-border)] dark:border-[#4B2985] shadow-inner">
             {capturedSelfieUrl ? (
@@ -628,24 +678,29 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
           )}
 
           {submitError && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-500/40 space-y-2">
+            <div
+              data-testid="attendance-submit-error"
+              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-500/40 space-y-2.5"
+            >
               <div className="flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">{submitError}</span>
               </div>
-              <div className="flex items-center gap-2 justify-end">
+              <div className="flex flex-wrap items-center gap-2 justify-end pt-0.5">
                 <button
                   type="button"
+                  data-testid="attendance-retake-btn"
                   onClick={handleRetakeSelfie}
-                  className="btn-3d-lilac px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer"
+                  className="btn-3d-lilac px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer"
                 >
                   Ambil Ulang Foto
                 </button>
                 <button
                   type="button"
-                  onClick={() => void executeSubmission()}
-                  disabled={gpsState.status !== 'ready' || !capturedSelfieUrl}
-                  className="btn-3d-primary px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  data-testid="attendance-retry-btn"
+                  onClick={handleRetrySubmission}
+                  disabled={gpsState.status !== 'ready' || !capturedSelfieUrl || isSubmitting}
+                  className="btn-3d-primary px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50"
                 >
                   Kirim Ulang
                 </button>

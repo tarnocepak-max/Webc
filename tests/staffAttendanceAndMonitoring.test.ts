@@ -13,13 +13,23 @@ import {
   getJakartaDateWib,
   isSafeAttendanceSelfiePath,
   isValidAttendanceCoordinate,
+  normalizeAttendanceUuid as normalizeBackendAttendanceUuid,
   parseAndValidateSelfiePayload,
+  sanitizeAttendanceDbErrorMessage,
+  sanitizeClientProvidedAttendanceId,
   submitStaffAttendanceCheckIn
 } from '../server/staffAttendanceService.ts';
 import {
   resetSupabaseBackendClientForTesting,
   setSupabaseBackendClientForTesting
 } from '../server/supabaseClient.ts';
+import {
+  formatFriendlyAttendanceError,
+  generatePureUuid,
+  normalizeAttendanceUuid as normalizeFrontendAttendanceUuid,
+  sanitizeAttendanceRecord,
+  sanitizeLegacyAttendanceLocalStorage
+} from '../src/services/staffAttendanceService.ts';
 
 const PURE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 import {
@@ -883,4 +893,350 @@ test('Migration 023 defines staff_attendance.id as UUID PRIMARY KEY DEFAULT gen_
   // 3. Backend Supabase insert omits id and local fallback uses pure crypto.randomUUID()
   assert.doesNotMatch(serviceSrc, /`att_\$\{crypto\.randomUUID\(\)\}`/);
   assert.match(serviceSrc, /id:\s*crypto\.randomUUID\(\)/);
+});
+
+test('UUID normalizers, localStorage legacy cleanup, and Indonesian error formatter strip att_ prefixes safely', () => {
+  const legacyId = 'att_CFC85510-412D-45C1-BC41-B780DE6E3C47';
+  const expectedUuid = 'cfc85510-412d-45c1-bc41-b780de6e3c47';
+
+  assert.equal(normalizeFrontendAttendanceUuid(legacyId), expectedUuid);
+  assert.equal(normalizeBackendAttendanceUuid(legacyId), expectedUuid);
+  assert.equal(normalizeFrontendAttendanceUuid('att_not-a-valid-uuid'), null);
+  assert.equal(normalizeBackendAttendanceUuid('not-a-valid-uuid'), null);
+
+  const generated = generatePureUuid();
+  assert.match(generated, PURE_UUID_REGEX);
+  assert.equal(generated.startsWith('att_'), false);
+
+  const sanitizedRecord = sanitizeAttendanceRecord({
+    id: legacyId,
+    userId: 'u-inst-1',
+    attendanceDate: '2026-12-06'
+  });
+  assert.equal(sanitizedRecord.id, expectedUuid);
+
+  const clientCheck = sanitizeClientProvidedAttendanceId(legacyId);
+  assert.equal(clientCheck.hadLegacyPrefix, true);
+  assert.equal(clientCheck.normalizedUuid, expectedUuid);
+
+  // Mock window.localStorage to verify legacy att_ values in attendance keys get cleaned
+  const store = new Map<string, string>([
+    ['morajaws_attendance_draft', JSON.stringify({ id: legacyId, attemptId: legacyId, ok: true })],
+    ['morajaws_attendance_last_id', legacyId],
+    ['unrelated_key', JSON.stringify({ id: 'att_keep_me' })]
+  ]);
+  const prevWindow = (globalThis as any).window;
+  (globalThis as any).window = {
+    localStorage: {
+      get length() {
+        return store.size;
+      },
+      key(index: number) {
+        return Array.from(store.keys())[index] ?? null;
+      },
+      getItem(k: string) {
+        return store.has(k) ? store.get(k)! : null;
+      },
+      setItem(k: string, v: string) {
+        store.set(k, String(v));
+      },
+      removeItem(k: string) {
+        store.delete(k);
+      }
+    }
+  };
+
+  try {
+    const cleanedCount = sanitizeLegacyAttendanceLocalStorage();
+    assert.equal(cleanedCount, 2);
+    const updatedDraft = JSON.parse(store.get('morajaws_attendance_draft') || '{}');
+    assert.equal(updatedDraft.id, expectedUuid);
+    assert.equal(updatedDraft.attemptId, expectedUuid);
+    assert.equal(store.get('morajaws_attendance_last_id'), expectedUuid);
+    assert.equal(JSON.parse(store.get('unrelated_key') || '{}').id, 'att_keep_me');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = prevWindow;
+    }
+  }
+
+  // Error formatter hides raw SQL/UUID internals and outputs friendly Indonesian guidance
+  const prevConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const friendlyClient = formatFriendlyAttendanceError(
+      new Error('invalid input syntax for type uuid: "att_cfc85510-412d-45c1-bc41-b780de6e3c47"'),
+      'test'
+    );
+    assert.doesNotMatch(friendlyClient, /invalid input syntax|postgres|sql|att_/i);
+    assert.match(friendlyClient, /Kirim Ulang|Ambil Ulang Foto/i);
+
+    const friendlyServer = sanitizeAttendanceDbErrorMessage(
+      { code: '22P02', message: 'invalid input syntax for type uuid: "att_123"' },
+      'Fallback error'
+    );
+    assert.doesNotMatch(friendlyServer, /invalid input syntax|att_123|22P02/i);
+    assert.match(friendlyServer, /Format data absensi|Kirim Ulang/i);
+  } finally {
+    console.error = prevConsoleError;
+  }
+});
+
+test('POST /api/attendance/check-in ignores legacy client att_ id payloads and returns sanitized error when DB rejects', async () => {
+  const installerId = 'u-inst-legacy-payload-test';
+  const prevSupabaseUrl = process.env.SUPABASE_URL;
+  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+
+  process.env.SUPABASE_URL = 'https://mock-legacy-uuid.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key';
+  process.env.ALLOW_LOCAL_JSON_MODE = 'false';
+
+  const capturedInserts: any[] = [];
+  let forceUuidDbFailure = false;
+  const mockUsers = [
+    {
+      id: installerId,
+      username: 'legacy_installer',
+      name: 'Legacy Test Installer',
+      role: 'installer',
+      active: true,
+      is_deleted: false,
+      must_change_password: false,
+      session_version: 1,
+      password_hash: 'test_hash'
+    }
+  ];
+
+  const mockClient: any = {
+    storage: {
+      from() {
+        return {
+          async upload(storagePath: string) {
+            return { data: { path: storagePath }, error: null };
+          },
+          async createSignedUrl(storagePath: string) {
+            return {
+              data: { signedUrl: `https://mock-legacy-uuid.supabase.co/storage/v1/object/sign/${storagePath}` },
+              error: null
+            };
+          },
+          async remove() {
+            return { error: null };
+          }
+        };
+      }
+    },
+    from(table: string) {
+      const filters: Array<(row: any) => boolean> = [];
+      const applyRows = () => {
+        let rows = table === 'users' ? [...mockUsers] : [];
+        for (const fn of filters) rows = rows.filter(fn);
+        return rows;
+      };
+      const builder: any = {
+        select() {
+          return builder;
+        },
+        eq(col: string, val: any) {
+          filters.push(row => row[col] === val);
+          return builder;
+        },
+        neq(col: string, val: any) {
+          filters.push(row => row[col] !== val);
+          return builder;
+        },
+        or() {
+          return builder;
+        },
+        in(col: string, vals: any[]) {
+          filters.push(row => Array.isArray(vals) && vals.includes(row[col]));
+          return builder;
+        },
+        order() {
+          return builder;
+        },
+        limit() {
+          return builder;
+        },
+        update() {
+          return builder;
+        },
+        async maybeSingle() {
+          return { data: applyRows()[0] || null, error: null };
+        },
+        then(resolve: (val: any) => void, reject?: (err: any) => void) {
+          return Promise.resolve({ data: applyRows(), error: null }).then(resolve, reject);
+        },
+        async upsert() {
+          return { data: [], error: null };
+        },
+        insert(payload: any) {
+          const rows = Array.isArray(payload) ? payload : [payload];
+          if (table === 'staff_attendance') {
+            capturedInserts.push(...rows);
+          }
+          return {
+            select() {
+              return {
+                single: async () => {
+                  if (table === 'staff_attendance' && forceUuidDbFailure) {
+                    return {
+                      data: null,
+                      error: {
+                        code: '22P02',
+                        message: 'invalid input syntax for type uuid: "att_cfc85510-412d-45c1-bc41-b780de6e3c47"'
+                      }
+                    };
+                  }
+                  return {
+                    data: {
+                      id: crypto.randomUUID(),
+                      ...rows[0],
+                      created_at: new Date().toISOString(),
+                      updated_at: new Date().toISOString()
+                    },
+                    error: null
+                  };
+                }
+              };
+            },
+            then(resolve: (val: any) => void, reject?: (err: any) => void) {
+              return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
+            }
+          };
+        }
+      };
+      return builder;
+    }
+  };
+
+  setSupabaseBackendClientForTesting(mockClient);
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address() as any;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const token = `tok_legacy_test_${crypto.randomBytes(6).toString('hex')}`;
+  SERVER_SESSIONS.push({
+    token,
+    sessionId: `sess_legacy_${crypto.randomBytes(4).toString('hex')}`,
+    userId: installerId,
+    role: 'installer',
+    name: 'Legacy Test Installer',
+    username: 'legacy_installer',
+    sessionVersion: 1,
+    loginAt: new Date().toISOString(),
+    lastActivityAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    status: 'active'
+  });
+
+  const prevWarn = console.warn;
+  const prevErr = console.error;
+  console.warn = () => {};
+  console.error = () => {};
+
+  try {
+    // 1. Client mistakenly sends legacy `id` and `clientAttemptId` with `att_` prefix; server must strip/omit
+    const okRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        id: 'att_cfc85510-412d-45c1-bc41-b780de6e3c47',
+        attendanceId: 'att_cfc85510-412d-45c1-bc41-b780de6e3c47',
+        clientAttemptId: 'att_cfc85510-412d-45c1-bc41-b780de6e3c47',
+        latitude: -6.201,
+        longitude: 106.821,
+        gpsAccuracy: 10,
+        fileData: createValidJpegDataUri(),
+        mimeType: 'image/jpeg',
+        fileName: 'selfie.jpg'
+      })
+    });
+    assert.equal(okRes.status, 201);
+    const okJson = (await okRes.json()) as any;
+    assert.equal(okJson.success, true);
+    assert.equal('id' in capturedInserts[0], false);
+    assert.match(String(okJson.attendance.id), PURE_UUID_REGEX);
+    assert.equal(String(okJson.attendance.id).startsWith('att_'), false);
+
+    // 2. When Supabase fails with raw 22P02 UUID error, HTTP response returns sanitized Indonesian error
+    forceUuidDbFailure = true;
+    const failRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        latitude: -6.201,
+        longitude: 106.821,
+        gpsAccuracy: 10,
+        fileData: createValidJpegDataUri(),
+        mimeType: 'image/jpeg',
+        fileName: 'selfie.jpg'
+      })
+    });
+    assert.equal(failRes.status, 503);
+    const failJson = (await failRes.json()) as any;
+    assert.equal(failJson.success, false);
+    assert.doesNotMatch(String(failJson.error), /invalid input syntax|att_cfc85510|22P02/i);
+    assert.match(String(failJson.error), /Kirim Ulang|Format data/i);
+  } finally {
+    console.warn = prevWarn;
+    console.error = prevErr;
+    const idx = SERVER_SESSIONS.findIndex(s => s.token === token);
+    if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);
+    clearPresenceThrottleCacheForTests();
+    resetSupabaseBackendClientForTesting();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
+    else delete process.env.SUPABASE_URL;
+    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
+    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+  }
+});
+
+test('StaffAttendanceDialog & FloatingLoadingIndicator prevent button overlap, support fresh retry/retake UUIDs, and guard HTTPS media', () => {
+  const dialogPath = path.resolve(process.cwd(), 'src', 'components', 'attendance', 'StaffAttendanceDialog.tsx');
+  const floatingPath = path.resolve(process.cwd(), 'src', 'components', 'common', 'FloatingLoadingIndicator.tsx');
+  const dialogSrc = fs.readFileSync(dialogPath, 'utf8');
+  const floatingSrc = fs.readFileSync(floatingPath, 'utf8');
+
+  // 1. Retry ("Kirim Ulang") always creates a fresh pure UUID; failed attempts clear previous ID
+  const retryIdx = dialogSrc.indexOf('const handleRetrySubmission');
+  assert.ok(retryIdx !== -1, 'handleRetrySubmission must exist');
+  const retryBlock = dialogSrc.slice(retryIdx, retryIdx + 350);
+  assert.ok(retryBlock.includes('generatePureUuid()'), 'handleRetrySubmission must generate fresh pure UUID');
+  assert.match(dialogSrc, /submissionAttemptIdRef\.current\s*=\s*null/);
+  assert.doesNotMatch(dialogSrc, /att_/i);
+
+  // 2. Retake ("Ambil Ulang Foto") resets selfie, error, stability, and attempt ID
+  const retakeIdx = dialogSrc.indexOf('const handleRetakeSelfie');
+  assert.ok(retakeIdx !== -1, 'handleRetakeSelfie must exist');
+  const retakeBlock = dialogSrc.slice(retakeIdx, retakeIdx + 600);
+  assert.ok(retakeBlock.includes('setCapturedSelfieUrl(null)'), 'handleRetakeSelfie must clear captured selfie');
+  assert.ok(retakeBlock.includes('setSubmitError(null)'), 'handleRetakeSelfie must clear submit error');
+  assert.ok(retakeBlock.includes('submissionAttemptIdRef.current = null'), 'handleRetakeSelfie must clear attempt ID');
+  assert.ok(retakeBlock.includes('resetFaceStabilityState()'), 'handleRetakeSelfie must reset face stability');
+
+  // 3. Scrollable modal layout preserves bottom clearance above floating widgets and wraps buttons cleanly
+  assert.match(dialogSrc, /overflow-y-auto/);
+  assert.match(dialogSrc, /pb-28/);
+  assert.match(dialogSrc, /data-testid="staff-attendance-dialog"/);
+  assert.match(dialogSrc, /data-testid="attendance-retake-btn"/);
+  assert.match(dialogSrc, /data-testid="attendance-retry-btn"/);
+
+  // 4. FloatingLoadingIndicator yields when StaffAttendanceDialog is mounted
+  assert.match(floatingSrc, /\[data-testid="staff-attendance-dialog"\]/);
+  assert.match(floatingSrc, /effectiveIsVisible\s*=\s*Boolean\(isVisible\s*&&\s*!hasAttendanceDialog\)/);
 });

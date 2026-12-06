@@ -115,6 +115,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
   const [hasGpsWidget, setHasGpsWidget] = useState<boolean>(false);
+  const [hasAttendanceDialog, setHasAttendanceDialog] = useState<boolean>(false);
 
   // Legacy floating-action local expand/compact/detail state (used only when activeOperation is null)
   const [legacyUi, setLegacyUi] = useState<{ expanded: boolean; detailed: boolean }>({
@@ -138,10 +139,12 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const effectiveIsVisible = Boolean(isVisible && !hasAttendanceDialog);
+
   // Coordinate with GlobalLoadingAnimation via body.mj-f-open
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (isVisible) {
+    if (effectiveIsVisible) {
       document.body.classList.add('mj-f-open');
     } else {
       document.body.classList.remove('mj-f-open');
@@ -149,15 +152,20 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     return () => {
       document.body.classList.remove('mj-f-open');
     };
-  }, [isVisible]);
+  }, [effectiveIsVisible]);
 
-  // Observe whether InstallerGpsSyncWidget is mounted at bottom-right so we stack cleanly above it
+  // Observe whether InstallerGpsSyncWidget or blocking StaffAttendanceDialog is mounted
   useEffect(() => {
-    if (!isVisible || typeof document === 'undefined') return;
+    if (!isVisible || typeof document === 'undefined') {
+      setHasAttendanceDialog(false);
+      return;
+    }
     let rafId: number | null = null;
     const check = () => {
-      const next = Boolean(document.querySelector('[data-testid="installer-gps-sync-widget"]'));
-      setHasGpsWidget(prev => (prev === next ? prev : next));
+      const nextGps = Boolean(document.querySelector('[data-testid="installer-gps-sync-widget"]'));
+      const nextAttendance = Boolean(document.querySelector('[data-testid="staff-attendance-dialog"]'));
+      setHasGpsWidget(prev => (prev === nextGps ? prev : nextGps));
+      setHasAttendanceDialog(prev => (prev === nextAttendance ? prev : nextAttendance));
     };
     check();
     if (typeof MutationObserver === 'undefined' || !document.body) return;
@@ -177,7 +185,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
 
   // Manage 3-second auto-compact timer for legacy floating actions (when activeOperation is absent)
   useEffect(() => {
-    if (!isVisible || activeOperation) {
+    if (!effectiveIsVisible || activeOperation) {
       clearLegacyCompactTimer();
       lastLegacySessionRef.current = '';
       return;
@@ -205,7 +213,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     return () => {
       clearLegacyCompactTimer();
     };
-  }, [isVisible, activeOperation, label, totalCount, legacyFailed]);
+  }, [effectiveIsVisible, activeOperation, label, totalCount, legacyFailed]);
 
   useEffect(() => {
     return () => {
@@ -319,7 +327,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   };
 
   const handleToastTap = () => {
-    if (!isVisible) return;
+    if (!effectiveIsVisible) return;
     if (activeOperation && onToggleExpand) {
       onToggleExpand(activeOperation.operationId);
       return;
@@ -333,7 +341,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   };
 
   const handleCollapseToCompact = () => {
-    if (!isVisible) return;
+    if (!effectiveIsVisible) return;
     if (activeOperation) {
       if (onCollapseOperation) {
         onCollapseOperation(activeOperation.operationId);
@@ -428,7 +436,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
         className={[
           'mj-floating-indicator',
           'mj-itoast',
-          isVisible ? 'show' : 'hidden',
+          effectiveIsVisible ? 'show' : 'hidden',
           !uiExpanded ? 'compact' : '',
           uiExpanded && uiDetailed ? 'detailed' : '',
           isIndeterminate ? 'indet mj-f-indet' : '',
@@ -437,10 +445,10 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
           .filter(Boolean)
           .join(' ')}
         role="button"
-        tabIndex={isVisible ? 0 : -1}
+        tabIndex={effectiveIsVisible ? 0 : -1}
         aria-expanded={uiExpanded}
         aria-live="polite"
-        aria-hidden={!isVisible}
+        aria-hidden={!effectiveIsVisible}
         aria-label={ariaLabel}
         data-testid="floating-loading-indicator"
         data-placement={placement.mode}

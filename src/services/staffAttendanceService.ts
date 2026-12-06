@@ -5,15 +5,188 @@ import type {
   StaffAttendanceTodayResponse
 } from '../types/attendance.ts';
 
+export const PURE_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Generates a pure RFC 4122 v4 UUID without any prefix (never uses `att_`).
+ */
+export function generatePureUuid(): string {
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
+    return cryptoObj.randomUUID().toLowerCase();
+  }
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    cryptoObj.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/**
+ * Normalizes any legacy `att_`-prefixed UUID into a clean lowercase PostgreSQL UUID.
+ * Returns null if the stripped value is not a valid UUID.
+ */
+export function normalizeAttendanceUuid(rawId: unknown): string | null {
+  if (typeof rawId !== 'string') return null;
+  const cleaned = rawId.trim().replace(/^att_/i, '').trim();
+  if (!cleaned || !PURE_UUID_REGEX.test(cleaned)) {
+    return null;
+  }
+  return cleaned.toLowerCase();
+}
+
+/**
+ * Normalizes any `id` on an attendance record object so UI/state never carries `att_` prefixes.
+ */
+export function sanitizeAttendanceRecord<T extends Partial<StaffAttendanceRecord> | null | undefined>(
+  record: T
+): T {
+  if (!record || typeof record !== 'object') return record;
+  if (typeof record.id === 'string') {
+    const normalized = normalizeAttendanceUuid(record.id);
+    if (normalized && normalized !== record.id) {
+      return {
+        ...record,
+        id: normalized
+      };
+    }
+  }
+  return record;
+}
+
+/**
+ * Scans browser localStorage for any legacy cached attendance entries containing `att_`-prefixed IDs
+ * and normalizes or cleans them so stale local state cannot poison retries.
+ */
+export function sanitizeLegacyAttendanceLocalStorage(): number {
+  let cleanedCount = 0;
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 0;
+    const storage = window.localStorage;
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && /(attendance|absensi)/i.test(k)) {
+        keys.push(k);
+      }
+    }
+
+    for (const key of keys) {
+      const raw = storage.getItem(key);
+      if (!raw || !/att_/i.test(raw)) continue;
+
+      if (/^att_/i.test(raw.trim())) {
+        const normalized = normalizeAttendanceUuid(raw);
+        if (normalized) {
+          storage.setItem(key, normalized);
+        } else {
+          storage.removeItem(key);
+        }
+        cleanedCount += 1;
+        continue;
+      }
+
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          let mutated = false;
+          for (const field of ['id', 'attendanceId', 'attemptId', 'clientAttemptId']) {
+            if (typeof parsed[field] === 'string' && /^att_/i.test(parsed[field])) {
+              const norm = normalizeAttendanceUuid(parsed[field]);
+              if (norm) {
+                parsed[field] = norm;
+              } else {
+                delete parsed[field];
+              }
+              mutated = true;
+            }
+          }
+          if (mutated) {
+            storage.setItem(key, JSON.stringify(parsed));
+            cleanedCount += 1;
+          }
+        }
+      } catch {
+        storage.removeItem(key);
+        cleanedCount += 1;
+      }
+    }
+  } catch {
+    // Non-fatal storage cleanup
+  }
+  return cleanedCount;
+}
+
+/**
+ * Converts technical backend/network/SQL errors into friendly Indonesian UI copy,
+ * while logging the detailed error to the browser console for diagnostics.
+ */
+export function formatFriendlyAttendanceError(
+  err: unknown,
+  context = 'attendance'
+): string {
+  console.error(`[StaffAttendance][${context}]`, err);
+
+  const rawMsg =
+    typeof err === 'string'
+      ? err
+      : err && typeof err === 'object' && 'message' in err
+      ? String((err as any).message || '')
+      : '';
+  const lower = rawMsg.toLowerCase();
+
+  if (
+    lower.includes('invalid input syntax for type uuid') ||
+    lower.includes('22p02') ||
+    lower.includes('att_')
+  ) {
+    return 'Terjadi kesalahan format data absensi. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network error')) {
+    return 'Koneksi internet ke server terganggu. Periksa jaringan Anda lalu tekan "Kirim Ulang".';
+  }
+  if (lower.includes('timeout') || lower.includes('timed out') || lower.includes('abort')) {
+    return 'Waktu pengiriman absensi ke server habis. Silakan tekan "Kirim Ulang".';
+  }
+  if (lower.includes('http 401') || lower.includes('unauthorized') || lower.includes('sesi')) {
+    return 'Sesi login Anda perlu diperbarui. Silakan keluar dan masuk kembali.';
+  }
+  if (lower.includes('http 503') || lower.includes('database') || lower.includes('supabase')) {
+    return 'Server absensi sedang sibuk atau belum terhubung. Silakan tekan "Kirim Ulang" beberapa saat lagi.';
+  }
+  if (rawMsg && !/(sql|postgres|pgrst|syntax|exception|stack|supabase)/i.test(rawMsg)) {
+    return rawMsg;
+  }
+  return 'Gagal mengirim data absensi ke server. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
+}
+
 export async function fetchTodayAttendance(): Promise<StaffAttendanceTodayResponse> {
+  sanitizeLegacyAttendanceLocalStorage();
   const res = await authenticatedFetch('/api/attendance/today', {
     method: 'GET'
   });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) {
-    throw new Error(json?.error || `Gagal memeriksa status absensi harian (HTTP ${res.status}).`);
+    throw new Error(
+      formatFriendlyAttendanceError(
+        json?.error || `Gagal memeriksa status absensi harian (HTTP ${res.status}).`,
+        'fetch-today'
+      )
+    );
   }
-  return json as StaffAttendanceTodayResponse;
+  return {
+    ...(json as StaffAttendanceTodayResponse),
+    attendance: json.attendance ? sanitizeAttendanceRecord(json.attendance) : null
+  };
 }
 
 export async function submitAttendanceCheckIn(params: {
@@ -23,15 +196,21 @@ export async function submitAttendanceCheckIn(params: {
   selfieDataUrl: string;
   mimeType?: string;
   fileName?: string;
+  attemptId?: string | null;
 }): Promise<{
   success: boolean;
   alreadyCheckedIn: boolean;
   attendanceDateWIB: string;
   attendance: StaffAttendanceRecord;
 }> {
+  sanitizeLegacyAttendanceLocalStorage();
+  const cleanAttemptId = normalizeAttendanceUuid(params.attemptId) || generatePureUuid();
+
+  // Never send a database `id` field from client; PostgreSQL generates pure UUID via DEFAULT gen_random_uuid()
   const res = await authenticatedFetch('/api/attendance/check-in', {
     method: 'POST',
     body: JSON.stringify({
+      clientAttemptId: cleanAttemptId,
       latitude: params.latitude,
       longitude: params.longitude,
       gpsAccuracy: params.gpsAccuracy ?? null,
@@ -42,13 +221,18 @@ export async function submitAttendanceCheckIn(params: {
   });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success || !json?.attendance) {
-    throw new Error(json?.error || `Gagal menyimpan absensi harian (HTTP ${res.status}).`);
+    throw new Error(
+      formatFriendlyAttendanceError(
+        json?.error || `Gagal menyimpan absensi harian (HTTP ${res.status}).`,
+        'check-in'
+      )
+    );
   }
   return {
     success: true,
     alreadyCheckedIn: Boolean(json.alreadyCheckedIn),
     attendanceDateWIB: String(json.attendanceDateWIB || json.attendance.attendanceDate),
-    attendance: json.attendance as StaffAttendanceRecord
+    attendance: sanitizeAttendanceRecord(json.attendance as StaffAttendanceRecord)
   };
 }
 

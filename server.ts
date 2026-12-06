@@ -25201,17 +25201,41 @@ export async function createExpressApp(options?: {
           : null
       });
     } catch (err: any) {
+      console.error('[Attendance][/api/attendance/today] Unexpected error:', err);
       return res.status(503).json({
         success: false,
         code: 'ATTENDANCE_CHECK_FAILED',
-        error: err?.message || 'Gagal memeriksa status absensi harian.'
+        error: 'Gagal memeriksa status absensi harian dari server.'
       });
     }
   });
 
   app.post('/api/attendance/check-in', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
-    const { latitude, longitude, gpsAccuracy, accuracy, fileData, selfieDataUrl, mimeType, fileName } = req.body || {};
+    const {
+      id: legacyClientId,
+      attendanceId: legacyAttendanceId,
+      attemptId,
+      clientAttemptId,
+      requestAttemptId,
+      latitude,
+      longitude,
+      gpsAccuracy,
+      accuracy,
+      fileData,
+      selfieDataUrl,
+      mimeType,
+      fileName
+    } = req.body || {};
+
+    if (legacyClientId !== undefined || legacyAttendanceId !== undefined) {
+      console.warn('[Attendance][/api/attendance/check-in] Ignored client-supplied attendance id field:', {
+        userId: user.id,
+        hadAttPrefix:
+          (typeof legacyClientId === 'string' && /^att_/i.test(legacyClientId)) ||
+          (typeof legacyAttendanceId === 'string' && /^att_/i.test(legacyAttendanceId))
+      });
+    }
 
     try {
       const result = await submitStaffAttendanceCheckIn({
@@ -25228,6 +25252,7 @@ export async function createExpressApp(options?: {
         fileData: fileData ?? selfieDataUrl,
         mimeType,
         fileName,
+        clientAttemptId: clientAttemptId ?? attemptId ?? requestAttemptId,
         now: getNow()
       });
 
@@ -25261,10 +25286,11 @@ export async function createExpressApp(options?: {
         }
       });
     } catch (err: any) {
+      console.error('[Attendance][/api/attendance/check-in] Unexpected error:', err);
       return res.status(503).json({
         success: false,
         code: 'ATTENDANCE_CHECKIN_ERROR',
-        error: err?.message || 'Terjadi kesalahan saat menyimpan absensi staf.'
+        error: 'Terjadi gangguan saat menyimpan absensi ke server. Silakan tekan "Kirim Ulang".'
       });
     }
   });

@@ -108,10 +108,19 @@ export function acquireCurrentDeviceGps(options?: {
   maximumAgeMs?: number;
 }): Promise<{ snapshot?: GpsPositionSnapshot; errorCode?: GpsSignalIndicator; errorMessage?: string }> {
   return new Promise(async resolve => {
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      resolve({
+        errorCode: 'GPS_UNAVAILABLE',
+        errorMessage:
+          'Akses lokasi GPS memerlukan koneksi aman (HTTPS). Buka aplikasi melalui URL HTTPS agar GPS dapat digunakan.'
+      });
+      return;
+    }
+
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       resolve({
         errorCode: 'GPS_UNAVAILABLE',
-        errorMessage: 'Perangkat atau browser tidak mendukung Geolocation API.'
+        errorMessage: 'Perangkat atau browser tidak mendukung layanan lokasi (Geolocation API).'
       });
       return;
     }
@@ -134,7 +143,8 @@ export function acquireCurrentDeviceGps(options?: {
         if (err.code === err.PERMISSION_DENIED) {
           resolve({
             errorCode: 'PERMISSION_DENIED',
-            errorMessage: 'Izin lokasi GPS ditolak oleh pengguna atau browser. Aktifkan izin lokasi untuk mencatat geotag foto.'
+            errorMessage:
+              'Izin lokasi GPS ditolak oleh browser. Aktifkan izin Lokasi pada pengaturan situs (ikon gembok di bilah alamat), lalu tekan "Ulangi GPS".'
           });
         } else if (err.code === err.TIMEOUT) {
           resolve({

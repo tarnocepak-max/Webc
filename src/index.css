@@ -5586,7 +5586,197 @@ body.mj-g-open .mj-global-refresh.banner {
     transform: none !important;
   }
   .mj-itoast,
-  .mj-itoast-host {
+  .mj-itoast-host,
+  .mj-approval-backdrop,
+  .mj-approval-sheet,
+  .mj-approval-popover {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ==============================================================================
+   APPROVAL STATUS SELECT & SYNCED CTA DESIGN TOKENS (WCAG AA + Light/Dark)
+   ============================================================================== */
+:root {
+  /* Done (Hijau — green-50 / green-500 / green-800) */
+  --mj-approval-done-bg: #f0fdf4;
+  --mj-approval-done-bg-hover: #dcfce7;
+  --mj-approval-done-border: #22c55e;
+  --mj-approval-done-border-soft: #bbf7d0;
+  --mj-approval-done-text: #166534;
+  --mj-approval-done-sub: #475569;
+  --mj-approval-done-icon-bg: #dcfce7;
+  --mj-approval-done-icon-fg: #15803d;
+  --mj-approval-done-check-bg: #16a34a;
+  --mj-approval-done-ring: rgba(34, 197, 94, 0.25);
+
+  /* Pending (Kuning — yellow-50 / yellow-500 / yellow-800) */
+  --mj-approval-pending-bg: #fefce8;
+  --mj-approval-pending-bg-hover: #fef9c3;
+  --mj-approval-pending-border: #eab308;
+  --mj-approval-pending-border-soft: #fde047;
+  --mj-approval-pending-text: #854d0e;
+  --mj-approval-pending-sub: #475569;
+  --mj-approval-pending-icon-bg: #fef08a;
+  --mj-approval-pending-icon-fg: #a16207;
+  --mj-approval-pending-check-bg: #ca8a04;
+  --mj-approval-pending-ring: rgba(234, 179, 8, 0.28);
+
+  /* Reschedule (Biru — blue-50 / blue-500 / blue-800) */
+  --mj-approval-reschedule-bg: #eff6ff;
+  --mj-approval-reschedule-bg-hover: #dbeafe;
+  --mj-approval-reschedule-border: #3b82f6;
+  --mj-approval-reschedule-border-soft: #bfdbfe;
+  --mj-approval-reschedule-text: #1e40af;
+  --mj-approval-reschedule-sub: #475569;
+  --mj-approval-reschedule-icon-bg: #dbeafe;
+  --mj-approval-reschedule-icon-fg: #1d4ed8;
+  --mj-approval-reschedule-check-bg: #2563eb;
+  --mj-approval-reschedule-ring: rgba(59, 130, 246, 0.25);
+
+  /* Cancel (Merah — red-50 / red-500 / red-800) */
+  --mj-approval-cancel-bg: #fef2f2;
+  --mj-approval-cancel-bg-hover: #fee2e2;
+  --mj-approval-cancel-border: #ef4444;
+  --mj-approval-cancel-border-soft: #fecaca;
+  --mj-approval-cancel-text: #991b1b;
+  --mj-approval-cancel-sub: #475569;
+  --mj-approval-cancel-icon-bg: #fee2e2;
+  --mj-approval-cancel-icon-fg: #b91c1c;
+  --mj-approval-cancel-check-bg: #dc2626;
+  --mj-approval-cancel-ring: rgba(239, 68, 68, 0.25);
+}
+
+html.dark {
+  /* Done (Night Mode High-Contrast Green) */
+  --mj-approval-done-bg: #0f291e;
+  --mj-approval-done-bg-hover: #143728;
+  --mj-approval-done-border: #22c55e;
+  --mj-approval-done-border-soft: rgba(34, 197, 94, 0.34);
+  --mj-approval-done-text: #bbf7d0;
+  --mj-approval-done-sub: #cbd5e1;
+  --mj-approval-done-icon-bg: rgba(34, 197, 94, 0.22);
+  --mj-approval-done-icon-fg: #86efac;
+  --mj-approval-done-check-bg: #16a34a;
+  --mj-approval-done-ring: rgba(34, 197, 94, 0.32);
+
+  /* Pending (Night Mode High-Contrast Yellow) */
+  --mj-approval-pending-bg: #29200a;
+  --mj-approval-pending-bg-hover: #362a0d;
+  --mj-approval-pending-border: #eab308;
+  --mj-approval-pending-border-soft: rgba(234, 179, 8, 0.38);
+  --mj-approval-pending-text: #fef08a;
+  --mj-approval-pending-sub: #cbd5e1;
+  --mj-approval-pending-icon-bg: rgba(234, 179, 8, 0.22);
+  --mj-approval-pending-icon-fg: #fde047;
+  --mj-approval-pending-check-bg: #ca8a04;
+  --mj-approval-pending-ring: rgba(234, 179, 8, 0.34);
+
+  /* Reschedule (Night Mode High-Contrast Blue) */
+  --mj-approval-reschedule-bg: #112040;
+  --mj-approval-reschedule-bg-hover: #172b54;
+  --mj-approval-reschedule-border: #3b82f6;
+  --mj-approval-reschedule-border-soft: rgba(59, 130, 246, 0.38);
+  --mj-approval-reschedule-text: #bfdbfe;
+  --mj-approval-reschedule-sub: #cbd5e1;
+  --mj-approval-reschedule-icon-bg: rgba(59, 130, 246, 0.22);
+  --mj-approval-reschedule-icon-fg: #93c5fd;
+  --mj-approval-reschedule-check-bg: #2563eb;
+  --mj-approval-reschedule-ring: rgba(59, 130, 246, 0.34);
+
+  /* Cancel (Night Mode High-Contrast Red) */
+  --mj-approval-cancel-bg: #2e1116;
+  --mj-approval-cancel-bg-hover: #3c171d;
+  --mj-approval-cancel-border: #ef4444;
+  --mj-approval-cancel-border-soft: rgba(239, 68, 68, 0.38);
+  --mj-approval-cancel-text: #fecaca;
+  --mj-approval-cancel-sub: #cbd5e1;
+  --mj-approval-cancel-icon-bg: rgba(239, 68, 68, 0.22);
+  --mj-approval-cancel-icon-fg: #fca5a5;
+  --mj-approval-cancel-check-bg: #dc2626;
+  --mj-approval-cancel-ring: rgba(239, 68, 68, 0.34);
+}
+
+/* Smooth 180ms compositor-only transitions for Approval Status Sheet & Popover */
+.mj-approval-backdrop {
+  transition: opacity 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.mj-approval-sheet {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+.mj-approval-popover {
+  transition: transform 170ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+/* Category-Synced Primary CTA Buttons (WCAG AA contrast in Light & Dark Mode) */
+.btn-approval-done {
+  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.35), 0 3px 0 0 #14532d, 0 6px 14px -4px rgba(21, 128, 61, 0.35);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.14s ease, background 0.16s ease;
+}
+.btn-approval-done:hover:not(:disabled) {
+  background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
+}
+.btn-approval-done:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1.5px 3px rgba(20, 83, 45, 0.4), 0 1px 0 0 #14532d;
+}
+
+.btn-approval-pending {
+  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+  color: #422006;
+  border: 1px solid rgba(133, 77, 14, 0.35);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.65), 0 3px 0 0 #a16207, 0 6px 14px -4px rgba(202, 138, 4, 0.32);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.14s ease, background 0.16s ease;
+}
+.btn-approval-pending:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 100%);
+}
+.btn-approval-pending:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1.5px 3px rgba(133, 77, 14, 0.3), 0 1px 0 0 #a16207;
+}
+
+.btn-approval-reschedule {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.35), 0 3px 0 0 #1e3a8a, 0 6px 14px -4px rgba(29, 78, 216, 0.35);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.14s ease, background 0.16s ease;
+}
+.btn-approval-reschedule:hover:not(:disabled) {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+}
+.btn-approval-reschedule:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1.5px 3px rgba(30, 58, 138, 0.4), 0 1px 0 0 #1e3a8a;
+}
+
+.btn-approval-cancel {
+  background: linear-gradient(180deg, #dc2626 0%, #b91c1c 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.32), 0 3px 0 0 #7f1d1d, 0 6px 14px -4px rgba(185, 28, 28, 0.35);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.14s ease, background 0.16s ease;
+}
+.btn-approval-cancel:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+}
+.btn-approval-cancel:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1.5px 3px rgba(127, 29, 29, 0.42), 0 1px 0 0 #7f1d1d;
+}
+
+.btn-approval-done:disabled,
+.btn-approval-pending:disabled,
+.btn-approval-reschedule:disabled,
+.btn-approval-cancel:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: saturate(0.75);
+}
+

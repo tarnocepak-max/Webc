@@ -19,6 +19,11 @@ import {
   SERVER_SESSIONS,
   getJakartaDateStringServer
 } from '../server.ts';
+import {
+  APPROVAL_STATUS_CONFIG,
+  APPROVAL_STATUS_OPTIONS,
+  getApprovalStatusConfig
+} from '../src/components/common/ApprovalStatusSelect.tsx';
 import type { Ticket } from '../src/types/index.ts';
 
 function createHotDeskMockSupabase(opts: { workOrders: any[]; users: any[] }) {
@@ -613,4 +618,85 @@ test('Hot Desk QC Verification UI & Context Contracts: direct approve without mo
     false,
     'AppContext approveProgressReport must NOT copy Dispatch QC remarks into remarksAgent'
   );
+});
+
+test('ApprovalStatusSelect configuration, tokens, accessibility, and CTA button synchronization match mobile-first QC specification', () => {
+  // 1. Single config object covers done, pending, reschedule, cancel with preserved internal values
+  assert.deepEqual(Object.keys(APPROVAL_STATUS_CONFIG), ['done', 'pending', 'reschedule', 'cancel']);
+  assert.equal(APPROVAL_STATUS_OPTIONS.length, 4);
+
+  assert.equal(APPROVAL_STATUS_CONFIG.done.value, 'Done');
+  assert.equal(APPROVAL_STATUS_CONFIG.done.label, 'Done');
+  assert.equal(APPROVAL_STATUS_CONFIG.done.subLabel, 'WO Done · Ticket Closed');
+  assert.equal(APPROVAL_STATUS_CONFIG.done.ctaText, 'Approve (Done) & Close Ticket');
+  assert.equal(APPROVAL_STATUS_CONFIG.done.ctaButtonClass, 'btn-approval-done');
+
+  assert.equal(APPROVAL_STATUS_CONFIG.pending.value, 'Pending');
+  assert.equal(APPROVAL_STATUS_CONFIG.pending.label, 'Pending');
+  assert.equal(APPROVAL_STATUS_CONFIG.pending.subLabel, 'WO Pending · Ticket Closed');
+  assert.equal(APPROVAL_STATUS_CONFIG.pending.ctaText, 'Approve (Pending) & Close Ticket');
+  assert.equal(APPROVAL_STATUS_CONFIG.pending.ctaButtonClass, 'btn-approval-pending');
+
+  assert.equal(APPROVAL_STATUS_CONFIG.reschedule.value, 'Reschedule');
+  assert.equal(APPROVAL_STATUS_CONFIG.reschedule.label, 'Reschedule');
+  assert.equal(APPROVAL_STATUS_CONFIG.reschedule.subLabel, 'WO Reschedule · Ticket Closed');
+  assert.equal(APPROVAL_STATUS_CONFIG.reschedule.ctaText, 'Approve (Reschedule) & Close Ticket');
+  assert.equal(APPROVAL_STATUS_CONFIG.reschedule.ctaButtonClass, 'btn-approval-reschedule');
+
+  assert.equal(APPROVAL_STATUS_CONFIG.cancel.value, 'Cancel');
+  assert.equal(APPROVAL_STATUS_CONFIG.cancel.label, 'Cancel');
+  assert.equal(APPROVAL_STATUS_CONFIG.cancel.subLabel, 'WO Cancel · Ticket Closed');
+  assert.equal(APPROVAL_STATUS_CONFIG.cancel.ctaText, 'Approve (Cancel) & Close Ticket');
+  assert.equal(APPROVAL_STATUS_CONFIG.cancel.ctaButtonClass, 'btn-approval-cancel');
+
+  assert.equal(getApprovalStatusConfig('Approved - Pending').key, 'pending');
+  assert.equal(getApprovalStatusConfig('Reschedule').key, 'reschedule');
+  assert.equal(getApprovalStatusConfig('Cancel').key, 'cancel');
+  assert.equal(getApprovalStatusConfig(undefined).key, 'done');
+
+  // 2. ApprovalStatusSelect implements ARIA listbox, keyboard navigation, mobile bottom-sheet, and touch sizing
+  const selectSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/common/ApprovalStatusSelect.tsx'),
+    'utf8'
+  );
+  assert.match(selectSrc, /role="listbox"/);
+  assert.match(selectSrc, /role="option"/);
+  assert.match(selectSrc, /aria-selected=\{isSelected\}/);
+  assert.match(selectSrc, /role="combobox"/);
+  assert.match(selectSrc, /ArrowDown/);
+  assert.match(selectSrc, /ArrowUp/);
+  assert.match(selectSrc, /Escape/);
+  assert.match(selectSrc, /min-h-\[54px\]/);
+  assert.match(selectSrc, /text-\[15px\]/);
+  assert.match(selectSrc, /text-\[12px\]/);
+  assert.match(selectSrc, /border-2/);
+  assert.doesNotMatch(selectSrc, /type="radio"/);
+
+  // 3. CSS variables & dark-mode tokens + synced CTA classes exist in index.css
+  const cssSrc = fs.readFileSync(path.join(process.cwd(), 'src/index.css'), 'utf8');
+  for (const key of ['done', 'pending', 'reschedule', 'cancel']) {
+    assert.ok(cssSrc.includes(`--mj-approval-${key}-bg:`), `Missing light CSS var for ${key}`);
+    assert.ok(cssSrc.includes(`--mj-approval-${key}-text:`), `Missing text CSS var for ${key}`);
+    assert.ok(cssSrc.includes(`.btn-approval-${key}`), `Missing CTA button class for ${key}`);
+  }
+
+  // 4. Hot Desk QC & inline QC & TicketDetailModal wire ApprovalStatusSelect and synced CTA buttons
+  const deskSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/dashboard/DispatchVerificationDesk.tsx'),
+    'utf8'
+  );
+  const ticketModalSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/tickets/TicketDetailModal.tsx'),
+    'utf8'
+  );
+  const remarksModalSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/tickets/WoVerificationRemarksModal.tsx'),
+    'utf8'
+  );
+
+  assert.ok(deskSrc.includes('<ApprovalStatusSelect'), 'DispatchVerificationDesk must render ApprovalStatusSelect');
+  assert.ok(deskSrc.includes('selectedApprovalConfig.ctaButtonClass'));
+  assert.ok(deskSrc.includes('selectedApprovalConfig.ctaText'));
+  assert.ok(ticketModalSrc.includes('<ApprovalStatusSelect'), 'TicketDetailModal must render ApprovalStatusSelect');
+  assert.ok(remarksModalSrc.includes('<ApprovalStatusSelect'), 'WoVerificationRemarksModal must render ApprovalStatusSelect');
 });

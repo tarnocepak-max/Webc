@@ -9,6 +9,10 @@ import {
 } from '../../utils/verificationRemarksHelpers';
 import { NotificationInline } from '../notification/NotificationInline';
 import { RoleBadge } from '../common/Badge';
+import {
+  ApprovalStatusSelect,
+  getApprovalStatusConfig
+} from '../common/ApprovalStatusSelect';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 
@@ -263,23 +267,17 @@ export const WoVerificationRemarksModal: React.FC<WoVerificationRemarksModalProp
                 htmlFor="remarks-modal-wo-agent-status"
                 className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1.5"
               >
-                Final Status WO Agent (Ticket → Closed)
+                Approval Status
               </label>
-              <select
+              <ApprovalStatusSelect
                 id="remarks-modal-wo-agent-status"
                 value={woAgentStatusOptions.selected}
+                resetKey={cleanWoNumbers.join(',')}
                 disabled={isSubmitting}
-                onChange={e =>
-                  woAgentStatusOptions.onChange(e.target.value as DispatchApprovalWoAgentStatus)
-                }
-                className="tactile-debossed-input w-full min-h-[42px] px-3 py-2 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#58149C]"
-              >
-                {woAgentStatusOptions.options.map(opt => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                onChange={woAgentStatusOptions.onChange}
+                ariaLabel="Approval Status"
+                testId="remarks-modal-approval-status"
+              />
             </div>
           )}
 
@@ -335,12 +333,14 @@ export const WoVerificationRemarksModal: React.FC<WoVerificationRemarksModalProp
             type="submit"
             disabled={isSubmitting || !validation.valid}
             data-testid="wo-verification-remarks-submit"
-            className={`px-5 py-2.5 min-h-[44px] rounded-[14px] font-extrabold text-[13px] text-white flex items-center justify-center gap-2 cursor-pointer transition-all active:translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed ${
-              meta.tone === 'emerald'
-                ? 'bg-gradient-to-b from-[#2CA878] to-[#218A63] dark:from-emerald-500 dark:to-emerald-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_3px_0_#176447] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_4px_0_#065F46]'
+            className={`px-5 py-2.5 min-h-[44px] rounded-[14px] font-extrabold text-[13px] flex items-center justify-center gap-2 cursor-pointer transition-all active:translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed ${
+              actionType === 'APPROVED' && woAgentStatusOptions
+                ? getApprovalStatusConfig(woAgentStatusOptions.selected).ctaButtonClass
+                : meta.tone === 'emerald'
+                ? 'text-white bg-gradient-to-b from-[#2CA878] to-[#218A63] dark:from-emerald-500 dark:to-emerald-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_3px_0_#176447] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_4px_0_#065F46]'
                 : meta.tone === 'amber'
-                ? 'bg-gradient-to-b from-[#DA9A46] to-[#C88735] dark:from-amber-500 dark:to-amber-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_3px_0_#9D661F] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_4px_0_#92400E]'
-                : 'mj-notif-btn-3d'
+                ? 'text-white bg-gradient-to-b from-[#DA9A46] to-[#C88735] dark:from-amber-500 dark:to-amber-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_3px_0_#9D661F] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_4px_0_#92400E]'
+                : 'text-white mj-notif-btn-3d'
             }`}
           >
             <CheckCircle2 className="w-4 h-4" />

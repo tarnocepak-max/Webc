@@ -69,6 +69,11 @@ import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { AnimatedCount } from '../common/AnimatedCount';
+import {
+  ApprovalCategoryIcon,
+  ApprovalStatusSelect,
+  getApprovalStatusConfig
+} from '../common/ApprovalStatusSelect';
 import { WoVerificationRemarksModal } from '../tickets/WoVerificationRemarksModal';
 import {
   resolvePersistedWoRemarks,
@@ -248,6 +253,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const [isRefreshingNow, setIsRefreshingNow] = useState(false);
   const [decisionNotes, setDecisionNotes] = useState('');
   const [selectedWoAgentStatus, setSelectedWoAgentStatus] = useState<DispatchApprovalWoAgentStatus>('Done');
+  const selectedApprovalConfig = getApprovalStatusConfig(selectedWoAgentStatus);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [isApproving, setIsApproving] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
@@ -2283,13 +2289,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         <div>
                           <label
                             htmlFor="qc-desk-wo-agent-status"
-                            className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-white mb-1"
+                            className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-white mb-1.5"
                           >
-                            Dispatch Approval — Final Status WO Agent
+                            Approval Status
                           </label>
-                          <select
+                          <ApprovalStatusSelect
                             id="qc-desk-wo-agent-status"
                             value={selectedWoAgentStatus}
+                            resetKey={selectedTicket.id}
                             disabled={
                               !canManageApproval ||
                               isApproving ||
@@ -2297,18 +2304,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               isRescheduling ||
                               getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                             }
-                            onChange={e => {
-                              setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus);
+                            onChange={nextStatus => {
+                              setSelectedWoAgentStatus(nextStatus);
                               if (decisionError) setDecisionError(null);
                             }}
-                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#22123f] border border-[var(--theme-border-strong)] dark:border-[#5b35b1] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/35 disabled:opacity-60"
-                          >
-                            {DISPATCH_APPROVAL_OPTIONS.map(opt => (
-                              <option key={opt.woAgentStatus} value={opt.woAgentStatus}>
-                                {opt.dispatchApprovalLabel} → WO: {opt.woAgentStatus} (Ticket: Closed)
-                              </option>
-                            ))}
-                          </select>
+                            ariaLabel="Approval Status"
+                            testId="qc-desk-approval-status"
+                          />
                         </div>
                         <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] space-y-0.5">
                           <div className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
@@ -2455,24 +2457,28 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                       <button
                         type="button"
+                        data-testid="qc-desk-approve-btn"
                         onClick={handleDirectHotDeskApprove}
                         disabled={
                           isApproving ||
                           isRejecting ||
                           getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                         }
-                        className="btn-3d-primary px-5 py-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className={`${selectedApprovalConfig.ctaButtonClass} px-5 py-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer`}
                       >
                         {isApproving ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
-                          <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-soft)] dark:text-[#eedbff]" />
+                          <ApprovalCategoryIcon
+                            iconType={selectedApprovalConfig.iconType}
+                            className="w-4 h-4 shrink-0"
+                          />
                         )}
                         <span>
                           {isApproving
                             ? 'Menyimpan Approval...'
                             : getTicketCanonicalApprovalStatus(selectedTicket) === 'BUTUH APPROVAL'
-                            ? `Approve (${selectedWoAgentStatus}) & Close Ticket`
+                            ? selectedApprovalConfig.ctaText
                             : getTicketCanonicalApprovalStatus(selectedTicket) === 'APPROVED'
                             ? `${selectedTicket.dispatchApprovalStatus || getDispatchApprovalOutcomeLabel(getRecommendedDispatchWoAgentStatus(selectedTicket))} (Closed)`
                             : `STATUS: ${selectedTicket.approvalStatus || 'BELUM SUBMIT'}`}
@@ -3387,14 +3393,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         htmlFor="hotdesk-wo-agent-status"
                         className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center justify-between gap-2"
                       >
-                        <span>STATUS WO AGENT (DISPATCH)</span>
-                        <span className="text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
-                          Ticket → Closed
+                        <span>APPROVAL STATUS</span>
+                        <span className="text-[10.5px] font-medium text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                          WO {selectedApprovalConfig.label} · Ticket Closed
                         </span>
                       </label>
-                      <select
+                      <ApprovalStatusSelect
                         id="hotdesk-wo-agent-status"
                         value={selectedWoAgentStatus}
+                        resetKey={selectedTicket.id}
                         disabled={
                           !canManageApproval ||
                           isApproving ||
@@ -3402,18 +3409,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           isRescheduling ||
                           getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                         }
-                        onChange={e => {
-                          setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus);
+                        onChange={nextStatus => {
+                          setSelectedWoAgentStatus(nextStatus);
                           if (decisionError) setDecisionError(null);
                         }}
-                        className="w-full px-3 py-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] border border-[var(--theme-border-strong)] dark:border-[#5b35b1] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] disabled:opacity-60"
-                      >
-                        {DISPATCH_APPROVAL_OPTIONS.map(opt => (
-                          <option key={opt.woAgentStatus} value={opt.woAgentStatus}>
-                            {opt.dispatchApprovalLabel} (WO: {opt.woAgentStatus} · Ticket: Closed)
-                          </option>
-                        ))}
-                      </select>
+                        ariaLabel="Approval Status"
+                        testId="hotdesk-approval-status"
+                      />
                       <p className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                         Agent Note: {selectedTicket.remarksAgent || '-'}
                       </p>
@@ -3680,6 +3682,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex items-center gap-3 w-full sm:w-auto">
                     <button
                       type="button"
+                      data-testid="hotdesk-approve-btn"
                       onClick={handleDirectHotDeskApprove}
                       disabled={
                         isApproving ||
@@ -3687,18 +3690,21 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         isRescheduling ||
                         getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                       }
-                      className="btn-3d-emerald w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-6 py-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className={`${selectedApprovalConfig.ctaButtonClass} w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-6 py-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer`}
                     >
                       {isApproving ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <CheckCircle2 className="w-4 h-4" />
+                        <ApprovalCategoryIcon
+                          iconType={selectedApprovalConfig.iconType}
+                          className="w-4 h-4 shrink-0"
+                        />
                       )}
                       <span>
                         {isApproving
                           ? 'Menyimpan Approval...'
                           : getTicketCanonicalApprovalStatus(selectedTicket) === 'BUTUH APPROVAL'
-                          ? `Approve (${selectedWoAgentStatus}) & Close Ticket`
+                          ? selectedApprovalConfig.ctaText
                           : getTicketCanonicalApprovalStatus(selectedTicket) === 'APPROVED'
                           ? `${selectedTicket.dispatchApprovalStatus || getDispatchApprovalOutcomeLabel(getRecommendedDispatchWoAgentStatus(selectedTicket))} (Closed)`
                           : `STATUS: ${selectedTicket.approvalStatus || 'BELUM SUBMIT'}`}

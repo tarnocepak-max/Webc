@@ -8,6 +8,11 @@ import { useModalLayer } from '../../hooks/useModalLayer';
 import { WoVerificationRemarksModal } from './WoVerificationRemarksModal';
 import { StatusAgentBadge, StatusApprovalBadge } from '../common/Badge';
 import {
+  ApprovalCategoryIcon,
+  ApprovalStatusSelect,
+  getApprovalStatusConfig
+} from '../common/ApprovalStatusSelect';
+import {
   SearchableInstallerSelect,
   type SearchableInstallerOption
 } from '../common/SearchableInstallerSelect';
@@ -57,7 +62,6 @@ import {
   CheckCircle2,
   FileText,
   AlertCircle,
-  ThumbsUp,
   ThumbsDown,
   Copy,
   Zap,
@@ -480,6 +484,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const selectedApprovalOption =
     DISPATCH_APPROVAL_OPTIONS.find(opt => opt.woAgentStatus === selectedWoAgentStatus) ||
     DISPATCH_APPROVAL_OPTIONS[0];
+  const selectedApprovalConfig = getApprovalStatusConfig(selectedWoAgentStatus);
 
   // Lifecycle steps (preserved 7-step MoraJaws contract)
   const lifecycleSteps = [
@@ -1159,22 +1164,18 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                       htmlFor="dispatch-wo-agent-status"
                       className="text-[12.5px] font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1"
                     >
-                      <span>Final Status WO Agent</span>
+                      <span>Approval Status</span>
                       <span className="text-[#D45B66]">*</span>
                     </label>
-                    <select
+                    <ApprovalStatusSelect
                       id="dispatch-wo-agent-status"
                       value={selectedWoAgentStatus}
-                      onChange={e => setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus)}
+                      resetKey={ticket.id}
+                      onChange={setSelectedWoAgentStatus}
                       disabled={isApproving || isRejecting}
-                      className="w-full px-3 py-2.5 bg-white dark:bg-[#160D29] rounded-lg text-xs font-bold text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-border)] dark:border-[#4B386B] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135B5] shadow-sm cursor-pointer"
-                    >
-                      {DISPATCH_APPROVAL_OPTIONS.map(opt => (
-                        <option key={opt.woAgentStatus} value={opt.woAgentStatus}>
-                          {opt.dispatchApprovalLabel} (WO: {opt.woAgentStatus} → Ticket: {opt.ticketResult})
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel="Approval Status"
+                      testId="ticket-detail-approval-status"
+                    />
                     <p className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
                       {selectedApprovalOption.description}
                     </p>
@@ -1252,13 +1253,16 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     type="button"
                     onClick={handleOpenApproveConfirm}
                     disabled={isApproving || isRejecting}
-                    className="btn-3d-success flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className={`${selectedApprovalConfig.ctaButtonClass} flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer`}
                   >
-                    <ThumbsUp className="w-3.5 h-3.5" />
+                    <ApprovalCategoryIcon
+                      iconType={selectedApprovalConfig.iconType}
+                      className="w-3.5 h-3.5 shrink-0"
+                    />
                     <span>
                       {isApproving
                         ? 'Menyimpan Approval...'
-                        : `Approve (${selectedWoAgentStatus}) & Close Ticket`}
+                        : selectedApprovalConfig.ctaText}
                     </span>
                   </button>
                 </div>
@@ -1886,16 +1890,27 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     ? `Simpan Dispatch Approval (${selectedWoAgentStatus}) dan selesaikan tiket`
                     : 'Menunggu laporan teknisi masuk antrean BUTUH APPROVAL'
                 }
-                className="btn-3d-success flex-1 sm:flex-initial px-4 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className={`${
+                  ticket.approvalStatus === 'BUTUH APPROVAL'
+                    ? selectedApprovalConfig.ctaButtonClass
+                    : 'btn-3d-success'
+                } flex-1 sm:flex-initial px-4 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50`}
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                {ticket.approvalStatus === 'BUTUH APPROVAL' ? (
+                  <ApprovalCategoryIcon
+                    iconType={selectedApprovalConfig.iconType}
+                    className="w-3.5 h-3.5 shrink-0"
+                  />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
                 <span>
                   {isApproving
                     ? 'Memproses...'
                     : isTicketClosed
                     ? `${dispatchApprovalLabel || `Approved - ${approvedOutcome || 'Done'}`} · Closed`
                     : ticket.approvalStatus === 'BUTUH APPROVAL'
-                    ? `Approve (${selectedWoAgentStatus}) & Close Ticket`
+                    ? selectedApprovalConfig.ctaText
                     : 'Menunggu Laporan Teknisi'}
                 </span>
               </button>

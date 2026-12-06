@@ -1,0 +1,1442 @@
+import {
+  CanonicalFieldConfig,
+  Ticket,
+  Contractor,
+  CoverageArea,
+  ParsedRowData,
+  UserRole,
+  WODistributionStatus,
+  DetectedImportContractor,
+  User
+} from '../types/index.ts';
+import { parseAppointmentDate, DateParseResult } from './appointmentDateParser.ts';
+import {
+  analyzeImportHeaders,
+  isEmptyImportValue,
+  matchWhitelistHeader,
+  normalizeImportHeaderName
+} from './importWhitelistCore.ts';
+
+/**
+ * STRICT 22-HEADER IMPORT WHITELIST (Canonical Field Definitions)
+ * Only these 22 headers are accepted and processed by the MoraJaws import engine.
+ * Note: FDT Code and FAT Code appear exactly once each (zero duplicates).
+ */
+export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
+  {
+    canonicalField: 'date',
+    displayLabel: 'Date',
+    aliases: ['date', 'appointment date', 'appointment_date', 'tanggal', 'tgl appointment', 'visit date', 'schedule date'],
+    dataType: 'date',
+    category: 'core',
+    required: true,
+    validationRules: ['iso_or_slash_date'],
+    sourceMapping: 'Date',
+    normalizationRules: 'normalize_date_iso',
+    displayOrder: 1,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'customerId',
+    displayLabel: 'ID Customer',
+    aliases: ['id customer', 'customer id', 'id_customer', 'customer_id', 'customerid', 'idcustomer', 'cust id', 'no pelanggan', 'id pelanggan'],
+    dataType: 'string',
+    category: 'customer',
+    required: true,
+    validationRules: ['required', 'exact_7_digits'],
+    sourceMapping: 'ID Customer',
+    normalizationRules: 'keep_digits_string',
+    displayOrder: 2,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'workOrderNumber',
+    displayLabel: 'WO Number',
+    aliases: ['wo number', 'work order number', 'wo_number', 'work_order_number', 'wonumber', 'no wo', 'nomor wo', 'no. wo', 'wo id'],
+    dataType: 'string',
+    category: 'core',
+    required: true,
+    validationRules: ['required', 'unique_wo_number', 'official_wo_format'],
+    sourceMapping: 'WO Number',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 3,
+    visible: true,
+    editableByRoles: ['super_admin']
+  },
+  {
+    canonicalField: 'endUserName',
+    displayLabel: 'Customer Name',
+    aliases: ['customer name', 'end user name', 'customer_name', 'end_user_name', 'customername', 'nama customer', 'nama pelanggan', 'nama'],
+    dataType: 'string',
+    category: 'customer',
+    required: true,
+    validationRules: ['required', 'min_length_2'],
+    sourceMapping: 'Customer Name',
+    normalizationRules: 'title_case_trim',
+    displayOrder: 4,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'customerContact1',
+    displayLabel: 'Customer Phone',
+    aliases: ['customer phone', 'customer phone 1', 'customer phone1', 'customer contact 1', 'customer_phone', 'customer_contact1', 'customerphone', 'no hp', 'no telp', 'nomor telepon', 'telepon', 'phone', 'mobile'],
+    dataType: 'phone',
+    category: 'customer',
+    required: true,
+    validationRules: ['required', 'valid_indonesian_phone'],
+    sourceMapping: 'Customer Phone',
+    normalizationRules: 'normalize_phone_id',
+    displayOrder: 5,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'customerContact2',
+    displayLabel: 'Customer Phone2',
+    aliases: ['customer phone2', 'customer phone 2', 'customer contact 2', 'customer_phone2', 'customer_phone_2', 'customer_contact2', 'customerphone2', 'no hp 2', 'no telp 2', 'phone 2', 'phone2'],
+    dataType: 'phone',
+    category: 'customer',
+    required: false,
+    validationRules: ['valid_indonesian_phone_optional'],
+    sourceMapping: 'Customer Phone2',
+    normalizationRules: 'normalize_phone_id',
+    displayOrder: 6,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'customerContact3',
+    displayLabel: 'Customer Phone3',
+    aliases: ['customer phone3', 'customer phone 3', 'customer contact 3', 'customer_phone3', 'customer_phone_3', 'customer_contact3', 'customerphone3', 'no hp 3', 'no telp 3', 'phone 3', 'phone3'],
+    dataType: 'phone',
+    category: 'customer',
+    required: false,
+    validationRules: ['valid_indonesian_phone_optional'],
+    sourceMapping: 'Customer Phone3',
+    normalizationRules: 'normalize_phone_id',
+    displayOrder: 7,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'contractorName',
+    displayLabel: 'Contactor Name',
+    aliases: ['contactor name', 'contractor name', 'contactor_name', 'contractor_name', 'contactorname', 'contractorname', 'contractor', 'contactor', 'nama kontraktor', 'kategori kontraktor', 'kategori vendor', 'kategori mitra', 'vendor', 'mitra', 'kontraktor'],
+    dataType: 'string',
+    category: 'assignment',
+    required: true,
+    validationRules: ['match_known_contractor'],
+    sourceMapping: 'Contactor Name',
+    normalizationRules: 'match_contractor_dictionary',
+    displayOrder: 8,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'area',
+    displayLabel: 'Area',
+    aliases: ['area', 'wilayah', 'regional', 'region', 'kota', 'city', 'zone'],
+    dataType: 'string',
+    category: 'location',
+    required: true,
+    validationRules: ['string'],
+    sourceMapping: 'Area',
+    normalizationRules: 'title_case_trim',
+    displayOrder: 9,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'slotTime',
+    displayLabel: 'Slot Time',
+    aliases: ['slot time', 'slot_time', 'slottime', 'slot', 'waktu kunjungan', 'jadwal', 'appointment time', 'jam kunjungan', 'time slot'],
+    dataType: 'time_slot',
+    category: 'core',
+    required: false,
+    validationRules: ['slot_format'],
+    sourceMapping: 'Slot Time',
+    normalizationRules: 'normalize_slot_time',
+    displayOrder: 10,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'streetName',
+    displayLabel: 'Street Name',
+    aliases: ['street name', 'street_name', 'streetname', 'street', 'alamat', 'alamat pelanggan', 'jalan', 'nama jalan'],
+    dataType: 'string',
+    category: 'location',
+    required: true,
+    validationRules: ['string'],
+    sourceMapping: 'Street Name',
+    normalizationRules: 'trim',
+    displayOrder: 11,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'streetAlternatif',
+    displayLabel: 'Street Alternatif',
+    aliases: ['street alternatif', 'street_alternatif', 'streetalternatif', 'street alternative', 'alamat alternatif', 'patokan', 'landmark', 'alamat cadangan'],
+    dataType: 'string',
+    category: 'location',
+    required: false,
+    validationRules: ['string'],
+    sourceMapping: 'Street Alternatif',
+    normalizationRules: 'trim',
+    displayOrder: 12,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'clusterName',
+    displayLabel: 'Cluster Name',
+    aliases: ['cluster name', 'cluster_name', 'clustername', 'cluster', 'nama cluster', 'perumahan', 'komplek'],
+    dataType: 'string',
+    category: 'location',
+    required: true,
+    validationRules: ['string'],
+    sourceMapping: 'Cluster Name',
+    normalizationRules: 'title_case_trim',
+    displayOrder: 13,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'fdtCode',
+    displayLabel: 'FDT Code',
+    aliases: ['fdt code', 'fdt_code', 'fdtcode', 'fdt', 'kode fdt', 'id fdt'],
+    dataType: 'string',
+    category: 'technical',
+    required: true,
+    validationRules: ['code_format'],
+    sourceMapping: 'FDT Code',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 14,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch', 'installer']
+  },
+  {
+    canonicalField: 'fatCode',
+    displayLabel: 'FAT Code',
+    aliases: ['fat code', 'fat_code', 'fatcode', 'fat', 'kode fat', 'id fat', 'odp code', 'odp'],
+    dataType: 'string',
+    category: 'technical',
+    required: true,
+    validationRules: ['code_format'],
+    sourceMapping: 'FAT Code',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 15,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch', 'installer']
+  },
+  {
+    canonicalField: 'initialTicketCategory',
+    displayLabel: 'Ticket Category',
+    aliases: ['ticket category', 'ticket_category', 'initial_ticket_category', 'ticketcategory', 'kategori tiket', 'category', 'jenis tiket', 'jenis wo', 'tipe wo', 'tipe tiket'],
+    dataType: 'string',
+    category: 'core',
+    required: false,
+    validationRules: ['standard_category'],
+    sourceMapping: 'Ticket Category',
+    normalizationRules: 'trim',
+    displayOrder: 16,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'ticketDate',
+    displayLabel: 'Date Report Agent',
+    aliases: ['date report agent', 'date_report_agent', 'datereportagent', 'report date agent', 'tgl lapor agent', 'ticket date', 'ticket_date'],
+    dataType: 'date',
+    category: 'metadata',
+    required: false,
+    validationRules: ['iso_or_slash_date'],
+    sourceMapping: 'Date Report Agent',
+    normalizationRules: 'normalize_date_iso',
+    displayOrder: 17,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'statusWOAgent',
+    displayLabel: 'Status WO Agent',
+    aliases: ['status wo agent', 'status_wo_agent', 'statuswoagent', 'status agent', 'wo agent status', 'agent status'],
+    dataType: 'status',
+    category: 'status',
+    required: false,
+    validationRules: ['string'],
+    sourceMapping: 'Status WO Agent',
+    normalizationRules: 'trim',
+    displayOrder: 18,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'installationType',
+    displayLabel: 'Instalation Type',
+    aliases: ['instalation type', 'installation type', 'instalation_type', 'installation_type', 'instalationtype', 'installationtype', 'tipe instalasi'],
+    dataType: 'string',
+    category: 'technical',
+    required: false,
+    validationRules: ['string'],
+    sourceMapping: 'Instalation Type',
+    normalizationRules: 'trim',
+    displayOrder: 19,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'homepassType',
+    displayLabel: 'Homepass Type',
+    aliases: ['homepass type', 'homepass_type', 'homepasstype', 'tipe homepass'],
+    dataType: 'string',
+    category: 'location',
+    required: false,
+    validationRules: ['string'],
+    sourceMapping: 'Homepass Type',
+    normalizationRules: 'trim',
+    displayOrder: 20,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'homepassDetailId',
+    displayLabel: 'Homepass ID',
+    aliases: ['homepass id', 'homepass_id', 'homepassid', 'homepass detail id', 'homepass_detail_id', 'id homepass'],
+    dataType: 'string',
+    category: 'location',
+    required: false,
+    validationRules: ['string'],
+    sourceMapping: 'Homepass ID',
+    normalizationRules: 'trim',
+    displayOrder: 21,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'oltCode',
+    displayLabel: 'OLT Code',
+    aliases: ['olt code', 'olt_code', 'oltcode', 'olt', 'kode olt'],
+    dataType: 'string',
+    category: 'technical',
+    required: false,
+    validationRules: ['code_format'],
+    sourceMapping: 'OLT Code',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 22,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  }
+];
+
+// -------------------------------------------------------------
+// Mandatory Import Columns Specification (BAGIAN 1)
+// -------------------------------------------------------------
+export interface MandatoryImportColumnDef {
+  key: string;
+  label: string;
+  aliases: string[];
+}
+
+export const MANDATORY_IMPORT_COLUMNS: MandatoryImportColumnDef[] = [
+  {
+    key: 'customerId',
+    label: 'Customer ID',
+    aliases: ['customer id', 'id customer', 'customerid', 'id_customer', 'cust id', 'no pelanggan', 'id pelanggan']
+  },
+  {
+    key: 'workOrderNumber',
+    label: 'WO Number',
+    aliases: ['wo number', 'no wo', 'nomor wo', 'work order number', 'wonumber', 'no. wo', 'wo_number', 'wo id']
+  },
+  {
+    key: 'streetName',
+    label: 'Street Name',
+    aliases: ['street name', 'streetname', 'street_name', 'alamat', 'jalan', 'nama jalan', 'street']
+  },
+  {
+    key: 'clusterName',
+    label: 'Cluster Name',
+    aliases: ['cluster name', 'clustername', 'cluster_name', 'cluster', 'nama cluster']
+  },
+  {
+    key: 'fatCode',
+    label: 'FAT',
+    aliases: ['fat', 'fat code', 'fat_code', 'kode fat', 'id fat']
+  },
+  {
+    key: 'fdtCode',
+    label: 'FDT',
+    aliases: ['fdt', 'fdt code', 'fdt_code', 'kode fdt', 'id fdt']
+  },
+  {
+    key: 'customerContact1',
+    label: 'Customer Phone',
+    aliases: ['customer phone', 'customer phone 1', 'customer phone1', 'customer_phone', 'customerphone', 'no telp', 'no hp', 'phone', 'telepon', 'no handphone']
+  },
+  {
+    key: 'contractorName',
+    label: 'Contractor Name',
+    aliases: ['contractor name', 'contactor name', 'contractor_name', 'contactor_name', 'nama kontraktor', 'kategori kontraktor', 'kategori vendor', 'kategori mitra', 'vendor', 'mitra', 'kontraktor', 'contractor', 'contactor']
+  },
+  {
+    key: 'area',
+    label: 'Area',
+    aliases: ['area', 'wilayah', 'region']
+  },
+  {
+    key: 'appointmentDate',
+    label: 'Appointment Date',
+    aliases: ['appointment date', 'date', 'appointment_date', 'tanggal janji', 'tgl appointment', 'visit date', 'schedule date', 'tanggal']
+  }
+];
+
+// -------------------------------------------------------------
+// Validation Helpers (Strict Rules from Master Prompt)
+// -------------------------------------------------------------
+
+/**
+ * Customer ID must be exactly 7 digits: ^[0-9]{7}$
+ */
+export function isValidCustomerId(id: string | null | undefined): boolean {
+  if (!id) return false;
+  const cleaned = String(id).trim();
+  // Strip optional 'CUST-' or common prefix if formatted, but rule requires exactly 7 digits:
+  // If it has digits, check if the numeric portion is 7 digits or standard 7-digit string
+  return /^[0-9]{7}$/.test(cleaned);
+}
+
+/**
+ * Work Order Number must be non-empty and match approved WO pattern (e.g. WO20267399330 or WO-2026-9101)
+ */
+export function isValidWoNumber(wo: string | null | undefined): boolean {
+  if (!wo) return false;
+  const cleaned = String(wo).trim();
+  return /^(WO[-_]?[0-9A-Z]{4,20})$/i.test(cleaned);
+}
+
+export function normalizePhone(rawPhone: string | null | undefined): { normalized: string; valid: boolean } {
+  if (!rawPhone) return { normalized: '', valid: false };
+  let digits = String(rawPhone).replace(/\D/g, '');
+  if (digits.startsWith('0')) {
+    digits = '62' + digits.substring(1);
+  } else if (digits.startsWith('8')) {
+    digits = '62' + digits;
+  } else if (!digits.startsWith('62') && digits.length >= 8) {
+    digits = '62' + digits;
+  }
+  const valid = /^62[2-9]\d{7,12}$/.test(digits);
+  return { normalized: digits, valid };
+}
+
+export function normalizeSlotTime(rawSlot: string | null | undefined): string {
+  if (!rawSlot) return '';
+  const clean = rawSlot.trim();
+  if (/^\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}/.test(clean)) {
+    return clean.includes('WIB') ? clean : `${clean} WIB`;
+  }
+  return clean;
+}
+
+export function normalizeDate(rawDate: string | null | undefined): string {
+  if (!rawDate) return '';
+  const parsed = parseAppointmentDate(rawDate);
+  return parsed.date || '';
+}
+
+/**
+ * Match a raw table header string strictly against the 22-field whitelist.
+ * Handles leading/trailing whitespace, case differences, and dot/underscore/hyphen spacing
+ * without collapsing semantically different headers.
+ */
+export function matchHeaderToCanonical(
+  rawHeader: string,
+  configs: CanonicalFieldConfig[] = MASTER_CANONICAL_FIELDS
+): CanonicalFieldConfig | null {
+  if (!rawHeader) return null;
+  const spec = matchWhitelistHeader(rawHeader);
+  if (spec) {
+    const found = configs.find(
+      c =>
+        c.canonicalField === spec.canonicalKey ||
+        c.sourceMapping?.toLowerCase() === spec.header.toLowerCase() ||
+        spec.ticketKeys.includes(c.canonicalField)
+    );
+    if (found) return found;
+  }
+
+  const normalized = normalizeImportHeaderName(rawHeader);
+  if (!normalized) return null;
+  const whitelistSet = new Set(MASTER_CANONICAL_FIELDS.map(f => f.canonicalField));
+
+  for (const cfg of configs) {
+    if (!whitelistSet.has(cfg.canonicalField)) continue;
+    if (
+      normalizeImportHeaderName(cfg.canonicalField) === normalized ||
+      (cfg.sourceMapping && normalizeImportHeaderName(cfg.sourceMapping) === normalized)
+    ) {
+      return cfg;
+    }
+  }
+
+  for (const cfg of configs) {
+    if (!whitelistSet.has(cfg.canonicalField)) continue;
+    for (const alias of cfg.aliases) {
+      if (normalizeImportHeaderName(alias) === normalized) {
+        return cfg;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 8. WODistributionEngine:
+ * Validates WO, Customer ID, matches Contractor, verifies coverage, checks schedule & personnel.
+ * Records decision status & reason.
+ */
+export function runWODistributionEngine(
+  ticket: Partial<Ticket>,
+  contractors: Contractor[],
+  _coverageAreas: CoverageArea[],
+  userRole: UserRole = 'super_admin',
+  users: User[] = []
+): { ticket: Partial<Ticket>; status: WODistributionStatus; reason: string } {
+  // Permission verification: Only Super Admin can import/distribute WO
+  if (userRole !== 'super_admin') {
+    return {
+      ticket,
+      status: 'pending',
+      reason: 'Akses Ditolak: Hanya Super Admin yang berwenang melakukan import dan distribusi WO.'
+    };
+  }
+
+  const result: Partial<Ticket> = { ...ticket };
+
+  // Step 1: Validate WO Number
+  if (!result.woNumber || !isValidWoNumber(result.woNumber)) {
+    return {
+      ticket: result,
+      status: 'pending',
+      reason: `Format nomor WO '${result.woNumber || ''}' tidak valid.`
+    };
+  }
+
+  // Step 2: Validate Customer ID (Strict 7 digits)
+  const custId = (result.idCustomer || result.customerId || '').trim();
+  const digitsOnly = custId.replace(/\D/g, '');
+  if (digitsOnly.length !== 7) {
+    return {
+      ticket: result,
+      status: 'pending',
+      reason: `Customer ID '${custId}' wajib tepat 7 digit angka.`
+    };
+  }
+
+  // Step 3: Match Contractor against Master Contractors (never random fallback)
+  const rawContractor = (result.contactorName || result.contractorName || '').trim();
+  const norm = (val?: string) => String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const normContractor = norm(rawContractor);
+
+  let matchedContractor: Contractor | undefined;
+  if (normContractor) {
+    matchedContractor = contractors.find(
+      c => c.active !== false && (
+        norm(c.name) === normContractor ||
+        (c.code && norm(c.code) === normContractor) ||
+        norm(c.name).includes(normContractor) ||
+        normContractor.includes(norm(c.name))
+      )
+    );
+  }
+
+  const activeLeaders = (users || []).filter(
+    u => u && u.role === 'leader' && u.active !== false && !u.isDeleted
+  );
+  const leaderMatchesContractor = (u: User): boolean => {
+    const uContrId = norm(u.contractorId);
+    const uContrName = norm(u.contractor);
+    if (matchedContractor) {
+      if (uContrId && norm(matchedContractor.id) === uContrId) return true;
+      if (uContrName && (uContrName === norm(matchedContractor.name) || uContrName.includes(norm(matchedContractor.name)) || norm(matchedContractor.name).includes(uContrName))) {
+        return true;
+      }
+      if (matchedContractor.code && uContrName === norm(matchedContractor.code)) return true;
+    }
+    if (normContractor && uContrName) {
+      return uContrName === normContractor || uContrName.includes(normContractor) || normContractor.includes(uContrName);
+    }
+    return false;
+  };
+
+  const contractorLeaders = activeLeaders
+    .filter(leaderMatchesContractor)
+    .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
+
+  if (!rawContractor || (!matchedContractor && contractorLeaders.length === 0)) {
+    result.distributionStatus = 'unmapped_contractor';
+    result.distributionNotes = rawContractor
+      ? `Belum Terdistribusi: Contractor '${rawContractor}' tidak terdaftar di Master Kontraktor.`
+      : 'Belum Terdistribusi: Contractor/Vendor pada Work Order kosong.';
+    return {
+      ticket: result,
+      status: 'unmapped_contractor',
+      reason: result.distributionNotes
+    };
+  }
+
+  const canonicalContractorName = matchedContractor?.name || rawContractor;
+  if (matchedContractor) {
+    result.contactorName = matchedContractor.name;
+    result.contractorName = matchedContractor.name;
+    result.contractorId = matchedContractor.id;
+  }
+
+  // Step 4: Verify Coverage Area if Master Contractor explicitly restricts coverage areas
+  const ticketArea = norm(result.area);
+  if (matchedContractor && Array.isArray(matchedContractor.coverageAreas) && matchedContractor.coverageAreas.length > 0 && ticketArea) {
+    const isAreaCovered = matchedContractor.coverageAreas.some(ca => {
+      const nca = norm(ca);
+      return nca === ticketArea || nca.includes(ticketArea) || ticketArea.includes(nca);
+    });
+    if (!isAreaCovered) {
+      result.distributionStatus = 'coverage_mismatch';
+      result.distributionNotes = `Belum Terdistribusi: Area '${result.area}' di luar cakupan kontraktor ${matchedContractor.name}.`;
+      return {
+        ticket: result,
+        status: 'coverage_mismatch',
+        reason: result.distributionNotes
+      };
+    }
+  }
+
+  // Step 5: Match Leader strictly: Contractor + Area first, then Contractor-level Leader
+  let resolvedLeader: User | undefined;
+  if (ticketArea) {
+    resolvedLeader = contractorLeaders.find(u => {
+      const la = norm(u.area);
+      return la && (la === ticketArea || la.includes(ticketArea) || ticketArea.includes(la));
+    });
+  }
+  if (!resolvedLeader && matchedContractor?.leaderId) {
+    resolvedLeader = contractorLeaders.find(u => u.id === matchedContractor.leaderId);
+  }
+  if (!resolvedLeader && matchedContractor?.leaderName) {
+    const targetName = norm(matchedContractor.leaderName);
+    resolvedLeader = contractorLeaders.find(u => norm(u.name) === targetName);
+  }
+  if (!resolvedLeader) {
+    resolvedLeader = contractorLeaders.find(u => !norm(u.area)) || contractorLeaders[0];
+  }
+
+  if (resolvedLeader) {
+    result.leaderId = resolvedLeader.id;
+    result.leaderName = resolvedLeader.name;
+    result.leaderContact = resolvedLeader.phone || result.leaderContact;
+    result.corlapName = resolvedLeader.name;
+  } else if (matchedContractor?.leaderName && matchedContractor.leaderName.trim()) {
+    result.leaderId = matchedContractor.leaderId || result.leaderId;
+    result.leaderName = matchedContractor.leaderName.trim();
+    result.corlapName = matchedContractor.leaderName.trim();
+  } else {
+    result.distributionStatus = 'unmapped_leader';
+    result.distributionNotes = `Belum Terdistribusi: Contractor '${canonicalContractorName}' belum memiliki Leader aktif.`;
+    return {
+      ticket: result,
+      status: 'unmapped_leader',
+      reason: result.distributionNotes
+    };
+  }
+
+  // Step 6: Validate Appointment Date & preserve Slot Time
+  if (!result.appointmentDate) {
+    result.distributionStatus = 'schedule_not_available';
+    result.distributionNotes = 'Tanggal kunjungan (Appointment Date) belum ditentukan.';
+    return {
+      ticket: result,
+      status: 'schedule_not_available',
+      reason: result.distributionNotes
+    };
+  }
+
+  // Step 7: Check Installer assignment
+  if (result.installerName && result.installerName.trim()) {
+    result.statusWOInstaller = result.statusWOInstaller && result.statusWOInstaller !== 'Unassigned'
+      ? result.statusWOInstaller
+      : 'Assigned';
+  } else {
+    result.statusWOInstaller = 'Unassigned';
+  }
+
+  result.distributionStatus = 'distributed';
+  result.distributionNotes = `Terdistribusi otomatis ke Leader ${result.leaderName} (${canonicalContractorName}${result.area ? ` - ${result.area}` : ''}).`;
+
+  return {
+    ticket: result,
+    status: 'distributed',
+    reason: result.distributionNotes
+  };
+}
+
+export function autoDistributeTicket(
+  ticket: Partial<Ticket>,
+  contractors: Contractor[],
+  coverageAreas: CoverageArea[],
+  users: User[] = []
+): Partial<Ticket> {
+  const { ticket: res } = runWODistributionEngine(ticket, contractors, coverageAreas, 'super_admin', users);
+  return res;
+}
+
+/**
+ * Generate standard vendor acronym code (e.g. PT Mitra Jaringan Solusi -> MJS)
+ */
+export function generateContractorCode(name: string): string {
+  if (!name) return 'VND';
+  const clean = name.replace(/^(PT|CV|UD|PO|KOP|KOPERASI)\.?\s+/i, '').trim();
+  const words = clean.split(/\s+/).filter(w => w.length > 0);
+  if (words.length >= 2) {
+    const letters = words.map(w => w[0]).join('').toUpperCase();
+    return letters.slice(0, 5);
+  }
+  if (words.length === 1 && words[0].length >= 3) {
+    return words[0].slice(0, 4).toUpperCase();
+  }
+  return clean.slice(0, 4).toUpperCase() || 'VND';
+}
+
+/**
+ * Extract, reconcile, and dynamically recognize Contractor Categories from raw imported rows
+ */
+export function extractContractorsFromRawRows(
+  rawRows: Record<string, string>[],
+  headerToCanonicalMap: Record<string, CanonicalFieldConfig | null>,
+  existingContractors: Contractor[] = [],
+  existingCoverageAreas: CoverageArea[] = []
+): {
+  detectedContractors: DetectedImportContractor[];
+  mergedContractors: Contractor[];
+  mergedCoverageAreas: CoverageArea[];
+  newCoverageAreaNames: string[];
+} {
+  const contractorMap = new Map<string, {
+    rawName: string;
+    areas: Set<string>;
+    clusters: Set<string>;
+    leaders: Set<string>;
+    phones: Set<string>;
+    count: number;
+  }>();
+
+  const allAreasDetected = new Set<string>();
+
+  rawRows.forEach(row => {
+    let contractorName = '';
+    let area = '';
+    let cluster = '';
+    let leader = '';
+    let phone = '';
+
+    Object.entries(row).forEach(([rawH, val]) => {
+      const v = val !== undefined && val !== null ? String(val).trim() : '';
+      if (!v) return;
+      const matched = headerToCanonicalMap[rawH];
+      if (!matched) return;
+
+      if (matched.canonicalField === 'contractorName') {
+        contractorName = v;
+      } else if (matched.canonicalField === 'area') {
+        area = v;
+      } else if (matched.canonicalField === 'clusterName') {
+        cluster = v;
+      } else if (matched.canonicalField === 'corlapName' || matched.canonicalField === 'leaderName') {
+        leader = v;
+      } else if (matched.canonicalField === 'corlapContact') {
+        phone = v;
+      }
+    });
+
+    if (area) allAreasDetected.add(area);
+
+    if (contractorName) {
+      const key = contractorName.toLowerCase().trim();
+      if (!contractorMap.has(key)) {
+        contractorMap.set(key, {
+          rawName: contractorName,
+          areas: new Set<string>(),
+          clusters: new Set<string>(),
+          leaders: new Set<string>(),
+          phones: new Set<string>(),
+          count: 0
+        });
+      }
+      const entry = contractorMap.get(key)!;
+      entry.count++;
+      if (area) entry.areas.add(area);
+      if (cluster) entry.clusters.add(cluster);
+      if (leader) entry.leaders.add(leader);
+      if (phone) entry.phones.add(phone);
+    }
+  });
+
+  const detectedContractors: DetectedImportContractor[] = [];
+  const mergedContractors: Contractor[] = [...existingContractors];
+
+  contractorMap.forEach((data, key) => {
+    // Check if contractor already registered in master data
+    const existingIndex = mergedContractors.findIndex(
+      c => c.name.toLowerCase() === key ||
+           (c.code || '').toLowerCase() === key ||
+           c.name.toLowerCase().includes(key) ||
+           key.includes(c.name.toLowerCase())
+    );
+
+    const areasList = Array.from(data.areas);
+    const clustersList = Array.from(data.clusters);
+    const leaderName = Array.from(data.leaders)[0] || '';
+    const phone = Array.from(data.phones)[0] || '';
+
+    if (existingIndex >= 0) {
+      const existing = mergedContractors[existingIndex];
+      // Merge coverage areas so coverage_mismatch doesn't block valid WOs
+      const combinedAreas = Array.from(new Set([...(existing.coverageAreas || []), ...areasList]));
+      mergedContractors[existingIndex] = {
+        ...existing,
+        coverageAreas: combinedAreas,
+        leaderName: existing.leaderName || leaderName || undefined,
+        phone: existing.phone || phone || undefined
+      };
+
+      const existingDetected = detectedContractors.find(
+        dc => (existing.id && dc.id === existing.id) ||
+              dc.name.toLowerCase().trim() === existing.name.toLowerCase().trim()
+      );
+      if (existingDetected) {
+        existingDetected.woCount += data.count;
+        existingDetected.coverageAreas = Array.from(new Set([...existingDetected.coverageAreas, ...combinedAreas]));
+        existingDetected.clusters = Array.from(new Set([...(existingDetected.clusters || []), ...clustersList]));
+      } else {
+        detectedContractors.push({
+          id: existing.id,
+          name: existing.name,
+          code: existing.code,
+          coverageAreas: combinedAreas,
+          clusters: clustersList,
+          leaderName: existing.leaderName || leaderName || undefined,
+          phone: existing.phone || phone || undefined,
+          email: existing.email,
+          isNew: false,
+          woCount: data.count
+        });
+      }
+    } else {
+      // Newly detected contractor from import! Register automatically if not already added
+      const code = generateContractorCode(data.rawName);
+      const alreadyDetected = detectedContractors.find(
+        dc => dc.name.toLowerCase().trim() === data.rawName.toLowerCase().trim() ||
+              (dc.code && dc.code.toLowerCase().trim() === code.toLowerCase().trim())
+      );
+      if (alreadyDetected) {
+        alreadyDetected.woCount += data.count;
+        alreadyDetected.coverageAreas = Array.from(new Set([...alreadyDetected.coverageAreas, ...areasList]));
+        alreadyDetected.clusters = Array.from(new Set([...(alreadyDetected.clusters || []), ...clustersList]));
+      } else {
+        const newId = 'c-imp-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4);
+        const newContractor: Contractor = {
+          id: newId,
+          name: data.rawName,
+          code,
+          coverageAreas: areasList.length > 0 ? areasList : ['Jabodetabek'],
+          leaderName: leaderName || undefined,
+          phone: phone || undefined,
+          email: `ops@${code.toLowerCase()}.morajaws.net`,
+          active: true,
+          createdAt: new Date().toISOString()
+        };
+
+        mergedContractors.push(newContractor);
+        detectedContractors.push({
+          id: newId,
+          name: data.rawName,
+          code,
+          coverageAreas: newContractor.coverageAreas,
+          clusters: clustersList,
+          leaderName: leaderName || undefined,
+          phone: phone || undefined,
+          email: newContractor.email,
+          isNew: true,
+          woCount: data.count
+        });
+      }
+    }
+  });
+
+  // Strict deduplication for detectedContractors
+  const uniqueDetected: DetectedImportContractor[] = [];
+  const seenDetectedIds = new Set<string>();
+  const seenDetectedNames = new Set<string>();
+  for (const dc of detectedContractors) {
+    const idKey = (dc.id || '').trim();
+    const nameKey = (dc.name || '').trim().toLowerCase();
+    if (idKey && seenDetectedIds.has(idKey)) continue;
+    if (nameKey && seenDetectedNames.has(nameKey)) continue;
+    if (idKey) seenDetectedIds.add(idKey);
+    if (nameKey) seenDetectedNames.add(nameKey);
+    uniqueDetected.push(dc);
+  }
+
+  // Reconcile coverage areas
+  const mergedCoverageAreas: CoverageArea[] = [...existingCoverageAreas];
+  const newCoverageAreaNames: string[] = [];
+
+  allAreasDetected.forEach(areaName => {
+    const exists = mergedCoverageAreas.some(ca => ca.name.toLowerCase() === areaName.toLowerCase());
+    if (!exists) {
+      newCoverageAreaNames.push(areaName);
+      mergedCoverageAreas.push({
+        id: 'area-imp-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+        name: areaName,
+        clusters: [],
+        active: true
+      });
+    }
+  });
+
+  return {
+    detectedContractors: uniqueDetected,
+    mergedContractors,
+    mergedCoverageAreas,
+    newCoverageAreaNames
+  };
+}
+
+/**
+ * Extract contractors and coverage areas from an array of Partial<Ticket> (used during bulkImportTickets)
+ */
+export function extractContractorsFromTickets(
+  tickets: Partial<Ticket>[],
+  existingContractors: Contractor[] = [],
+  existingCoverageAreas: CoverageArea[] = []
+): {
+  newContractors: Contractor[];
+  updatedContractors: Contractor[];
+  newCoverageAreas: CoverageArea[];
+} {
+  const newContractors: Contractor[] = [];
+  const updatedContractors: Contractor[] = [];
+  const mergedContractorMap = new Map<string, Contractor>();
+
+  existingContractors.forEach(c => {
+    mergedContractorMap.set(c.name.toLowerCase().trim(), { ...c });
+  });
+
+  const existingAreaNames = new Set(existingCoverageAreas.map(a => a.name.toLowerCase().trim()));
+  const newCoverageAreas: CoverageArea[] = [];
+
+  tickets.forEach(t => {
+    const rawT = t as Record<string, any>;
+    const contractorName = (t.contactorName || t.contractorName || rawT.contractor || rawT['kategori kontraktor'] || rawT.vendor || rawT.mitra || '').trim();
+    const area = (t.area || rawT.coverageArea || '').trim();
+    const cluster = (t.clusterName || '').trim();
+    const leader = (t.corlapName || t.leaderName || '').trim();
+    const phone = (t.corlapContact || '').trim();
+
+    if (area && !existingAreaNames.has(area.toLowerCase())) {
+      existingAreaNames.add(area.toLowerCase());
+      newCoverageAreas.push({
+        id: 'area-imp-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+        name: area,
+        clusters: cluster ? [cluster] : [],
+        active: true
+      });
+    }
+
+    if (contractorName) {
+      const key = contractorName.toLowerCase();
+      let matchedContractor: Contractor | undefined;
+
+      for (const [k, c] of mergedContractorMap.entries()) {
+        if (k === key || c.code.toLowerCase() === key || k.includes(key) || key.includes(k)) {
+          matchedContractor = c;
+          break;
+        }
+      }
+
+      if (matchedContractor) {
+        let changed = false;
+        if (area && !matchedContractor.coverageAreas.some(ca => ca.toLowerCase() === area.toLowerCase())) {
+          matchedContractor.coverageAreas.push(area);
+          changed = true;
+        }
+        if (!matchedContractor.leaderName && leader) {
+          matchedContractor.leaderName = leader;
+          changed = true;
+        }
+        if (!matchedContractor.phone && phone) {
+          matchedContractor.phone = phone;
+          changed = true;
+        }
+        if (changed && !updatedContractors.some(c => c.id === matchedContractor!.id)) {
+          updatedContractors.push(matchedContractor);
+        }
+      } else {
+        const code = generateContractorCode(contractorName);
+        const newC: Contractor = {
+          id: 'c-imp-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+          name: contractorName,
+          code,
+          coverageAreas: area ? [area] : ['Jabodetabek'],
+          leaderName: leader || undefined,
+          phone: phone || undefined,
+          email: `ops@${code.toLowerCase()}.morajaws.net`,
+          active: true,
+          createdAt: new Date().toISOString()
+        };
+        mergedContractorMap.set(key, newC);
+        newContractors.push(newC);
+      }
+    }
+  });
+
+  // Deduplicate newContractors
+  const uniqueNewContractors: Contractor[] = [];
+  const seenNewIds = new Set<string>();
+  const seenNewNames = new Set<string>();
+  for (const c of newContractors) {
+    const idKey = (c.id || '').trim();
+    const nameKey = (c.name || '').trim().toLowerCase();
+    if (idKey && seenNewIds.has(idKey)) continue;
+    if (nameKey && seenNewNames.has(nameKey)) continue;
+    if (idKey) seenNewIds.add(idKey);
+    if (nameKey) seenNewNames.add(nameKey);
+    uniqueNewContractors.push(c);
+  }
+
+  return {
+    newContractors: uniqueNewContractors,
+    updatedContractors,
+    newCoverageAreas
+  };
+}
+
+/**
+ * WOFieldMappingEngine Main Processor:
+ * Parses raw table rows (or Excel objects), preserves unmapped & unnamed columns in `additionalFields`,
+ * validates WO format, uniqueness, and strict 7-digit Customer ID.
+ */
+export function processRawImportWithEngine(
+  rawRows: Record<string, string>[],
+  existingWoNumbers: Set<string>,
+  contractors: Contractor[] = [],
+  coverageAreas: CoverageArea[] = [],
+  customConfigs: CanonicalFieldConfig[] = MASTER_CANONICAL_FIELDS,
+  operatorRole: UserRole = 'super_admin',
+  users: User[] = []
+): {
+  parsedRows: ParsedRowData[];
+  validCount: number;
+  problematicCount: number;
+  duplicateCount: number;
+  readyToImportCount: number;
+  unrecognizedHeaders: string[];
+  ignoredHeaders: string[];
+  duplicateHeaders: string[];
+  detectedHeaders: string[];
+  missingMandatoryHeaders: string[];
+  headerCheckPassed: boolean;
+  detectedContractors: DetectedImportContractor[];
+  newCoverageAreas: string[];
+} {
+  if (rawRows.length === 0) {
+    return {
+      parsedRows: [],
+      validCount: 0,
+      problematicCount: 0,
+      duplicateCount: 0,
+      readyToImportCount: 0,
+      unrecognizedHeaders: [],
+      ignoredHeaders: [],
+      duplicateHeaders: [],
+      detectedHeaders: [],
+      missingMandatoryHeaders: [],
+      headerCheckPassed: true,
+      detectedContractors: [],
+      newCoverageAreas: []
+    };
+  }
+
+  // 1. Detect headers and strictly classify against the 22-header whitelist
+  const detectedHeaders = Object.keys(rawRows[0]);
+  const headerClassification = analyzeImportHeaders(detectedHeaders);
+  const headerToCanonicalMap: Record<string, CanonicalFieldConfig | null> = {};
+  const ignoredHeaders: string[] = [...headerClassification.ignoredHeaders];
+
+  detectedHeaders.forEach((rawH, idx) => {
+    const isUnnamed = !rawH || rawH.trim() === '' || rawH.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawH.trim());
+    const headerLabel = isUnnamed ? `UNNAMED_COLUMN_${idx + 1}` : rawH;
+    const match = isUnnamed ? null : matchHeaderToCanonical(headerLabel, customConfigs);
+    headerToCanonicalMap[rawH] = match;
+  });
+
+  // 2. Strict Check for Mandatory Headers (BAGIAN 1 - A & B)
+  const matchedCanonicalKeys = new Set(
+    Object.values(headerToCanonicalMap)
+      .filter((cfg): cfg is CanonicalFieldConfig => Boolean(cfg))
+      .map(cfg => cfg.canonicalField)
+  );
+
+  const missingMandatoryHeaders: string[] = [];
+  MANDATORY_IMPORT_COLUMNS.forEach(col => {
+    const directMatch =
+      matchedCanonicalKeys.has(col.key) ||
+      (col.key === 'appointmentDate' && matchedCanonicalKeys.has('date'));
+    if (!directMatch) {
+      const aliasMatch = detectedHeaders.some(rawH => {
+        const cleanHeader = normalizeImportHeaderName(rawH);
+        return Boolean(cleanHeader) && col.aliases.some(a => normalizeImportHeaderName(a) === cleanHeader);
+      });
+      if (!aliasMatch) {
+        missingMandatoryHeaders.push(col.label);
+      }
+    }
+  });
+
+  const headerCheckPassed = missingMandatoryHeaders.length === 0;
+
+  // Automatically extract & reconcile Contractor Categories from imported rows
+  const {
+    detectedContractors,
+    mergedContractors,
+    mergedCoverageAreas,
+    newCoverageAreaNames
+  } = extractContractorsFromRawRows(rawRows, headerToCanonicalMap, contractors, coverageAreas);
+
+  const parsedRows: ParsedRowData[] = [];
+  const seenWosInBatch = new Set<string>();
+  let validCount = 0;
+  let problematicCount = 0;
+  let duplicateCount = 0;
+
+  rawRows.forEach((row, rowIndex) => {
+    const mapped: Partial<Ticket> = {
+      additionalFields: {},
+      unmappedHeaders: []
+    };
+    const ignoredColumns: string[] = [];
+    const validationErrors: string[] = [];
+    let rowAppointmentDateMeta: DateParseResult | undefined = undefined;
+    let rawAppointmentDateValue = '';
+
+    // Map ONLY the 22 whitelisted cells; first non-empty value wins on duplicate headers.
+    Object.entries(row).forEach(([rawHeader, val]) => {
+      const rawVal = val !== undefined && val !== null ? String(val).trim() : '';
+      const matchedConfig = headerToCanonicalMap[rawHeader];
+      const isUnnamed = !rawHeader || rawHeader.trim() === '' || rawHeader.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawHeader.trim());
+
+      if (!matchedConfig) {
+        if (!isUnnamed) {
+          ignoredColumns.push(rawHeader);
+        }
+        return;
+      }
+
+      if (isEmptyImportValue(rawVal)) {
+        return;
+      }
+
+      switch (matchedConfig.canonicalField) {
+        case 'workOrderNumber':
+          if (!mapped.woNumber) {
+            mapped.woNumber = rawVal.toUpperCase();
+            mapped.workOrderNumber = rawVal.toUpperCase();
+          }
+          break;
+        case 'ticketDate':
+          if (!mapped.ticketDate) {
+            mapped.ticketDate = normalizeDate(rawVal) || rawVal;
+          }
+          break;
+        case 'initialTicketCategory':
+          if (!mapped.ticketCategory) {
+            mapped.ticketCategory = rawVal;
+            mapped.initialTicketCategory = rawVal;
+          }
+          break;
+        case 'date':
+        case 'appointmentDate': {
+          if (!rawAppointmentDateValue) {
+            rawAppointmentDateValue = rawVal;
+            rowAppointmentDateMeta = parseAppointmentDate(rawVal);
+            if (rowAppointmentDateMeta.isValid && rowAppointmentDateMeta.date) {
+              mapped.appointmentDate = rowAppointmentDateMeta.date;
+              mapped.date = rowAppointmentDateMeta.date;
+            }
+          }
+          break;
+        }
+        case 'slotTime':
+          if (!mapped.slotTime) {
+            mapped.slotTime = normalizeSlotTime(rawVal);
+          }
+          break;
+        case 'customerId':
+          if (!mapped.idCustomer) {
+            mapped.idCustomer = rawVal;
+            mapped.customerId = rawVal;
+          }
+          break;
+        case 'endUserName':
+          if (!mapped.customerName) {
+            mapped.customerName = rawVal;
+            mapped.endUserName = rawVal;
+          }
+          break;
+        case 'customerContact1': {
+          if (!mapped.customerPhone) {
+            const { normalized } = normalizePhone(rawVal);
+            mapped.customerPhone = rawVal;
+            mapped.customerContact1 = rawVal;
+            mapped.customerPhoneNormalized = normalized;
+          }
+          break;
+        }
+        case 'customerContact2':
+          if (!mapped.customerContact2) mapped.customerContact2 = rawVal;
+          break;
+        case 'customerContact3':
+          if (!mapped.customerContact3) mapped.customerContact3 = rawVal;
+          break;
+        case 'area':
+          if (!mapped.area) mapped.area = rawVal;
+          break;
+        case 'clusterName':
+          if (!mapped.clusterName) mapped.clusterName = rawVal;
+          break;
+        case 'streetName':
+          if (!mapped.streetName) mapped.streetName = rawVal;
+          break;
+        case 'streetAlternatif':
+          if (!mapped.streetAlternatif) mapped.streetAlternatif = rawVal;
+          break;
+        case 'statusWOAgent':
+          if (!mapped.statusWOAgent) mapped.statusWOAgent = rawVal;
+          break;
+        case 'installationType':
+          if (!mapped.installationType) mapped.installationType = rawVal;
+          break;
+        case 'homepassType':
+          if (!mapped.homepassType) mapped.homepassType = rawVal;
+          break;
+        case 'homepassDetailId':
+          if (!mapped.homepassDetailId) mapped.homepassDetailId = rawVal;
+          break;
+        case 'oltCode':
+          if (!mapped.oltCode) mapped.oltCode = rawVal.toUpperCase();
+          break;
+        case 'fdtCode':
+          if (!mapped.fdtCode) mapped.fdtCode = rawVal.toUpperCase();
+          break;
+        case 'fatCode':
+          if (!mapped.fatCode) mapped.fatCode = rawVal.toUpperCase();
+          break;
+        case 'contractorName':
+          if (!mapped.contactorName) {
+            mapped.contactorName = rawVal;
+            mapped.contractorName = rawVal;
+          }
+          break;
+        default:
+          break;
+      }
+    });
+
+    // Run WODistributionEngine with merged contractors (including dynamically recognized contractors)
+    const distResult = runWODistributionEngine(mapped, mergedContractors, mergedCoverageAreas, operatorRole, users);
+    Object.assign(mapped, distResult.ticket);
+    mapped.additionalFields = {};
+    mapped.unmappedHeaders = [];
+
+    // -------------------------------------------------------------
+    // STRICT ROW VALIDATION (BAGIAN 1 - C & E)
+    // 9 Mandatory Columns:
+    // 1. Customer ID
+    // 2. WO Number
+    // 3. Street Name
+    // 4. Cluster Name
+    // 5. FAT
+    // 6. FDT
+    // 7. Customer Phone
+    // 8. Contractor Name
+    // 9. Area
+    // PLUS Appointment Date (Valid date format)
+    // -------------------------------------------------------------
+    const emptyFields: string[] = [];
+    const formatErrors: string[] = [];
+    const problematicColumns: string[] = [];
+
+    // 1. Customer ID
+    const custIdVal = (mapped.idCustomer || mapped.customerId || '').trim();
+    if (!custIdVal) {
+      emptyFields.push('Customer ID');
+      problematicColumns.push('Customer ID');
+    } else if (!isValidCustomerId(custIdVal)) {
+      formatErrors.push(`Customer ID '${custIdVal}' tidak valid (harus 7 digit angka)`);
+      problematicColumns.push('Customer ID');
+    }
+
+    // 2. WO Number
+    const woNumVal = (mapped.woNumber || mapped.workOrderNumber || '').trim().toUpperCase();
+    let isDuplicate = false;
+    let dupReason = '';
+
+    if (!woNumVal) {
+      emptyFields.push('WO Number');
+      problematicColumns.push('WO Number');
+    } else if (!isValidWoNumber(woNumVal)) {
+      formatErrors.push(`Format nomor WO '${woNumVal}' tidak valid (contoh: WO20267399330)`);
+      problematicColumns.push('WO Number');
+    } else if (seenWosInBatch.has(woNumVal)) {
+      isDuplicate = true;
+      dupReason = `Nomor WO ${woNumVal} duplikat dalam file impor`;
+      problematicColumns.push('WO Number');
+    } else if (existingWoNumbers.has(woNumVal)) {
+      isDuplicate = true;
+      dupReason = `Nomor WO ${woNumVal} sudah ada di database Supabase PostgreSQL (duplikat dicegah)`;
+      problematicColumns.push('WO Number');
+    } else {
+      seenWosInBatch.add(woNumVal);
+    }
+
+    // 3. Street Name
+    const streetVal = (mapped.streetName || '').trim();
+    if (!streetVal) {
+      emptyFields.push('Street Name');
+      problematicColumns.push('Street Name');
+    }
+
+    // 4. Cluster Name
+    const clusterVal = (mapped.clusterName || '').trim();
+    if (!clusterVal) {
+      emptyFields.push('Cluster Name');
+      problematicColumns.push('Cluster Name');
+    }
+
+    // 5. FAT
+    const fatVal = (mapped.fatCode || '').trim();
+    if (!fatVal) {
+      emptyFields.push('FAT');
+      problematicColumns.push('FAT');
+    }
+
+    // 6. FDT
+    const fdtVal = (mapped.fdtCode || '').trim();
+    if (!fdtVal) {
+      emptyFields.push('FDT');
+      problematicColumns.push('FDT');
+    }
+
+    // 7. Customer Phone
+    const phoneVal = (mapped.customerPhone || mapped.customerContact1 || '').trim();
+    if (!phoneVal) {
+      emptyFields.push('Customer Phone');
+      problematicColumns.push('Customer Phone');
+    } else {
+      const { valid: phoneValid } = normalizePhone(phoneVal);
+      if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
+        formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
+        problematicColumns.push('Customer Phone');
+      }
+    }
+
+    // 8. Contractor Name
+    const contractorVal = (mapped.contractorName || mapped.contactorName || '').trim();
+    if (!contractorVal) {
+      emptyFields.push('Contractor Name');
+      problematicColumns.push('Contractor Name');
+    }
+
+    // 9. Area
+    const areaVal = (mapped.area || '').trim();
+    if (!areaVal) {
+      emptyFields.push('Area');
+      problematicColumns.push('Area');
+    }
+
+    // 10. Appointment Date
+    const rawApptInput = rawAppointmentDateValue || mapped.appointmentDate || '';
+    if (!rawApptInput) {
+      emptyFields.push('Appointment Date');
+      problematicColumns.push('Appointment Date');
+    } else {
+      const parsedCheck: DateParseResult = rowAppointmentDateMeta || parseAppointmentDate(rawApptInput);
+      if (!parsedCheck.isValid || !parsedCheck.date) {
+        formatErrors.push(parsedCheck.error || `Format tanggal Appointment Date '${rawApptInput}' tidak valid`);
+        problematicColumns.push('Appointment Date');
+      } else {
+        mapped.appointmentDate = parsedCheck.date;
+        mapped.date = parsedCheck.date;
+      }
+    }
+
+    // Determine Status Type
+    let statusType: 'VALID' | 'DATA KOSONG' | 'HEADER TIDAK DITEMUKAN' | 'FORMAT TIDAK VALID' | 'WO DUPLIKAT';
+
+    if (isDuplicate) {
+      statusType = 'WO DUPLIKAT';
+      validationErrors.push(dupReason);
+    } else if (!headerCheckPassed) {
+      statusType = 'HEADER TIDAK DITEMUKAN';
+      validationErrors.push(`Header wajib tidak ditemukan pada file: ${missingMandatoryHeaders.join(', ')}`);
+    } else if (emptyFields.length > 0) {
+      statusType = 'DATA KOSONG';
+      validationErrors.push(`Kolom wajib kosong: ${emptyFields.join(', ')}`);
+    } else if (formatErrors.length > 0) {
+      statusType = 'FORMAT TIDAK VALID';
+      validationErrors.push(...formatErrors);
+    } else {
+      statusType = 'VALID';
+    }
+
+    const isValid = statusType === 'VALID' && !isDuplicate;
+
+    if (isDuplicate) duplicateCount++;
+    if (isValid) validCount++; else problematicCount++;
+
+    parsedRows.push({
+      rowIndex,
+      raw: row,
+      mapped,
+      isValid,
+      statusType,
+      problematicColumns: Array.from(new Set(problematicColumns)),
+      validationErrors,
+      isDuplicate,
+      unrecognizedColumns: [],
+      ignoredColumns: Array.from(new Set(ignoredColumns)),
+      appointmentDateMeta: rowAppointmentDateMeta
+    });
+  });
+
+  const readyToImportCount = parsedRows.filter(r => r.isValid && !r.isDuplicate).length;
+
+  return {
+    parsedRows,
+    validCount,
+    problematicCount,
+    duplicateCount,
+    readyToImportCount,
+    unrecognizedHeaders: ignoredHeaders,
+    ignoredHeaders,
+    duplicateHeaders: headerClassification.duplicateHeaders,
+    detectedHeaders,
+    missingMandatoryHeaders,
+    headerCheckPassed,
+    detectedContractors,
+    newCoverageAreas: newCoverageAreaNames
+  };
+}

@@ -1,0 +1,1535 @@
+{
+  "suite": "Phase15A",
+  "test_run_id": "run_phase15a_1796074867715_vrq19i",
+  "environment": "isolated_mock_staging_loopback",
+  "generated_at": "2026-11-30T21:41:07.989Z",
+  "total_http_calls_executed": 38,
+  "all_passed": false,
+  "evidence": [
+    {
+      "suite": "Phase15A",
+      "scenario": "Login dengan username valid",
+      "test_scenario": "Login dengan username valid",
+      "scenario_number": 1,
+      "category": "Authentication",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.889Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login dengan username valid",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Sesi berhasil dibuat via Supabase Auth, tokens returned, role=super_admin, no passwordHash leaked.",
+          "assertion_timestamp": "2026-11-30T21:41:07.889Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.888Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Sesi berhasil dibuat via Supabase Auth, tokens returned, role=super_admin, no passwordHash leaked."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login dengan email valid",
+      "test_scenario": "Login dengan email valid",
+      "scenario_number": 2,
+      "category": "Authentication",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.894Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login dengan email valid",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Login email berhasil diverifikasi ke Supabase Auth, role=dispatch.",
+          "assertion_timestamp": "2026-11-30T21:41:07.894Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.893Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Login email berhasil diverifikasi ke Supabase Auth, role=dispatch."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Password salah",
+      "test_scenario": "Password salah",
+      "scenario_number": 3,
+      "category": "Security",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.898Z"
+        },
+        {
+          "assertion_name": "Functional Check: Password salah",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.898Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.898Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Username tidak ditemukan",
+      "test_scenario": "Username tidak ditemukan",
+      "scenario_number": 4,
+      "category": "Directory Lookup",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.900Z"
+        },
+        {
+          "assertion_name": "Functional Check: Username tidak ditemukan",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Identitas tidak dikenal ditolak dengan kode auth/user-not-found.",
+          "assertion_timestamp": "2026-11-30T21:41:07.901Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.900Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Identitas tidak dikenal ditolak dengan kode auth/user-not-found."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Akun tidak aktif",
+      "test_scenario": "Akun tidak aktif",
+      "scenario_number": 5,
+      "category": "Account Status",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 403,
+      "actual_status": 403,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (403)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.903Z"
+        },
+        {
+          "assertion_name": "Functional Check: Akun tidak aktif",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.903Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.903Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "ACCOUNT_DISABLED"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Profil staff tidak ditemukan",
+      "test_scenario": "Profil staff tidak ditemukan",
+      "scenario_number": 6,
+      "category": "Profile Integrity",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.906Z"
+        },
+        {
+          "assertion_name": "Functional Check: Profil staff tidak ditemukan",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Akun Auth tanpa profil staf ditolak dengan kode INVALID_CREDENTIALS.",
+          "assertion_timestamp": "2026-11-30T21:41:07.906Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.906Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Akun Auth tanpa profil staf ditolak dengan kode INVALID_CREDENTIALS."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Auth UID tidak cocok",
+      "test_scenario": "Auth UID tidak cocok",
+      "scenario_number": 7,
+      "category": "Identity Integrity",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.908Z"
+        },
+        {
+          "assertion_name": "Functional Check: Auth UID tidak cocok",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Ketidakcocokan Auth UID terdeteksi dan diblokir dengan kode AUTH_UID_MISMATCH.",
+          "assertion_timestamp": "2026-11-30T21:41:07.908Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.908Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Ketidakcocokan Auth UID terdeteksi dan diblokir dengan kode AUTH_UID_MISMATCH."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Token tidak valid",
+      "test_scenario": "Token tidak valid",
+      "scenario_number": 8,
+      "category": "Token Verification",
+      "method": "GET",
+      "url": "/api/auth/me",
+      "normalized_route": "/api/auth/me",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.913Z"
+        },
+        {
+          "assertion_name": "Functional Check: Token tidak valid",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.913Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.913Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Token kedaluwarsa",
+      "test_scenario": "Token kedaluwarsa",
+      "scenario_number": 9,
+      "category": "Token Lifecycle",
+      "method": "GET",
+      "url": "/api/auth/me",
+      "normalized_route": "/api/auth/me",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.919Z"
+        },
+        {
+          "assertion_name": "Functional Check: Token kedaluwarsa",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.919Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.918Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Refresh token",
+      "test_scenario": "Refresh token",
+      "scenario_number": 10,
+      "category": "Session Refresh",
+      "method": "POST",
+      "url": "/api/auth/supabase-refresh",
+      "normalized_route": "/api/auth/supabase-refresh",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.922Z"
+        },
+        {
+          "assertion_name": "Functional Check: Refresh token",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Refresh token berhasil memperbarui session tokens.",
+          "assertion_timestamp": "2026-11-30T21:41:07.922Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.922Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_REFRESH_TOKEN",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Refresh token berhasil memperbarui session tokens."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Logout",
+      "test_scenario": "Logout",
+      "scenario_number": 11,
+      "category": "Session Termination",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.930Z"
+        },
+        {
+          "assertion_name": "Functional Check: Logout",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.930Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.926Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Logout",
+      "test_scenario": "Logout",
+      "scenario_number": 11,
+      "category": "Session Termination",
+      "method": "POST",
+      "url": "/api/auth/supabase-logout",
+      "normalized_route": "/api/auth/supabase-logout",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 200,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 401, received 200",
+          "assertion_timestamp": "2026-11-30T21:41:07.930Z"
+        },
+        {
+          "assertion_name": "Functional Check: Logout",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.930Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.928Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_summary": "Sesi login berhasil diakhiri.",
+      "failure_reasons": [
+        "HTTP status mismatch: expected 401, received 200"
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Logout",
+      "test_scenario": "Logout",
+      "scenario_number": 11,
+      "category": "Session Termination",
+      "method": "GET",
+      "url": "/api/auth/me",
+      "normalized_route": "/api/auth/me",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.930Z"
+        },
+        {
+          "assertion_name": "Functional Check: Logout",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.930Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.930Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Session revocation",
+      "test_scenario": "Session revocation",
+      "scenario_number": 12,
+      "category": "Session Revocation",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        },
+        {
+          "assertion_name": "Functional Check: Session revocation",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut.",
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.932Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Session revocation",
+      "test_scenario": "Session revocation",
+      "scenario_number": 12,
+      "category": "Session Revocation",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        },
+        {
+          "assertion_name": "Functional Check: Session revocation",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut.",
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.934Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Session revocation",
+      "test_scenario": "Session revocation",
+      "scenario_number": 12,
+      "category": "Session Revocation",
+      "method": "POST",
+      "url": "/api/sessions/revoke",
+      "normalized_route": "/api/sessions/revoke",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        },
+        {
+          "assertion_name": "Functional Check: Session revocation",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut.",
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.937Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Session revocation",
+      "test_scenario": "Session revocation",
+      "scenario_number": 12,
+      "category": "Session Revocation",
+      "method": "GET",
+      "url": "/api/auth/me",
+      "normalized_route": "/api/auth/me",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        },
+        {
+          "assertion_name": "Functional Check: Session revocation",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut.",
+          "assertion_timestamp": "2026-11-30T21:41:07.939Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.939Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401 (revoke), target token access HTTP 401. Sesi berhasil dicabut."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login seluruh role",
+      "test_scenario": "Login seluruh role",
+      "scenario_number": 13,
+      "category": "RBAC Coverage",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login seluruh role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.941Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login seluruh role",
+      "test_scenario": "Login seluruh role",
+      "scenario_number": 13,
+      "category": "RBAC Coverage",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login seluruh role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.952Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login seluruh role",
+      "test_scenario": "Login seluruh role",
+      "scenario_number": 13,
+      "category": "RBAC Coverage",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login seluruh role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.955Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login seluruh role",
+      "test_scenario": "Login seluruh role",
+      "scenario_number": 13,
+      "category": "RBAC Coverage",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login seluruh role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.956Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login seluruh role",
+      "test_scenario": "Login seluruh role",
+      "scenario_number": 13,
+      "category": "RBAC Coverage",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login seluruh role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.958Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Login seluruh role",
+      "test_scenario": "Login seluruh role",
+      "scenario_number": 13,
+      "category": "RBAC Coverage",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        },
+        {
+          "assertion_name": "Functional Check: Login seluruh role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.960Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.959Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Semua 6 role () berhasil login ke Supabase Auth dengan otorisasi peran presisi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Hak akses endpoint setiap role",
+      "test_scenario": "Hak akses endpoint setiap role",
+      "scenario_number": 14,
+      "category": "RBAC Enforcement",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 429,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 401, received 429",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        },
+        {
+          "assertion_name": "Functional Check: Hak akses endpoint setiap role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY).",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.961Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "ACCOUNT_LOCKED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 401, received 429",
+        "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY)."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Hak akses endpoint setiap role",
+      "test_scenario": "Hak akses endpoint setiap role",
+      "scenario_number": 14,
+      "category": "RBAC Enforcement",
+      "method": "POST",
+      "url": "/api/config/global",
+      "normalized_route": "/api/config/global",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        },
+        {
+          "assertion_name": "Functional Check: Hak akses endpoint setiap role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY).",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.963Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY)."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Hak akses endpoint setiap role",
+      "test_scenario": "Hak akses endpoint setiap role",
+      "scenario_number": 14,
+      "category": "RBAC Enforcement",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        },
+        {
+          "assertion_name": "Functional Check: Hak akses endpoint setiap role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY).",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.965Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY)."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Hak akses endpoint setiap role",
+      "test_scenario": "Hak akses endpoint setiap role",
+      "scenario_number": 14,
+      "category": "RBAC Enforcement",
+      "method": "POST",
+      "url": "/api/config/global",
+      "normalized_route": "/api/config/global",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        },
+        {
+          "assertion_name": "Functional Check: Hak akses endpoint setiap role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY).",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.971Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY)."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Hak akses endpoint setiap role",
+      "test_scenario": "Hak akses endpoint setiap role",
+      "scenario_number": 14,
+      "category": "RBAC Enforcement",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        },
+        {
+          "assertion_name": "Functional Check: Hak akses endpoint setiap role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY).",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.972Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY)."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Hak akses endpoint setiap role",
+      "test_scenario": "Hak akses endpoint setiap role",
+      "scenario_number": 14,
+      "category": "RBAC Enforcement",
+      "method": "POST",
+      "url": "/api/users",
+      "normalized_route": "/api/users",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        },
+        {
+          "assertion_name": "Functional Check: Hak akses endpoint setiap role",
+          "assertion_passed": false,
+          "assertion_failure_reason": "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY).",
+          "assertion_timestamp": "2026-11-30T21:41:07.974Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.974Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Superadmin HTTP 401 (ALLOW), Leader HTTP 401 (DENY), Installer HTTP 401 (DENY)."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Installer mencoba mengakses WO milik Installer lain",
+      "test_scenario": "Installer mencoba mengakses WO milik Installer lain",
+      "scenario_number": 15,
+      "category": "Tenant & Scope Isolation",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.977Z"
+        },
+        {
+          "assertion_name": "Functional Check: Installer mencoba mengakses WO milik Installer lain",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Akses Installer terhadap WO yang tidak ditugaskan ditolak dengan 403.",
+          "assertion_timestamp": "2026-11-30T21:41:07.977Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.976Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Akses Installer terhadap WO yang tidak ditugaskan ditolak dengan 403."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Installer mencoba mengakses WO milik Installer lain",
+      "test_scenario": "Installer mencoba mengakses WO milik Installer lain",
+      "scenario_number": 15,
+      "category": "Tenant & Scope Isolation",
+      "method": "POST",
+      "url": "/api/tickets/wo-test-202/progress-report",
+      "normalized_route": "/api/tickets/wo-test-202/progress-report",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.977Z"
+        },
+        {
+          "assertion_name": "Functional Check: Installer mencoba mengakses WO milik Installer lain",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Akses Installer terhadap WO yang tidak ditugaskan ditolak dengan 403.",
+          "assertion_timestamp": "2026-11-30T21:41:07.977Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.977Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Akses Installer terhadap WO yang tidak ditugaskan ditolak dengan 403."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Leader mencoba mengakses contractor lain",
+      "test_scenario": "Leader mencoba mengakses contractor lain",
+      "scenario_number": 16,
+      "category": "Contractor Scope Isolation",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.982Z"
+        },
+        {
+          "assertion_name": "Functional Check: Leader mencoba mengakses contractor lain",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Leader ditolak saat mencoba mengakses WO kontraktor lain.",
+          "assertion_timestamp": "2026-11-30T21:41:07.982Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.979Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Leader ditolak saat mencoba mengakses WO kontraktor lain."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Leader mencoba mengakses contractor lain",
+      "test_scenario": "Leader mencoba mengakses contractor lain",
+      "scenario_number": 16,
+      "category": "Contractor Scope Isolation",
+      "method": "POST",
+      "url": "/api/tickets/assign",
+      "normalized_route": "/api/tickets/assign",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 401,
+      "actual_status": 401,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (401)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.982Z"
+        },
+        {
+          "assertion_name": "Functional Check: Leader mencoba mengakses contractor lain",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 401. Leader ditolak saat mencoba mengakses WO kontraktor lain.",
+          "assertion_timestamp": "2026-11-30T21:41:07.982Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.982Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 401. Leader ditolak saat mencoba mengakses WO kontraktor lain."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Firebase token ditolak pada mode produksi",
+      "test_scenario": "Firebase token ditolak pada mode produksi",
+      "scenario_number": 17,
+      "category": "Production Cutover Security",
+      "method": "POST",
+      "url": "/api/auth/firebase-login",
+      "normalized_route": "/api/auth/firebase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 403,
+      "actual_status": 410,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 2,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (403)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 403, received 410",
+          "assertion_timestamp": "2026-11-30T21:41:07.984Z"
+        },
+        {
+          "assertion_name": "Functional Check: Firebase token ditolak pada mode produksi",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 410 (login), HTTP 403 (token). Firebase Auth diblokir total pada mode produksi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.984Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.983Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "FIREBASE_AUTH_REMOVED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 403, received 410",
+        "HTTP 410 (login), HTTP 403 (token). Firebase Auth diblokir total pada mode produksi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Firebase token ditolak pada mode produksi",
+      "test_scenario": "Firebase token ditolak pada mode produksi",
+      "scenario_number": 17,
+      "category": "Production Cutover Security",
+      "method": "GET",
+      "url": "/api/auth/me",
+      "normalized_route": "/api/auth/me",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 403,
+      "actual_status": 403,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": false,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (403)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.984Z"
+        },
+        {
+          "assertion_name": "Functional Check: Firebase token ditolak pada mode produksi",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP 410 (login), HTTP 403 (token). Firebase Auth diblokir total pada mode produksi.",
+          "assertion_timestamp": "2026-11-30T21:41:07.984Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.984Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "EXTERNAL_AUTH_DISABLED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP 410 (login), HTTP 403 (token). Firebase Auth diblokir total pada mode produksi."
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Password dan secret tidak muncul pada response/log",
+      "test_scenario": "Password dan secret tidak muncul pada response/log",
+      "scenario_number": 18,
+      "category": "Data Leakage Prevention",
+      "method": "POST",
+      "url": "/api/auth/supabase-login",
+      "normalized_route": "/api/auth/supabase-login",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 429,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 429",
+          "assertion_timestamp": "2026-11-30T21:41:07.988Z"
+        },
+        {
+          "assertion_name": "Functional Check: Password dan secret tidak muncul pada response/log",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.988Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.985Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "ACCOUNT_LOCKED",
+      "failure_reasons": [
+        "HTTP status mismatch: expected 200, received 429"
+      ]
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Password dan secret tidak muncul pada response/log",
+      "test_scenario": "Password dan secret tidak muncul pada response/log",
+      "scenario_number": 18,
+      "category": "Data Leakage Prevention",
+      "method": "GET",
+      "url": "/api/auth/session",
+      "normalized_route": "/api/auth/session",
+      "source_line": 0,
+      "token_role": "authenticated",
+      "expected_status": 200,
+      "actual_status": 200,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 0,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.988Z"
+        },
+        {
+          "assertion_name": "Functional Check: Password dan secret tidak muncul pada response/log",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.988Z"
+        }
+      ],
+      "result": "PASS",
+      "timestamp": "2026-11-30T21:41:07.987Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback"
+    },
+    {
+      "suite": "Phase15A",
+      "scenario": "Password dan secret tidak muncul pada response/log",
+      "test_scenario": "Password dan secret tidak muncul pada response/log",
+      "scenario_number": 18,
+      "category": "Data Leakage Prevention",
+      "method": "POST",
+      "url": "/api/auth/resolve-identity",
+      "normalized_route": "/api/auth/resolve-identity",
+      "source_line": 0,
+      "token_role": null,
+      "expected_status": 200,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": true,
+      "assertion_count": 2,
+      "failed_assertion_count": 1,
+      "assertion_results": [
+        {
+          "assertion_name": "HTTP Status Code matches expected (200)",
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:07.988Z"
+        },
+        {
+          "assertion_name": "Functional Check: Password dan secret tidak muncul pada response/log",
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-30T21:41:07.988Z"
+        }
+      ],
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:07.988Z",
+      "test_run_id": "run_phase15a_1796074867715_vrq19i",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "auth/user-disabled",
+      "failure_reasons": [
+        "HTTP status mismatch: expected 200, received 403"
+      ]
+    }
+  ]
+}

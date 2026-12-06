@@ -1,0 +1,886 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createExpressApp, SERVER_SESSIONS, db, saveDatabaseToDisk } from '../server.ts';
+import {
+  ATTENDANCE_STORAGE_BUCKET,
+  buildStaffMonitoringSnapshot,
+  clearPresenceThrottleCacheForTests,
+  computeStaffOnlineStatus,
+  getJakartaDateWib,
+  isSafeAttendanceSelfiePath,
+  isValidAttendanceCoordinate,
+  parseAndValidateSelfiePayload,
+  submitStaffAttendanceCheckIn
+} from '../server/staffAttendanceService.ts';
+import {
+  resetSupabaseBackendClientForTesting,
+  setSupabaseBackendClientForTesting
+} from '../server/supabaseClient.ts';
+
+const PURE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+import {
+  INITIAL_FACE_STABILITY_STATE,
+  evaluateFaceFrameConditions
+} from '../src/services/faceSelfieDetectionService.ts';
+
+// Valid minimal JPEG bytes (SOI + APP0 + SOS + EOI, padded > 32 bytes for validation)
+function createValidJpegDataUri(): string {
+  const bytes = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    0x01, 0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43,
+    0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09,
+    0x09, 0x08, 0x0a, 0x0c, 0x14, 0x0d, 0x0c, 0x0b, 0x0b, 0x0c, 0x19, 0x12,
+    0x13, 0x0f, 0xff, 0xd9
+  ]);
+  return `data:image/jpeg;base64,${bytes.toString('base64')}`;
+}
+
+test('WIB date calculation handles UTC midnight boundaries accurately in Asia/Jakarta', () => {
+  // 2026-12-03 16:59:00 UTC -> 23:59:00 WIB (2026-12-03)
+  assert.equal(getJakartaDateWib(new Date('2026-12-03T16:59:00Z')), '2026-12-03');
+  // 2026-12-03 17:01:00 UTC -> 00:01:00 WIB (2026-12-04)
+  assert.equal(getJakartaDateWib(new Date('2026-12-03T17:01:00Z')), '2026-12-04');
+});
+
+test('GPS & Selfie validation enforce strict security constraints', () => {
+  assert.equal(isValidAttendanceCoordinate(-6.2, 106.8166), true);
+  assert.equal(isValidAttendanceCoordinate(0, 0), false);
+  assert.equal(isValidAttendanceCoordinate(null, 106.8), false);
+  assert.equal(isValidAttendanceCoordinate(95, 106.8), false);
+  assert.equal(isValidAttendanceCoordinate(-6.2, 200), false);
+
+  const validImg = parseAndValidateSelfiePayload({
+    fileData: createValidJpegDataUri(),
+    mimeType: 'image/jpeg',
+    fileName: 'selfie.jpg'
+  });
+  assert.equal(validImg.valid, true);
+
+  const spoofedImg = parseAndValidateSelfiePayload({
+    fileData: `data:image/jpeg;base64,${Buffer.from('NOT_A_REAL_JPEG_HEADER_PAYLOAD_1234567890').toString('base64')}`,
+    mimeType: 'image/jpeg',
+    fileName: 'selfie.jpg'
+  });
+  assert.equal(spoofedImg.valid, false);
+
+  assert.equal(isSafeAttendanceSelfiePath('../secret/file.jpg').valid, false);
+  assert.equal(isSafeAttendanceSelfiePath('u-1/2026-12-03/selfie_123.jpg').valid, true);
+});
+
+test('Local AI Face Selfie state machine enforces 1 centered face, lighting, and ~1s stability without countdown/manual trigger', () => {
+  const frameW = 640;
+  const frameH = 480;
+  const centeredFace = { originX: 200, originY: 100, width: 240, height: 280, confidence: 0.95 };
+
+  // 0 faces -> NO_FACE
+  const noFace = evaluateFaceFrameConditions({
+    detections: [],
+    averageLuminance: 120,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: INITIAL_FACE_STABILITY_STATE,
+    nowMs: 1000
+  });
+  assert.equal(noFace.status, 'NO_FACE');
+  assert.equal(noFace.readyToAutoCapture, false);
+
+  // >1 faces -> MULTIPLE_FACES & resets stability
+  const multiFace = evaluateFaceFrameConditions({
+    detections: [centeredFace, { originX: 40, originY: 80, width: 120, height: 140 }],
+    averageLuminance: 120,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: { stableSinceMs: 500, anchorCenterX: 0.5, anchorCenterY: 0.5, anchorSizeRatio: 0.5 },
+    nowMs: 1200
+  });
+  assert.equal(multiFace.status, 'MULTIPLE_FACES');
+  assert.equal(multiFace.nextStabilityState.stableSinceMs, null);
+
+  // Dark lighting -> LOW_LIGHT & resets stability
+  const darkRes = evaluateFaceFrameConditions({
+    detections: [centeredFace],
+    averageLuminance: 20,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: { stableSinceMs: 500, anchorCenterX: 0.5, anchorCenterY: 0.5, anchorSizeRatio: 0.5 },
+    nowMs: 1200
+  });
+  assert.equal(darkRes.status, 'LOW_LIGHT');
+  assert.equal(darkRes.nextStabilityState.stableSinceMs, null);
+
+  // Valid centered face starts stabilization at t=1000ms
+  const s1 = evaluateFaceFrameConditions({
+    detections: [centeredFace],
+    averageLuminance: 135,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: INITIAL_FACE_STABILITY_STATE,
+    nowMs: 1000
+  });
+  assert.equal(s1.status, 'STABILIZING');
+  assert.equal(s1.readyToAutoCapture, false);
+
+  // Still holding at t=1600ms -> not ready yet
+  const s2 = evaluateFaceFrameConditions({
+    detections: [centeredFace],
+    averageLuminance: 135,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: s1.nextStabilityState,
+    nowMs: 1600
+  });
+  assert.equal(s2.status, 'STABILIZING');
+  assert.equal(s2.readyToAutoCapture, false);
+
+  // Sudden large movement resets stability
+  const moved = evaluateFaceFrameConditions({
+    detections: [{ originX: 300, originY: 160, width: 240, height: 280 }],
+    averageLuminance: 135,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: s2.nextStabilityState,
+    nowMs: 1800
+  });
+  assert.equal(moved.status, 'MOVING');
+  assert.equal(moved.readyToAutoCapture, false);
+
+  // Holding steady past 1000ms from anchor triggers readyToAutoCapture
+  const ready = evaluateFaceFrameConditions({
+    detections: [centeredFace],
+    averageLuminance: 135,
+    frameWidth: frameW,
+    frameHeight: frameH,
+    stabilityState: s2.nextStabilityState,
+    nowMs: 2100
+  });
+  assert.equal(ready.status, 'READY_TO_CAPTURE');
+  assert.equal(ready.readyToAutoCapture, true);
+  assert.equal(ready.progress01, 1);
+});
+
+test('Presence online/offline status is completely decoupled from daily attendance check-in', () => {
+  const nowMs = Date.parse('2026-12-03T10:00:00Z');
+  assert.equal(
+    computeStaffOnlineStatus({ lastActiveAt: '2026-12-03T09:59:00Z', isExplicitlyOffline: false }, nowMs).onlineStatus,
+    'Online'
+  );
+  assert.equal(
+    computeStaffOnlineStatus({ lastActiveAt: '2026-12-03T09:59:00Z', isExplicitlyOffline: true }, nowMs).onlineStatus,
+    'Offline'
+  );
+  assert.equal(
+    computeStaffOnlineStatus({ lastActiveAt: '2026-12-03T09:50:00Z', isExplicitlyOffline: false }, nowMs).onlineStatus,
+    'Offline'
+  );
+
+  const snapshot = buildStaffMonitoringSnapshot({
+    dateWIB: '2026-12-03',
+    nowMs,
+    users: [
+      { id: 'u-a', name: 'Staff A', username: 'a', role: 'installer', active: true },
+      { id: 'u-b', name: 'Staff B', username: 'b', role: 'dispatch', active: true }
+    ],
+    attendanceRows: [
+      {
+        id: 'att-1',
+        userId: 'u-a',
+        attendanceDate: '2026-12-03',
+        checkInAt: '2026-12-03T01:00:00Z',
+        latitude: -6.2,
+        longitude: 106.8,
+        gpsAccuracy: 12,
+        selfiePath: 'u-a/2026-12-03/selfie_1.jpg',
+        selfieMimeType: 'image/jpeg',
+        selfieSizeBytes: 100
+      }
+    ],
+    presenceRows: [
+      // Checked-in staff is explicitly offline
+      { userId: 'u-a', lastActiveAt: '2026-12-03T08:00:00Z', isExplicitlyOffline: true },
+      // Not-checked-in staff is online
+      { userId: 'u-b', lastActiveAt: '2026-12-03T09:59:30Z', isExplicitlyOffline: false }
+    ]
+  });
+
+  assert.deepEqual(snapshot.summary, {
+    totalStaff: 2,
+    checkedIn: 1,
+    notCheckedIn: 1,
+    online: 1,
+    offline: 1
+  });
+  const aRow = snapshot.staff.find(s => s.userId === 'u-a')!;
+  const bRow = snapshot.staff.find(s => s.userId === 'u-b')!;
+  assert.equal(aRow.attendanceStatus, 'Checked In');
+  assert.equal(aRow.onlineStatus, 'Offline');
+  assert.equal(bRow.attendanceStatus, 'Not Checked In');
+  assert.equal(bRow.onlineStatus, 'Online');
+});
+
+test('End-to-end Express attendance, RBAC, selfie download, idempotency, and presence lifecycle', async () => {
+  const prevSupabaseUrl = process.env.SUPABASE_URL;
+  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+  clearPresenceThrottleCacheForTests();
+
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const createdUserIds: string[] = [];
+  const createdSessionTokens: string[] = [];
+  const createdAttendanceIds: string[] = [];
+  const createdUploadFiles: string[] = [];
+
+  const registerTestSession = (role: 'super_admin' | 'dispatch' | 'leader' | 'installer', suffix: string) => {
+    const id = `att-test-${role}-${suffix}`;
+    const token = `tok_att_${role}_${crypto.randomBytes(8).toString('hex')}`;
+    const sessionId = `sess_att_${role}_${crypto.randomBytes(6).toString('hex')}`;
+    db.users.push({
+      id,
+      name: `Test ${role} ${suffix}`,
+      username: `test_${role}_${suffix}`,
+      email: `${role}_${suffix}@morajaws.test`,
+      role,
+      active: true,
+      mustChangePassword: false,
+      sessionVersion: 1,
+      passwordHash: 'test_hash',
+      createdAt: new Date().toISOString()
+    });
+    SERVER_SESSIONS.push({
+      sessionId,
+      token,
+      userId: id,
+      username: `test_${role}_${suffix}`,
+      name: `Test ${role} ${suffix}`,
+      role,
+      sessionVersion: 1,
+      loginAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      status: 'active'
+    });
+    createdUserIds.push(id);
+    createdSessionTokens.push(token);
+    return { id, token };
+  };
+
+  try {
+    // 1. Unauthenticated access rejected
+    const unauthToday = await fetch(`${baseUrl}/api/attendance/today`);
+    assert.equal(unauthToday.status, 401);
+    const unauthAdmin = await fetch(`${baseUrl}/api/admin/staff-attendance`);
+    assert.equal(unauthAdmin.status, 401);
+
+    const runSuffix = crypto.randomBytes(4).toString('hex');
+    const su = registerTestSession('super_admin', runSuffix);
+    const disp = registerTestSession('dispatch', runSuffix);
+    const leader = registerTestSession('leader', runSuffix);
+    const inst = registerTestSession('installer', runSuffix);
+
+    // 2. All 4 roles check-in successfully, and second check-in stays idempotent
+    const selfieUri = createValidJpegDataUri();
+    let installerSelfiePath = '';
+    let installerOriginalCheckInAt = '';
+
+    for (const actor of [
+      { ...su, lat: -6.2001, lng: 106.8161 },
+      { ...disp, lat: -6.2101, lng: 106.8261 },
+      { ...leader, lat: -6.2201, lng: 106.8361 },
+      { ...inst, lat: -6.2301, lng: 106.8461 }
+    ]) {
+      const beforeRes = await fetch(`${baseUrl}/api/attendance/today`, {
+        headers: { Authorization: `Bearer ${actor.token}` }
+      });
+      assert.equal(beforeRes.status, 200);
+      const beforeJson = (await beforeRes.json()) as any;
+      assert.equal(beforeJson.requireAttendance, true);
+      assert.equal(beforeJson.hasCheckedInToday, false);
+
+      const postRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${actor.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          latitude: actor.lat,
+          longitude: actor.lng,
+          gpsAccuracy: 14,
+          fileData: selfieUri,
+          mimeType: 'image/jpeg',
+          fileName: 'selfie.jpg'
+        })
+      });
+      assert.equal(postRes.status, 201);
+      const postJson = (await postRes.json()) as any;
+      assert.equal(postJson.success, true);
+      assert.equal(postJson.alreadyCheckedIn, false);
+      assert.match(String(postJson.attendance.id), PURE_UUID_REGEX);
+      assert.equal(String(postJson.attendance.id).startsWith('att_'), false);
+      createdAttendanceIds.push(postJson.attendance.id);
+      createdUploadFiles.push(
+        path.resolve(process.cwd(), 'data', 'uploads', ATTENDANCE_STORAGE_BUCKET, postJson.attendance.selfiePath)
+      );
+
+      if (actor.id === inst.id) {
+        installerSelfiePath = postJson.attendance.selfiePath;
+        installerOriginalCheckInAt = postJson.attendance.checkInAt;
+      }
+
+      // Duplicate submission same day must NOT overwrite original check_in_at or GPS
+      const dupRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${actor.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          latitude: -7.9999,
+          longitude: 110.9999,
+          gpsAccuracy: 99,
+          fileData: selfieUri
+        })
+      });
+      assert.equal(dupRes.status, 200);
+      const dupJson = (await dupRes.json()) as any;
+      assert.equal(dupJson.alreadyCheckedIn, true);
+      assert.equal(dupJson.attendance.latitude, actor.lat);
+      assert.equal(dupJson.attendance.checkInAt, postJson.attendance.checkInAt);
+
+      // Re-login today check passes directly
+      const afterRes = await fetch(`${baseUrl}/api/attendance/today`, {
+        headers: { Authorization: `Bearer ${actor.token}` }
+      });
+      const afterJson = (await afterRes.json()) as any;
+      assert.equal(afterJson.hasCheckedInToday, true);
+      assert.equal(afterJson.requireAttendance, false);
+      assert.equal(afterJson.attendance.checkInAt, postJson.attendance.checkInAt);
+    }
+
+    assert.ok(installerSelfiePath);
+    assert.ok(installerOriginalCheckInAt);
+
+    // 3. RBAC enforcement on private selfie endpoint & admin monitoring endpoint
+    const dispMonitoringRes = await fetch(`${baseUrl}/api/admin/staff-attendance`, {
+      headers: { Authorization: `Bearer ${disp.token}` }
+    });
+    assert.equal(dispMonitoringRes.status, 403);
+
+    const dispOtherSelfie = await fetch(
+      `${baseUrl}/api/attendance/selfie?path=${encodeURIComponent(installerSelfiePath)}`,
+      { headers: { Authorization: `Bearer ${disp.token}` } }
+    );
+    assert.equal(dispOtherSelfie.status, 403);
+
+    const traversalSelfie = await fetch(
+      `${baseUrl}/api/attendance/selfie?path=${encodeURIComponent('../etc/passwd')}`,
+      { headers: { Authorization: `Bearer ${su.token}` } }
+    );
+    assert.equal(traversalSelfie.status, 400);
+
+    const ownerSelfie = await fetch(
+      `${baseUrl}/api/attendance/selfie?path=${encodeURIComponent(installerSelfiePath)}`,
+      { headers: { Authorization: `Bearer ${inst.token}` } }
+    );
+    assert.equal(ownerSelfie.status, 200);
+    assert.equal(ownerSelfie.headers.get('content-type'), 'image/jpeg');
+
+    const superAdminSelfie = await fetch(
+      `${baseUrl}/api/attendance/selfie?path=${encodeURIComponent(installerSelfiePath)}`,
+      { headers: { Authorization: `Bearer ${su.token}` } }
+    );
+    assert.equal(superAdminSelfie.status, 200);
+
+    // 4. Logout marks presence Offline immediately while attendance remains Checked In
+    await fetch(`${baseUrl}/api/presence/heartbeat`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${leader.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'online', source: 'test' })
+    });
+
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${leader.token}` }
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const adminRes = await fetch(`${baseUrl}/api/admin/staff-attendance`, {
+      headers: { Authorization: `Bearer ${su.token}` }
+    });
+    assert.equal(adminRes.status, 200);
+    const adminJson = (await adminRes.json()) as any;
+    assert.equal(adminJson.success, true);
+
+    const leaderEntry = adminJson.staff.find((s: any) => s.userId === leader.id);
+    assert.ok(leaderEntry);
+    assert.equal(leaderEntry.hasCheckedIn, true);
+    assert.equal(leaderEntry.attendanceStatus, 'Checked In');
+    assert.equal(leaderEntry.isOnline, false);
+    assert.equal(leaderEntry.onlineStatus, 'Offline');
+  } finally {
+    for (const filePath of createdUploadFiles) {
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {}
+    }
+    if (Array.isArray(db.staffAttendance)) {
+      db.staffAttendance = db.staffAttendance.filter((a: any) => !createdAttendanceIds.includes(a.id));
+    }
+    if (Array.isArray(db.staffPresence)) {
+      db.staffPresence = db.staffPresence.filter((p: any) => !createdUserIds.includes(p.userId));
+    }
+    db.users = db.users.filter(u => !createdUserIds.includes(u.id));
+    saveDatabaseToDisk();
+    for (let i = SERVER_SESSIONS.length - 1; i >= 0; i--) {
+      if (createdSessionTokens.includes(SERVER_SESSIONS[i].token)) {
+        SERVER_SESSIONS.splice(i, 1);
+      }
+    }
+    clearPresenceThrottleCacheForTests();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
+    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
+    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
+    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+  }
+});
+
+test('Supabase mode staff_attendance omits id on INSERT for gen_random_uuid(), enforces UUID/unique/idempotency, stores selfie & GPS, and feeds monitoring', async () => {
+  const prevSupabaseUrl = process.env.SUPABASE_URL;
+  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+  process.env.SUPABASE_URL = 'https://test-morajaws.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test_attendance_uuid_key_123456';
+  process.env.ALLOW_LOCAL_JSON_MODE = 'false';
+  clearPresenceThrottleCacheForTests();
+
+  const runSuffix = crypto.randomBytes(4).toString('hex');
+  const superAdminId = `sb-su-${runSuffix}`;
+  const installerId = `sb-inst-${runSuffix}`;
+
+  const supabaseUsers = [
+    {
+      id: superAdminId,
+      name: 'Supabase Superadmin',
+      username: `sb_su_${runSuffix}`,
+      email: `sb_su_${runSuffix}@morajaws.test`,
+      role: 'super_admin',
+      active: true,
+      is_deleted: false,
+      must_change_password: false,
+      session_version: 1,
+      password_hash: 'test_hash',
+      contractor: '',
+      area: 'Jakarta',
+      phone: '0811111111'
+    },
+    {
+      id: installerId,
+      name: 'Supabase Installer',
+      username: `sb_inst_${runSuffix}`,
+      email: `sb_inst_${runSuffix}@morajaws.test`,
+      role: 'installer',
+      active: true,
+      is_deleted: false,
+      must_change_password: false,
+      session_version: 1,
+      password_hash: 'test_hash',
+      contractor: 'PT Mora',
+      area: 'Jakarta Selatan',
+      phone: '0822222222'
+    }
+  ];
+
+  const attendanceTable: any[] = [];
+  const presenceTable: any[] = [];
+  const storageObjects = new Map<string, { buffer: Buffer; contentType: string }>();
+  const capturedInsertPayloads: any[] = [];
+  let skipPreCheckOnce = false;
+
+  const mockSupabaseClient: any = {
+    from(table: string) {
+      const filters: Array<(row: any) => boolean> = [];
+      let orderCol: string | null = null;
+      let orderAsc = true;
+      let limitCount: number | null = null;
+
+      const applyQuery = () => {
+        let rows =
+          table === 'users'
+            ? [...supabaseUsers]
+            : table === 'staff_attendance'
+            ? [...attendanceTable]
+            : table === 'staff_presence'
+            ? [...presenceTable]
+            : [];
+        for (const fn of filters) {
+          rows = rows.filter(fn);
+        }
+        if (orderCol) {
+          const col = orderCol;
+          rows.sort((a, b) => {
+            const av = String(a[col] || '');
+            const bv = String(b[col] || '');
+            return orderAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+          });
+        }
+        if (limitCount !== null) {
+          rows = rows.slice(0, limitCount);
+        }
+        return rows;
+      };
+
+      const builder: any = {
+        select() {
+          return builder;
+        },
+        eq(col: string, val: any) {
+          filters.push(row => row[col] === val);
+          return builder;
+        },
+        neq(col: string, val: any) {
+          filters.push(row => row[col] !== val);
+          return builder;
+        },
+        or() {
+          return builder;
+        },
+        in(col: string, vals: any[]) {
+          filters.push(row => Array.isArray(vals) && vals.includes(row[col]));
+          return builder;
+        },
+        ilike(col: string, val: string) {
+          const target = String(val || '').toLowerCase();
+          filters.push(row => String(row[col] || '').toLowerCase() === target);
+          return builder;
+        },
+        update() {
+          return builder;
+        },
+        order(col: string, opts?: { ascending?: boolean }) {
+          orderCol = col;
+          orderAsc = opts?.ascending !== false;
+          return builder;
+        },
+        limit(n: number) {
+          limitCount = n;
+          return builder;
+        },
+        async maybeSingle() {
+          if (table === 'staff_attendance' && skipPreCheckOnce) {
+            skipPreCheckOnce = false;
+            return { data: null, error: null };
+          }
+          const rows = applyQuery();
+          return { data: rows[0] || null, error: null };
+        },
+        then(resolve: (val: any) => void, reject?: (err: any) => void) {
+          return Promise.resolve({ data: applyQuery(), error: null }).then(resolve, reject);
+        },
+        insert(payload: any) {
+          const rowsToInsert = Array.isArray(payload) ? payload : [payload];
+          const inserted: any[] = [];
+          let insertError: any = null;
+
+          if (table === 'staff_attendance') {
+            for (const row of rowsToInsert) {
+              capturedInsertPayloads.push({ ...row });
+
+              // Strictly simulate PostgreSQL column: id uuid NOT NULL DEFAULT gen_random_uuid()
+              if ('id' in row && row.id !== undefined) {
+                if (typeof row.id !== 'string' || !PURE_UUID_REGEX.test(row.id)) {
+                  insertError = {
+                    code: '22P02',
+                    message: `invalid input syntax for type uuid: "${String(row.id)}"`
+                  };
+                  break;
+                }
+              }
+
+              const duplicate = attendanceTable.find(
+                existing =>
+                  existing.user_id === row.user_id &&
+                  existing.attendance_date === row.attendance_date
+              );
+              if (duplicate) {
+                insertError = {
+                  code: '23505',
+                  message: 'duplicate key value violates unique constraint "uq_staff_attendance_user_date"'
+                };
+                break;
+              }
+
+              const dbRow = {
+                ...row,
+                id: row.id ?? crypto.randomUUID(),
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString()
+              };
+              attendanceTable.push(dbRow);
+              inserted.push(dbRow);
+            }
+          } else if (table === 'audit_logs') {
+            inserted.push(...rowsToInsert);
+          }
+
+          return {
+            select() {
+              return {
+                async single() {
+                  if (insertError) {
+                    return { data: null, error: insertError };
+                  }
+                  return { data: inserted[0] || null, error: null };
+                }
+              };
+            },
+            then(resolve: (val: any) => void, reject?: (err: any) => void) {
+              return Promise.resolve({
+                data: insertError ? null : inserted,
+                error: insertError
+              }).then(resolve, reject);
+            }
+          };
+        },
+        async upsert(payload: any) {
+          if (table === 'staff_presence') {
+            const idx = presenceTable.findIndex(r => r.user_id === payload.user_id);
+            if (idx >= 0) presenceTable[idx] = { ...presenceTable[idx], ...payload };
+            else presenceTable.push({ ...payload });
+          }
+          return { data: [payload], error: null };
+        }
+      };
+
+      return builder;
+    },
+    storage: {
+      from(bucket: string) {
+        return {
+          async upload(storagePath: string, fileBuffer: Buffer, opts?: { contentType?: string }) {
+            const key = `${bucket}/${storagePath}`;
+            storageObjects.set(key, {
+              buffer: Buffer.from(fileBuffer),
+              contentType: opts?.contentType || 'image/jpeg'
+            });
+            return { data: { path: storagePath }, error: null };
+          },
+          async createSignedUrl(storagePath: string) {
+            return { data: { signedUrl: `https://test-morajaws.supabase.co/storage/v1/object/sign/${bucket}/${storagePath}` }, error: null };
+          },
+          async download(storagePath: string) {
+            const obj = storageObjects.get(`${bucket}/${storagePath}`);
+            if (!obj) {
+              return { data: null, error: { message: 'Not found' } };
+            }
+            return {
+              data: {
+                type: obj.contentType,
+                async arrayBuffer() {
+                  return obj.buffer.buffer.slice(
+                    obj.buffer.byteOffset,
+                    obj.buffer.byteOffset + obj.buffer.byteLength
+                  );
+                }
+              },
+              error: null
+            };
+          },
+          async remove(paths: string[]) {
+            for (const p of paths) {
+              storageObjects.delete(`${bucket}/${p}`);
+            }
+            return { data: [], error: null };
+          }
+        };
+      }
+    }
+  };
+
+  setSupabaseBackendClientForTesting(mockSupabaseClient);
+
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const createdTokens: string[] = [];
+  const registerSession = (u: (typeof supabaseUsers)[number]) => {
+    const token = `tok_sb_${u.role}_${crypto.randomBytes(8).toString('hex')}`;
+    SERVER_SESSIONS.push({
+      sessionId: `sess_sb_${u.role}_${crypto.randomBytes(6).toString('hex')}`,
+      token,
+      userId: u.id,
+      username: u.username,
+      name: u.name,
+      role: u.role as any,
+      sessionVersion: 1,
+      loginAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      status: 'active'
+    });
+    createdTokens.push(token);
+    return token;
+  };
+
+  const suToken = registerSession(supabaseUsers[0]);
+  const instToken = registerSession(supabaseUsers[1]);
+
+  try {
+    const selfieUri = createValidJpegDataUri();
+
+    // 1. Check-in succeeds with HTTP 201 and valid DB-generated UUID (no 'id' sent on INSERT)
+    const checkInRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${instToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        latitude: -6.234567,
+        longitude: 106.812345,
+        gpsAccuracy: 11.4,
+        fileData: selfieUri,
+        mimeType: 'image/jpeg',
+        fileName: 'selfie.jpg'
+      })
+    });
+    assert.equal(checkInRes.status, 201);
+    const checkInJson = (await checkInRes.json()) as any;
+    assert.equal(checkInJson.success, true);
+    assert.equal(checkInJson.alreadyCheckedIn, false);
+    assert.equal('id' in capturedInsertPayloads[0], false, 'INSERT payload must omit id so gen_random_uuid() applies');
+    assert.match(String(checkInJson.attendance.id), PURE_UUID_REGEX);
+    assert.equal(String(checkInJson.attendance.id).startsWith('att_'), false);
+    assert.equal(checkInJson.attendance.latitude, -6.234567);
+    assert.equal(checkInJson.attendance.longitude, 106.812345);
+    assert.equal(checkInJson.attendance.gpsAccuracy, 11.4);
+
+    // 2. Selfie stored in staff-attendance-selfies bucket and retrievable via RBAC endpoint
+    const expectedBucketKey = `${ATTENDANCE_STORAGE_BUCKET}/${checkInJson.attendance.selfiePath}`;
+    assert.equal(storageObjects.has(expectedBucketKey), true);
+    const selfieRes = await fetch(
+      `${baseUrl}/api/attendance/selfie?path=${encodeURIComponent(checkInJson.attendance.selfiePath)}`,
+      { headers: { Authorization: `Bearer ${suToken}` } }
+    );
+    assert.equal(selfieRes.status, 200);
+    assert.equal(selfieRes.headers.get('content-type'), 'image/jpeg');
+
+    // 3. Idempotent repeat check-in returns HTTP 200 with same UUID and GPS
+    const dupRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${instToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        latitude: -7.5,
+        longitude: 110.5,
+        gpsAccuracy: 80,
+        fileData: selfieUri
+      })
+    });
+    assert.equal(dupRes.status, 200);
+    const dupJson = (await dupRes.json()) as any;
+    assert.equal(dupJson.alreadyCheckedIn, true);
+    assert.equal(dupJson.attendance.id, checkInJson.attendance.id);
+    assert.equal(dupJson.attendance.latitude, -6.234567);
+    assert.equal(attendanceTable.length, 1);
+
+    // 4. Unique constraint race simulation (bypassing pre-check hits 23505 and recovers cleanly + deletes orphan selfie)
+    skipPreCheckOnce = true;
+    const raceRes = await submitStaffAttendanceCheckIn({
+      ctx: { isSupabaseMode: true, isLocalJsonModeAllowed: false },
+      user: { id: installerId, role: 'installer', name: 'Supabase Installer', username: supabaseUsers[1].username },
+      latitude: -6.9,
+      longitude: 107.6,
+      gpsAccuracy: 25,
+      fileData: selfieUri,
+      mimeType: 'image/jpeg',
+      fileName: 'selfie.jpg'
+    });
+    assert.equal(raceRes.success, true);
+    assert.equal(raceRes.alreadyCheckedIn, true);
+    assert.equal(raceRes.attendance?.id, checkInJson.attendance.id);
+    assert.equal(attendanceTable.length, 1);
+    assert.equal(storageObjects.size, 1, 'Orphan selfie from 23505 race must be removed');
+
+    // 5. Attendance Monitoring reads the Supabase record cleanly
+    const adminRes = await fetch(`${baseUrl}/api/admin/staff-attendance`, {
+      headers: { Authorization: `Bearer ${suToken}` }
+    });
+    assert.equal(adminRes.status, 200);
+    const adminJson = (await adminRes.json()) as any;
+    assert.equal(adminJson.success, true);
+    const monitoredInstaller = adminJson.staff.find((s: any) => s.userId === installerId);
+    assert.ok(monitoredInstaller);
+    assert.equal(monitoredInstaller.hasCheckedIn, true);
+    assert.equal(monitoredInstaller.attendanceStatus, 'Checked In');
+    assert.equal(monitoredInstaller.latitude, -6.234567);
+    assert.equal(monitoredInstaller.longitude, 106.812345);
+    assert.equal(monitoredInstaller.selfiePath, checkInJson.attendance.selfiePath);
+  } finally {
+    for (let i = SERVER_SESSIONS.length - 1; i >= 0; i--) {
+      if (createdTokens.includes(SERVER_SESSIONS[i].token)) {
+        SERVER_SESSIONS.splice(i, 1);
+      }
+    }
+    clearPresenceThrottleCacheForTests();
+    resetSupabaseBackendClientForTesting();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
+    else delete process.env.SUPABASE_URL;
+    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
+    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+  }
+});
+
+test('Migration 023 defines staff_attendance.id as UUID PRIMARY KEY DEFAULT gen_random_uuid() and remains compatible with Migration 024 & backend', () => {
+  const mig023Path = path.resolve(process.cwd(), 'migrations', '023_staff_attendance_and_presence.sql');
+  const mig024Path = path.resolve(process.cwd(), 'migrations', '024_staff_attendance_schema_alignment.sql');
+  const servicePath = path.resolve(process.cwd(), 'server', 'staffAttendanceService.ts');
+
+  const sql023 = fs.readFileSync(mig023Path, 'utf8');
+  const sql024 = fs.readFileSync(mig024Path, 'utf8');
+  const serviceSrc = fs.readFileSync(servicePath, 'utf8');
+
+  // 1. Migration 023 creates public.staff_attendance with id UUID PRIMARY KEY DEFAULT gen_random_uuid()
+  const tableBlockMatch = sql023.match(
+    /CREATE TABLE IF NOT EXISTS public\.staff_attendance\s*\(([\s\S]*?)\);/i
+  );
+  assert.ok(tableBlockMatch, 'Migration 023 must define CREATE TABLE IF NOT EXISTS public.staff_attendance');
+  const tableDef = tableBlockMatch[1];
+  assert.match(
+    tableDef,
+    /\bid\s+UUID\s+PRIMARY\s+KEY\s+DEFAULT\s+gen_random_uuid\(\)/i,
+    'staff_attendance.id must be UUID PRIMARY KEY DEFAULT gen_random_uuid()'
+  );
+  assert.doesNotMatch(tableDef, /\bid\s+TEXT\s+PRIMARY\s+KEY/i);
+
+  // 2. Migration 024 does not alter or conflict with column id type/default
+  assert.doesNotMatch(sql024, /ALTER\s+COLUMN\s+id\b/i);
+  assert.match(sql024, /ALTER TABLE public\.staff_attendance/i);
+  assert.match(sql024, /ALTER COLUMN gps_accuracy DROP NOT NULL/i);
+
+  // 3. Backend Supabase insert omits id and local fallback uses pure crypto.randomUUID()
+  assert.doesNotMatch(serviceSrc, /`att_\$\{crypto\.randomUUID\(\)\}`/);
+  assert.match(serviceSrc, /id:\s*crypto\.randomUUID\(\)/);
+});

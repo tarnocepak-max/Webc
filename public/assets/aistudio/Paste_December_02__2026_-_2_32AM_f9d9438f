@@ -1,0 +1,1457 @@
+TASK: FULL MORAJAWS LOADING ANIMATION IMPLEMENTATION
+
+Saya ingin mengimplementasikan seluruh sistem animasi loading dari file referensi "Text Code HTML" ke dalam aplikasi yang sedang dikembangkan.
+
+File HTML tersebut adalah sumber referensi utama (source of truth) untuk desain visual, animasi, efek, perilaku, dan mekanisme kerja MoraJaws.
+
+Tugas Anda adalah melakukan analisis terhadap seluruh source code HTML, CSS, dan JavaScript di dalam file tersebut, kemudian mengimplementasikan seluruh komponen loading ke aplikasi yang sudah ada.
+
+1. TUJUAN UTAMA
+
+Implementasikan sistem MoraJaws secara menyeluruh dengan mempertahankan karakteristik animasi aslinya.
+
+WAJIB:
+
+- Mempertahankan desain roket MoraJaws.
+- Mempertahankan seluruh gerakan dan transisi animasi.
+- Mempertahankan efek partikel dan pencahayaan.
+- Mempertahankan animasi orbit dan plasma.
+- Mempertahankan mekanisme progress.
+- Mempertahankan perilaku setiap komponen.
+- Mengadaptasi warna secara otomatis berdasarkan Light Mode dan Dark Mode aplikasi.
+
+Jangan hanya membuat tampilan yang menyerupai referensi. Implementasikan mekanisme animasi sebenarnya.
+
+2. TIGA KOMPONEN YANG WAJIB DIIMPLEMENTASIKAN
+
+A. GLOBAL LOADING
+
+Implementasikan seluruh animasi Global Loading dari referensi.
+
+Detail yang wajib dipertahankan:
+
+1. Full-screen loading overlay.
+2. Background luar angkasa dengan gradient dan nebula.
+3. Animasi roket MoraJaws yang muncul dari kejauhan.
+4. Pergerakan roket mengikuti lintasan Bezier.
+5. Animasi akselerasi dan perlambatan roket.
+6. Rotasi dan kemiringan roket yang dinamis.
+7. Efek micro-floating ketika roket sudah berada di tengah.
+8. Efek api dan semburan plasma dari roket.
+9. Partikel cahaya yang mengikuti roket.
+10. Bintang bergerak dengan efek parallax.
+11. Cosmic dust dan bokeh.
+12. Shooting stars.
+13. Tiga lapisan orbit yang mengelilingi roket.
+14. Efek glow dan pencahayaan neon.
+15. Animasi progress bar dengan gradient.
+16. Efek shine yang bergerak pada progress bar.
+17. Persentase progress.
+18. Informasi fase animasi.
+19. Status loading yang dapat berubah.
+20. Animasi roket melesat keluar ketika proses selesai.
+
+Pertahankan tiga fase animasi:
+
+- Fase 1: Meluncur dari jauh.
+- Fase 2: Menuju orbit tengah.
+- Fase 3: Terbang di antariksa.
+
+Global Loading harus memiliki transisi masuk dan keluar yang halus.
+
+B. GLOBAL REFRESH
+
+Implementasikan seluruh komponen Global Refresh.
+
+Fitur wajib:
+
+1. Refresh overlay di tengah layar.
+2. Background blur dan transparansi.
+3. Kartu refresh dengan efek glassmorphism.
+4. Canvas animasi roket MoraJaws.
+5. Animasi progress yang berjalan secara kontinu.
+6. Status proses refresh yang dinamis.
+7. Animasi ketika refresh selesai.
+8. Indikator keberhasilan menggunakan warna status sukses.
+9. Transisi muncul dan menghilang yang halus.
+
+Dukung dua mode:
+
+Mode 1 — Overlay
+
+- Kartu berada di tengah layar.
+- Background aplikasi mendapatkan efek blur.
+- Cocok untuk proses sinkronisasi yang membutuhkan perhatian pengguna.
+
+Mode 2 — Banner
+
+- Kartu muncul di bagian atas layar.
+- Tidak memblokir interaksi pengguna dengan aplikasi.
+- Memiliki animasi masuk dan keluar dari atas layar.
+
+Pastikan Global Refresh dapat dipanggil dari berbagai modul aplikasi.
+
+C. FLOATING INDICATOR
+
+Implementasikan seluruh komponen Floating Indicator.
+
+Fitur wajib:
+
+1. Indikator mengambang di sudut kanan bawah.
+2. Mini canvas animasi roket.
+3. Efek glow dan partikel.
+4. Nama atau deskripsi proses.
+5. Informasi status proses.
+6. Progress bar horizontal.
+7. Progress dapat diperbarui secara dinamis.
+8. Status selesai dengan indikator warna sukses.
+9. Tombol untuk menyembunyikan indikator.
+10. Animasi muncul dan menghilang.
+11. Tidak menutupi tombol navigasi atau elemen penting aplikasi.
+
+Floating Indicator harus dapat bekerja tanpa mengganggu aktivitas pengguna.
+
+3. SISTEM WARNA ADAPTIF LIGHT MODE DAN DARK MODE
+
+Ini merupakan bagian penting dari implementasi.
+
+Saya ingin seluruh komponen MoraJaws mengikuti tema aplikasi secara otomatis.
+
+Jangan mempertahankan warna background gelap secara permanen seperti pada demo HTML.
+
+DARK MODE
+
+Pertahankan karakter visual asli MoraJaws:
+
+- Deep space background.
+- Dark violet.
+- Purple dan indigo.
+- Cyan dan electric blue.
+- Magenta.
+- Neon glow.
+- Cosmic lighting.
+- Glassmorphism gelap.
+
+Pertahankan nuansa futuristik dan luar angkasa dari referensi.
+
+LIGHT MODE
+
+Buat adaptasi khusus agar animasi tetap terlihat indah dan profesional ketika aplikasi menggunakan Light Mode.
+
+Ketentuan:
+
+- Background menggunakan warna terang yang selaras dengan tema aplikasi.
+- Gunakan soft lavender, pale violet, light blue, dan warna netral.
+- Gunakan gradient yang tetap mempertahankan identitas MoraJaws.
+- Sesuaikan warna kartu refresh agar kontras dengan background terang.
+- Sesuaikan warna border, shadow, dan glassmorphism.
+- Sesuaikan warna teks dan status.
+- Pertahankan visibilitas roket, orbit, partikel, dan efek plasma.
+- Hindari glow yang terlalu menyilaukan.
+- Hindari transparansi yang menyebabkan teks sulit dibaca.
+
+Penting: Jangan sekadar membalik warna Dark Mode menjadi putih. Buat palet Light Mode yang harmonis tanpa menghilangkan identitas visual MoraJaws.
+
+Sinkronisasi tema
+
+Sistem harus:
+
+1. Mengikuti theme state aplikasi yang sudah ada.
+2. Mengikuti perubahan tema tanpa reload halaman.
+3. Menggunakan CSS variables atau design tokens yang terpusat.
+4. Mengadaptasi warna Canvas secara dinamis, termasuk warna yang sebelumnya ditulis langsung (hardcoded) dalam JavaScript.
+5. Mengadaptasi background, nebula, glow, partikel, orbit, roket, kartu, border, dan progress bar.
+6. Tidak membuat sistem theme switcher baru jika aplikasi sudah memilikinya.
+
+Jangan mengubah pengaturan tema utama aplikasi.
+
+4. INTEGRASI DENGAN SISTEM APLIKASI
+
+MoraJaws harus menjadi sistem loading global yang dapat digunakan oleh seluruh modul aplikasi.
+
+Jangan hanya menampilkan animasi pada halaman dashboard.
+
+Integrasikan dengan mekanisme loading aplikasi yang sebenarnya, termasuk:
+
+- Initial application loading.
+- Authentication loading.
+- Page transition jika arsitektur aplikasi mendukungnya.
+- Data fetching.
+- Data synchronization.
+- Proses penyimpanan.
+- Proses upload.
+- Proses perubahan data.
+- Proses yang berjalan di background.
+
+Gunakan komponen sesuai kebutuhan proses:
+
+Kondisi| Komponen
+Pembukaan awal aplikasi| Global Loading
+Proses autentikasi awal| Global Loading
+Sinkronisasi data| Global Refresh
+Refresh dashboard| Global Refresh
+Penyimpanan data| Floating Indicator
+Upload file| Floating Indicator
+Background process| Floating Indicator
+
+Jangan menampilkan Global Loading untuk setiap request API kecil.
+
+Gunakan Floating Indicator atau Global Refresh untuk proses yang tidak membutuhkan pemblokiran seluruh aplikasi.
+
+Pastikan animasi tidak muncul secara bersamaan secara tidak terkendali.
+
+5. ARSITEKTUR DAN KUALITAS IMPLEMENTASI
+
+Sebelum melakukan perubahan:
+
+1. Periksa seluruh struktur project.
+2. Identifikasi framework, library, dan sistem styling yang digunakan.
+3. Identifikasi sistem routing.
+4. Identifikasi sistem autentikasi.
+5. Identifikasi mekanisme loading yang sudah ada.
+6. Identifikasi implementasi Light Mode dan Dark Mode.
+7. Identifikasi design tokens dan komponen UI yang sudah tersedia.
+
+Kemudian tentukan pendekatan integrasi yang paling sesuai.
+
+Ketentuan teknis:
+
+- Gunakan kembali algoritma animasi asli dari file referensi.
+- Pertahankan penggunaan Canvas untuk animasi roket dan partikel.
+- Pertahankan mekanisme reusable "SpaceScene".
+- Pertahankan perbedaan mode "hero", "mini", dan "micro".
+- Gunakan satu animation loop yang efisien jika sesuai dengan arsitektur.
+- Hindari membuat banyak instance animasi yang tidak diperlukan.
+- Gunakan "requestAnimationFrame" secara efisien.
+- Bersihkan animation loop dan event listener ketika komponen dilepas.
+- Tangani perubahan ukuran layar dan device pixel ratio.
+- Hindari memory leak.
+- Optimalkan performa pada perangkat mobile.
+- Pertahankan dukungan responsive layout.
+
+Jangan mengganti seluruh framework atau arsitektur aplikasi hanya untuk memasang MoraJaws.
+
+Jangan menambahkan dependency baru jika tidak diperlukan.
+
+6. KOMPATIBILITAS DAN AKSESIBILITAS
+
+Pastikan:
+
+- Mendukung desktop, tablet, dan smartphone.
+- Tidak menyebabkan horizontal overflow.
+- Tidak mengganggu navigasi aplikasi.
+- Tidak menghalangi interaksi ketika menggunakan mode banner atau floating.
+- Menggunakan z-index yang terkontrol.
+- Memiliki kontras teks yang memadai pada kedua tema.
+- Memiliki dukungan "prefers-reduced-motion".
+- Menghentikan atau mengurangi animasi ketika browser berada di background jika memungkinkan.
+- Tidak mengunci halaman secara permanen ketika proses loading gagal.
+- Memiliki mekanisme cleanup ketika pengguna berpindah halaman.
+
+7. API PENGGUNAAN KOMPONEN
+
+Buat API internal yang konsisten dan reusable.
+
+Referensi API dari HTML:
+
+- "MoraJaws.loading.show()"
+- "MoraJaws.loading.finish()"
+- "MoraJaws.loading.hide()"
+- "MoraJaws.refresh.show(mode)"
+- "MoraJaws.refresh.hide()"
+- "MoraJaws.floating.show(text)"
+- "MoraJaws.floating.setProgress(value)"
+- "MoraJaws.floating.done()"
+- "MoraJaws.floating.hide()"
+
+Sesuaikan implementasinya dengan framework aplikasi tanpa menghilangkan kemampuan yang tersedia pada referensi.
+
+Jika menggunakan API asynchronous, pastikan setiap proses memiliki lifecycle yang jelas dan tidak meninggalkan loading dalam kondisi aktif.
+
+8. BATASAN IMPLEMENTASI
+
+WAJIB DIPATUHI:
+
+1. Jangan mengubah fitur bisnis aplikasi.
+2. Jangan mengubah struktur database.
+3. Jangan mengubah sistem autentikasi yang sudah berjalan.
+4. Jangan mengubah hak akses dan role pengguna.
+5. Jangan mengubah routing tanpa kebutuhan integrasi yang jelas.
+6. Jangan menghapus komponen UI yang sudah ada.
+7. Jangan mengganti desain seluruh aplikasi.
+8. Jangan membuat modul baru yang tidak diperlukan.
+9. Jangan membuat animasi pengganti yang hanya menyerupai referensi.
+10. Jangan menghilangkan salah satu dari tiga komponen MoraJaws.
+
+Fokus hanya pada implementasi MoraJaws dan integrasi loading dengan lifecycle aplikasi.
+
+9. TESTING WAJIB
+
+Setelah implementasi, lakukan pengujian:
+
+Global Loading
+
+- Animasi awal berjalan dengan benar.
+- Roket bergerak sesuai lintasan.
+- Orbit dan partikel berjalan.
+- Progress bar bekerja.
+- Finish dan Close bekerja.
+- Animasi dapat dijalankan ulang.
+
+Global Refresh
+
+- Mode Overlay bekerja.
+- Mode Banner bekerja.
+- Status refresh berubah.
+- Animasi selesai bekerja.
+- Tidak menghalangi UI pada mode Banner.
+
+Floating Indicator
+
+- Bisa ditampilkan dan disembunyikan.
+- Teks dapat diubah.
+- Progress dapat diperbarui.
+- Status selesai bekerja.
+
+Theme
+
+- Semua komponen diuji dalam Light Mode.
+- Semua komponen diuji dalam Dark Mode.
+- Perubahan tema saat aplikasi berjalan langsung diterapkan.
+- Tidak ada elemen yang kehilangan kontras atau visibilitas.
+
+Integration
+
+- Tidak mengganggu proses login.
+- Tidak mengganggu navigasi.
+- Tidak menyebabkan konflik dengan loading existing.
+- Tidak menyebabkan memory leak.
+- Tidak menghasilkan error JavaScript atau TypeScript.
+
+10. HASIL AKHIR YANG SAYA HARAPKAN
+
+Saya ingin MoraJaws menjadi bagian permanen dari aplikasi, bukan sekadar halaman demo.
+
+Hasil implementasi harus memiliki:
+
+- Global Loading yang lengkap.
+- Global Refresh dengan Overlay dan Banner.
+- Floating Indicator yang lengkap.
+- Animasi roket dan efek antariksa asli.
+- Light Mode dan Dark Mode adaptif.
+- Integrasi dengan lifecycle aplikasi.
+- Responsive layout.
+- Performa yang optimal.
+- Komponen reusable dan mudah dipelihara.
+
+Sebelum menyatakan selesai, periksa seluruh implementasi dan pastikan ketiga komponen benar-benar berfungsi.
+
+11. LAPORAN IMPLEMENTASI
+
+Setelah selesai, berikan laporan yang mencakup:
+
+1. File yang dibuat.
+2. File yang dimodifikasi.
+3. Komponen MoraJaws yang berhasil diimplementasikan.
+4. Cara integrasi dengan aplikasi.
+5. Mekanisme sinkronisasi Light Mode dan Dark Mode.
+6. Hasil pengujian setiap komponen.
+7. Error yang ditemukan dan diperbaiki.
+8. Fitur referensi yang belum dapat diimplementasikan beserta alasannya.
+
+Jangan mengklaim pengujian berhasil jika belum benar-benar dilakukan.
+
+INSTRUKSI FINAL:
+
+Implementasikan seluruh sistem animasi MoraJaws berdasarkan file HTML yang saya lampirkan. Pertahankan identitas visual dan perilaku aslinya, tetapi sesuaikan palet warna agar menyatu secara natural dengan Light Mode dan Dark Mode aplikasi.
+
+Jangan mulai dengan membuat ulang demo HTML. Implementasikan langsung ke project aplikasi yang saya lampirkan setelah melakukan audit struktur dan arsitekturnya.
+
+TEXT CODE HTML :
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MoraJaws — Loading Showcase</title>
+<!-- Font opsional: tanpa internet otomatis memakai font sistem -->
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ============ 1. TOKEN ============ */
+:root{
+  --bg-0:#09031C; --bg-1:#1B0A47;
+  --violet:#A855F7; --violet-2:#C084FC; --cyan:#38BDF8; --blue:#3B82F6; --magenta:#EC4899;
+  --text:#F5F3FF; --muted:#A99FD1; --ok:#34D399;
+  --line:rgba(192,132,252,.18); --glass:rgba(24,12,62,.66);
+  --font:"Plus Jakarta Sans",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{min-height:100%;background:var(--bg-0);color:var(--text);font-family:var(--font)}
+body{overflow-x:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+/* ============ 2. HALAMAN DEMO ============ */
+.backdrop{position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(60% 50% at 100% 0%,rgba(168,85,247,.28),transparent 70%),
+    radial-gradient(55% 50% at 0% 100%,rgba(59,130,246,.22),transparent 70%),
+    linear-gradient(150deg,var(--bg-0),var(--bg-1) 60%,var(--bg-0));
+}
+.page{max-width:1180px;margin:0 auto;padding:28px 20px 120px;display:grid;gap:20px;grid-template-columns:330px minmax(0,1fr);align-items:start}
+header{grid-column:1/-1;display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:19px;
+  background:linear-gradient(135deg,var(--violet),var(--blue));box-shadow:0 0 24px rgba(168,85,247,.65)}
+h1{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.grad{background:linear-gradient(100deg,var(--violet-2),var(--violet) 45%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+header p{font-size:13px;color:var(--muted)}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:18px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.panel{position:sticky;top:16px;display:grid;gap:14px}
+.card h2{font-size:14px;font-weight:700}
+.btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:11px 14px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);font-weight:600;font-size:13.5px;text-align:left;transition:background .2s,border-color .2s,transform .1s}
+.btn:hover{background:rgba(168,85,247,.16);border-color:rgba(192,132,252,.45)}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:linear-gradient(100deg,#7C3AED,#2563EB);border-color:transparent;box-shadow:0 8px 28px -8px rgba(124,58,237,.8)}
+.btn.primary:hover{filter:brightness(1.12)}
+.btn[aria-pressed="true"]{border-color:var(--cyan);background:rgba(56,189,248,.13)}
+kbd{font:600 11px ui-monospace,monospace;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+.btn.primary kbd{color:#fff;border-color:rgba(255,255,255,.35)}
+.field{display:grid;gap:6px;font-size:12.5px;color:var(--muted)}
+.field .row{display:flex;justify-content:space-between}
+.field output{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--violet)}
+select,input[type=text]{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#140932;font-size:13px}
+.inline{display:flex;gap:8px}
+.inline .btn{width:auto;white-space:nowrap}
+.check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.check input{accent-color:var(--violet);width:15px;height:15px}
+hr{border:0;border-top:1px solid var(--line)}
+
+/* mock aplikasi */
+.app{display:grid;gap:16px}
+.app-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.app-head small{color:var(--muted);font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat{padding:14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.stat span{display:block;font-size:12px;color:var(--muted)}
+.stat b{display:block;font-size:24px;margin-top:4px;font-variant-numeric:tabular-nums}
+.feed{list-style:none;display:grid;gap:8px}
+.feed li{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.03)}
+.feed i{width:34px;height:34px;border-radius:10px;flex:none;background:linear-gradient(135deg,var(--violet),var(--cyan));opacity:.8}
+.feed div{flex:1;min-width:0;font-size:13.5px}
+.feed div small{display:block;color:var(--muted);font-size:12px}
+.feed time{font-size:11.5px;color:var(--muted)}
+.feed li.new{animation:flash 1.6s ease}
+@keyframes flash{0%{background:rgba(56,189,248,.35);transform:translateY(-6px)}100%{background:rgba(255,255,255,.03);transform:none}}
+
+/* ============ 3. GLOBAL LOADER ============ */
+.global{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;z-index:50;overflow:hidden;background:var(--bg-0);
+  opacity:0;visibility:hidden;transition:opacity .6s ease,visibility 0s .6s}
+.global.show{opacity:1;visibility:visible;transition:opacity .35s ease}
+.global canvas{position:absolute;inset:0;width:100%;height:100%}
+.g-ui{position:absolute;left:50%;bottom:max(76px,8vh);transform:translateX(-50%);width:min(460px,86vw);text-align:center}
+.g-title{font-size:clamp(34px,7vmin,58px);font-weight:800;letter-spacing:-.035em;line-height:1.1;text-shadow:0 4px 30px rgba(9,3,28,.9)}
+.g-status{margin:10px 0 18px;font-size:14px;color:var(--muted);min-height:21px;transition:opacity .22s,transform .22s}
+.g-status.swap{opacity:0;transform:translateY(5px)}
+.pill-bar{position:relative;height:14px;padding:3px;border-radius:99px;background:rgba(255,255,255,.07);border:1px solid rgba(192,132,252,.3);box-shadow:0 0 22px rgba(124,58,237,.3)}
+.pill-fill{position:relative;height:100%;width:100%;transform-origin:left;transform:scaleX(0)}
+/* clip-path menjaga ujung tetap bulat dan hanya memicu compositing ringan */
+.pill-track{position:absolute;inset:3px;border-radius:99px;overflow:hidden}
+.pill-grad{position:absolute;inset:0;border-radius:99px;background:linear-gradient(90deg,#7C3AED,var(--violet) 35%,var(--blue) 70%,var(--cyan));
+  clip-path:inset(0 100% 0 0 round 99px);overflow:hidden}
+.pill-grad::after{content:"";position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:shine 1.5s linear infinite}
+@keyframes shine{from{transform:translateX(-120%)}to{transform:translateX(320%)}}
+.pill-head{position:absolute;top:50%;left:3px;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;
+  box-shadow:0 0 10px 3px var(--cyan),0 0 26px 8px rgba(168,85,247,.6);opacity:0}
+.g-meta{display:flex;justify-content:space-between;margin-top:10px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.g-meta b{color:var(--text);font-size:14px}
+.g-tools{position:absolute;top:max(14px,env(safe-area-inset-top));right:14px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100% - 28px)}
+.chip{padding:8px 13px;border-radius:99px;border:1px solid var(--line);background:rgba(20,9,50,.6);font-size:12.5px;font-weight:600;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.chip:hover{border-color:var(--violet-2);background:rgba(124,58,237,.35)}
+
+/* ============ 4. GLOBAL REFRESH ============ */
+.refresh{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:16px;
+  background:rgba(9,3,28,.55);backdrop-filter:blur(9px) saturate(1.2);-webkit-backdrop-filter:blur(9px) saturate(1.2);
+  opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+.refresh.show{opacity:1;visibility:visible;transition:opacity .35s}
+.r-card{width:min(360px,100%);border-radius:24px;overflow:hidden;text-align:center;background:linear-gradient(170deg,rgba(35,17,88,.92),rgba(12,5,34,.94));
+  border:1px solid rgba(192,132,252,.3);box-shadow:0 30px 80px -20px rgba(0,0,0,.7),0 0 50px -10px rgba(124,58,237,.55);
+  transform:translateY(14px) scale(.96);transition:transform .45s cubic-bezier(.2,1.3,.4,1)}
+.refresh.show .r-card{transform:none}
+.r-card canvas{display:block;width:100%;height:200px;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
+.r-body{padding:4px 22px 20px;display:grid;gap:6px;justify-items:center}
+.r-title{font-size:17px;font-weight:700}
+.r-sub{font-size:12.5px;color:var(--muted);min-height:19px;font-variant-numeric:tabular-nums}
+.indet{width:100%;height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0 10px;position:relative}
+.indet::after{content:"";position:absolute;inset:0;width:45%;border-radius:99px;background:linear-gradient(90deg,transparent,var(--violet),var(--cyan));
+  animation:indet calc(1.35s / var(--spd,1)) cubic-bezier(.5,0,.4,1) infinite}
+@keyframes indet{from{transform:translateX(-105%)}to{transform:translateX(230%)}}
+.done .indet::after{animation:none;width:100%;transform:none;background:var(--ok)}
+.done .r-title{color:var(--ok)}
+/* mode banner atas */
+.refresh.banner{inset:max(12px,env(safe-area-inset-top)) 0 auto;z-index:55;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0 12px;pointer-events:none;
+  transform:translateY(-130%);transition:opacity .35s,transform .45s cubic-bezier(.2,1.1,.4,1),visibility 0s .45s}
+.refresh.banner.show{transform:none;transition:opacity .35s,transform .45s cubic-bezier(.2,1.1,.4,1)}
+.banner .r-card{pointer-events:auto;width:min(520px,100%);display:grid;grid-template-columns:110px 1fr;align-items:center;text-align:left;border-radius:20px;transform:none;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.banner .r-card canvas{height:100%;min-height:96px;width:110px;-webkit-mask-image:linear-gradient(90deg,#000 70%,transparent);mask-image:linear-gradient(90deg,#000 70%,transparent)}
+.banner .r-body{justify-items:start;padding:14px 18px;gap:3px}
+.banner .indet{margin:6px 0 0}
+.banner #rCancel{display:none}
+
+/* ============ 5. FLOATING INDICATOR ============ */
+.float{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:60;
+  display:flex;align-items:center;gap:11px;padding:7px 10px 7px 7px;width:min(300px,calc(100vw - 32px));border-radius:99px;
+  background:rgba(25,12,64,.86);border:1px solid rgba(192,132,252,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 14px 40px -12px rgba(0,0,0,.7),0 0 28px -6px rgba(124,58,237,.7);
+  opacity:0;visibility:hidden;transform:translateY(24px) scale(.85);transform-origin:100% 100%;
+  transition:opacity .3s,transform .45s cubic-bezier(.2,1.4,.4,1),visibility 0s .45s}
+.float.show{opacity:1;visibility:visible;transform:none;transition:opacity .3s,transform .45s cubic-bezier(.2,1.4,.4,1)}
+.float canvas{width:48px;height:48px;border-radius:50%;flex:none;background:radial-gradient(circle,#2A1270,#0C0524)}
+.f-text{flex:1;min-width:0}
+.f-label{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-line{height:3px;border-radius:9px;background:rgba(255,255,255,.1);margin-top:5px;overflow:hidden}
+.f-line span{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--cyan));transform-origin:left;transform:scaleX(0)}
+.f-close{width:28px;height:28px;border-radius:50%;border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;flex:none}
+.f-close:hover{background:rgba(255,255,255,.1);color:#fff}
+.float.done{border-color:var(--ok)}
+.float.done .f-line span{background:var(--ok)}
+
+/* saat loader global terbuka: banner turun di bawah toolbar, UI loader naik di atas pill */
+body.g-open .refresh.banner{top:var(--tools-h,70px)}
+.g-ui{transition:bottom .3s ease}
+@media (max-width:1100px){
+  body.g-open.f-open .g-ui{bottom:max(96px,8vh)}
+}
+
+/* ============ 6. RESPONSIF ============ */
+@media (max-width:860px){
+  .page{grid-template-columns:minmax(0,1fr);padding:18px 16px 110px}
+  .panel{position:static}
+}
+@media (max-width:480px){
+  .stats{grid-template-columns:1fr}
+  .banner .r-card{grid-template-columns:84px 1fr}
+  .banner .r-card canvas{width:84px}
+  .g-tools .chip{padding:7px 10px;font-size:11.5px}
+}
+@media (max-height:520px){
+  .g-ui{bottom:14px}
+  .g-title{font-size:30px}
+  .g-status{margin:4px 0 10px}
+}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+
+<main class="page">
+  <header>
+    <div class="logo" aria-hidden="true">M</div>
+    <div>
+      <h1>MoraJaws</h1>
+      <p>Showcase 3 komponen loading bertema antariksa</p>
+    </div>
+  </header>
+
+  <aside class="card panel" aria-label="Panel kontrol">
+    <h2>Panel kontrol</h2>
+    <button class="btn primary" id="btnGlobal">Trigger Global Loading <kbd>G</kbd></button>
+    <label class="check"><input type="checkbox" id="autoComplete" checked> Auto-complete (jika mati, tunggu tombol Finish)</label>
+    <button class="btn" id="btnRefresh" aria-pressed="false">Toggle Global Refresh <kbd>R</kbd></button>
+    <label class="field">Gaya refresh
+      <select id="refreshMode">
+        <option value="overlay">Overlay tengah (backdrop blur)</option>
+        <option value="banner">Banner atas (tidak memblokir UI)</option>
+      </select>
+    </label>
+    <button class="btn" id="btnFloat" aria-pressed="false">Toggle Floating Indicator <kbd>F</kbd></button>
+    <div class="field">Teks proses indikator
+      <div class="inline">
+        <input type="text" id="floatText" maxlength="48" placeholder="Tulis teks sendiri…" aria-label="Teks proses">
+        <button class="btn" id="btnText">Ganti</button>
+      </div>
+    </div>
+    <button class="btn" id="btnAll">Jalankan ketiganya sekaligus <kbd>A</kbd></button>
+    <hr>
+    <label class="field"><span class="row">Kecepatan <output id="spdOut">1.0×</output></span>
+      <input type="range" id="speed" min="0.3" max="2.5" step="0.1" value="1">
+    </label>
+    <label class="field"><span class="row">Intensitas partikel <output id="intOut">100%</output></span>
+      <input type="range" id="intensity" min="0.2" max="1.8" step="0.1" value="1">
+    </label>
+    <p class="field"><span class="row">Performa <output id="fps">– fps</output></span></p>
+  </aside>
+
+  <section class="card app" aria-label="Contoh aplikasi">
+    <div class="app-head">
+      <h2>Aktivitas misi (data contoh)</h2>
+      <small id="lastSync">Belum disinkronkan</small>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>Proyek aktif</span><b data-stat>24</b></div>
+      <div class="stat"><span>Tugas selesai</span><b data-stat>318</b></div>
+      <div class="stat"><span>Anggota online</span><b data-stat>12</b></div>
+    </div>
+    <ul class="feed" id="feed">
+      <li><i></i><div>Laporan mingguan dibuat<small>Modul analitik</small></div><time>09.12</time></li>
+      <li><i></i><div>Aset desain diunggah<small>Ruang kerja kreatif</small></div><time>08.47</time></li>
+      <li><i></i><div>Cadangan otomatis selesai<small>Penyimpanan awan</small></div><time>08.00</time></li>
+    </ul>
+  </section>
+</main>
+
+<!-- KOMPONEN 1: Global Loading -->
+<div class="global" id="global" role="dialog" aria-modal="true" aria-label="Memuat MoraJaws">
+  <canvas id="gCanvas" aria-hidden="true"></canvas>
+  <div class="g-tools">
+    <button class="chip" id="gReplay">↻ Replay</button>
+    <button class="chip" id="gFinish">✓ Finish</button>
+    <button class="chip" id="gRefresh">Refresh</button>
+    <button class="chip" id="gFloat">Floating</button>
+    <button class="chip" id="gClose" aria-label="Tutup">✕</button>
+  </div>
+  <div class="g-ui">
+    <div class="g-title">MoraJaws</div>
+    <div class="g-status" id="gStatus" aria-live="polite">Loading, please wait...</div>
+    <div role="progressbar" id="gBar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="pill-bar" id="pillBar">
+        <div class="pill-track"><div class="pill-grad" id="gFill"></div></div>
+        <div class="pill-head" id="gHead"></div>
+      </div>
+    </div>
+    <div class="g-meta"><span id="gPhase">Fase 1 · Meluncur</span><b id="gPct">0%</b></div>
+  </div>
+</div>
+
+<!-- KOMPONEN 2: Global Refresh -->
+<div class="refresh" id="refresh" role="status" aria-live="polite">
+  <div class="r-card">
+    <canvas id="rCanvas" aria-hidden="true"></canvas>
+    <div class="r-body">
+      <div class="r-title" id="rTitle">Refreshing data...</div>
+      <div class="r-sub" id="rSub">Menghubungkan ke server</div>
+      <div class="indet"></div>
+      <button class="chip" id="rCancel">Selesaikan sinkronisasi</button>
+    </div>
+  </div>
+</div>
+
+<!-- KOMPONEN 3: Floating Indicator -->
+<div class="float" id="float" role="status" aria-live="polite">
+  <canvas id="fCanvas" aria-hidden="true"></canvas>
+  <div class="f-text">
+    <div class="f-label" id="fLabel">Saving changes…</div>
+    <div class="f-sub" id="fSub">Proses berjalan di latar belakang</div>
+    <div class="f-line"><span id="fFill"></span></div>
+  </div>
+  <button class="f-close" id="fClose" aria-label="Sembunyikan indikator">×</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ======================================================================
+   A. UTILITAS & PENGATURAN
+   ====================================================================== */
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeInOut = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const settings = { speed: reduced ? .5 : 1, intensity: reduced ? .4 : 1 };
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+/* Sprite cahaya pra-render: jauh lebih ringan daripada shadowBlur */
+function glowSprite(rgb, hard = .12) {
+  const c = makeCanvas(64, 64), g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, `rgba(${rgb},1)`);
+  r.addColorStop(hard, `rgba(${rgb},.75)`);
+  r.addColorStop(.45, `rgba(${rgb},.18)`);
+  r.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  return c;
+}
+const GLOW = {
+  white:   glowSprite('255,255,255', .18),
+  cyan:    glowSprite('56,189,248'),
+  blue:    glowSprite('59,130,246'),
+  violet:  glowSprite('168,85,247'),
+  lilac:   glowSprite('192,132,252'),
+  magenta: glowSprite('236,72,153'),
+  amber:   glowSprite('251,146,120')
+};
+function dot(ctx, sprite, x, y, size, alpha) {
+  if (alpha <= .005) return;
+  ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+  ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
+}
+
+/* ======================================================================
+   B. SPRITE ROKET (vektor, digambar sekali pada resolusi tinggi)
+   Koordinat lokal: pusat (0,0), hidung ke atas, tinggi ±200 unit
+   ====================================================================== */
+const ROCKET = (() => {
+  const S = 3, W = 200, H = 240;
+  const c = makeCanvas(W * S, H * S), g = c.getContext('2d');
+  g.setTransform(S, 0, 0, S, W * S / 2, H * S / 2);
+
+  const grad = (x0, y0, x1, y1, stops) => {
+    const gr = g.createLinearGradient(x0, y0, x1, y1);
+    stops.forEach(([o, col]) => gr.addColorStop(o, col));
+    return gr;
+  };
+
+  // Sirip samping
+  for (const s of [-1, 1]) {
+    g.save(); g.scale(s, 1);
+    g.beginPath();
+    g.moveTo(26, 22);
+    g.bezierCurveTo(52, 34, 66, 60, 63, 94);
+    g.quadraticCurveTo(48, 76, 24, 70);
+    g.closePath();
+    g.fillStyle = grad(24, 22, 64, 92, [[0, s < 0 ? '#C084FC' : '#8B5CF6'], [.55, '#5B21B6'], [1, '#1E1B6B']]);
+    g.fill();
+    g.strokeStyle = 'rgba(216,180,254,.75)'; g.lineWidth = 1.2; g.stroke();
+    g.restore();
+  }
+
+  // Nozzle
+  g.beginPath();
+  g.moveTo(-17, 72); g.lineTo(17, 72); g.lineTo(23, 90); g.quadraticCurveTo(0, 96, -23, 90); g.closePath();
+  g.fillStyle = grad(-23, 0, 23, 0, [[0, '#4C3A8C'], [.35, '#8E86C9'], [.6, '#332567'], [1, '#150C38']]);
+  g.fill();
+
+  // Badan
+  const body = new Path2D();
+  body.moveTo(0, -102);
+  body.bezierCurveTo(28, -82, 40, -44, 38, -4);
+  body.bezierCurveTo(37, 32, 32, 56, 23, 76);
+  body.quadraticCurveTo(0, 81, -23, 76);
+  body.bezierCurveTo(-32, 56, -37, 32, -38, -4);
+  body.bezierCurveTo(-40, -44, -28, -82, 0, -102);
+  body.closePath();
+  g.fillStyle = grad(-40, 0, 40, 0, [[0, '#BFB6EA'], [.18, '#F4F1FF'], [.36, '#FFFFFF'], [.62, '#E3DEFA'], [.84, '#A398D6'], [1, '#6D5FB0']]);
+  g.fill(body);
+
+  g.save(); g.clip(body);
+  // Nose cone ungu
+  g.beginPath();
+  g.moveTo(-45, -110); g.lineTo(45, -110); g.lineTo(45, -60); g.quadraticCurveTo(0, -47, -45, -60); g.closePath();
+  g.fillStyle = grad(-36, -100, 36, -55, [[0, '#C084FC'], [.35, '#8B3CF0'], [.75, '#4C1D95'], [1, '#1E1558']]);
+  g.fill();
+  g.beginPath(); g.moveTo(-45, -57); g.quadraticCurveTo(0, -44, 45, -57);
+  g.strokeStyle = '#38BDF8'; g.lineWidth = 2.4; g.stroke();
+  // Sabuk bawah
+  g.beginPath();
+  g.moveTo(-45, 54); g.quadraticCurveTo(0, 65, 45, 54); g.lineTo(45, 90); g.lineTo(-45, 90); g.closePath();
+  g.fillStyle = grad(-36, 0, 36, 0, [[0, '#7C3AED'], [.4, '#5B21B6'], [1, '#17104A']]);
+  g.fill();
+  // Pantulan cahaya neon di tepi
+  g.fillStyle = grad(20, 0, 40, 0, [[0, 'rgba(56,189,248,0)'], [1, 'rgba(56,189,248,.65)']]);
+  g.fillRect(18, -105, 26, 190);
+  g.fillStyle = grad(-40, 0, -24, 0, [[0, 'rgba(192,132,252,.6)'], [1, 'rgba(192,132,252,0)']]);
+  g.fillRect(-42, -105, 20, 190);
+  g.restore();
+
+  // Kilap (glossy)
+  g.beginPath();
+  g.moveTo(-14, -84); g.bezierCurveTo(-30, -56, -30, -10, -24, 38);
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 4.5; g.lineCap = 'round'; g.stroke();
+
+  // Emblem "M"
+  g.beginPath(); g.arc(0, -8, 23, 0, TAU);
+  g.fillStyle = grad(-23, -31, 23, 15, [[0, '#C084FC'], [.5, '#7C3AED'], [1, '#2563EB']]);
+  g.fill();
+  g.beginPath(); g.arc(0, -8, 18, 0, TAU);
+  g.fillStyle = grad(0, -26, 0, 10, [[0, '#2B156B'], [1, '#100836']]);
+  g.fill();
+  // Sirip tengah
+  g.beginPath();
+  g.moveTo(0, 34); g.bezierCurveTo(8, 50, 7, 72, 3.5, 88); g.lineTo(-3.5, 88); g.bezierCurveTo(-7, 72, -8, 50, 0, 34);
+  g.fillStyle = grad(-7, 0, 7, 0, [[0, '#A855F7'], [.5, '#6D28D9'], [1, '#1E1558']]);
+  g.fill();
+
+  return { canvas: c, w: W, h: H };
+})();
+
+/* ======================================================================
+   C. MESIN ADEGAN: satu kelas dipakai oleh ketiga komponen
+   mode: 'hero' (global) | 'mini' (refresh) | 'micro' (floating)
+   ====================================================================== */
+const FLIGHT = 3.8;                 // durasi fase 1 + 2 (detik adegan)
+const HEADING = .66;                // arah akhir ±38° dari vertikal
+
+class SpaceScene {
+  constructor(canvas, mode) {
+    this.cv = canvas; this.mode = mode;
+    this.ctx = canvas.getContext('2d');
+    this.active = false; this.w = this.h = 0; this.dpr = 1;
+    this.reset();
+    new ResizeObserver(() => this.resize()).observe(canvas);
+  }
+
+  reset() {
+    this.t = this.mode === 'hero' ? 0 : FLIGHT + rand(0, 10);
+    this.fx = []; this.shooting = []; this.nextShoot = this.t + 1.2;
+    this.emit = 0; this.boost = -1; this.pos = null; this.ang = null;
+  }
+
+  resize() {
+    const w = this.cv.clientWidth, h = this.cv.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(devicePixelRatio || 1, this.mode === 'hero' ? 1.75 : 2);
+    if (w === this.w && h === this.h && dpr === this.dpr) return;
+    this.w = w; this.h = h; this.dpr = dpr;
+    this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr);
+    this.fx.length = 0;
+    this.seed();
+    if (this.mode !== 'micro') this.paintBackground();
+  }
+
+  seed() {
+    const area = this.w * this.h;
+    const micro = this.mode === 'micro';
+    const make = (n, f) => Array.from({ length: Math.ceil(n * 1.8) }, f);   // cadangan untuk intensitas 180%
+    const base = micro ? 8 : clamp(area / 4200, 50, 340);
+    // Tiga lapisan parallax: jauh, sedang, dekat
+    this.layers = [
+      { n: base,       speed: 7,  size: [.8, 1.8], a: .65 },
+      { n: base * .45, speed: 22, size: [1.4, 3],  a: .85 },
+      { n: base * .14, speed: 60, size: [3, 6.5],  a: 1 }
+    ].map(L => ({ ...L, stars: make(L.n, () => ({
+      x: rand(0, this.w), y: rand(0, this.h), s: rand(...L.size), p: rand(0, TAU), f: rand(.7, 2.6),
+      c: Math.random() < .68 ? GLOW.white : Math.random() < .5 ? GLOW.cyan : GLOW.lilac
+    })) }));
+    this.dustN = micro ? 0 : clamp(area / 16000, 14, 80);
+    this.dust = make(this.dustN, () => ({ x: rand(0, this.w), y: rand(0, this.h), s: rand(4, 13), v: rand(12, 40), p: rand(0, TAU),
+      c: [GLOW.violet, GLOW.blue, GLOW.lilac, GLOW.magenta][Math.random() * 4 | 0] }));
+    this.bokehN = micro ? 0 : clamp(area / 90000, 5, 16);
+    this.bokeh = make(this.bokehN, () => ({ x: rand(0, this.w), y: rand(0, this.h), s: rand(24, 90) * (this.mode === 'mini' ? .5 : 1), v: rand(30, 85), p: rand(0, TAU),
+      c: [GLOW.violet, GLOW.blue, GLOW.cyan][Math.random() * 3 | 0] }));
+    this.sparkN = micro ? 3 : clamp(area / 40000, 7, 32);
+    this.sparks = make(this.sparkN, () => ({ x: rand(0, this.w), y: rand(0, this.h), v: rand(160, 430), len: rand(6, 26),
+      c: Math.random() < .5 ? '125,211,252' : '216,180,254', a: rand(.25, .75) }));
+  }
+
+  /* Latar (gradasi, nebula, pita gelombang di sudut) di-cache sekali per ukuran */
+  paintBackground() {
+    const pad = 40, w = this.w + pad * 2, h = this.h + pad * 2, s = .5;   // setengah resolusi: lembut & ringan
+    const c = this.bg = makeCanvas(w * s, h * s), g = c.getContext('2d');
+    g.scale(s, s);
+    const lin = g.createLinearGradient(0, h, w, 0);
+    lin.addColorStop(0, '#09031C'); lin.addColorStop(.55, '#1B0A47'); lin.addColorStop(1, '#10062F');
+    g.fillStyle = lin; g.fillRect(0, 0, w, h);
+    const m = Math.max(w, h);
+    const neb = (x, y, r, rgb, a) => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(.5, `rgba(${rgb},${a * .3})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    };
+    g.globalCompositeOperation = 'lighter';
+    neb(w * .92, h * .06, m * .48, '147,51,234', .34);
+    neb(w * .05, h * .95, m * .5, '37,99,235', .3);
+    neb(w * .5, h * .42, m * .36, '91,33,182', .25);
+    neb(w * .08, h * .08, m * .28, '168,85,247', .12);
+    // Gelombang cahaya di dua sudut
+    const wave = (flipX, flipY, rgb) => {
+      g.save();
+      g.translate(flipX ? w : 0, flipY ? h : 0); g.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+      for (let i = 0; i < 16; i++) {
+        const k = i / 15, r = Math.min(w, h) * (.22 + k * .38);
+        g.beginPath();
+        g.moveTo(0, r);
+        g.bezierCurveTo(r * (.35 + k * .2), r * (.95 - k * .35), r * (.45 - k * .1), r * (.2 + k * .35), r * 1.35, 0);
+        g.strokeStyle = `rgba(${rgb},${.12 * (1 - k) + .02})`; g.lineWidth = 14; g.stroke();
+        g.strokeStyle = `rgba(${rgb},${.2 * (1 - k) + .03})`; g.lineWidth = 1.2; g.stroke();
+      }
+      g.restore();
+    };
+    wave(false, true, '99,102,241');
+    wave(true, false, '168,85,247');
+  }
+
+  /* Posisi, skala, dan kemiringan roket pada waktu t */
+  rocketState(t) {
+    const { w, h, mode } = this;
+    const hero = mode === 'hero';
+    const cx = w / 2;
+    const cy = hero ? (h < 520 ? h * .27 : h * .33) : h / 2;
+    const full = hero ? Math.min(h * (h < 520 ? .34 : .36), w * .66, 420) / 200
+               : mode === 'mini' ? Math.min(h * .6, w * .5) / 200
+               : h * .6 / 200;
+    const p = hero ? clamp(t / FLIGHT) : 1;
+
+    // Lintasan Bezier kubik dari kiri-bawah yang jauh menuju tengah
+    const d = Math.min(w, h) * .36;
+    const P = [
+      [cx - w * .40, cy + h * .36],
+      [cx - w * .36, cy + h * .02],
+      [cx - Math.sin(HEADING) * d, cy + Math.cos(HEADING) * d],
+      [cx, cy]
+    ];
+    const amp = Math.min(w, h) * .06;
+    // Posisi dasar pada progres q (0..1): kecepatan awal landai, lalu mengerem halus saat tiba,
+    // ditambah gerak berkelok (sinus) yang meredam sebelum sampai di tengah.
+    const flight = q => {
+      q = clamp(q);
+      const e = lerp(q * q * (3 - 2 * q), 1 - Math.pow(1 - q, 2.4), .55);
+      const u = 1 - e;
+      const b = [u*u*u, 3*u*u*e, 3*u*e*e, e*e*e];
+      const x = b[0]*P[0][0] + b[1]*P[1][0] + b[2]*P[2][0] + b[3]*P[3][0];
+      const y = b[0]*P[0][1] + b[1]*P[1][1] + b[2]*P[2][1] + b[3]*P[3][1];
+      let tx = 3*u*u*(P[1][0]-P[0][0]) + 6*u*e*(P[2][0]-P[1][0]) + 3*e*e*(P[3][0]-P[2][0]);
+      let ty = 3*u*u*(P[1][1]-P[0][1]) + 6*u*e*(P[2][1]-P[1][1]) + 3*e*e*(P[3][1]-P[2][1]);
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const env = Math.sin(Math.min(q * 3.5, 1) * Math.PI / 2) * Math.pow(1 - q, 1.25);
+      const off = Math.sin(q * Math.PI * 2.3 + .5) * amp * env;
+      return [x - ty * off, y + tx * off];
+    };
+    const q0 = hero ? t / FLIGHT : 1, dq = .012;
+    let [x, y] = flight(q0);
+    // Arah hadap mengikuti vektor kecepatan nyata, bukan kurva terpisah
+    const [ax, ay] = flight(q0 - dq), [bx, by] = flight(q0 + dq);
+    const vel = Math.atan2(bx - ax, -(by - ay));
+    const settle = clamp((p - .7) / .3), sm = settle * settle * (3 - 2 * settle);
+    let diff = HEADING - vel; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    const target = hero && p < 1 ? vel + diff * sm : HEADING;
+    // Pegas teredam: sudut punya inertia sehingga tidak patah mendadak
+    if (this.ang == null) { this.ang = target; this.angV = 0; this.bank = 0; }
+    const dts = Math.min(this.dt || .016, .05);
+    let err = target - this.ang; err = Math.atan2(Math.sin(err), Math.cos(err));
+    const k = 14, c = 2 * Math.sqrt(k) * .95;
+    this.angV += (err * k - this.angV * c) * dts;
+    this.ang += this.angV * dts;
+    let angle = this.ang;
+    // Bank (roll semu) mengikuti laju belok, dihaluskan
+    this.bank += (clamp(this.angV * .22, -.32, .32) - this.bank) * (1 - Math.exp(-dts * 6));
+    const bankAmt = Math.abs(this.bank);
+
+    // Micro-float organik (gabungan beberapa sinus)
+    const f = hero ? clamp((t - FLIGHT * .75) / 1.4) : 1;
+    const fa = full * 7 * f;
+    x += (Math.sin(t * 1.13) + .5 * Math.sin(t * 2.31 + 1)) * fa * .8;
+    y += (Math.sin(t * 1.57 + 2) + .4 * Math.sin(t * 3.07)) * fa;
+    angle += (Math.sin(t * .83) * .035 + Math.sin(t * 1.91) * .015) * f;
+
+    let scale = full * lerp(.07, 1, Math.pow(p, 1.7));
+    let alpha = hero ? clamp(t / .9) : 1;
+
+    // Lompatan keluar layar saat loading selesai
+    if (this.boost >= 0) {
+      const q = this.boost * this.boost;
+      const dist = q * Math.hypot(w, h) * 1.5;
+      x += Math.sin(HEADING) * dist; y -= Math.cos(HEADING) * dist;
+      scale *= 1 - clamp(this.boost) * .45;
+    }
+    return { x, y, scale, angle, alpha, p, full, roll: 1 - bankAmt * .9 + Math.sin(t * 1.3) * .015 * f };
+  }
+
+  update(dt) {
+    this.t += dt; this.dt = dt;
+    if (this.boost >= 0) this.boost += dt * 1.15;
+    if (!this.w) { this.resize(); if (!this.w) return; }
+
+    const { w, h, t } = this;
+    const R = this.pos = this.rocketState(t);
+    const micro = this.mode === 'micro';
+    // Bintang bergerak berlawanan arah terbang; makin cepat saat boost
+    const warp = 1 + (this.boost >= 0 ? clamp(this.boost) * 6 : 0) + (1 - R.p) * 1.2;
+    const dx = this.dx = -Math.sin(HEADING), dy = this.dy = Math.cos(HEADING);
+    this.warp = warp;
+    const wrap = (o, pad) => {
+      if (o.x < -pad) { o.x = w + pad; o.y = rand(-pad, h); }
+      if (o.y > h + pad) { o.y = -pad; o.x = rand(0, w + pad); }
+    };
+    const move = (o, v, pad) => { o.x += dx * v * dt * warp; o.y += dy * v * dt * warp; wrap(o, pad); };
+    const k = micro ? .35 : 1;
+    this.layers.forEach(L => L.stars.forEach(s => move(s, L.speed * k, 8)));
+    this.dust.forEach(o => move(o, o.v, 16));
+    this.bokeh.forEach(o => move(o, o.v, 100));
+    this.sparks.forEach(o => move(o, o.v * k, 40));
+
+    // Partikel semburan plasma (koordinat dunia, jadi membentuk jejak alami)
+    const rate = (micro ? 38 : this.mode === 'mini' ? 90 : 180) * settings.intensity;
+    this.emit += rate * dt;
+    const bx = -Math.sin(R.angle), by = Math.cos(R.angle);   // arah ke belakang roket
+    const sc = R.scale;
+    while (this.emit >= 1) {
+      this.emit--;
+      if (this.fx.length > 520) break;
+      const lat = rand(-1, 1), v = rand(130, 330) * sc;
+      const spread = Math.random() < .12 ? 90 : 30;
+      this.fx.push({
+        x: R.x + bx * 92 * sc - by * lat * 13 * sc,
+        y: R.y + by * 92 * sc + bx * lat * 13 * sc,
+        vx: bx * v - by * rand(-spread, spread) * sc,
+        vy: by * v + bx * rand(-spread, spread) * sc,
+        life: 0, max: rand(.35, 1.15), s: rand(9, 28) * sc, a: R.alpha
+      });
+    }
+    for (let i = this.fx.length - 1; i >= 0; i--) {
+      const q = this.fx[i];
+      q.life += dt;
+      if (q.life >= q.max) { this.fx[i] = this.fx[this.fx.length - 1]; this.fx.pop(); continue; }
+      q.x += q.vx * dt; q.y += q.vy * dt;
+    }
+
+    // Bintang jatuh sesekali
+    if (!micro && t >= this.nextShoot) {
+      this.shooting.push({ x: rand(w * .25, w * 1.1), y: rand(-20, h * .4), v: rand(520, 900), a: rand(2.2, 2.6), life: 0, max: rand(.7, 1.2), len: rand(80, 190) });
+      this.nextShoot = t + rand(1.4, 4.2) / Math.max(.35, settings.intensity);
+    }
+    this.shooting = this.shooting.filter(s => {
+      s.life += dt; s.x += Math.cos(s.a) * s.v * dt; s.y += Math.sin(s.a) * s.v * dt;
+      return s.life < s.max;
+    });
+  }
+
+  /* Pita orbit: setengah di belakang roket, setengah di depan */
+  drawOrbits(R, front) {
+    const ctx = this.ctx, t = this.t, micro = this.mode === 'micro';
+    const on = this.mode === 'hero' ? clamp((t - FLIGHT * .55) / 1.5) * (this.boost >= 0 ? clamp(1 - this.boost * 2) : 1) : 1;
+    if (on <= 0) return;
+    const rings = [
+      { rx: 118, ry: 34, rot: -.38, sp: 1.9,  ph: 0,   col: '168,85,247', head: GLOW.lilac, y: 14 },
+      { rx: 138, ry: 44, rot: .52,  sp: -1.35, ph: 2.1, col: '56,189,248', head: GLOW.cyan,  y: -4 },
+      { rx: 96,  ry: 24, rot: -.06, sp: 2.6,  ph: 4,   col: '99,102,241', head: GLOW.blue,  y: 48 }
+    ];
+    const s = R.scale;
+    ctx.save();
+    ctx.translate(R.x, R.y);
+    ctx.lineCap = 'butt';
+    for (const [i, o] of rings.entries()) {
+      if (micro && i === 2) continue;
+      const rx = o.rx * s * (.6 + .4 * on), ry = o.ry * s * (.6 + .4 * on);
+      const cos = Math.cos(o.rot), sin = Math.sin(o.rot);
+      const pt = a => {
+        const px = Math.cos(a) * rx, py = Math.sin(a) * ry;
+        return [px * cos - py * sin, px * sin + py * cos + o.y * s];
+      };
+      // garis orbit samar
+      ctx.globalAlpha = on * R.alpha;
+      ctx.beginPath();
+      ctx.ellipse(0, o.y * s, rx, ry, o.rot, front ? 0 : Math.PI, front ? Math.PI : TAU);
+      ctx.strokeStyle = `rgba(${o.col},.2)`; ctx.lineWidth = Math.max(.6, 1.1 * s); ctx.stroke();
+      // dua pita komet yang berputar
+      for (let c = 0; c < 2; c++) {
+        const headA = t * o.sp + o.ph + c * Math.PI, dir = Math.sign(o.sp);
+        const N = micro ? 12 : 30, span = 2.1;
+        let prev = pt(headA - dir * span);
+        for (let j = 1; j <= N; j++) {
+          const k = j / N, a = headA - dir * span * (1 - k), cur = pt(a);
+          if ((Math.sin(a - dir * span / N / 2) >= 0) === front) {
+            ctx.beginPath(); ctx.moveTo(...prev); ctx.lineTo(...cur);
+            ctx.strokeStyle = `rgba(${o.col},${k * k * .2})`; ctx.lineWidth = (3 + 12 * k) * s; ctx.stroke();
+            ctx.strokeStyle = `rgba(${o.col},${k * k})`; ctx.lineWidth = Math.max(.7, (.5 + 3 * k) * s); ctx.stroke();
+          }
+          prev = cur;
+        }
+        if ((Math.sin(headA) >= 0) === front) {
+          const [hx, hy] = pt(headA);
+          dot(ctx, o.head, hx, hy, 30 * s, on * R.alpha);
+          dot(ctx, GLOW.white, hx, hy, 12 * s, on * R.alpha);
+          ctx.globalAlpha = on * R.alpha;
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  drawFlame(R) {
+    const ctx = this.ctx, t = this.t;
+    const pulse = 1 + Math.sin(t * 23) * .07 + Math.sin(t * 37) * .05 + Math.sin(t * 7) * .08
+                + (this.boost >= 0 ? clamp(this.boost) * .9 : 0);
+    ctx.save();
+    ctx.translate(R.x, R.y); ctx.rotate(R.angle); ctx.scale(R.scale, R.scale);
+    dot(ctx, GLOW.violet, 0, 112, 150 * pulse, .75 * R.alpha);
+    dot(ctx, GLOW.magenta, 0, 158 * pulse, 90, .5 * R.alpha);
+    const cone = (len, wid, stops, wob) => {
+      const g = ctx.createLinearGradient(0, 86, 0, 86 + len);
+      stops.forEach(([o, c]) => g.addColorStop(o, c));
+      const sway = Math.sin(t * 19 + wob) * wid * .22;
+      ctx.beginPath();
+      ctx.moveTo(-wid, 88);
+      ctx.bezierCurveTo(-wid * 1.35, 88 + len * .35, -wid * .25 + sway, 88 + len * .65, sway, 86 + len);
+      ctx.bezierCurveTo(wid * .25 + sway, 88 + len * .65, wid * 1.35, 88 + len * .35, wid, 88);
+      ctx.closePath(); ctx.fillStyle = g; ctx.globalAlpha = R.alpha; ctx.fill();
+    };
+    cone(118 * pulse, 21, [[0, 'rgba(192,132,252,.95)'], [.45, 'rgba(236,72,153,.6)'], [1, 'rgba(236,72,153,0)']], 0);
+    cone(78 * pulse, 14, [[0, 'rgba(186,230,253,1)'], [.5, 'rgba(56,189,248,.7)'], [1, 'rgba(168,85,247,0)']], 2);
+    cone(42 * pulse, 8, [[0, 'rgba(255,255,255,1)'], [.6, 'rgba(255,237,250,.8)'], [1, 'rgba(255,200,230,0)']], 4);
+    dot(ctx, GLOW.white, 0, 92, 46 * pulse, .9 * R.alpha);
+    ctx.restore();
+  }
+
+  draw() {
+    const R = this.pos;
+    if (!R) return;
+    const { ctx, w, h, t, dpr } = this;
+    const I = settings.intensity, micro = this.mode === 'micro';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    if (micro) ctx.clearRect(0, 0, w, h);
+    else ctx.drawImage(this.bg, -40 + Math.sin(t * .23) * 22, -40 + Math.cos(t * .19) * 18, w + 80, h + 80);
+
+    ctx.globalCompositeOperation = 'lighter';
+    const count = (arr, n) => Math.min(arr.length, Math.round(n * I));
+    // bintang parallax
+    for (const L of this.layers) {
+      for (let i = 0, n = count(L.stars, L.n); i < n; i++) {
+        const s = L.stars[i];
+        dot(ctx, s.c, s.x, s.y, s.s * (micro ? 1.5 : 2.2), L.a * (.62 + .38 * Math.sin(t * s.f + s.p)));
+      }
+    }
+    // debu kosmik berkilau
+    for (let i = 0, n = count(this.dust, this.dustN); i < n; i++) {
+      const o = this.dust[i], tw = Math.max(0, Math.sin(t * 1.8 + o.p));
+      dot(ctx, o.c, o.x, o.y, o.s, .18 + .6 * tw * tw * tw);
+    }
+    // bokeh lembut
+    for (let i = 0, n = count(this.bokeh, this.bokehN); i < n; i++) {
+      const o = this.bokeh[i];
+      dot(ctx, o.c, o.x, o.y, o.s, .1 + .06 * Math.sin(t + o.p));
+    }
+    // spark / stardust bergaris
+    ctx.globalAlpha = 1; ctx.lineCap = 'round';
+    for (let i = 0, n = count(this.sparks, this.sparkN); i < n; i++) {
+      const o = this.sparks[i], len = o.len * this.warp * (micro ? .3 : 1);
+      ctx.strokeStyle = `rgba(${o.c},${o.a * .55})`; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(o.x - this.dx * len, o.y - this.dy * len); ctx.stroke();
+    }
+    // bintang jatuh
+    for (const s of this.shooting) {
+      const a = Math.sin(Math.PI * s.life / s.max);
+      const tx = s.x - Math.cos(s.a) * s.len, ty = s.y - Math.sin(s.a) * s.len;
+      const g = ctx.createLinearGradient(s.x, s.y, tx, ty);
+      g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(.3, `rgba(125,211,252,${a * .5})`); g.addColorStop(1, 'rgba(168,85,247,0)');
+      ctx.globalAlpha = 1; ctx.strokeStyle = g; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(tx, ty); ctx.stroke();
+      dot(ctx, GLOW.white, s.x, s.y, 12, a);
+    }
+    // aura roket
+    dot(ctx, GLOW.violet, R.x, R.y, 460 * R.scale, .32 * R.alpha);
+
+    // jejak plasma: putih -> cyan -> ungu -> magenta
+    for (const q of this.fx) {
+      const k = q.life / q.max;
+      const sp = k < .1 ? GLOW.white : k < .26 ? GLOW.cyan : k < .55 ? GLOW.violet : k < .82 ? GLOW.magenta : GLOW.amber;
+      dot(ctx, sp, q.x, q.y, q.s * (.6 + k * 1.5), (1 - k) * .72 * q.a);
+    }
+
+    this.drawOrbits(R, false);
+    this.drawFlame(R);
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.globalAlpha = R.alpha;
+    ctx.translate(R.x, R.y); ctx.rotate(R.angle); ctx.scale(R.scale * R.roll, R.scale);
+    ctx.drawImage(ROCKET.canvas, -ROCKET.w / 2, -ROCKET.h / 2, ROCKET.w, ROCKET.h);
+    // huruf "M" pada emblem: hanya ikut miring sedikit supaya tetap terbaca
+    ctx.translate(0, -8); ctx.rotate(-R.angle * .85);
+    ctx.beginPath();
+    ctx.moveTo(-9.5, 8); ctx.lineTo(-9.5, -8); ctx.lineTo(0, 2.5); ctx.lineTo(9.5, -8); ctx.lineTo(9.5, 8);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.restore();
+
+    ctx.globalCompositeOperation = 'lighter';
+    this.drawOrbits(R, true);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+const hero  = new SpaceScene($('gCanvas'), 'hero');
+const mini  = new SpaceScene($('rCanvas'), 'mini');
+const micro = new SpaceScene($('fCanvas'), 'micro');
+
+/* ======================================================================
+   D. KOMPONEN 1 — GLOBAL LOADING
+   ====================================================================== */
+const Global = {
+  el: $('global'), open: false, progress: 0, elapsed: 0, state: 'idle', timer: 0, hideTimer: 0,
+  DURATION: 8,
+  messages: [[0, 'Loading, please wait...'], [18, 'Menyalakan mesin pendorong...'], [38, 'Memuat modul inti...'],
+             [58, 'Menyinkronkan orbit data...'], [78, 'Menyiapkan antarmuka...'], [92, 'Hampir sampai...']],
+  msg: '',
+
+  start() {
+    clearTimeout(this.hideTimer); clearTimeout(this.timer);
+    this.open = true; this.state = 'loading'; this.progress = 0; this.elapsed = 0;
+    this.el.classList.add('show');
+    document.body.classList.add('g-open');
+    hero.reset(); hero.resize(); hero.active = true;
+    this.setStatus(this.messages[0][1], true);
+    this.render();
+    $('gFinish').focus({ preventScroll: true });
+  },
+  finish() { if (this.open && this.state === 'loading') this.state = 'finishing'; },
+  close() {
+    this.open = false; this.state = 'idle';
+    clearTimeout(this.timer);
+    this.el.classList.remove('show');
+    document.body.classList.remove('g-open');
+    this.hideTimer = setTimeout(() => hero.active = false, 650);   // tetap render selama fade-out
+    if (this.el.contains(document.activeElement)) $('btnGlobal').focus({ preventScroll: true });
+  },
+  setStatus(text, instant) {
+    if (text === this.msg && !instant) return;
+    this.msg = text;
+    const s = $('gStatus');
+    clearTimeout(this.swapTimer);
+    if (instant) { s.textContent = text; s.classList.remove('swap'); return; }
+    s.classList.add('swap');
+    this.swapTimer = setTimeout(() => { s.textContent = text; s.classList.remove('swap'); }, 220);
+  },
+  update(dt) {
+    if (!this.open || this.state === 'done') return;
+    this.elapsed += dt;
+    const auto = $('autoComplete').checked;
+    if (this.state === 'loading') {
+      // Kurva organik: cepat di awal, melambat, tanpa auto-complete berhenti di 90%
+      const k = clamp(this.elapsed / this.DURATION);
+      const curve = k + Math.sin(k * Math.PI * 4) * .025;
+      const target = auto ? curve * 100 : Math.min(curve * 100, 90);
+      this.progress = Math.max(this.progress, lerp(this.progress, target, 1 - Math.exp(-dt * 7)));
+      if (auto && k >= 1) this.state = 'finishing';
+      else {
+        const m = !auto && this.progress > 89 ? 'Menunggu konfirmasi — tekan Finish'
+                : this.messages.filter(m => this.progress >= m[0]).pop()[1];
+        this.setStatus(m);
+      }
+    }
+    if (this.state === 'finishing') {
+      this.progress = Math.min(100, this.progress + dt * Math.max(40, (100 - this.progress) * 3));
+      if (this.progress >= 100) {
+        this.state = 'done';
+        this.setStatus('Siap meluncur! 🚀');
+        this.timer = setTimeout(() => {
+          hero.boost = 0;
+          this.timer = setTimeout(() => this.close(), 750 / settings.speed);
+        }, 700 / settings.speed);
+      }
+    }
+    this.render();
+  },
+  render() {
+    const p = this.progress, pct = Math.floor(p);
+    $('gFill').style.clipPath = `inset(0 ${100 - p}% 0 0 round 99px)`;
+    const head = $('gHead');
+    head.style.transform = `translateX(${(this.barW || 0) * p / 100}px)`;
+    head.style.opacity = p > .5 && p < 100 ? 1 : 0;
+    $('gPct').textContent = pct + '%';
+    $('gBar').setAttribute('aria-valuenow', pct);
+    $('gPhase').textContent = this.state === 'done' ? 'Selesai'
+      : hero.t < FLIGHT * .45 ? 'Fase 1 · Meluncur dari jauh'
+      : hero.t < FLIGHT ? 'Fase 2 · Menuju orbit tengah' : 'Fase 3 · Terbang di antariksa';
+  }
+};
+new ResizeObserver(([entry]) => {
+  const tools = entry.target;
+  document.documentElement.style.setProperty('--tools-h', tools.offsetTop + tools.offsetHeight + 10 + 'px');
+}).observe(document.querySelector('.g-tools'));
+new ResizeObserver(() => Global.barW = $('pillBar').clientWidth - 8).observe($('pillBar'));
+
+/* ======================================================================
+   E. KOMPONEN 2 — GLOBAL REFRESH
+   ====================================================================== */
+const Refresh = {
+  el: $('refresh'), on: false, t: 0, timer: 0, hideTimer: 0,
+  steps: ['Menghubungkan ke server', 'Mengambil feed terbaru', 'Menggabungkan perubahan', 'Memperbarui tampilan'],
+  start(mode) {
+    clearTimeout(this.timer); clearTimeout(this.hideTimer);
+    this.on = true; this.t = 0;
+    this.el.classList.toggle('banner', (mode || $('refreshMode').value) === 'banner');
+    this.el.classList.remove('done');
+    $('rTitle').textContent = 'Refreshing data...';
+    $('rSub').textContent = this.steps[0];
+    this.el.classList.add('show');
+    mini.resize(); mini.active = true;
+    $('btnRefresh').setAttribute('aria-pressed', 'true');
+  },
+  stop() {
+    if (!this.on) return;
+    this.on = false;
+    this.el.classList.add('done');
+    $('rTitle').textContent = 'Data diperbarui';
+    $('rSub').textContent = 'Semua perubahan sudah sinkron';
+    $('btnRefresh').setAttribute('aria-pressed', 'false');
+    updateMockData();
+    this.timer = setTimeout(() => {
+      this.el.classList.remove('show');
+      this.hideTimer = setTimeout(() => mini.active = false, 500);
+    }, 900);
+  },
+  toggle(mode) { this.on ? this.stop() : this.start(mode); },
+  update(dt) {
+    if (!this.on) return;
+    this.t += dt;
+    const i = Math.floor(this.t / 1.8) % this.steps.length;
+    const dots = '.'.repeat(1 + Math.floor(this.t * 2.5) % 3);
+    const text = this.steps[i] + dots;
+    if ($('rSub').textContent !== text) $('rSub').textContent = text;
+  }
+};
+
+const feedItems = [['Feed tim diperbarui', 'Kanal pengumuman'], ['Data sensor diterima', 'Telemetri orbit'],
+  ['Komentar baru masuk', 'Ruang diskusi'], ['Build berhasil dirilis', 'Pipeline produksi']];
+let feedIdx = 0;
+function updateMockData() {
+  const time = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  document.querySelectorAll('[data-stat]').forEach(b => b.textContent = +b.textContent + Math.ceil(Math.random() * 3));
+  const [title, sub] = feedItems[feedIdx++ % feedItems.length];
+  const li = document.createElement('li');
+  li.className = 'new';
+  li.innerHTML = `<i></i><div>${title}<small>${sub}</small></div><time>${time}</time>`;
+  $('feed').prepend(li);
+  while ($('feed').children.length > 4) $('feed').lastElementChild.remove();
+  $('lastSync').textContent = 'Sinkron terakhir ' + time;
+}
+
+/* ======================================================================
+   F. KOMPONEN 3 — FLOATING INDICATOR
+   API publik: MoraJaws.floating.show('Teks'), .setProgress(0..1), .done()
+   ====================================================================== */
+const Floating = {
+  el: $('float'), on: false, p: 0, i: 0, manual: false, doneFor: 0, hideTimer: 0,
+  presets: [['Saving changes…', 'Menyimpan dokumen'], ['Generating report…', 'Menyusun hasil'],
+            ['Syncing workspace…', 'Menyamakan data tim'], ['Uploading assets…', 'Mengunggah berkas']],
+  show(label) {
+    clearTimeout(this.hideTimer);
+    this.on = true; this.p = 0; this.doneFor = 0; this.manual = false;
+    this.el.classList.add('show'); this.el.classList.remove('done');
+    document.body.classList.add('f-open');
+    this.setText(label || this.presets[this.i][0], label ? 'Proses berjalan di latar belakang' : this.presets[this.i][1]);
+    micro.resize(); micro.active = true;
+    $('btnFloat').setAttribute('aria-pressed', 'true');
+  },
+  hide() {
+    this.on = false;
+    this.el.classList.remove('show');
+    document.body.classList.remove('f-open');
+    this.hideTimer = setTimeout(() => micro.active = false, 500);
+    $('btnFloat').setAttribute('aria-pressed', 'false');
+  },
+  toggle() { this.on ? this.hide() : this.show(); },
+  setText(label, sub) { this.label = label; this.sub = sub; $('fLabel').textContent = label; },
+  next(custom) {
+    if (!custom) this.i = (this.i + 1) % this.presets.length;
+    this.show(custom);
+  },
+  setProgress(v) { this.manual = true; this.p = clamp(v); },
+  done() { if (this.on) { this.manual = true; this.p = 1; } },
+  update(dt) {
+    if (!this.on) return;
+    if (this.p < 1 && !this.manual) this.p = Math.min(1, this.p + dt / 6);
+    if (this.p >= 1) {
+      // Tampilkan status selesai, lalu lanjut ke proses berikutnya (demo berulang)
+      this.doneFor += dt;
+      this.el.classList.add('done');
+      $('fLabel').textContent = 'Selesai ✓';
+      $('fSub').textContent = this.label.replace('…', '') + ' · 100%';
+      if (this.doneFor > 1.6) this.next();
+    } else {
+      this.doneFor = 0; this.el.classList.remove('done');
+      $('fLabel').textContent = this.label;
+      const s = `${this.sub} · ${Math.floor(this.p * 100)}%`;
+      if ($('fSub').textContent !== s) $('fSub').textContent = s;
+    }
+    $('fFill').style.transform = `scaleX(${this.p})`;
+  }
+};
+
+/* ======================================================================
+   G. SATU LOOP requestAnimationFrame (berbasis delta-time)
+   ====================================================================== */
+let last = performance.now(), frames = 0, fpsClock = last;
+function loop(now) {
+  const raw = Math.min(.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  const dt = raw * settings.speed;
+
+  // Hanya render yang terlihat: overlay/mini dilewati bila tertutup loader global
+  const covered = Global.open && hero.t > .5;
+  if (hero.active) { hero.update(dt); hero.draw(); }
+  if (mini.active && !(covered && !Refresh.el.classList.contains('banner'))) { mini.update(dt); mini.draw(); }
+  if (micro.active) { micro.update(dt); micro.draw(); }
+  Global.update(dt); Refresh.update(dt); Floating.update(dt);
+
+  frames++;
+  if (now - fpsClock >= 700) {
+    $('fps').textContent = Math.round(frames * 1000 / (now - fpsClock)) + ' fps';
+    frames = 0; fpsClock = now;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ======================================================================
+   H. KONTROL
+   ====================================================================== */
+const runAll = () => { Global.start(); Refresh.start('banner'); Floating.show(); };
+
+$('btnGlobal').onclick = () => Global.start();
+$('btnRefresh').onclick = () => Refresh.toggle();
+$('btnFloat').onclick = () => Floating.toggle();
+$('btnAll').onclick = runAll;
+$('btnText').onclick = () => { Floating.next($('floatText').value.trim() || undefined); $('floatText').value = ''; };
+$('floatText').onkeydown = e => { if (e.key === 'Enter') $('btnText').click(); };
+$('refreshMode').onchange = () => { if (Refresh.on) Refresh.start(); };
+
+$('gReplay').onclick = () => Global.start();
+$('gFinish').onclick = () => Global.finish();
+$('gRefresh').onclick = () => Refresh.toggle('banner');
+$('gFloat').onclick = () => Floating.toggle();
+$('gClose').onclick = () => Global.close();
+$('rCancel').onclick = () => Refresh.stop();
+$('fClose').onclick = () => Floating.hide();
+
+$('speed').oninput = e => {
+  settings.speed = +e.target.value;
+  $('spdOut').textContent = settings.speed.toFixed(1) + '×';
+  document.documentElement.style.setProperty('--spd', settings.speed);
+};
+$('intensity').oninput = e => {
+  settings.intensity = +e.target.value;
+  $('intOut').textContent = Math.round(settings.intensity * 100) + '%';
+};
+$('speed').value = settings.speed; $('intensity').value = settings.intensity;
+$('speed').oninput({ target: $('speed') }); $('intensity').oninput({ target: $('intensity') });
+
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input[type=text],select')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'g') Global.start();
+  else if (k === 'r') Refresh.toggle(Global.open ? 'banner' : undefined);
+  else if (k === 'f') Floating.toggle();
+  else if (k === 'a') runAll();
+  else if (k === 'escape') Global.open ? Global.close() : Refresh.stop();
+});
+
+/* Untuk integrasi ke aplikasi Anda */
+window.MoraJaws = {
+  loading:  { show: () => Global.start(), finish: () => Global.finish(), hide: () => Global.close() },
+  refresh:  { show: mode => Refresh.start(mode), hide: () => Refresh.stop() },
+  floating: { show: t => Floating.show(t), setProgress: v => Floating.setProgress(v), done: () => Floating.done(), hide: () => Floating.hide() }
+};
+
+Global.start();   // putar splash saat halaman dibuka
+})();
+</script>
+</body>
+</html>

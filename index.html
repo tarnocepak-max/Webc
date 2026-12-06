@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MoraJawsV6 - Telecom Work Order &amp; Dispatch Management</title>
+    <meta name="description" content="Comprehensive enterprise field operations, dispatching, WhatsApp automation, and technician tracking system for FTTH telecommunication work orders." />
+    <meta property="og:title" content="MoraJawsV6 - Telecom Work Order &amp; Dispatch Management" />
+    <meta property="og:description" content="Comprehensive enterprise field operations, dispatching, WhatsApp automation, and technician tracking system for FTTH telecommunication work orders." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F4F7FB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0A0D28" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem('dispatch_system_ui_config_v4');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var globalCfg = (parsed && parsed.global) || {};
+          var mode = globalCfg.themeMode || 'light';
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var allowed = { indigo: 1, blue: 1, emerald: 1, slate: 1, violet: 1 };
+          var rawAccent = typeof globalCfg.primaryColor === 'string' ? globalCfg.primaryColor.trim().toLowerCase() : 'indigo';
+          var accent = allowed[rawAccent] ? rawAccent : 'indigo';
+          var root = document.documentElement;
+          root.dataset.mjThemeMode = isDark ? 'dark' : 'light';
+          if (isDark) {
+            root.classList.add('dark');
+            root.removeAttribute('data-mj-accent');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.setAttribute('data-mj-accent', accent);
+            root.style.colorScheme = 'light';
+          }
+        } catch (_e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <div style="font-family:sans-serif;padding:32px;max-width:520px;margin:40px auto;border-radius:16px;background:#1a103c;color:#f8fafc;border:1px solid rgba(255,255,255,0.2)">
+        <h2 style="margin:0 0 8px 0;font-size:18px">JavaScript Diperlukan</h2>
+        <p style="margin:0;font-size:14px;opacity:0.85">Aktifkan JavaScript pada browser untuk memuat MoraJaws.</p>
+      </div>
+    </noscript>
+    <script>
+      (function () {
+        var shown = false;
+        var GUARD_KEY = 'morajaws_chunk_preload_reload_guard';
+        var GUARD_COOLDOWN_MS = 60000;
+        window.__MORAJAWS_BOOTED__ = false;
+
+        function clearFallbackIfPresent() {
+          var existing = document.getElementById('mj-boot-fallback');
+          if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+          }
+          shown = false;
+        }
+
+        function stripCacheBustParam() {
+          try {
+            if (!window.history || typeof window.history.replaceState !== 'function') return;
+            var url = new URL(window.location.href);
+            if (!url.searchParams.has('_mj_v')) return;
+            url.searchParams.delete('_mj_v');
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+          } catch (_e) {}
+        }
+
+        window.__MORAJAWS_MARK_BOOTED__ = function () {
+          window.__MORAJAWS_BOOTED__ = true;
+          clearFallbackIfPresent();
+          stripCacheBustParam();
+        };
+
+        function isReactMounted(root) {
+          if (!root) return false;
+          if (window.__MORAJAWS_BOOTED__) return true;
+          for (var i = 0; i < root.children.length; i++) {
+            if (root.children[i].id !== 'mj-boot-fallback') return true;
+          }
+          return false;
+        }
+
+        function isSameOriginAppAsset(url) {
+          if (!url || typeof url !== 'string') return false;
+          try {
+            var parsed = new URL(url, window.location.href);
+            if (parsed.origin !== window.location.origin) return false;
+            return parsed.pathname.indexOf('/assets/') === 0 || parsed.pathname.indexOf('/src/') === 0;
+          } catch (_e) {
+            return url.indexOf('/assets/') === 0 || url.indexOf('/src/') === 0;
+          }
+        }
+
+        function formatSafePath(url) {
+          try {
+            var parsed = new URL(url, window.location.href);
+            return parsed.pathname || url;
+          } catch (_e) {
+            return String(url || '');
+          }
+        }
+
+        function isModuleOrChunkFailureText(text) {
+          if (!text) return false;
+          var lower = String(text).toLowerCase();
+          return (
+            lower.indexOf('/assets/') !== -1 ||
+            lower.indexOf('failed to fetch dynamically imported module') !== -1 ||
+            lower.indexOf('importing a module script failed') !== -1 ||
+            lower.indexOf('error loading dynamically imported module') !== -1 ||
+            lower.indexOf('chunkloaderror') !== -1 ||
+            lower.indexOf('loading chunk') !== -1
+          );
+        }
+
+        function tryGuardedAssetReload(failedModule) {
+          try {
+            var storage = window.sessionStorage;
+            if (!storage) return false;
+            var now = Date.now();
+            var raw = storage.getItem(GUARD_KEY);
+            var parsed = raw ? JSON.parse(raw) : null;
+            if (
+              parsed &&
+              typeof parsed.attempts === 'number' &&
+              parsed.attempts >= 1 &&
+              typeof parsed.lastAttemptAt === 'number' &&
+              now - parsed.lastAttemptAt < GUARD_COOLDOWN_MS
+            ) {
+              return false;
+            }
+            storage.setItem(
+              GUARD_KEY,
+              JSON.stringify({
+                attempts: 1,
+                lastAttemptAt: now,
+                failedModule: String(failedModule || '').slice(0, 120)
+              })
+            );
+            var nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('_mj_v', String(now));
+            window.location.replace(nextUrl.toString());
+            return true;
+          } catch (_e) {
+            return false;
+          }
+        }
+
+        function showBootFallback(detail) {
+          if (shown || window.__MORAJAWS_BOOTED__) return;
+          var root = document.getElementById('root');
+          if (!root || isReactMounted(root)) return;
+          shown = true;
+          var wrap = document.createElement('div');
+          wrap.id = 'mj-boot-fallback';
+          wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(135deg,#1a103c 0%,#241349 50%,#120a26 100%);color:#f8fafc;font-family:"Plus Jakarta Sans",sans-serif';
+          wrap.innerHTML =
+            '<div style="max-width:460px;width:100%;padding:24px;border-radius:20px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);backdrop-filter:blur(20px);box-shadow:0 20px 45px rgba(0,0,0,0.45)">' +
+              '<div style="font-weight:800;font-size:18px;margin-bottom:8px">MoraJaws Gagal Memuat Modul Aplikasi</div>' +
+              '<p style="font-size:13px;line-height:1.5;color:#e2d9f3;margin:0 0 12px 0">Terjadi kegagalan saat memuat atau menginisialisasi aset produksi. Silakan muat ulang halaman.</p>' +
+              '<div id="mj-boot-err-detail" style="font-family:monospace;font-size:11px;padding:10px;border-radius:10px;background:rgba(0,0,0,0.35);color:#fda4af;word-break:break-word;margin-bottom:14px"></div>' +
+              '<button id="mj-boot-reload-btn" type="button" style="width:100%;padding:10px 14px;border-radius:9999px;border:1px solid rgba(255,255,255,0.35);background:linear-gradient(135deg,#9333ea,#6b21a8);color:#fff;font-weight:700;font-size:13px;cursor:pointer">Muat Ulang Halaman</button>' +
+            '</div>';
+          root.appendChild(wrap);
+          var detailEl = document.getElementById('mj-boot-err-detail');
+          if (detailEl) detailEl.textContent = String(detail || 'Module bootstrap error').slice(0, 240);
+          var reloadBtn = document.getElementById('mj-boot-reload-btn');
+          if (reloadBtn) {
+            reloadBtn.onclick = function () {
+              try {
+                window.sessionStorage && window.sessionStorage.removeItem(GUARD_KEY);
+                var freshUrl = new URL(window.location.href);
+                freshUrl.searchParams.set('_mj_v', String(Date.now()));
+                window.location.replace(freshUrl.toString());
+                return;
+              } catch (_e) {}
+              window.location.reload();
+            };
+          }
+        }
+
+        window.addEventListener('error', function (ev) {
+          var root = document.getElementById('root');
+          if (!root || isReactMounted(root)) return;
+
+          var target = ev && ev.target;
+          if (target && target !== window && target.tagName) {
+            var tag = String(target.tagName).toUpperCase();
+            // Non-blocking resources (Google Fonts <link>, favicons, images, third-party GSI script)
+            // must NEVER block MoraJaws from booting.
+            if (tag !== 'SCRIPT') return;
+            var scriptSrc = target.getAttribute ? target.getAttribute('src') || target.src : target.src;
+            if (!isSameOriginAppAsset(scriptSrc)) return;
+            var safePath = formatSafePath(scriptSrc);
+            if (tryGuardedAssetReload(safePath)) return;
+            showBootFallback('Gagal memuat modul skrip: ' + safePath);
+            return;
+          }
+
+          var rawMsg = (ev && ev.message) || (ev && ev.error && ev.error.message) || '';
+          var file = (ev && ev.filename) || '';
+          // Ignore opaque cross-origin third-party script errors
+          if (rawMsg === 'Script error.' && !isSameOriginAppAsset(file)) return;
+          if (!rawMsg && !(ev && ev.error)) return;
+          if (isModuleOrChunkFailureText(rawMsg) && tryGuardedAssetReload(file || rawMsg)) return;
+
+          var errName = ev && ev.error && ev.error.name ? ev.error.name + ': ' : '';
+          var locSuffix = file && isSameOriginAppAsset(file) ? ' (' + formatSafePath(file).split('/').pop() + (ev.lineno ? ':' + ev.lineno : '') + ')' : '';
+          showBootFallback(errName + (rawMsg || 'Kesalahan inisialisasi skrip') + locSuffix);
+        }, true);
+
+        window.addEventListener('unhandledrejection', function (ev) {
+          var root = document.getElementById('root');
+          if (!root || isReactMounted(root)) return;
+          var reason = ev && ev.reason;
+          if (!reason) return;
+          var name = reason && reason.name ? String(reason.name) : '';
+          var msg = reason && reason.message ? String(reason.message) : String(reason);
+          if (name === 'AbortError') return;
+          if (isModuleOrChunkFailureText(msg) && tryGuardedAssetReload(msg)) return;
+          showBootFallback((name ? name + ': ' : '') + msg);
+        });
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

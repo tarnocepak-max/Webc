@@ -1,0 +1,599 @@
+PROMPT IMPLEMENTASI MORAJAWS INTERACTIVE TOAST — PREVIEW V2
+
+ROLE
+
+Bertindak sebagai Senior Full-Stack Engineer, UI/UX Engineer, Frontend Architect, dan Database Integration Specialist.
+
+Tugas kamu adalah mengimplementasikan sistem MoraJaws Interactive Toast v2 ke dalam aplikasi MoraJaws berdasarkan kode HTML referensi yang saya lampirkan.
+
+HTML tersebut merupakan acuan utama untuk desain visual, animasi, interaksi, dan perilaku toast.
+
+Jangan membuat desain alternatif atau menghilangkan fitur yang sudah ditentukan.
+
+---
+
+1. TUJUAN IMPLEMENTASI
+
+Mengintegrasikan sistem notifikasi global yang mampu menampilkan proses:
+
+- Permanent Data Deletion.
+- Background Data Processing.
+- Data Loading.
+- Data Synchronization.
+- Operasi asynchronous lainnya yang sudah tersedia di aplikasi.
+
+Toast harus tetap informatif ketika expanded dan berubah menjadi indikator minimalis ketika compact.
+
+Seluruh progress wajib terhubung dengan proses aktual, bukan simulasi.
+
+2. DESAIN DAN PERILAKU WAJIB
+
+Gunakan HTML Preview v2 sebagai referensi visual utama.
+
+A. Expanded Mode
+
+Ketika operasi dimulai:
+
+- Toast muncul di bagian bawah viewport.
+- Menampilkan logo roket MoraJaws.
+- Menampilkan judul operasi.
+- Menampilkan progress aktual.
+- Menampilkan gradient progress bar.
+- Menampilkan tombol dismiss.
+- Untuk operasi penghapusan, tampilkan jumlah data yang diproses.
+
+Contoh:
+
+"Menghapus data permanen..."
+
+"15 dari 25 data diproses · 60%"
+
+Expanded mode otomatis berlangsung selama 3 detik sebelum berubah menjadi compact.
+
+B. Compact Mode
+
+Setelah 3 detik, toast berubah menjadi indikator bundar.
+
+Ketentuan:
+
+- Hanya menampilkan logo roket.
+- Circular Progress menggunakan gradient ungu, violet, dan cyan.
+- Persentase berada di luar area logo roket.
+- Animasi radial berupa kolom yang bergerak dan menciut menuju logo.
+- Tidak boleh menampilkan judul, subtitle, deskripsi, atau teks lainnya.
+- Tidak boleh mengubah persentase menjadi teks di tengah logo.
+- Tetap berada di bagian bawah viewport.
+
+C. Interactive Expansion
+
+Ketika compact toast diklik:
+
+- Toast kembali ke expanded mode.
+- Menampilkan informasi lengkap operasi.
+- Menampilkan progress terbaru.
+- Menampilkan Operation ID.
+- Menampilkan statistik hasil operasi.
+- Menampilkan navigasi antaroperasi jika terdapat beberapa operasi aktif.
+
+Klik toast hanya mengubah tampilan UI.
+
+DILARANG:
+
+- Mengulang request.
+- Menginisialisasi ulang operasi.
+- Mengirim ulang perintah DELETE.
+- Mereset progress.
+- Membuat Operation ID baru.
+
+D. Dismiss Behavior
+
+Tombol close hanya menyembunyikan notifikasi.
+
+Operasi backend harus tetap berjalan.
+
+Jangan menghubungkan dismiss dengan AbortController, pembatalan request, atau penghentian background job.
+
+---
+
+3. MULTIPLE BACKGROUND OPERATIONS
+
+Sistem harus mampu mengelola beberapa operasi secara bersamaan.
+
+Setiap operasi wajib memiliki:
+
+- Unique Operation ID.
+- Operation Type.
+- Current Status.
+- Progress.
+- Total Records (jika tersedia).
+- Success Count.
+- Already Deleted Count.
+- Foreign Key Blocked Count.
+- Failed Count.
+
+Gunakan state management yang sesuai dengan arsitektur aplikasi yang sudah ada.
+
+Jangan menggabungkan progress beberapa operasi menjadi satu angka.
+
+Navigasi antaroperasi harus menampilkan informasi berdasarkan Operation ID yang dipilih.
+
+---
+
+4. BACKEND INTEGRATION — SANGAT PENTING
+
+Lakukan audit terhadap sumber progress yang sudah tersedia.
+
+Jika aplikasi menggunakan Supabase:
+
+- Periksa existing RPC.
+- Periksa Edge Functions.
+- Periksa database operations.
+- Periksa existing background job mechanism.
+- Periksa Realtime subscriptions jika memang digunakan.
+
+Jangan membuat mekanisme backend baru sebelum memastikan mekanisme yang sudah tersedia tidak dapat digunakan.
+
+Ketentuan:
+
+1. Progress harus berasal dari backend.
+2. Jangan menggunakan setInterval untuk menghasilkan progress palsu.
+3. Jangan menggunakan Math.random() untuk menentukan hasil penghapusan.
+4. Jangan mengasumsikan seluruh data berhasil dihapus.
+5. Jangan menghitung data yang belum dikonfirmasi backend sebagai berhasil.
+6. Jika total data tidak diketahui, gunakan indeterminate progress.
+7. Jika backend mengalami error, tampilkan status gagal berdasarkan respons aktual.
+8. Jika operasi sudah selesai, tampilkan status selesai.
+9. Pastikan subscription dan event listener dibersihkan dengan benar.
+
+Jangan mengubah database schema, RLS, RPC, permission, atau Edge Functions tanpa kebutuhan yang terbukti dan persetujuan pemilik aplikasi.
+
+---
+
+5. LIGHT MODE & DARK MODE
+
+Seluruh elemen harus mengikuti tema aplikasi secara otomatis.
+
+Pastikan:
+
+- Background toast menyesuaikan tema.
+- Border menyesuaikan tema.
+- Warna teks memiliki kontras yang baik.
+- Track progress menyesuaikan tema.
+- Logo roket tetap terlihat.
+- Gradient Circular Progress tetap konsisten.
+- Shadow tidak terlalu mencolok.
+- Tidak terjadi konflik dengan theme provider aplikasi.
+
+Gunakan sistem theme existing, jangan membuat sistem theme kedua.
+
+---
+
+6. RESPONSIVE & MOBILE OPTIMIZATION
+
+Prioritaskan penggunaan melalui Android dan browser mobile.
+
+Wajib memperhatikan:
+
+- CSS env(safe-area-inset-bottom).
+- Bottom navigation.
+- Virtual keyboard.
+- Viewport resize.
+- Touch interaction.
+- Z-index.
+- Overflow.
+- Toast tidak menutupi tombol penting.
+- Toast tidak keluar dari viewport.
+- Animasi tetap ringan.
+
+Jangan menggunakan posisi yang menyebabkan toast berada di tengah layar.
+
+Jika keyboard terbuka, sesuaikan posisi toast berdasarkan mekanisme viewport aplikasi yang tersedia.
+
+Jika bottom navigation aktif, pastikan toast tidak bertabrakan dengannya.
+
+---
+
+7. ANIMATION QUALITY
+
+Pertahankan karakter visual MoraJaws:
+
+- Modern futuristic.
+- Purple and violet gradient.
+- Cyan accent.
+- Soft glowing effect.
+- Smooth transitions.
+- Radial shrinking animation.
+- Circular progress animation.
+- Rocket animation.
+
+Gunakan CSS animation atau teknologi animasi existing.
+
+Perhatikan performa perangkat Android dengan spesifikasi menengah ke bawah.
+
+Hormati prefers-reduced-motion.
+
+Jangan menambahkan animasi yang tidak terdapat pada desain referensi tanpa alasan yang jelas.
+
+---
+
+8. AUDIT KODE SEBELUM IMPLEMENTASI
+
+Sebelum mengubah kode, lakukan pemeriksaan menyeluruh:
+
+1. Identifikasi framework aplikasi.
+2. Identifikasi existing notification/toast component.
+3. Identifikasi global state management.
+4. Identifikasi background operation handler.
+5. Identifikasi sumber progress backend.
+6. Identifikasi komponen loading yang sudah digunakan.
+7. Identifikasi theme provider.
+8. Identifikasi bottom navigation.
+9. Identifikasi seluruh modul yang menggunakan toast.
+
+Buat pemetaan hubungan antara komponen toast dan backend.
+
+Jangan langsung menulis kode sebelum memahami struktur aplikasi.
+
+---
+
+9. ATURAN PENCEGAHAN KEGAGALAN
+
+INI ADALAH KETENTUAN WAJIB.
+
+- Jangan menghapus fitur existing.
+- Jangan mengganti business logic.
+- Jangan membuat komponen duplikat.
+- Jangan membuat database baru.
+- Jangan mengganti nama tabel atau kolom.
+- Jangan mengubah permission role.
+- Jangan mengubah Authentication.
+- Jangan mengubah sistem Work Order.
+- Jangan mengubah sistem GPS.
+- Jangan mengubah sistem Monitoring Maps.
+- Jangan mengubah mekanisme penghapusan data yang sudah benar.
+- Jangan mengubah API contract tanpa alasan teknis yang jelas.
+- Jangan menggunakan dummy data di production.
+- Jangan menghapus error handling existing.
+- Jangan mengklaim integrasi berhasil jika belum diuji.
+
+Pertahankan seluruh fungsi aplikasi yang tidak berkaitan dengan implementasi toast.
+
+Jika ditemukan masalah existing yang berpotensi menyebabkan kegagalan integrasi, laporkan terlebih dahulu.
+
+---
+
+10. TESTING WAJIB
+
+Lakukan pengujian berikut:
+
+Test| Expected Result
+Start operation| Expanded toast muncul
+Setelah 3 detik| Berubah menjadi compact
+Klik compact toast| Kembali expanded
+Progress berubah| Ring dan progress bar ikut berubah
+Multiple operations| Setiap operasi memiliki progress sendiri
+Close toast| Operasi tetap berjalan
+Backend success| Status berhasil
+Backend failure| Status gagal
+Unknown total| Indeterminate progress
+Light mode| Tampilan sesuai tema
+Dark mode| Tampilan sesuai tema
+Android mobile| Tidak overflow
+Bottom navigation| Tidak bertabrakan
+Keyboard terbuka| Posisi toast menyesuaikan
+
+Jalankan build, lint, dan automated tests yang tersedia.
+
+Periksa regresi pada seluruh modul yang menggunakan sistem notifikasi.
+
+---
+
+11. FORMAT LAPORAN IMPLEMENTASI
+
+Setelah audit dan implementasi, berikan laporan dengan format:
+
+A. Audit Existing System
+
+Jelaskan struktur komponen dan mekanisme backend yang ditemukan.
+
+B. Root Cause
+
+Jelaskan masalah yang ditemukan dan penyebabnya.
+
+C. Implementation Plan
+
+Daftar file yang akan dibuat atau diubah beserta fungsinya.
+
+D. Implementation
+
+Jelaskan perubahan yang benar-benar dilakukan.
+
+E. Backend Integration
+
+Jelaskan sumber progress dan mekanisme sinkronisasi yang digunakan.
+
+F. Testing Results
+
+Pisahkan:
+
+- Berhasil diuji.
+- Gagal diuji.
+- Belum diuji.
+
+G. Regression Check
+
+Pastikan fitur lain tidak mengalami perubahan yang tidak diinginkan.
+
+H. Final Status
+
+Berikan status implementasi secara jujur.
+
+---
+
+INSTRUKSI TERAKHIR
+
+Jadikan HTML Preview v2 sebagai acuan utama implementasi.
+
+Utamakan akurasi, stabilitas, keamanan data, dan konsistensi arsitektur aplikasi.
+
+Jangan terburu-buru menghasilkan kode.
+
+Lebih baik melakukan audit mendalam daripada menghasilkan implementasi cepat yang menyebabkan kerusakan modul lain.
+
+Jika terdapat ketidakjelasan pada struktur database, backend, atau business logic, jangan menebak. Periksa source code dan minta klarifikasi jika memang diperlukan.
+
+PRIORITAS UTAMA: IMPLEMENTASI YANG BENAR, BUKAN SEKADAR TAMPILAN YANG MIRIP.
+
+CODE HTML :
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MoraJaws Interactive Toast · Preview v2</title>
+<style>
+:root{--bg:#f5f3fb;--card:#ffffffd9;--ink:#21183d;--muted:#766d8b;--line:#d9d0eb;--tbg:#ffffffef;--tbd:#bba3eb;--tsh:#39206b2e;--track:#e8e0f5;--ring-track:#a489dc40;--disc:radial-gradient(circle,#f1e9ff 0 58%,#d9c7ff 100%);--chip:#f0eaff;--chipink:#5723b5;--nav:#ffffffee;--ok:#16a34a;--warn:#d97706;--err:#dc2626;--page-pt:env(safe-area-inset-top,0px);--page-pb:env(safe-area-inset-bottom,0px)}
+html[data-theme=dark]{--bg:#120b22;--card:#1d1433d9;--ink:#f1eaff;--muted:#a99cc7;--line:#3a2b5c;--tbg:#1b1230f2;--tbd:#5c3fa3;--tsh:#000000a0;--track:#3a2b5c;--ring-track:#a489dc33;--disc:radial-gradient(circle,#3a1d73 0 58%,#2b1554 100%);--chip:#2d1f4f;--chipink:#d9c7ff;--nav:#1b1230f2}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]){--bg:#120b22;--card:#1d1433d9;--ink:#f1eaff;--muted:#a99cc7;--line:#3a2b5c;--tbg:#1b1230f2;--tbd:#5c3fa3;--tsh:#000000a0;--track:#3a2b5c;--ring-track:#a489dc33;--disc:radial-gradient(circle,#3a1d73 0 58%,#2b1554 100%);--chip:#2d1f4f;--chipink:#d9c7ff;--nav:#1b1230f2}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;padding:calc(14px + var(--page-pt)) 14px 190px}
+main{max-width:720px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border:1px solid var(--line);border-radius:18px;background:var(--card);margin-bottom:14px}
+.brand{font-weight:850}.tag{font-size:12px;color:var(--muted)}
+.panel{padding:16px;border:1px solid var(--line);border-radius:20px;background:var(--card);margin-bottom:14px}
+.panel h2{font-size:12px;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;font-weight:800}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns button{font:inherit;font-size:13px;font-weight:700;padding:9px 13px;border-radius:12px;border:1px solid var(--line);background:var(--chip);color:var(--chipink);cursor:pointer}
+.btns button[aria-pressed=true]{background:linear-gradient(100deg,#8b43ef,#35cfe6);color:#fff;border-color:transparent}
+.backend{font-size:12.5px;color:var(--muted);line-height:1.7;margin-top:10px;font-variant-numeric:tabular-nums}
+.backend b{color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.card{padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--card);font-size:13px;color:var(--muted);font-weight:650;min-height:92px}
+.card b{display:block;font-size:24px;color:var(--ink);margin-top:16px}
+.note{font-size:12px;color:var(--muted);line-height:1.6;margin:12px 2px}
+.nav{position:fixed;left:0;right:0;bottom:0;height:calc(64px + var(--page-pb));padding-bottom:var(--page-pb);background:var(--nav);border-top:1px solid var(--line);display:none;justify-content:space-around;align-items:center;font-size:11px;color:var(--muted);z-index:900}
+body.has-nav .nav{display:flex}
+.kb{position:fixed;left:0;right:0;bottom:0;height:230px;background:#cfd3dc;color:#444;display:none;place-items:center;font-size:13px;z-index:900}
+body.has-kb .kb{display:grid}
+
+/* ===== TOAST ===== */
+.host{position:fixed;z-index:999;left:0;right:0;display:flex;justify-content:flex-end;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));pointer-events:none;bottom:calc(max(12px,env(safe-area-inset-bottom)) + var(--lift,0px));transition:bottom .3s ease}
+body.has-nav .host{--lift:76px}
+body.has-kb .host{bottom:auto;top:calc(max(0px,env(safe-area-inset-top)) + 14px)}
+.toast{--e:96px;pointer-events:auto;cursor:pointer;position:relative;width:min(560px,100%);min-height:calc(var(--e) + 14px);display:grid;grid-template-columns:var(--e) minmax(0,1fr) 38px;gap:12px;align-items:center;padding:7px 10px 7px 7px;border:1px solid var(--tbd);border-radius:999px;background:var(--tbg);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 16px 44px var(--tsh);outline:none;transition:width .5s cubic-bezier(.2,.8,.2,1),border-radius .4s,opacity .3s,transform .4s}
+.toast:focus-visible{box-shadow:0 0 0 3px #8d43ef88,0 16px 44px var(--tsh)}
+.toast.hidden{opacity:0;transform:translateY(22px);pointer-events:none;visibility:hidden}
+.toast.detailed{border-radius:28px;grid-template-areas:"e c x" "d d d";align-items:start}
+.toast.detailed .emb{grid-area:e;align-self:center}.toast.detailed .copy{grid-area:c;align-self:center}.toast.detailed .close{grid-area:x;align-self:start}.toast.detailed .detail{grid-area:d}
+.emb{position:relative;width:var(--e);height:var(--e);justify-self:center}
+.ring{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible;pointer-events:none}
+.ring circle{fill:none;stroke-width:4;stroke-linecap:round}
+.ring .tr{stroke:var(--ring-track)}
+.ring .vl{stroke:url(#g);stroke-dasharray:276.46;stroke-dashoffset:276.46;transition:stroke-dashoffset .5s ease;filter:drop-shadow(0 0 3px #57c3f4aa)}
+.toast.indet .ring .vl{stroke-dashoffset:200;animation:spin 1.6s linear infinite;transform-origin:50% 50%}
+.disc{position:absolute;inset:14%;border-radius:50%;display:grid;place-items:center;background:var(--disc);box-shadow:0 0 0 1px #9c72dd55,0 0 18px #8d51ec33}
+.disc svg{width:74%;height:74%;overflow:visible;filter:drop-shadow(0 3px 4px #51229e55)}
+.bars{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .3s}
+.bar{position:absolute;left:50%;top:50%;width:3px;height:calc(var(--e)*.1);margin-left:-1.5px;margin-top:calc(var(--e)*-.1);border-radius:4px;background:linear-gradient(#b65cff,#4bdcf0);box-shadow:0 0 6px #59beef88;transform-origin:50% 100%;transform:rotate(var(--a)) translateY(calc(var(--e)*-.33));animation:conv 1.3s ease-in-out infinite;animation-delay:var(--d)}
+.pct{position:absolute;right:-9px;bottom:-5px;min-width:32px;height:20px;padding:0 5px;display:none;align-items:center;justify-content:center;border-radius:20px;font-size:10px;font-weight:900;color:#fff;background:linear-gradient(100deg,#8b43ef,#35cfe6);border:2px solid var(--tbg);box-shadow:0 3px 10px #3d256f44;font-variant-numeric:tabular-nums;z-index:2}
+.copy{min-width:0}
+.trow{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.title{font-size:15px;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.pager{display:none;align-items:center;gap:2px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pager button{width:22px;height:22px;border:0;border-radius:50%;background:var(--chip);color:var(--chipink);cursor:pointer;font-size:13px;line-height:1}
+.ptxt{font-size:12.5px;font-weight:650;color:var(--muted);margin-bottom:8px;font-variant-numeric:tabular-nums}
+.track{height:7px;background:var(--track);border-radius:20px;overflow:hidden}
+.fill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#8d39ed,#6848ef,#35cfe6);transition:width .5s ease}
+.toast.indet .fill{width:35%!important;animation:slide 1.4s ease-in-out infinite}
+.close{width:36px;height:36px;border:0;border-radius:50%;background:var(--chip);color:var(--chipink);font-size:22px;cursor:pointer;line-height:1}
+.detail{display:none;padding:2px 8px 6px 8px}
+.toast.detailed .detail{display:block}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.st{padding:7px 4px;border-radius:12px;background:var(--chip);text-align:center;font-size:10.5px;color:var(--muted);font-weight:700}
+.st b{display:block;font-size:16px;margin-top:2px}
+.st.o b{color:var(--ok)}.st.w b{color:var(--warn)}.st.e b{color:var(--err)}.st.i b{color:#2563eb}
+.dfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:11px;color:var(--muted)}
+.dfoot button{font:inherit;font-weight:800;font-size:12px;padding:7px 12px;border-radius:999px;border:0;background:linear-gradient(100deg,#8b43ef,#35cfe6);color:#fff;cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* compact: hanya emblem + angka persen kecil di luar logo */
+.toast.compact{width:calc(var(--e) + 14px);grid-template-columns:var(--e);padding:7px;border-radius:999px}
+.toast.compact .copy,.toast.compact .close,.toast.compact .detail{display:none}
+.toast.compact .bars{opacity:1}
+.toast.compact .pct{display:flex}
+.toast.compact.indet .pct{display:none}
+.toast.compact .disc{background:radial-gradient(circle,#3a1d73 0 58%,#2b1554 100%);box-shadow:0 0 0 1px #a87eff73,0 0 20px #8046e661}
+html[data-theme=dark] .disc,html[data-theme=dark] .toast .disc{background:radial-gradient(circle,#3a1d73 0 58%,#2b1554 100%)}
+.toast.partial .ring .vl{stroke:var(--warn)}.toast.failed .ring .vl{stroke:var(--err)}.toast.done .ring .vl{stroke:var(--ok)}
+.toast.partial .fill,.toast.failed .fill{background:var(--warn)}.toast.failed .fill{background:var(--err)}.toast.done .fill{background:var(--ok)}
+.toast.partial .pct{background:var(--warn)}.toast.failed .pct{background:var(--err)}.toast.done .pct{background:var(--ok)}
+
+@keyframes conv{0%,100%{transform:rotate(var(--a)) translateY(calc(var(--e)*-.36)) scaleY(1);opacity:.95}55%{transform:rotate(var(--a)) translateY(calc(var(--e)*-.31)) scaleY(.3);opacity:.35}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+@keyframes flame{0%,100%{transform:scaleY(.88)}50%{transform:scaleY(1.08)}}
+.fl{transform-origin:32px 46px;animation:flame 1.1s ease-in-out infinite}
+@media(max-width:480px){.toast{--e:80px;gap:8px}.title{font-size:14px}.ptxt{font-size:11.5px}.cards{gap:8px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.toast.indet .ring .vl{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top"><span class="brand">✦ MoraJaws</span><span class="tag">Interactive Toast · Preview v2</span></header>
+
+  <section class="panel">
+    <h2>KONTROL DEMO (hanya untuk preview)</h2>
+    <div class="btns">
+      <button id="b1">Mulai hapus 25 data</button>
+      <button id="b2">Operasi ke-2 (12 data)</button>
+      <button id="b3">Simulasi sebagian gagal</button>
+      <button id="b4">Muat data (tanpa total)</button>
+    </div>
+    <div class="btns" style="margin-top:8px">
+      <button id="tn" aria-pressed="false">Bottom nav</button>
+      <button id="tk" aria-pressed="false">Keyboard terbuka</button>
+      <button id="tt" aria-pressed="false">Mode gelap</button>
+    </div>
+    <div class="backend" id="backend">Backend: belum ada operasi.</div>
+  </section>
+
+  <section class="panel">
+    <h2>RINGKASAN EKSEKUSI OPERASIONAL</h2>
+    <div class="cards">
+      <div class="card">Total WO Hari Ini<b>226</b></div><div class="card">Belum Assign<b>226</b></div>
+      <div class="card">Sudah Assign<b>0</b></div><div class="card">Belum Check-in<b>226</b></div>
+    </div>
+  </section>
+  <p class="note">Alur: toast muncul di bawah (expanded 3 detik) → mengecil jadi emblem di kanan → tap untuk membuka detail → tutup (×) hanya menyembunyikan; hitungan backend di atas tetap berjalan. Progres di sini simulasi khusus preview; di aplikasi sumbernya event backend yang sudah ada.</p>
+</main>
+
+<div class="nav" aria-hidden="true"><span>Beranda</span><span>WO</span><span>Laporan</span><span>Akun</span></div>
+<div class="kb" aria-hidden="true">Keyboard</div>
+
+<div class="host">
+  <section class="toast hidden" id="toast" role="button" tabindex="0" aria-expanded="true" aria-live="polite">
+    <div class="emb">
+      <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b43f2"/><stop offset=".52" stop-color="#7447f5"/><stop offset="1" stop-color="#35d6e8"/></linearGradient></defs><circle class="tr" cx="50" cy="50" r="44"/><circle class="vl" id="ring" cx="50" cy="50" r="44"/></svg>
+      <div class="bars" aria-hidden="true"></div>
+      <div class="disc" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none">
+          <defs>
+            <linearGradient id="hull" x1="20" y1="12" x2="44" y2="44" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#F5EEFF"/><stop offset="1" stop-color="#DAB9FF"/></linearGradient>
+            <linearGradient id="vio" x1="22" y1="6" x2="46" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#A380FE"/><stop offset=".48" stop-color="#7135B5"/><stop offset="1" stop-color="#261442"/></linearGradient>
+            <linearGradient id="deep" x1="26" y1="20" x2="38" y2="48" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#35105E"/><stop offset="1" stop-color="#160D29"/></linearGradient>
+            <radialGradient id="win" cx="42%" cy="38%" r="60%"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#E9D5FF"/><stop offset="1" stop-color="#8B5CF6"/></radialGradient>
+            <linearGradient id="fo" x1="32" y1="45" x2="32" y2="61" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FB923C" stop-opacity=".96"/><stop offset=".52" stop-color="#F97316" stop-opacity=".88"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/></linearGradient>
+            <linearGradient id="fc" x1="32" y1="45" x2="32" y2="57" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#FDE047"/><stop offset="1" stop-color="#F97316" stop-opacity=".1"/></linearGradient>
+          </defs>
+          <g class="fl"><path d="M 27.5 46 C 26.5 51.5, 29 56.5, 32 60 C 35 56.5, 37.5 51.5, 36.5 46 Z" fill="url(#fo)"/><path d="M 29.4 46 C 29 50, 30.3 53.5, 32 56 C 33.7 53.5, 35 50, 34.6 46 Z" fill="url(#fc)"/></g>
+          <path d="M 23 32 L 15 41.5 C 14.3 42.4, 15 43.8, 16.2 43.4 L 24 40.5 Z" fill="url(#vio)" stroke="#E9D5FF" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round"/>
+          <path d="M 41 32 L 49 41.5 C 49.7 42.4, 49 43.8, 47.8 43.4 L 40 40.5 Z" fill="url(#vio)" stroke="#E9D5FF" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round"/>
+          <path d="M 27 42.5 L 25.8 46.5 L 38.2 46.5 L 37 42.5 Z" fill="url(#deep)" stroke="#C084FC" stroke-opacity=".5" stroke-width=".65" stroke-linejoin="round"/>
+          <path d="M 32 7 C 39.2 14.5, 42.5 24.5, 40.5 38.5 L 38.2 43 L 25.8 43 L 23.5 38.5 C 21.5 24.5, 24.8 14.5, 32 7 Z" fill="url(#hull)" stroke="#8B5CF6" stroke-opacity=".75" stroke-width=".9" stroke-linejoin="round"/>
+          <path d="M 32 7 C 36.2 11.4, 38.9 16.5, 40.1 21.5 C 35 20, 29 20, 23.9 21.5 C 25.1 16.5, 27.8 11.4, 32 7 Z" fill="url(#vio)"/>
+          <path d="M 27.2 22.5 C 26.2 27.5, 26.2 33.5, 27.4 39.5" stroke="#fff" stroke-opacity=".82" stroke-width="1.2" stroke-linecap="round"/>
+          <circle cx="32" cy="28" r="4.6" fill="url(#deep)" stroke="#A380FE" stroke-width="1.2"/><circle cx="32" cy="28" r="2.7" fill="url(#win)"/>
+          <path d="M 32 35.5 L 30.5 44.5 L 33.5 44.5 Z" fill="#7135B5" fill-opacity=".92"/>
+        </svg>
+      </div>
+      <span class="pct" id="pct">0%</span>
+    </div>
+
+    <div class="copy">
+      <div class="trow"><div class="title" id="title">Menghapus data permanen...</div>
+        <div class="pager" id="pager"><button type="button" id="pp" aria-label="Operasi sebelumnya">‹</button><span id="pn">1/2</span><button type="button" id="pnx" aria-label="Operasi berikutnya">›</button></div></div>
+      <div class="ptxt" id="ptxt">0 dari 25 data diproses · 0%</div>
+      <div class="track"><div class="fill" id="fill"></div></div>
+    </div>
+    <button class="close" id="close" type="button" aria-label="Sembunyikan toast (proses tetap berjalan)">×</button>
+
+    <div class="detail">
+      <div class="grid">
+        <div class="st o">Berhasil<b id="s1">0</b></div><div class="st i">Sudah Terhapus<b id="s2">0</b></div>
+        <div class="st w">Diblokir FK<b id="s3">0</b></div><div class="st e">Gagal<b id="s4">0</b></div>
+      </div>
+      <div class="dfoot"><span id="opid">ID: op_demo</span><button type="button" id="lihat">Lihat Detail</button></div>
+    </div>
+    <span class="sr" id="srlive"></span>
+  </section>
+</div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s),toast=$('#toast'),C=2*Math.PI*44;
+const bars=$('.bars');for(let i=0;i<8;i++){const b=document.createElement('i');b.className='bar';b.style.setProperty('--a',i*45+'deg');b.style.setProperty('--d',(i*.08)+'s');bars.appendChild(b)}
+const ops=[],timers=new Map(),sims=new Map();let sel=null,n=0;
+const COMPACT_MS=3000;
+
+function pctOf(o){return o.total?Math.round(o.done/o.total*100):null}
+function render(){
+  const vis=ops.filter(o=>!o.dismissed);
+  $('#backend').innerHTML=ops.length?ops.map(o=>`<b>${o.id}</b>: ${o.done}${o.total?'/'+o.total:''} · ${o.state}${o.dismissed?' (toast disembunyikan, proses tetap jalan)':''}`).join('<br>'):'Backend: belum ada operasi.';
+  if(!vis.length){toast.classList.add('hidden');return}
+  const o=vis.find(x=>x.id===sel)||vis[vis.length-1];sel=o.id;
+  const p=pctOf(o),run=o.state==='running',idx=vis.indexOf(o);
+  toast.classList.remove('hidden');
+  toast.classList.toggle('compact',!o.expanded);
+  toast.classList.toggle('detailed',o.expanded&&o.detailed);
+  toast.classList.toggle('indet',run&&p===null);
+  toast.classList.toggle('done',o.state==='done');toast.classList.toggle('partial',o.state==='partial');toast.classList.toggle('failed',o.state==='failed');
+  toast.setAttribute('aria-expanded',String(o.expanded));
+  toast.setAttribute('aria-label',o.expanded?'Detail operasi. Tekan untuk mengecilkan':`${o.title} ${p===null?'berjalan':p+' persen'}. Tekan untuk membuka detail`);
+  $('#title').textContent=o.state==='done'?'Selesai':o.state==='partial'?'Selesai sebagian':o.state==='failed'?'Operasi gagal':o.title;
+  $('#ptxt').textContent=o.kind==='load'?(o.done?`${o.done.toLocaleString('id-ID')} data dimuat`:'Menghubungkan...'):`${o.done} dari ${o.total} data diproses · ${p}%`;
+  $('#fill').style.width=(p??0)+'%';
+  $('#ring').style.strokeDashoffset=C*(1-(o.state==='done'?1:(p??0))/100);
+  $('#pct').textContent=(o.state==='done'?100:p)+'%';
+  $('#s1').textContent=o.ok;$('#s2').textContent=o.gone;$('#s3').textContent=o.fk;$('#s4').textContent=o.fail;
+  $('#opid').textContent='ID: '+o.id;
+  $('#pager').style.display=vis.length>1&&o.expanded?'inline-flex':'none';$('#pn').textContent=`${idx+1}/${vis.length}`;
+  $('#srlive').textContent=o.expanded?'':`${p===null?'Memproses':p+' persen'}`;
+}
+function setExp(o,v,detailed){o.expanded=v;o.detailed=!!detailed;render()}
+function clearT(id){clearTimeout(timers.get(id));timers.delete(id)}
+
+function start(title,total,opts={}){
+  const o={id:'op_'+(++n)+'_'+Math.random().toString(36).slice(2,6),title,total,done:0,state:'running',expanded:true,detailed:false,dismissed:false,ok:0,gone:0,fk:0,fail:0,kind:opts.kind||'del'};
+  ops.push(o);sel=o.id;render();
+  // timer 3 detik: dikelola per operasi, dibersihkan; tidak tergantung rerender/progres
+  timers.set(o.id,setTimeout(()=>{timers.delete(o.id);if(o.expanded&&!o.detailed)setExp(o,false)},COMPACT_MS));
+  const step=o.kind==='load'?900:650;
+  sims.set(o.id,setInterval(()=>{ // SIMULASI PREVIEW SAJA
+    if(o.kind==='load'){o.done+=137;render();if(o.done>=1100)finish(o,'done');return}
+    o.done++;const r=Math.random();
+    if(opts.partial&&r<.28){o.fk++}else if(r<.08){o.gone++}else{o.ok++}
+    render();if(o.done>=o.total)finish(o,opts.partial?'partial':'done');
+  },step));
+}
+function finish(o,state){
+  clearInterval(sims.get(o.id));sims.delete(o.id);o.state=state;
+  if(state!=='done'){clearT(o.id);o.expanded=true;o.detailed=true} // gagal/sebagian: otomatis expanded
+  render();
+  if(state==='done')setTimeout(()=>{if(!o.expanded){o.dismissed=true;render()}},6500);
+}
+
+// interaksi: hanya mengubah tampilan, tidak menyentuh operasi
+function cur(){return ops.find(x=>x.id===sel)}
+function onTap(){const o=cur();if(!o)return;clearT(o.id);o.expanded?setExp(o,false):setExp(o,true,true)}
+toast.addEventListener('click',e=>{if(e.target.closest('button'))return;onTap()});
+toast.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target===toast){e.preventDefault();onTap()}});
+$('#close').addEventListener('click',e=>{e.stopPropagation();const o=cur();if(!o)return;clearT(o.id);o.dismissed=true;render()});
+$('#lihat').addEventListener('click',e=>{e.stopPropagation();alert('Di aplikasi: membuka BackgroundOperationDetailModal yang sudah ada.')});
+function cyc(d){const vis=ops.filter(o=>!o.dismissed);const i=vis.findIndex(o=>o.id===sel);sel=vis[(i+d+vis.length)%vis.length].id;render()}
+$('#pp').addEventListener('click',e=>{e.stopPropagation();cyc(-1)});$('#pnx').addEventListener('click',e=>{e.stopPropagation();cyc(1)});
+
+$('#b1').onclick=()=>start('Menghapus data permanen...',25);
+$('#b2').onclick=()=>start('Menghapus data permanen...',12);
+$('#b3').onclick=()=>start('Menghapus data permanen...',14,{partial:true});
+$('#b4').onclick=()=>start('Memuat data...',null,{kind:'load'});
+function tog(id,cls,fn){const b=$(id);b.onclick=()=>{const v=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',v);fn(v)}}
+tog('#tn','nav',v=>document.body.classList.toggle('has-nav',v));
+tog('#tk','kb',v=>document.body.classList.toggle('has-kb',v));
+tog('#tt','th',v=>document.documentElement.setAttribute('data-theme',v?'dark':'light'));
+if(matchMedia('(prefers-color-scheme: dark)').matches){$('#tt').setAttribute('aria-pressed','true');document.documentElement.setAttribute('data-theme','dark')}
+setTimeout(()=>start('Menghapus data permanen...',25),500);
+})();
+</script>
+</body>
+</html>

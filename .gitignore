@@ -1,0 +1,22 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Production backups, quarantine, and local fixtures protection
+*production_firestore_backup*.json
+*production_backup*.json
+data/*_backup*.json
+data/morajaws_database.json
+data/uploads/
+quarantine/
+*.zip
+*.bak
+*.sqlite
+*.dump
+morajaws_database.json
+

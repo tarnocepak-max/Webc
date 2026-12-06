@@ -3251,7 +3251,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <label
-                      className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-center gap-2 transition-colors ${
+                      className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-start gap-2 transition-colors ${
                         duplicatePolicy === 'skip'
                           ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
                           : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
@@ -3262,12 +3262,17 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         name="dupPolicy"
                         checked={duplicatePolicy === 'skip'}
                         onChange={() => setDuplicatePolicy('skip')}
-                        className="text-[var(--theme-primary-deep)]"
+                        className="mt-0.5 text-[var(--theme-primary-deep)] shrink-0"
                       />
-                      <span>Lewati Duplikat (Skip)</span>
+                      <span className="min-w-0">
+                        <span className="block">Lewati Duplikat (Skip)</span>
+                        <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
+                          Baris dengan No. WO yang sudah ada di database dilewati tanpa mengubah data lama.
+                        </span>
+                      </span>
                     </label>
                     <label
-                      className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-center gap-2 transition-colors ${
+                      className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-start gap-2 transition-colors ${
                         duplicatePolicy === 'update_allowed'
                           ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
                           : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
@@ -3278,9 +3283,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         name="dupPolicy"
                         checked={duplicatePolicy === 'update_allowed'}
                         onChange={() => setDuplicatePolicy('update_allowed')}
-                        className="text-[var(--theme-primary-deep)]"
+                        className="mt-0.5 text-[var(--theme-primary-deep)] shrink-0"
                       />
-                      <span>Perbarui WO (Update)</span>
+                      <span className="min-w-0">
+                        <span className="block">Perbarui WO (Update)</span>
+                        <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
+                          Mengisi field yang masih kosong pada WO aktif secara non-destruktif; status lapangan dan data terisi tetap aman.
+                        </span>
+                      </span>
                     </label>
                   </div>
                 </div>

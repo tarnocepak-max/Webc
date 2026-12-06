@@ -81,10 +81,20 @@ test('InstallerPortal Ticket Cards use InstallerSlotTimeBadge once per card and 
   assert.ok(!portalSrc.includes('workTypeLabel'), 'Raw workTypeLabel should not bypass Maintenance filter');
   assert.ok(portalSrc.includes('getVisibleInstallerCardWorkType'), 'InstallerPortal must filter Maintenance labels');
 
-  // Existing operational features preserved
+  const headerSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/portals/WorkOrderHeader.tsx'),
+    'utf8'
+  );
+
+  // Existing operational features preserved (tab UI delegated to WorkOrderHeader, 3 card buckets kept in InstallerPortal)
+  assert.ok(portalSrc.includes('<WorkOrderHeader'), 'InstallerPortal must render WorkOrderHeader');
+  for (const requiredHeaderToken of ['Semua', 'Requested', 'Progress', 'Approved']) {
+    assert.ok(headerSrc.includes(`label: '${requiredHeaderToken}'`), `WorkOrderHeader tab missing: ${requiredHeaderToken}`);
+  }
   for (const requiredToken of [
-    'Tugas Baru',
-    'Dalam Proses',
+    "cardBucket === 'selesai'",
+    "cardBucket === 'dalam_proses'",
+    "'tugas_baru'",
     'Selesai',
     'sortBy',
     'searchQuery',

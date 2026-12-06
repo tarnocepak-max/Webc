@@ -745,55 +745,35 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       {/* WORK ORDER LIST BY TAB                                       */}
       {/* ============================================================ */}
       {displayedTickets.length === 0 ? (
-        <div className="card-3d-lavender rounded-2xl p-8 text-center space-y-2.5">
-          <div className="w-12 h-12 mx-auto rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center border border-[var(--theme-border)] dark:border-[#4B386B]">
-            <Wrench className="w-6 h-6" />
+        <div className="card-3d-lavender rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Wrench className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+            <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+              {activeKpiDrilldown
+                ? `Tidak ada WO: ${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}.`
+                : searchQuery
+                ? 'Tidak ada Work Order yang cocok dengan pencarian.'
+                : activeTab === 'all'
+                ? 'Tidak ada Work Order hari ini.'
+                : activeTab === 'requested'
+                ? 'Tidak ada WO Requested.'
+                : activeTab === 'progress'
+                ? 'Tidak ada WO Dalam Progress.'
+                : 'Belum ada WO Approved.'}
+            </span>
           </div>
-          <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
-            {activeKpiDrilldown
-              ? `Tidak Ada WO: ${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}`
-              : activeTab === 'all'
-              ? 'Tidak Ada Work Order Hari Ini'
-              : activeTab === 'requested'
-              ? 'Tidak Ada WO Requested'
-              : activeTab === 'progress'
-              ? 'Tidak Ada WO Dalam Progress'
-              : 'Belum Ada WO Approved'}
-          </h3>
-          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] max-w-sm mx-auto">
-            {searchQuery
-              ? 'Tidak ada Work Order yang cocok dengan kata kunci pencarian Anda.'
-              : activeKpiDrilldown
-              ? `Tidak ada Work Order yang memenuhi kriteria status ${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey} pada cakupan tanggal ini.`
-              : activeTab === 'all'
-              ? 'Semua Work Order yang ditugaskan kepada Anda hari ini akan tampil di sini.'
-              : activeTab === 'requested'
-              ? 'Semua WO yang baru didistribusikan kepada Anda akan muncul otomatis di tab ini.'
-              : activeTab === 'progress'
-              ? 'WO yang sedang dikerjakan, menunggu approval, atau perlu revisi akan tampil di sini.'
-              : 'WO yang sudah di-approve Dispatch akan terarsip rapi di tab Approved.'}
-          </p>
-          {(searchQuery || activeKpiDrilldown) && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {activeKpiDrilldown && (
-                <button
-                  type="button"
-                  onClick={() => setActiveKpiDrilldown(null)}
-                  className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-xs font-bold cursor-pointer"
-                >
-                  Reset Filter KPI
-                </button>
-              )}
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-xs font-bold cursor-pointer"
-                >
-                  Hapus Pencarian
-                </button>
-              )}
-            </div>
+          {(searchQuery || activeKpiDrilldown || activeTab !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveKpiDrilldown(null);
+                setSearchQuery('');
+                setActiveTab('all');
+              }}
+              className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              Reset Filter
+            </button>
           )}
         </div>
       ) : (

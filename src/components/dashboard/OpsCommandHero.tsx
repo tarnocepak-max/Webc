@@ -25,7 +25,7 @@ import { DropdownActionItem } from '../common/ActionDropdownMenu';
 import { StitchOpsCommandCenter } from './StitchOpsCommandCenter';
 import { StitchDispatchWorkspace } from './StitchDispatchWorkspace';
 import { DispatchVerificationDesk } from './DispatchVerificationDesk';
-import { DashboardCommandHub, CommandHubAction, CommandHubSummaryMetric } from './DashboardCommandHub';
+import { DashboardCommandHub, CommandHubAction } from './DashboardCommandHub';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
@@ -232,36 +232,6 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         }
       ];
 
-      const summaryMetrics: CommandHubSummaryMetric[] = [
-        {
-          id: 'dispatch_today',
-          label: 'Active Today',
-          value: counts.totalToday,
-          valueSuffix: ' WO',
-          hint: `${counts.assigned} Assigned`,
-          isLoading: showLoadingPlaceholder,
-          onClick: () => resolvedDrillDown('total_today')
-        },
-        {
-          id: 'dispatch_checkin',
-          label: 'On-Site',
-          value: counts.checkedInProgress,
-          hint: `${completionPct}% Done`,
-          tone: 'accent',
-          isLoading: showLoadingPlaceholder,
-          onClick: () => resolvedDrillDown('checked_in_progress')
-        },
-        {
-          id: 'dispatch_overdue',
-          label: 'Overdue',
-          value: overdueSummary.totalOverdue,
-          hint: overdueSummary.totalOverdue > 0 ? 'Perlu Triage' : 'Aman',
-          tone: overdueSummary.totalOverdue > 0 ? 'danger' : 'success',
-          isLoading: showLoadingPlaceholder,
-          onClick: () => onNavigate('overdue_wo')
-        }
-      ];
-
       return {
         headline: currentUser.name ? `Operasional Dispatch · ${currentUser.name}` : 'Pusat Kendali Dispatch',
         metadataItems: [
@@ -270,8 +240,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           kpiContractorFilter !== 'ALL' ? `Vendor: ${kpiContractorFilter}` : null
         ],
         primaryAction,
-        quickActions,
-        summaryMetrics
+        quickActions
       };
     }
 
@@ -322,35 +291,6 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       }
     ];
 
-    const summaryMetrics: CommandHubSummaryMetric[] = [
-      {
-        id: 'admin_today',
-        label: 'WO Hari Ini',
-        value: counts.totalToday,
-        hint: `${effectiveSummary.byVendor.length} Mitra`,
-        isLoading: showLoadingPlaceholder,
-        onClick: () => resolvedDrillDown('total_today')
-      },
-      {
-        id: 'admin_done',
-        label: 'Approved Done',
-        value: completedCount,
-        hint: `${completionPct}% Selesai`,
-        tone: 'success',
-        isLoading: showLoadingPlaceholder,
-        onClick: () => resolvedDrillDown('approved_done')
-      },
-      {
-        id: 'admin_qa',
-        label: 'Antrean QA',
-        value: counts.butuhApproval,
-        hint: counts.butuhApproval > 0 ? 'Menunggu Review' : 'Clear',
-        tone: counts.butuhApproval > 0 ? 'warning' : 'default',
-        isLoading: showLoadingPlaceholder,
-        onClick: () => onChangeView('verification')
-      }
-    ];
-
     return {
       headline: currentUser.name ? `Kendali Operasional · ${currentUser.name}` : 'Kendali Operasional MoraJaws',
       metadataItems: [
@@ -360,8 +300,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         `${effectiveSummary.byVendor.length} Vendor Terpantau`
       ],
       primaryAction,
-      quickActions,
-      summaryMetrics
+      quickActions
     };
   }, [
     currentUser,
@@ -370,11 +309,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     kpiAreaFilter,
     hasPermission,
     counts,
-    completedCount,
-    completionPct,
     overdueSummary.totalOverdue,
-    effectiveSummary.byVendor.length,
-    showLoadingPlaceholder
+    effectiveSummary.byVendor.length
   ]);
 
   return (
@@ -388,7 +324,6 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         onSyncClick={handleCloudSyncClick}
         primaryAction={commandHubConfig.primaryAction}
         quickActions={commandHubConfig.quickActions}
-        summaryMetrics={commandHubConfig.summaryMetrics}
       />
 
       {/* Compact Workspace View Switcher */}

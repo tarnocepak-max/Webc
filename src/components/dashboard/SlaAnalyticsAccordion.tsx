@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, AlertTriangle, ChevronDown, Database, ShieldCheck } from 'lucide-react';
+import { Activity, AlertTriangle, ChevronDown, ShieldCheck } from 'lucide-react';
 import { Ticket } from '../../types';
 import {
   SlaTelemetryDashboardView,
@@ -42,19 +42,14 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
             <Activity className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-snug">
-                SLA Analytics &amp; Vendor Telemetry
-              </h2>
-            </div>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5 leading-snug">
-              Monitoring performa SLA, risiko keterlambatan, dan telemetry vendor
-            </p>
+            <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-snug">
+              SLA Analytics &amp; Vendor Telemetry
+            </h2>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pl-12 sm:pl-0">
-          {meta ? (
+          {meta && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[11px] font-mono font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] tabular-nums whitespace-nowrap">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -78,11 +73,6 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
                 </span>
               )}
             </div>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)]/80 dark:bg-[#2E1459]/70 border border-[var(--theme-primary-border)] dark:border-[#5B35B1]/60 text-[11px] font-mono font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] whitespace-nowrap">
-              <Database className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#A380FE]" />
-              <span>{isOpen ? 'Memuat SLA...' : 'Klik untuk buka analitik'}</span>
-            </span>
           )}
 
           <span

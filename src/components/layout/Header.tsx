@@ -660,44 +660,36 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             </div>
           )}
 
-          {/* Manual Cloud Refresh Action (shown below 2xl where full Sync Cloud button is hidden) */}
+          {/* Exclusive Dispatch Sameday Express Quick Action on 2xl */}
+          {!isMobileView && currentUser.role === 'dispatch' && activeTab !== 'form_sameday' && (
+            <button
+              type="button"
+              onClick={() => onNavigate('form_sameday')}
+              className="hidden 2xl:flex mj-tactile-cta-pill items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+              title="Buat Work Order Sameday Express (Khusus Dispatch)"
+            >
+              <Zap className="w-3.5 h-3.5 text-[var(--theme-secondary-soft)] dark:text-[#eedbff]" />
+              <span>Form Sameday Express</span>
+            </button>
+          )}
+
+          {/* Unified Responsive Cloud Refresh / Sync Button (icon-only on mobile, icon + label on desktop) */}
           <button
             type="button"
             onClick={handleGlobalRefresh}
             disabled={isRefreshing}
+            data-testid="header-sync-cloud-btn"
             aria-label="Sinkronisasi data cloud"
             title="Sinkronisasi ulang data cloud"
-            className={`${isMobileView ? 'flex' : 'flex 2xl:hidden'} w-9 h-9 items-center justify-center rounded-full mj-floating-nav-pill-idle cursor-pointer disabled:opacity-50 shrink-0`}
+            className={`mj-floating-nav-pill-idle inline-flex items-center justify-center gap-1.5 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 shrink-0 ${
+              isMobileView
+                ? 'w-9 h-9 p-0'
+                : 'w-9 h-9 md:w-auto md:h-auto md:px-3 md:py-1.5'
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#D8B4FE] ${isRefreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 md:w-3.5 md:h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span className={isMobileView ? 'hidden' : 'hidden md:inline'}>Sync Cloud</span>
           </button>
-
-          {/* Exclusive Dispatch Sameday Express + Sync Cloud Quick Actions on 2xl */}
-          {!isMobileView && (
-            <div className="hidden 2xl:flex items-center gap-1.5 shrink-0">
-              {currentUser.role === 'dispatch' && activeTab !== 'form_sameday' && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('form_sameday')}
-                  className="mj-tactile-cta-pill flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap"
-                  title="Buat Work Order Sameday Express (Khusus Dispatch)"
-                >
-                  <Zap className="w-3.5 h-3.5 text-[var(--theme-secondary-soft)] dark:text-[#eedbff]" />
-                  <span>Form Sameday Express</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleGlobalRefresh}
-                disabled={isRefreshing}
-                className="mj-floating-nav-pill-idle flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-60"
-                title="Sinkronisasi ulang data cloud"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>Sync Cloud</span>
-              </button>
-            </div>
-          )}
 
           {/* Floating Notification Bell Popover + Full Drawer */}
           <NotificationBell

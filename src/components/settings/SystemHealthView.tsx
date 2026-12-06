@@ -13,13 +13,25 @@ import {
 } from 'lucide-react';
 
 export const SystemHealthView: React.FC = () => {
-  const { tickets, auditLogs, googleSheetsConfig, users, databaseStatus } = useApp();
+  const { tickets, auditLogs, googleSheetsConfig, users } = useApp();
 
   const [healthData, setHealthData] = useState<{
     status: string;
-    environment: string;
-    database: any;
-    integrations: any;
+    server?: {
+      environment?: string;
+    };
+    database?: {
+      active?: boolean;
+      primaryTarget?: string;
+      status?: string;
+    };
+    integrations?: {
+      googleSheets?: {
+        configured?: boolean;
+        status?: string;
+        sheetName?: string;
+      };
+    };
     serverTime: string;
   } | null>(null);
 
@@ -62,9 +74,33 @@ export const SystemHealthView: React.FC = () => {
     .slice(0, 5);
 
   const isBackendHealthy = !healthError && healthData?.status === 'ok';
-  const dbEngineLabel =
-    healthData?.database?.engine ||
-    (databaseStatus === 'connected' ? 'Terhubung' : databaseStatus === 'error' ? 'Koneksi Bermasalah' : 'Memeriksa Koneksi');
+  const dbStatusCode = healthData?.database?.status;
+  const dbStatusLabel = healthError
+    ? 'Gagal Memeriksa (/api/health)'
+    : !healthData
+    ? isLoading
+      ? 'Memeriksa Koneksi...'
+      : 'Menunggu /api/health'
+    : healthData.database?.active || dbStatusCode === 'SUPABASE_CONNECTED'
+    ? dbStatusCode === 'LOCAL_DEVELOPMENT'
+      ? 'Terhubung (Mode Lokal Dev)'
+      : 'Terhubung'
+    : dbStatusCode === 'SUPABASE_ERROR'
+    ? 'Koneksi Bermasalah'
+    : 'Terputus';
+
+  const sheetsHealth = healthData?.integrations?.googleSheets;
+  const sheetsStatusLabel = healthError
+    ? 'Gagal Memeriksa (/api/health)'
+    : !healthData
+    ? isLoading
+      ? 'Memeriksa Koneksi...'
+      : 'Menunggu /api/health'
+    : sheetsHealth?.configured
+    ? sheetsHealth.status === 'Connected' || !sheetsHealth.status
+      ? 'Terhubung'
+      : sheetsHealth.status
+    : 'Belum Dikonfigurasi';
 
   return (
     <div className="space-y-6">
@@ -128,7 +164,7 @@ export const SystemHealthView: React.FC = () => {
             </span>
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
-            Mode: {healthData?.environment || (healthError ? 'Offline' : 'Memuat...')}
+            Mode: {healthData?.server?.environment || (healthError ? 'Offline' : 'Memuat...')}
           </div>
         </div>
 
@@ -142,7 +178,7 @@ export const SystemHealthView: React.FC = () => {
             <span>{tickets.length} Work Orders</span>
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
-            Status: {databaseStatus === 'connected' ? 'Terhubung' : dbEngineLabel}
+            Status: {dbStatusLabel}
           </div>
         </div>
 
@@ -153,10 +189,10 @@ export const SystemHealthView: React.FC = () => {
             <FileSpreadsheet className="w-4 h-4 text-[#2E7D8B] dark:text-[#D8B4FE]" />
           </div>
           <div className="text-lg font-black text-[#2E7D8B] dark:text-[#D8B4FE]">
-            {googleSheetsConfig.spreadsheetId ? 'Terhubung' : 'Belum Dikonfigurasi'}
+            {sheetsStatusLabel}
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-            {googleSheetsConfig.spreadsheetTitle || googleSheetsConfig.sheetName || 'Spreadsheet belum dipilih'}
+            {googleSheetsConfig.spreadsheetTitle || sheetsHealth?.sheetName || googleSheetsConfig.sheetName || 'Spreadsheet belum dipilih'}
           </div>
         </div>
 

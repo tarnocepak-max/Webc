@@ -17,18 +17,6 @@ export interface CommandHubAction {
   title?: string;
 }
 
-export interface CommandHubSummaryMetric {
-  id: string;
-  label: string;
-  value?: number;
-  valueSuffix?: string;
-  textValue?: string;
-  hint?: string;
-  isLoading?: boolean;
-  onClick?: () => void;
-  tone?: 'default' | 'accent' | 'warning' | 'danger' | 'success';
-}
-
 export interface DashboardCommandHubProps {
   role: UserRole;
   title?: string;
@@ -40,7 +28,6 @@ export interface DashboardCommandHubProps {
   syncActionLabel?: string;
   primaryAction: CommandHubAction;
   quickActions?: CommandHubAction[];
-  summaryMetrics?: CommandHubSummaryMetric[];
   utilitySlot?: React.ReactNode;
   className?: string;
 }
@@ -70,7 +57,6 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
   syncActionLabel,
   primaryAction,
   quickActions = [],
-  summaryMetrics = [],
   utilitySlot,
   className = ''
 }) => {
@@ -80,7 +66,6 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
     .filter(Boolean);
 
   const visibleQuickActions = quickActions.slice(0, 4);
-  const visibleMetrics = summaryMetrics.slice(0, 3);
 
   const syncBadgeTone = !syncStatus
     ? 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-white/15 bg-white/80 dark:bg-white/5'
@@ -97,22 +82,6 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
     : syncStatus.state === 'polling' || syncStatus.state === 'syncing' || syncStatus.state === 'reconnecting'
     ? 'bg-amber-500 dark:bg-amber-400'
     : 'bg-rose-500 dark:bg-rose-400';
-
-  const resolveMetricValueTone = (tone?: CommandHubSummaryMetric['tone']) => {
-    switch (tone) {
-      case 'accent':
-        return theme.metricAccentTextClass;
-      case 'success':
-        return 'text-[#15803D] dark:text-emerald-300';
-      case 'warning':
-        return 'text-[#B45309] dark:text-amber-300';
-      case 'danger':
-        return 'text-[#B91C1C] dark:text-rose-300';
-      case 'default':
-      default:
-        return 'text-[#1E293B] dark:text-white';
-    }
-  };
 
   return (
     <section
@@ -214,93 +183,31 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
           </div>
         </div>
 
-        {/* BOTTOM BAR: Quick Actions & Compact Operational Summary */}
-        {(visibleQuickActions.length > 0 || visibleMetrics.length > 0) && (
-          <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            {/* Quick Actions (Max 4, role-scoped) */}
-            {visibleQuickActions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                {visibleQuickActions.map(action => (
-                  <button
-                    key={action.id}
-                    type="button"
-                    onClick={action.onClick}
-                    disabled={action.disabled || action.loading}
-                    title={action.title}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${theme.quickActionClass}`}
-                  >
-                    {action.loading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <span className="shrink-0 opacity-90">{action.icon}</span>
-                    )}
-                    <span>{action.label}</span>
-                    {typeof action.badgeCount === 'number' && action.badgeCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-black/8 dark:bg-white/15 font-mono text-[10px] font-extrabold tabular-nums">
-                        <AnimatedCount value={action.badgeCount} suffix={action.badgeSuffix} />
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Compact Operational Summary (Max 3, non-redundant tabular metrics) */}
-            {visibleMetrics.length > 0 && (
-              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full xl:w-auto xl:min-w-[380px]">
-                {visibleMetrics.map(metric => {
-                  const content = (
-                    <div className="flex flex-col justify-between h-full min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] truncate">
-                        {metric.label}
-                      </span>
-                      <div
-                        className={`font-display text-sm sm:text-base font-extrabold tabular-nums truncate mt-0.5 ${resolveMetricValueTone(
-                          metric.tone
-                        )}`}
-                      >
-                        {metric.textValue !== undefined ? (
-                          metric.textValue
-                        ) : (
-                          <AnimatedCount
-                            value={metric.value ?? 0}
-                            suffix={metric.valueSuffix}
-                            isLoading={metric.isLoading}
-                          />
-                        )}
-                      </div>
-                      {metric.hint && (
-                        <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate tabular-nums">
-                          {metric.hint}
-                        </span>
-                      )}
-                    </div>
-                  );
-
-                  if (metric.onClick) {
-                    return (
-                      <button
-                        key={metric.id}
-                        type="button"
-                        onClick={metric.onClick}
-                        className={`rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0 ${theme.summaryTileClass}`}
-                      >
-                        {content}
-                      </button>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={metric.id}
-                      className={`rounded-xl px-2.5 py-2 min-w-0 ${theme.summaryTileClass}`}
-                    >
-                      {content}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+        {/* BOTTOM BAR: Quick Actions */}
+        {visibleQuickActions.length > 0 && (
+          <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 flex flex-wrap items-center gap-2">
+            {visibleQuickActions.map(action => (
+              <button
+                key={action.id}
+                type="button"
+                onClick={action.onClick}
+                disabled={action.disabled || action.loading}
+                title={action.title}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${theme.quickActionClass}`}
+              >
+                {action.loading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <span className="shrink-0 opacity-90">{action.icon}</span>
+                )}
+                <span>{action.label}</span>
+                {typeof action.badgeCount === 'number' && action.badgeCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-black/8 dark:bg-white/15 font-mono text-[10px] font-extrabold tabular-nums">
+                    <AnimatedCount value={action.badgeCount} suffix={action.badgeSuffix} />
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
         )}
       </div>

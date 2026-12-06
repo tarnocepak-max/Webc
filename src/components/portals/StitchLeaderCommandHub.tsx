@@ -1097,25 +1097,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               onSwitchLeaderTab ? onSwitchLeaderTab('reassign_wo') : onNavigate('reassign_wo')
           }
         ]}
-        summaryMetrics={[
-          {
-            id: 'leader_techs',
-            label: 'Teknisi Bertugas',
-            value: myInstallers.length,
-            hint: `${metrics.houseValidCount} Foto Valid`,
-            tone: 'accent',
-            isLoading: showLoadingPlaceholder
-          },
-          {
-            id: 'leader_quota',
-            label: 'Kuota Terisi',
-            value: metrics.capacityFillPct,
-            valueSuffix: '%',
-            hint: `${metrics.assignedCount}/${metrics.totalDailyCapacity} WO`,
-            tone: metrics.capacityFillPct >= 90 ? 'warning' : 'success',
-            isLoading: showLoadingPlaceholder
-          }
-        ]}
       />
 
       {/* ==================================================================== */}

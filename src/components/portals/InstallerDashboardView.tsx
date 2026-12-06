@@ -29,9 +29,7 @@ import {
 import { formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps, openCoordinatesInGoogleMaps, isValidCoordinatePair } from '../../services/mapsService';
 import {
-  calculateDurationMinutes,
-  formatJakartaTimeOnly,
-  formatWorkDuration
+  formatJakartaTimeOnly
 } from '../../services/workSessionService';
 import { PHOTO_SLOT_DEFINITIONS } from './fullview/types';
 import {
@@ -198,73 +196,29 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
   const summary = useMemo(() => {
     let tugasBaru = 0;
-    let dalamProses = 0;
-    let selesai = 0;
-    let checkedInToday = 0;
-    let awaitingApproval = 0;
     const revisionList: Ticket[] = [];
     const highAttenuationList: Ticket[] = [];
-    const slaMinutesList: number[] = [];
-    const opmReadings: number[] = [];
 
     todayTickets.forEach(t => {
       const bucket = classifyInstallerWoBucket(t);
       if (bucket === 'tugas_baru') tugasBaru++;
-      else if (bucket === 'dalam_proses') dalamProses++;
-      else selesai++;
-
-      if (isTicketCheckedIn(t) || Boolean(t.checkInAt)) checkedInToday++;
 
       const approval = getTicketCanonicalApprovalStatus(t);
-      if (approval === 'BUTUH APPROVAL') awaitingApproval++;
       if (approval === 'REVISION') revisionList.push(t);
 
       const opmVal = parseNumericDbm(t.technicalReport?.opticalPowerDbm || t.rosetRedamanDbm);
-      if (opmVal !== null) {
-        opmReadings.push(opmVal);
-      }
       if (bucket !== 'selesai' && opmVal !== null && opmVal < -24) {
         highAttenuationList.push(t);
       }
-
-      if (t.workDurationMinutes && t.workDurationMinutes > 0) {
-        slaMinutesList.push(t.workDurationMinutes);
-      } else if (t.checkInAt && t.checkOutAt) {
-        const dur = calculateDurationMinutes(t.checkInAt, t.checkOutAt);
-        if (dur > 0) slaMinutesList.push(dur);
-      }
     });
-
-    const totalSelesaiAll = selesai;
-    const totalToday = todayTickets.length;
-    const progressPct = totalToday > 0 ? Math.round((selesai / totalToday) * 100) : 0;
-
-    const avgSlaMinutes =
-      slaMinutesList.length > 0
-        ? Math.round(slaMinutesList.reduce((acc, v) => acc + v, 0) / slaMinutesList.length)
-        : null;
-    const avgSlaLabel = avgSlaMinutes ? formatWorkDuration(avgSlaMinutes) : '—';
-
-    const avgOpmLabel =
-      opmReadings.length > 0
-        ? `${(opmReadings.reduce((acc, v) => acc + v, 0) / opmReadings.length).toFixed(1)} dBm`
-        : '—';
 
     return {
       tugasBaru,
-      dalamProses,
-      selesai,
-      totalSelesaiAll,
-      totalToday,
-      checkedInToday,
-      awaitingApproval,
-      progressPct,
+      totalToday: todayTickets.length,
       revisionList,
-      highAttenuationList,
-      avgSlaLabel,
-      avgOpmLabel
+      highAttenuationList
     };
-  }, [todayTickets, myAllAssignedTickets]);
+  }, [todayTickets]);
 
   const prioritizedTodayTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -566,29 +520,6 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             icon: <RefreshCw className="w-3.5 h-3.5" />,
             loading: isSyncingNow,
             onClick: handleInstallerSync
-          }
-        ]}
-        summaryMetrics={[
-          {
-            id: 'installer_target',
-            label: 'Target Hari Ini',
-            textValue: `${summary.selesai}/${summary.totalToday} WO`,
-            hint: `${summary.progressPct}% Selesai`,
-            tone: 'accent',
-            onClick: () => handleFieldKpiDrillDown('total_today')
-          },
-          {
-            id: 'installer_sla',
-            label: 'Rata SLA',
-            textValue: summary.avgSlaLabel,
-            hint: 'Target ≤ 90m'
-          },
-          {
-            id: 'installer_opm',
-            label: 'OPM Avg',
-            textValue: summary.avgOpmLabel,
-            hint: 'SOP -15..-24',
-            tone: 'success'
           }
         ]}
       />
@@ -965,68 +896,6 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       </section>
 
       {/* =============================================================== */}
-      {/* 5. OPERATIONAL BUCKET SUMMARY + PROGRESS PEKERJAAN HARI INI     */}
-      {/* =============================================================== */}
-      <section className="card-3d-lavender rounded-2xl p-3.5 space-y-2.5">
-        <div className="grid grid-cols-3 gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
-          <button
-            type="button"
-            onClick={() => handleNavigateBucket('tugas_baru')}
-            className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
-          >
-            <span className="text-[10px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A79BC0] uppercase block truncate">
-              Tugas Baru
-            </span>
-            <span className="font-display text-lg font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
-              <AnimatedCount value={summary.tugasBaru} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleNavigateBucket('dalam_proses')}
-            className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
-          >
-            <span className="text-[10px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A79BC0] uppercase block truncate">
-              Dalam Proses
-            </span>
-            <span className="font-display text-lg font-extrabold text-[#9D661F] dark:text-amber-300 tabular-nums">
-              <AnimatedCount value={summary.dalamProses} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleNavigateBucket('selesai')}
-            className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
-          >
-            <span className="text-[10px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A79BC0] uppercase block truncate">
-              WO Selesai
-            </span>
-            <span className="font-display text-lg font-extrabold text-[#218A63] dark:text-emerald-400 tabular-nums">
-              <AnimatedCount value={summary.totalSelesaiAll} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
-            </span>
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] flex-wrap pt-0.5">
-          <span>
-            Appointment Hari Ini: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]"><AnimatedCount value={summary.totalToday} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong> · Check-In Foto:{' '}
-            <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]"><AnimatedCount value={fieldDispatchCounts.checkIn} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong>
-          </span>
-          {summary.awaitingApproval > 0 && (
-            <button
-              type="button"
-              onClick={() => handleNavigateBucket('selesai')}
-              className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
-            >
-              <AnimatedCount value={summary.awaitingApproval} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /> Menunggu QC Dispatch →
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* =============================================================== */}
       {/* 6. NOTIFIKASI PENTING (ONLY SHOWN WHEN RELEVANT)                */}
       {/* =============================================================== */}
       {hasImportantNotifications && (
@@ -1154,25 +1023,19 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         )}
 
         {prioritizedTodayTickets.length === 0 ? (
-          <div className="card-3d-lavender rounded-2xl p-6 text-center space-y-2.5">
-            <div className="w-11 h-11 mx-auto rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center border border-[var(--theme-border)] dark:border-[#4B386B]">
-              <Wrench className="w-5 h-5" />
+          <div className="card-3d-lavender rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Wrench className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+              <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                {todayTickets.length === 0 ? 'Belum ada appointment hari ini.' : 'Tidak ada WO yang cocok dengan pencarian.'}
+              </span>
             </div>
-            <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
-              {todayTickets.length === 0 ? 'Belum Ada Appointment Hari Ini' : 'Tidak Ada WO yang Cocok'}
-            </h3>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] max-w-sm mx-auto">
-              {todayTickets.length === 0
-                ? 'WO yang didistribusikan Leader untuk hari ini akan muncul otomatis di sini.'
-                : 'Ubah kata kunci pencarian atau buka daftar lengkap Work Order.'}
-            </p>
             <button
               type="button"
-              onClick={() => handleNavigateBucket('tugas_baru')}
-              className="mj-btn-installer-primary gap-1.5 px-4 py-2 text-xs font-bold cursor-pointer"
+              onClick={() => (searchQuery ? setSearchQuery('') : handleNavigateBucket('tugas_baru'))}
+              className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold shrink-0 cursor-pointer"
             >
-              <span>Buka Daftar Tugas</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              {searchQuery ? 'Reset' : 'Daftar Tugas'}
             </button>
           </div>
         ) : (

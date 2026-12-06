@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Camera,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   ExternalLink,
   FileText,
@@ -22,6 +24,7 @@ import {
   Satellite,
   Search,
   Shield,
+  SlidersHorizontal,
   UserCheck,
   Wifi,
   WifiOff,
@@ -401,6 +404,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [isSyncingMap, setIsSyncingMap] = useState<boolean>(false);
   const [tileOfflineWarning, setTileOfflineWarning] = useState<boolean>(false);
+  const [showMobileFilters, setShowMobileFilters] = useState<boolean>(false);
 
   // Live Installer GPS Tracking State
   const [liveInstallers, setLiveInstallers] = useState<InstallerLiveLocationView[]>([]);
@@ -1810,55 +1814,47 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       {/* ================================================================= */}
       {isLeaderMode ? (
         <div className="space-y-3">
-          <div className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#22123F] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--theme-primary)] to-[#2E7D8B] dark:bg-none dark:bg-[#7C3AED] text-white flex items-center justify-center shrink-0">
-                <Shield className="w-4 h-4" />
+          <div className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#22123F] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[var(--theme-primary)] to-[#2E7D8B] dark:bg-none dark:bg-[#7C3AED] text-white flex items-center justify-center shrink-0">
+                <Shield className="w-3.5 h-3.5" />
               </div>
-              <div className="min-w-0">
-                <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
-                  SCOPE TERBATAS: Vendor{' '}
-                  <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                    {leaderContractor || 'Sesuai Penugasan'}
-                  </span>{' '}
-                  | Area{' '}
-                  <span className="text-[#2E7D8B] dark:text-[#DAB9FF]">
-                    {leaderArea || 'Multi-Cluster'}
-                  </span>
-                </div>
-                <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-bold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    RBAC Auth: Leader {currentUser.name}
-                  </span>
-                  <span>• {scopedInstallers.length} Teknisi Terdaftar</span>
-                  <span className="inline-flex items-center gap-1 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold">
-                    • {liveTechStats.online} Online ({liveTechStats.fresh} Live GPS)
-                  </span>
-                </div>
+              <div className="min-w-0 truncate text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white">
+                SCOPE:{' '}
+                <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  {leaderContractor || 'Penugasan'}
+                </span>
+                {' · '}
+                <span className="text-[#2E7D8B] dark:text-[#DAB9FF]">
+                  {leaderArea || 'Multi-Cluster'}
+                </span>
+                {' · '}
+                <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                  Leader {currentUser.name} ({liveTechStats.online}/{scopedInstallers.length} Online)
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowOpticalLayer(v => !v)}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                   showOpticalLayer
                     ? 'bg-[var(--theme-primary)] border-[var(--theme-primary-deep)] dark:bg-[#7C3AED] dark:border-[#6D28D9] text-white'
                     : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#4b386b] text-[var(--theme-text-primary)] dark:text-white'
                 }`}
               >
                 <Radio className="w-3.5 h-3.5" />
-                <span>ODP/FAT Overlay</span>
+                <span className="hidden sm:inline">ODP/FAT Overlay</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate?.('wo_assignment')}
-                className="mj-tactile-btn-primary px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="mj-tactile-btn-primary px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
               >
                 <UserCheck className="w-3.5 h-3.5" />
-                <span>Disposisi Cepat</span>
+                <span>Disposisi</span>
               </button>
             </div>
           </div>
@@ -1989,14 +1985,14 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
         </div>
       ) : (
         /* =============================================================== */
-        /* GLOBAL COMMAND CENTER FLOATING KPI SUMMARY BAR                  */
+        /* GLOBAL COMMAND CENTER FLOATING KPI SUMMARY BAR (1-TAP STATUS)   */
         /* =============================================================== */
-        <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-2.5 sm:p-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
             <button
               type="button"
               onClick={() => setStatusFilter('ALL')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'ALL'
                   ? 'bg-[var(--theme-primary)] border-[var(--theme-primary-deep)] dark:bg-[#58149c] dark:border-[#58149c] text-white'
                   : 'bg-[var(--theme-bg)] dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
@@ -2007,7 +2003,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'assigned' ? 'ALL' : 'assigned')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'assigned'
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-indigo-700 dark:text-indigo-300'
@@ -2018,7 +2014,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'unassigned' ? 'ALL' : 'unassigned')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'unassigned'
                   ? 'bg-amber-600 text-white border-amber-600'
                   : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
@@ -2026,19 +2022,21 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             >
               Belum Assigned: <strong className="font-mono">{kpiStats.unassigned}</strong>
             </button>
-            <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>
-                Live GPS Teknisi:{' '}
-                <strong className="font-mono">
-                  {liveTechStats.online} Online ({liveTechStats.fresh} Fresh)
-                </strong>
+            {!isCompactUI && (
+              <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>
+                  Live GPS Teknisi:{' '}
+                  <strong className="font-mono">
+                    {liveTechStats.online} Online ({liveTechStats.fresh} Fresh)
+                  </strong>
+                </span>
               </span>
-            </span>
+            )}
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'in_progress' ? 'ALL' : 'in_progress')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'in_progress'
                   ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#5B289B] dark:border-[#5B289B] text-white'
                   : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]'
@@ -2049,7 +2047,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'completed' ? 'ALL' : 'completed')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'completed'
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-emerald-700 dark:text-emerald-300'
@@ -2060,7 +2058,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'problem' ? 'ALL' : 'problem')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'problem'
                   ? 'bg-rose-600 text-white border-rose-600'
                   : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
@@ -2070,10 +2068,12 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-            <span>
-              Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#7C3AED]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
-            </span>
+          <div className="flex items-center justify-end gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+            {!isCompactUI && (
+              <span>
+                Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#7C3AED]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
+              </span>
+            )}
             <button
               type="button"
               onClick={handleSyncLive}
@@ -2090,179 +2090,234 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       {/* ================================================================= */}
       {/* MULTI-LEVEL FILTER TOOLBAR                                        */}
       {/* ================================================================= */}
-      <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Quick Search */}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Cari WO#, Pelanggan, Teknisi, FAT..."
-              className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7C3AED]"
-            />
-          </div>
+      {(() => {
+        const activeAdvancedFiltersCount =
+          (!isLeaderMode && vendorFilter !== 'ALL' ? 1 : 0) +
+          (!isLeaderMode && areaFilter !== 'ALL' ? 1 : 0) +
+          (!isLeaderMode && leaderFilter !== 'ALL' ? 1 : 0) +
+          (techFilter !== 'ALL' ? 1 : 0) +
+          (checkInFilter !== 'ALL' ? 1 : 0) +
+          (showAllDates || dateFilter !== todayWIB ? 1 : 0);
 
-          {!isLeaderMode && (
-            <>
-              <select
-                value={vendorFilter}
-                onChange={e => setVendorFilter(e.target.value)}
-                aria-label="Filter Vendor"
-                className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-              >
-                <option value="ALL">Vendor: Semua ({filterOptions.vendors.length})</option>
-                {filterOptions.vendors.map(v => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+        return (
+          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5">
+            {/* Always-visible Search + Mobile Collapsible Filter Toggle + Reset */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Cari WO#, Pelanggan, Teknisi, FAT..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7C3AED]"
+                />
+              </div>
 
-              <select
-                value={areaFilter}
-                onChange={e => setAreaFilter(e.target.value)}
-                aria-label="Filter Area"
-                className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-              >
-                <option value="ALL">Area: Semua ({filterOptions.areas.length})</option>
-                {filterOptions.areas.map(a => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={leaderFilter}
-                onChange={e => setLeaderFilter(e.target.value)}
-                aria-label="Filter Leader"
-                className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-              >
-                <option value="ALL">Leader: Semua ({filterOptions.leaders.length})</option>
-                {filterOptions.leaders.map(l => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-
-          <select
-            value={techFilter}
-            onChange={e => setTechFilter(e.target.value)}
-            aria-label="Filter Teknisi"
-            className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-          >
-            <option value="ALL">Teknisi: Semua ({filterOptions.techs.length})</option>
-            {filterOptions.techs.map(t => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value as 'ALL' | MapStatusBucket)}
-            aria-label="Filter Status WO"
-            className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-          >
-            <option value="ALL">Status: Semua Status</option>
-            {Object.entries(STATUS_META).map(([k, m]) => (
-              <option key={k} value={k}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={checkInFilter}
-            onChange={e => setCheckInFilter(e.target.value as 'ALL' | 'VERIFIED' | 'MISSING')}
-            aria-label="Filter Status Check-In Foto"
-            className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-          >
-            <option value="ALL">Check-in Foto: Semua</option>
-            <option value="VERIFIED">Sudah Check-in Foto Rumah</option>
-            <option value="MISSING">Belum Check-in Foto</option>
-          </select>
-
-          <div className="flex items-center gap-1.5">
-            <input
-              type="date"
-              value={dateFilter}
-              disabled={showAllDates}
-              onChange={e => {
-                setDateFilter(e.target.value);
-                setShowAllDates(false);
-                hasAutoFittedRef.current = false;
-              }}
-              aria-label="Tanggal Appointment"
-              className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white disabled:opacity-50"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setShowAllDates(v => !v);
-                hasAutoFittedRef.current = false;
-              }}
-              className={`px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                showAllDates
-                  ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#7C3AED] dark:border-[#7C3AED] text-white'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
-              }`}
-              title="Tampilkan seluruh tanggal atau khusus tanggal dipilih"
-            >
-              {showAllDates ? 'Semua Tgl' : formatAppointmentDateDisplay(dateFilter)}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-primary-border)] dark:border-[#4b386b] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:bg-[var(--theme-primary-soft)] cursor-pointer"
-            title="Reset Semua Filter"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Cluster Quick-Jump Chips & Unmapped GPS Drawer Toggle */}
-        {(clusterSummaries.length > 0 || unmappedTickets.length > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] text-[11px]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] mr-1">Cluster Aktif:</span>
-              {clusterSummaries.map(c => (
+              {isCompactUI && (
                 <button
-                  key={c.name}
                   type="button"
-                  onClick={() => handlePanToCluster(c.latSum / c.coordCount, c.lngSum / c.coordCount)}
-                  className="px-2 py-0.5 rounded-md bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)] dark:hover:border-[#7C3AED] text-[var(--theme-text-primary)] dark:text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                  aria-expanded={showMobileFilters}
+                  onClick={() => setShowMobileFilters(v => !v)}
+                  className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                    showMobileFilters || activeAdvancedFiltersCount > 0
+                      ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+                      : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
+                  }`}
                 >
-                  <span className="w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#7C3AED]" />
-                  <span>{c.name}</span>
-                  <span className="px-1 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105E] font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
-                    {c.count} WO
-                  </span>
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Filter &amp; Info</span>
+                  {activeAdvancedFiltersCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[var(--theme-primary)] text-white font-mono text-[10px]">
+                      {activeAdvancedFiltersCount}
+                    </span>
+                  )}
+                  {showMobileFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
-              ))}
-            </div>
+              )}
 
-            {unmappedTickets.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowNoGpsDrawer(v => !v)}
-                className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
+                onClick={handleResetFilters}
+                className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-primary-border)] dark:border-[#4b386b] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:bg-[var(--theme-primary-soft)] cursor-pointer shrink-0"
+                title="Reset Semua Filter"
               >
-                <AlertTriangle className="w-3 h-3" />
-                <span>{unmappedTickets.length} WO Belum Memiliki Koordinat GPS</span>
+                <RotateCcw className="w-3.5 h-3.5" />
               </button>
+            </div>
+
+            {/* Dropdown Filters (Vendor/Area/Leader/Teknisi/Check-in/Tanggal) & Secondary Info — collapsible on mobile */}
+            {(!isCompactUI || showMobileFilters) && (
+              <div className="space-y-2.5 pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]/70">
+                {isCompactUI && !isLeaderMode && (
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                    <span className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>
+                        Live GPS: <strong className="font-mono">{liveTechStats.online} Online ({liveTechStats.fresh} Fresh)</strong>
+                      </span>
+                    </span>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                      Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isLeaderMode && (
+                    <>
+                      <select
+                        value={vendorFilter}
+                        onChange={e => setVendorFilter(e.target.value)}
+                        aria-label="Filter Vendor"
+                        className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
+                      >
+                        <option value="ALL">Vendor: Semua ({filterOptions.vendors.length})</option>
+                        {filterOptions.vendors.map(v => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={areaFilter}
+                        onChange={e => setAreaFilter(e.target.value)}
+                        aria-label="Filter Area"
+                        className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
+                      >
+                        <option value="ALL">Area: Semua ({filterOptions.areas.length})</option>
+                        {filterOptions.areas.map(a => (
+                          <option key={a} value={a}>
+                            {a}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={leaderFilter}
+                        onChange={e => setLeaderFilter(e.target.value)}
+                        aria-label="Filter Leader"
+                        className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
+                      >
+                        <option value="ALL">Leader: Semua ({filterOptions.leaders.length})</option>
+                        {filterOptions.leaders.map(l => (
+                          <option key={l} value={l}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+
+                  <select
+                    value={techFilter}
+                    onChange={e => setTechFilter(e.target.value)}
+                    aria-label="Filter Teknisi"
+                    className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
+                  >
+                    <option value="ALL">Teknisi: Semua ({filterOptions.techs.length})</option>
+                    {filterOptions.techs.map(t => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={statusFilter}
+                    onChange={e => setStatusFilter(e.target.value as 'ALL' | MapStatusBucket)}
+                    aria-label="Filter Status WO"
+                    className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
+                  >
+                    <option value="ALL">Status: Semua Status</option>
+                    {Object.entries(STATUS_META).map(([k, m]) => (
+                      <option key={k} value={k}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={checkInFilter}
+                    onChange={e => setCheckInFilter(e.target.value as 'ALL' | 'VERIFIED' | 'MISSING')}
+                    aria-label="Filter Status Check-In Foto"
+                    className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
+                  >
+                    <option value="ALL">Check-in Foto: Semua</option>
+                    <option value="VERIFIED">Sudah Check-in Foto Rumah</option>
+                    <option value="MISSING">Belum Check-in Foto</option>
+                  </select>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={dateFilter}
+                      disabled={showAllDates}
+                      onChange={e => {
+                        setDateFilter(e.target.value);
+                        setShowAllDates(false);
+                        hasAutoFittedRef.current = false;
+                      }}
+                      aria-label="Tanggal Appointment"
+                      className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAllDates(v => !v);
+                        hasAutoFittedRef.current = false;
+                      }}
+                      className={`px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                        showAllDates
+                          ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#7C3AED] dark:border-[#7C3AED] text-white'
+                          : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
+                      }`}
+                      title="Tampilkan seluruh tanggal atau khusus tanggal dipilih"
+                    >
+                      {showAllDates ? 'Semua Tgl' : formatAppointmentDateDisplay(dateFilter)}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Cluster Quick-Jump Chips & Unmapped GPS Drawer Toggle */}
+                {(clusterSummaries.length > 0 || unmappedTickets.length > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] text-[11px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] mr-1">Cluster Aktif:</span>
+                      {clusterSummaries.map(c => (
+                        <button
+                          key={c.name}
+                          type="button"
+                          onClick={() => handlePanToCluster(c.latSum / c.coordCount, c.lngSum / c.coordCount)}
+                          className="px-2 py-0.5 rounded-md bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)] dark:hover:border-[#7C3AED] text-[var(--theme-text-primary)] dark:text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span className="w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#7C3AED]" />
+                          <span>{c.name}</span>
+                          <span className="px-1 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105E] font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                            {c.count} WO
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {unmappedTickets.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNoGpsDrawer(v => !v)}
+                        className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>{unmappedTickets.length} WO Belum Memiliki Koordinat GPS</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Collapsible List of WOs Without GPS Coordinates */}
       {showNoGpsDrawer && unmappedTickets.length > 0 && (

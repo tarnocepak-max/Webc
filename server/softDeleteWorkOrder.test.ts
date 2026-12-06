@@ -15,6 +15,11 @@ import {
   getWorkOrderByWoNumberFromSupabase,
   getWorkOrderByIdOrWoNumberFromSupabase
 } from './supabaseAdapter.ts';
+import {
+  createInstallerTrackingSession,
+  recordInstallerLocationUpdate,
+  endInstallerTrackingSession
+} from './installerGpsTrackingService.ts';
 
 /**
  * Lightweight in-memory Supabase query builder mock for testing DAL behavior
@@ -333,10 +338,11 @@ test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-imp
 
   const nowIso = new Date().toISOString();
   const expiresIso = new Date(Date.now() + 3600_000).toISOString();
-  const makeToken = (u: any) => {
+  const makeSession = (u: any) => {
     const token = `tok-${u.role}-${crypto.randomBytes(8).toString('hex')}`;
+    const sessionId = `sess-${u.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
     SERVER_SESSIONS.push({
-      sessionId: `sess-${u.id}-${Date.now()}`,
+      sessionId,
       token,
       userId: u.id,
       userName: u.name,
@@ -349,13 +355,45 @@ test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-imp
       lastActivityAt: nowIso,
       expiresAt: expiresIso
     } as any);
-    return token;
+    return { token, sessionId };
   };
 
-  const saToken = makeToken(superAdmin);
-  const dispToken = makeToken(dispatchUser);
-  const ldrToken = makeToken(leaderUser);
-  const instToken = makeToken(installerUser);
+  const saToken = makeSession(superAdmin).token;
+  const dispToken = makeSession(dispatchUser).token;
+  const ldrToken = makeSession(leaderUser).token;
+  const instSess = makeSession(installerUser);
+  const instToken = instSess.token;
+
+  const instTrackingSess = await createInstallerTrackingSession({
+    installer: {
+      id: installerUser.id,
+      name: installerUser.name,
+      username: installerUser.username,
+      contractor: installerUser.contractor,
+      area: installerUser.area
+    },
+    sessionId: instSess.sessionId
+  });
+  assert.ok(instTrackingSess, 'Installer tracking session fixture must be created');
+  const instGpsRes = await recordInstallerLocationUpdate({
+    installer: {
+      id: installerUser.id,
+      role: installerUser.role,
+      name: installerUser.name,
+      username: installerUser.username,
+      contractor: installerUser.contractor,
+      area: installerUser.area
+    },
+    point: {
+      sessionId: instSess.sessionId,
+      latitude: -6.2615,
+      longitude: 106.8106,
+      accuracy: 10,
+      timestamp: new Date().toISOString()
+    },
+    suppressBroadcast: true
+  });
+  assert.equal(instGpsRes.success, true, 'Installer GPS verification fixture must succeed');
 
   const reqJson = (urlPath: string, token?: string, init: RequestInit = {}) => {
     const headers: Record<string, string> = {
@@ -636,7 +674,8 @@ test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-imp
     });
     assert.equal(conflictRestoreRes.status, 409, 'Restoring soft-deleted WO when active WO with same number exists must return 409');
   } finally {
-    server.close();
+    await endInstallerTrackingSession({ installerId: installerUser.id, sessionId: instSess.sessionId }).catch(() => {});
+    await new Promise<void>(resolve => server.close(() => resolve()));
     if (hadDataFile && originalDataBytes) {
       fs.writeFileSync(dataFile, originalDataBytes);
     } else if (!hadDataFile && fs.existsSync(dataFile)) {

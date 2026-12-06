@@ -14,7 +14,10 @@ import {
   saveEmailNotificationConfig
 } from '../server/emailNotificationService.ts';
 import {
-  getEffectiveGpsTrackingConfig
+  getEffectiveGpsTrackingConfig,
+  createInstallerTrackingSession,
+  recordInstallerLocationUpdate,
+  endInstallerTrackingSession
 } from '../server/installerGpsTrackingService.ts';
 import { FORWARD_MIGRATIONS } from '../server/migrationRunner.ts';
 
@@ -204,6 +207,37 @@ test('Express API enforces /api/users RBAC scoping, field whitelisting, session 
   const ldrSess = makeSession(ldrUser, 'ldr');
   const instSess = makeSession(instUser, 'inst');
 
+  const instTrackingSess = await createInstallerTrackingSession({
+    installer: {
+      id: instUser.id,
+      name: instUser.name,
+      username: instUser.username,
+      contractor: instUser.contractor,
+      area: instUser.area
+    },
+    sessionId: instSess.sessionId
+  });
+  assert.ok(instTrackingSess, 'Installer tracking session fixture must be created');
+  const instGpsRes = await recordInstallerLocationUpdate({
+    installer: {
+      id: instUser.id,
+      role: instUser.role,
+      name: instUser.name,
+      username: instUser.username,
+      contractor: instUser.contractor,
+      area: instUser.area
+    },
+    point: {
+      sessionId: instSess.sessionId,
+      latitude: -6.2615,
+      longitude: 106.8106,
+      accuracy: 10,
+      timestamp: new Date().toISOString()
+    },
+    suppressBroadcast: true
+  });
+  assert.equal(instGpsRes.success, true, 'Installer GPS verification fixture must succeed');
+
   const todayWib = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
     year: 'numeric',
@@ -389,6 +423,7 @@ test('Express API enforces /api/users RBAC scoping, field whitelisting, session 
     const bundledMod = await import('../api/_server.mjs');
     assert.equal(typeof bundledMod.default, 'function');
   } finally {
+    await endInstallerTrackingSession({ installerId: instUser.id, sessionId: instSess.sessionId }).catch(() => {});
     await new Promise<void>(resolve => server.close(() => resolve()));
     if (prevLocalJson === undefined) delete process.env.ALLOW_LOCAL_JSON_MODE;
     else process.env.ALLOW_LOCAL_JSON_MODE = prevLocalJson;

@@ -203,14 +203,15 @@ test('Shared buildWatermarkLines and computeObjectCoverCropRect produce consiste
   assert.ok(Math.abs(crop2x.sw - crop1x.sw / 2) < 0.1);
 });
 
+import { PHOTO_SLOT_CONFIG } from '../src/constants/photoEvidenceConfig.ts';
+
 test('Installer camera UI & LiveChat enforce live camera only without affecting Dispatch/Leader/SuperAdmin', () => {
-  const cameraFiles = [
-    'src/components/camera/GeoTagCameraModal.tsx',
+  const strictLiveCameraFiles = [
     'src/components/camera/GeoTagCameraCheckInModal.tsx',
     'src/components/camera/BarcodeScannerModal.tsx'
   ];
 
-  for (const rel of cameraFiles) {
+  for (const rel of strictLiveCameraFiles) {
     const src = read(rel);
     assert.equal(src.includes('type="file"'), false, `${rel} must not contain <input type="file">`);
     assert.equal(src.includes('capture="environment"'), false, `${rel} must not use capture="environment"`);
@@ -222,6 +223,49 @@ test('Installer camera UI & LiveChat enforce live camera only without affecting 
     assert.ok(src.includes('buildWatermarkLines'), `${rel} must render shared watermark HUD`);
   }
 
+  // GeoTagCameraModal preserves live camera enforcement by default (allowGallery = false)
+  // and only renders <input type="file"> strictly inside an {allowGallery && (...)} block.
+  const geoModalSrc = read('src/components/camera/GeoTagCameraModal.tsx');
+  assert.equal(geoModalSrc.includes('capture="environment"'), false, 'GeoTagCameraModal must not use capture="environment"');
+  assert.equal(geoModalSrc.includes('Foto / Galeri'), false, 'GeoTagCameraModal must not contain gallery upload wording');
+  assert.ok(geoModalSrc.includes('h-[100dvh]'), 'GeoTagCameraModal must use fullscreen 100dvh viewport');
+  assert.ok(geoModalSrc.includes('--theme-'), 'GeoTagCameraModal must use theme CSS variables');
+  assert.ok(geoModalSrc.includes('drawVideoWysiwygFrame'), 'GeoTagCameraModal must capture using WYSIWYG crop helper');
+  assert.ok(geoModalSrc.includes('buildWatermarkLines'), 'GeoTagCameraModal must render shared watermark HUD');
+  assert.match(geoModalSrc, /allowGallery\s*=\s*false/, 'GeoTagCameraModal must default allowGallery to false');
+
+  const fileInputMatches = geoModalSrc.match(/type="file"/g) || [];
+  assert.equal(fileInputMatches.length, 1, 'GeoTagCameraModal must have exactly one type="file" input');
+  const guardedFileInputs =
+    geoModalSrc.match(/\{allowGallery\s*&&\s*\(\s*<input[\s\S]*?type="file"[\s\S]*?\/>\s*\)\}/g) || [];
+  assert.equal(
+    guardedFileInputs.length,
+    fileInputMatches.length,
+    'Every type="file" input in GeoTagCameraModal must be enclosed inside {allowGallery && (...)}'
+  );
+
+  const galleryMethodMatches = geoModalSrc.match(/captureMethod:\s*'gallery'/g) || [];
+  assert.equal(galleryMethodMatches.length, 1);
+  assert.match(
+    geoModalSrc,
+    /const handleGalleryFileChange = async [\s\S]*?if \(!file \|\| !allowGallery\) return;[\s\S]*?captureMethod:\s*'gallery'/,
+    'captureMethod: gallery must be strictly guarded by allowGallery'
+  );
+
+  // Photo evidence slots 01-07 strictly enforce allowGallery = false
+  for (const slotNo of ['01', '02', '03', '04', '05', '06', '07']) {
+    const slot = PHOTO_SLOT_CONFIG.find(s => s.slotNumber === slotNo);
+    assert.ok(slot, `Slot ${slotNo} must exist in PHOTO_SLOT_CONFIG`);
+    assert.equal(slot.allowGallery, false, `Slot ${slotNo} (${slot.key}) must enforce allowGallery = false`);
+  }
+
+  const fullviewSrc = read('src/components/portals/InstallerTicketFullview.tsx');
+  assert.match(
+    fullviewSrc,
+    /<GeoTagCameraModal[\s\S]*?allowGallery=\{Boolean\(cameraModalSlot\.allowGallery\)\}/,
+    'InstallerTicketFullview must pass allowGallery strictly from cameraModalSlot.allowGallery'
+  );
+
   // LiveChatComposer defaults cameraOnly = false for Dispatch/SuperAdmin/ContactCentreView
   const composerSrc = read('src/components/chat/LiveChatComposer.tsx');
   assert.match(composerSrc, /cameraOnly = false/);
@@ -230,10 +274,22 @@ test('Installer camera UI & LiveChat enforce live camera only without affecting 
   const fullviewChatSrc = read('src/components/portals/fullview/FullviewLiveChatSection.tsx');
   assert.match(fullviewChatSrc, /cameraOnly=\{isInstaller\}/);
   assert.ok(fullviewChatSrc.includes('<GeoTagCameraModal'));
+  const fullviewGeoModalCall = fullviewChatSrc.match(/<GeoTagCameraModal[\s\S]*?\/>/);
+  assert.ok(fullviewGeoModalCall, 'FullviewLiveChatSection must render <GeoTagCameraModal ... />');
+  assert.ok(
+    !/\ballowGallery\b/.test(fullviewGeoModalCall[0]) || /\ballowGallery=\{false\}/.test(fullviewGeoModalCall[0]),
+    'FullviewLiveChatSection Installer LiveChat must enforce allowGallery=false'
+  );
 
   const ticketChatSrc = read('src/components/chat/TicketLiveChat.tsx');
   assert.match(ticketChatSrc, /cameraOnly=\{isInstaller\}/);
   assert.ok(ticketChatSrc.includes('<GeoTagCameraModal'));
+  const ticketGeoModalCall = ticketChatSrc.match(/<GeoTagCameraModal[\s\S]*?\/>/);
+  assert.ok(ticketGeoModalCall, 'TicketLiveChat must render <GeoTagCameraModal ... />');
+  assert.ok(
+    !/\ballowGallery\b/.test(ticketGeoModalCall[0]) || /\ballowGallery=\{false\}/.test(ticketGeoModalCall[0]),
+    'TicketLiveChat Installer LiveChat must enforce allowGallery=false'
+  );
 
   // ContactCentreView (Dispatch / SuperAdmin) remains completely untouched without cameraOnly override
   const contactCentreSrc = read('src/components/contact/ContactCentreView.tsx');

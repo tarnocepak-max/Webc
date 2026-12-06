@@ -665,17 +665,28 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
       'OVERDUE'
     );
 
-    // 10. Static UI verification: InstallerPortal & OverdueWorkOrdersView integrity
+    // 10. Static UI verification: InstallerPortal, WorkOrderHeader & OverdueWorkOrdersView integrity
     const installerPortalSrc = fs.readFileSync(
       path.join(process.cwd(), 'src/components/portals/InstallerPortal.tsx'),
       'utf-8'
     );
+    const workOrderHeaderSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/portals/WorkOrderHeader.tsx'),
+      'utf-8'
+    );
     assert.equal(installerPortalSrc.includes('Lihat Semua Tanggal'), false, 'InstallerPortal must NOT contain Lihat Semua Tanggal');
+    assert.equal(workOrderHeaderSrc.includes('Lihat Semua Tanggal'), false, 'WorkOrderHeader must NOT contain Lihat Semua Tanggal');
     assert.ok(installerPortalSrc.includes('Work Order Lapangan'), 'InstallerPortal must preserve title Work Order Lapangan');
-    assert.ok(installerPortalSrc.includes('Tugas Baru'), 'InstallerPortal must preserve Tugas Baru tab');
-    assert.ok(installerPortalSrc.includes('Dalam Proses'), 'InstallerPortal must preserve Dalam Proses tab');
-    assert.ok(installerPortalSrc.includes('Selesai'), 'InstallerPortal must preserve Selesai tab');
-    assert.ok(installerPortalSrc.includes('installer-realtime-status'), 'InstallerPortal must preserve realtime sync indicator');
+    assert.ok(installerPortalSrc.includes('<WorkOrderHeader'), 'InstallerPortal must render WorkOrderHeader');
+    assert.ok(workOrderHeaderSrc.includes('Work Order Lapangan'), 'WorkOrderHeader must preserve default title Work Order Lapangan');
+    assert.ok(workOrderHeaderSrc.includes("label: 'Semua'"), 'WorkOrderHeader must preserve Semua tab');
+    assert.ok(workOrderHeaderSrc.includes("label: 'Requested'"), 'WorkOrderHeader must preserve Requested (Tugas Baru) tab');
+    assert.ok(workOrderHeaderSrc.includes("label: 'Progress'"), 'WorkOrderHeader must preserve Progress (Dalam Proses) tab');
+    assert.ok(workOrderHeaderSrc.includes("label: 'Approved'"), 'WorkOrderHeader must preserve Approved (Selesai) tab');
+    assert.ok(workOrderHeaderSrc.includes('installer-realtime-status'), 'WorkOrderHeader must preserve realtime sync indicator');
+    assert.ok(installerPortalSrc.includes('CARD VARIANT A: TUGAS BARU'), 'InstallerPortal must preserve Tugas Baru card variant');
+    assert.ok(installerPortalSrc.includes("cardBucket === 'dalam_proses'"), 'InstallerPortal must preserve Dalam Proses card variant');
+    assert.ok(installerPortalSrc.includes("cardBucket === 'selesai'") && installerPortalSrc.includes('Selesai'), 'InstallerPortal must preserve Selesai card variant');
 
     const overdueViewSrc = fs.readFileSync(
       path.join(process.cwd(), 'src/components/tickets/OverdueWorkOrdersView.tsx'),

@@ -3265,9 +3265,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         className="mt-0.5 text-[var(--theme-primary-deep)] shrink-0"
                       />
                       <span className="min-w-0">
-                        <span className="block">Lewati Duplikat (Skip)</span>
+                        <span className="block">Lewati No. WO Duplikat</span>
                         <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
-                          Baris dengan No. WO yang sudah ada (aktif/arsip) atau duplikat di file dilewati; WO baru tetap melengkapi field kosong pada WO aktif ber-ID Customer sama.
+                          No. WO yang sudah ada atau duplikat di file dilewati; WO baru tetap melengkapi field kosong via ID Customer.
                         </span>
                       </span>
                     </label>

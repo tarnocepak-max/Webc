@@ -75,6 +75,7 @@ test('normalizeNavigationConfig promotes legacy submenu verification_desk into s
   const pass1 = normalizeNavigationConfig(legacyV3);
   const pass2 = normalizeNavigationConfig(pass1);
 
+  assert.deepEqual(pass2, pass1);
   assert.deepEqual(pass2.standaloneMenus, pass1.standaloneMenus);
   assert.deepEqual(pass2.submenuItems, pass1.submenuItems);
 

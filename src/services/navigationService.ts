@@ -23,7 +23,7 @@ function isRemovedLegacyNavItem(id: any, label: any): boolean {
  */
 export function normalizeNavigationConfig(raw: any): NavigationConfig {
   if (!raw || typeof raw !== 'object') {
-    return DEFAULT_NAVIGATION_CONFIG;
+    return normalizeNavigationConfig({ ...DEFAULT_NAVIGATION_CONFIG });
   }
 
   const rawCategories = Array.isArray(raw.categories) ? raw.categories : DEFAULT_NAVIGATION_CONFIG.categories;
@@ -88,9 +88,14 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         liveChatMenu.order = targetLiveChatOrder;
       }
       standaloneMenus.push({
-        ...overdueDefault,
+        id: overdueDefault.id,
         name: 'Overdue WO',
-        order: overdueOrder
+        icon: overdueDefault.icon || 'AlertTriangle',
+        order: overdueOrder,
+        visible: overdueDefault.visible !== undefined ? Boolean(overdueDefault.visible) : true,
+        roles: cleanRolesList(overdueDefault.roles),
+        badgeKey: overdueDefault.badgeKey,
+        badgeColor: overdueDefault.badgeColor
       });
       seenStandaloneIds.add('overdue_wo');
     }
@@ -165,7 +170,13 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     const installerDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'installer_mgmt');
     if (installerDefault) {
       submenuItems.push({
-        ...installerDefault,
+        id: installerDefault.id,
+        name: 'Management Installer',
+        icon: installerDefault.icon || 'UserPlus',
+        categoryId: installerDefault.categoryId || 'contractor_field_ops',
+        order: typeof installerDefault.order === 'number' ? installerDefault.order : 5,
+        visible: installerDefault.visible !== undefined ? Boolean(installerDefault.visible) : true,
+        roles: ['super_admin', 'leader'],
         badgeKey: installerDefault.badgeKey,
         badgeColor: installerDefault.badgeColor,
         highlight: Boolean((installerDefault as any).highlight)
@@ -178,7 +189,15 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     const attendanceDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_attendance');
     if (attendanceDefault) {
       submenuItems.push({
-        ...attendanceDefault,
+        id: attendanceDefault.id,
+        name: attendanceDefault.name || attendanceDefault.id,
+        icon: attendanceDefault.icon || 'UserCheck',
+        categoryId: 'system_admin',
+        order: typeof attendanceDefault.order === 'number' ? attendanceDefault.order : 8,
+        visible: attendanceDefault.visible !== undefined ? Boolean(attendanceDefault.visible) : true,
+        roles: ['super_admin'],
+        badgeKey: attendanceDefault.badgeKey,
+        badgeColor: attendanceDefault.badgeColor,
         highlight: Boolean((attendanceDefault as any).highlight)
       });
       seenSubmenuIds.add('staff_attendance');
@@ -200,7 +219,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
           : legacySubVerification?.active !== undefined
           ? Boolean(legacySubVerification.active)
           : true,
-      roles: legacyRoles || verificationDefault?.roles || ['super_admin', 'dispatch'],
+      roles: legacyRoles || cleanRolesList(verificationDefault?.roles) || ['super_admin', 'dispatch'],
       badgeKey: legacySubVerification?.badgeKey ?? verificationDefault?.badgeKey,
       badgeColor: legacySubVerification?.badgeColor ?? verificationDefault?.badgeColor
     });
@@ -215,7 +234,15 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       const canonicalCat = DEFAULT_NAVIGATION_CONFIG.categories.find(c => c.id === sub.categoryId);
       if (canonicalCat) {
         seenCategoryIds.add(canonicalCat.id);
-        categories.push({ ...canonicalCat });
+        categories.push({
+          id: canonicalCat.id,
+          name: canonicalCat.name,
+          icon: canonicalCat.icon || 'FolderTree',
+          order: typeof canonicalCat.order === 'number' ? canonicalCat.order : categories.length + 1,
+          visible: canonicalCat.visible !== undefined ? Boolean(canonicalCat.visible) : true,
+          mode: canonicalCat.mode || 'accordion',
+          allowMultipleOpen: canonicalCat.allowMultipleOpen !== undefined ? Boolean(canonicalCat.allowMultipleOpen) : true
+        });
       }
     }
   }

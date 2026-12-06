@@ -168,6 +168,11 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_
   assert.equal(reportMatches[0].categoryId, 'work_order_ops');
   assert.equal(reportMatches[0].order, 3);
   assert.equal(normalized.categories.some(c => c.id === 'work_order_ops'), true);
+
+  const pass2 = normalizeNavigationConfig(normalized);
+  assert.deepEqual(pass2, normalized);
+  const nullPass1 = normalizeNavigationConfig(null);
+  assert.deepEqual(normalizeNavigationConfig(nullPass1), nullPass1);
 });
 
 test('Normalized navigation_doc renders Work Order Operations accurately in floating sidebar workspace and RBAC', () => {

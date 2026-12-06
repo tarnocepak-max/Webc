@@ -683,8 +683,8 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             title="Sinkronisasi ulang data cloud"
             className={`mj-floating-nav-pill-idle inline-flex items-center justify-center gap-1.5 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 shrink-0 ${
               isMobileView
-                ? 'w-9 h-9 p-0'
-                : 'w-9 h-9 md:w-auto md:h-auto md:px-3 md:py-1.5'
+                ? 'w-11 h-11 min-w-[44px] min-h-[44px] p-0'
+                : 'w-11 h-11 min-w-[44px] min-h-[44px] md:w-auto md:h-auto md:min-w-0 md:min-h-[36px] md:px-3 md:py-1.5'
             }`}
           >
             <RefreshCw className={`w-4 h-4 md:w-3.5 md:h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] ${isRefreshing ? 'animate-spin' : ''}`} />

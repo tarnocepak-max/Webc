@@ -52,7 +52,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
             <button
               type="button"
               onClick={onAction}
-              className="btn-3d-primary px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs cursor-pointer"
+              className="btn-3d-primary px-3.5 py-1.5 min-h-[44px] min-w-[44px] md:min-h-[36px] rounded-xl text-xs cursor-pointer"
             >
               {actionLabel}
             </button>

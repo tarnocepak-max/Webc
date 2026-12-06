@@ -91,10 +91,17 @@ test('InstallerPortal Ticket Cards use InstallerSlotTimeBadge once per card and 
   for (const requiredHeaderToken of ['Semua', 'Requested', 'Progress', 'Approved']) {
     assert.ok(headerSrc.includes(`label: '${requiredHeaderToken}'`), `WorkOrderHeader tab missing: ${requiredHeaderToken}`);
   }
+  assert.ok(
+    portalSrc.includes("if (filter === 'tugas_baru') return 'requested';"),
+    'InstallerPortal must map Tugas Baru bucket filter to Requested WorkOrderHeader tab'
+  );
+  assert.ok(
+    portalSrc.includes('CARD VARIANT A: TUGAS BARU'),
+    'InstallerPortal must preserve Tugas Baru Ticket Card variant'
+  );
   for (const requiredToken of [
     "cardBucket === 'selesai'",
     "cardBucket === 'dalam_proses'",
-    "'tugas_baru'",
     'Selesai',
     'sortBy',
     'searchQuery',

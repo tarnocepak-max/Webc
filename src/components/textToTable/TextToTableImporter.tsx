@@ -3267,7 +3267,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       <span className="min-w-0">
                         <span className="block">Lewati Duplikat (Skip)</span>
                         <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
-                          Baris dengan No. WO yang sudah ada di database dilewati tanpa mengubah data lama.
+                          Baris dengan No. WO yang sudah ada (aktif/arsip) atau duplikat di file dilewati; WO baru tetap melengkapi field kosong pada WO aktif ber-ID Customer sama.
                         </span>
                       </span>
                     </label>
@@ -3288,7 +3288,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       <span className="min-w-0">
                         <span className="block">Perbarui WO (Update)</span>
                         <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
-                          Mengisi field yang masih kosong pada WO aktif secara non-destruktif; status lapangan dan data terisi tetap aman.
+                          Mengisi field whitelist yang masih kosong pada WO aktif (dan via ID Customer) secara non-destruktif; WO arsip/terproteksi &amp; duplikat di file tetap dilewati, status lapangan aman.
                         </span>
                       </span>
                     </label>

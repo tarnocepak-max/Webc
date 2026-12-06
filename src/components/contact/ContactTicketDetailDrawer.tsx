@@ -196,7 +196,7 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
               )}
             </div>
             <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] truncate mt-0.5">
-              Data Lembar Kerja &amp; Verifikasi · Shift + D
+              Data Lembar Kerja &amp; Verifikasi<span className="hidden lg:inline"> · Shift + D</span>
             </p>
           </div>
           <button
@@ -214,7 +214,7 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
           {/* Status Matrix Summary */}
           <section className="mj-tactile-well p-3 rounded-xl space-y-2.5">
             <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
-              Matriks Status 4-Dimensi
+              Status Work Order
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusAgentBadge status={ticket.statusWOAgent} />

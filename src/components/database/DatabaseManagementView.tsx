@@ -7,7 +7,6 @@ import { DuplicateAuditReport } from '../../services/woDeduplicationService';
 import { listImportHistory, downloadImportErrorsCsv } from '../../services/enterpriseImportService';
 import {
   Database,
-  Server,
   Layers,
   AlertTriangle,
   CheckCircle2,
@@ -18,7 +17,6 @@ import {
   RefreshCw,
   FileSpreadsheet,
   ShieldCheck,
-  ArrowRight,
   Edit,
   Building2,
   UserCheck,
@@ -443,10 +441,6 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
       <div className="p-6 rounded-2xl bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-lg dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] dark:border-[#4A2580] dark:text-white dark:shadow-[0_14px_32px_-8px_rgba(22,13,41,0.55)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white text-[10.5px] font-extrabold uppercase tracking-wider shadow-xs">
-              <Server className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
-              <span>Pusat Kontrol Database &amp; Data Integrity</span>
-            </div>
             <RealtimeSyncIndicator
               state={globalSyncStatus.state}
               lastUpdatedAt={lastSyncTime}
@@ -460,9 +454,6 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
             />
           </div>
           <h1 className="text-2xl font-display font-black tracking-tight text-[var(--theme-text-primary)] dark:text-white">Database Management</h1>
-          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D9CCF2] mt-1 max-w-xl leading-relaxed">
-            Pengelolaan terpusat seluruh master data Work Order, pemeriksaan integritas data, anti-duplikasi, riwayat impor, dan arsip data aplikasi MoraJaws.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
@@ -489,11 +480,6 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
               )}
             </button>
           )}
-
-          <span className="px-3 py-1.5 rounded-xl bg-white/90 border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-xs font-bold flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
-            <span className="capitalize">Role: {currentUser.role.replace('_', ' ')}</span>
-          </span>
         </div>
       </div>
 
@@ -554,7 +540,7 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
             <div className="card-3d-lavender p-4 rounded-2xl">
               <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold uppercase">Total Record WO</div>
               <div className="text-2xl font-black font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white mt-1">{totalWOs}</div>
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] mt-0.5">Master record di database</div>
+              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] mt-0.5">Total WO aktif</div>
             </div>
 
             <div className="card-3d-lavender p-4 rounded-2xl">
@@ -583,7 +569,7 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
           </div>
 
           {/* Quick Staff & Infrastructure Distribution */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="card-3d-lavender p-5 rounded-2xl space-y-3">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-xs uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Akun Staff Terdaftar</span>
@@ -618,27 +604,6 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
                   </div>
                 ))}
               </div>
-            </div>
-
-            <div className="card-3d-lavender p-5 rounded-2xl space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-xs uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Status Integritas Data</span>
-                <span className={`text-xs font-bold ${duplicateGroups.length === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                  {duplicateGroups.length === 0 ? 'Optimal' : 'Perlu Tindakan'}
-                </span>
-              </div>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
-                {duplicateGroups.length === 0
-                  ? 'Tidak ada duplikasi nomor WO terdeteksi dalam database. Sistem anti-duplikasi aktif menjaga 1 record per WO Number.'
-                  : `Ditemukan ${duplicateGroups.length} grup nomor WO yang terduplikasi. Buka tab "Duplicate Checker" untuk rekonsiliasi.`}
-              </p>
-              <button
-                onClick={() => setActiveSubmenu('duplicate_checker')}
-                className="btn-3d-lilac w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Periksa Duplikasi Sekarang</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
         </div>
@@ -1017,7 +982,7 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
                     Initialisasi &amp; Pembersihan Otomatis Data Ganda (Duplicate Cleanup)
                   </h3>
                   <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D9CCF2] mt-1 max-w-2xl leading-relaxed">
-                    Sistem otomatis mengaudit seluruh dokumen WO di Supabase PostgreSQL, mendeteksi duplikasi berdasarkan nomor WO dan kombinasi pelanggan, lalu memilih <strong>1 Master Record</strong> terbaik (status paling maju, teknisi terisi, laporan terisi, pembaruan terbaru), menggabungkan data pelengkap, dan menghapus dokumen ganda yang berlebih.
+                    Sistem memeriksa seluruh data WO untuk mendeteksi nomor WO ganda dan memilih 1 record utama berdasarkan status dan pembaruan terbaru.
                   </p>
                 </div>
               </div>
@@ -1116,32 +1081,16 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
 
           {/* List of Detected Duplicate Groups in Active View */}
           <div className="card-3d-lavender p-5 rounded-2xl">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
-                  <Copy className="w-4 h-4 text-rose-600" />
-                  <span>Daftar Duplikasi WO Aktif ({duplicateGroups.length} grup)</span>
-                </h3>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
-                  Menampilkan grup record Work Order dengan nomor WO yang sama.
-                </p>
-              </div>
-              <span className={`px-3 py-1 rounded-full text-xs font-bold font-mono tabular-nums ${
-                duplicateGroups.length === 0
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
-                  : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200'
-              }`}>
-                {duplicateGroups.length} Grup Duplikat
-              </span>
+            <div className="mb-3">
+              <h3 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+                <Copy className="w-4 h-4 text-rose-600" />
+                <span>Daftar Duplikasi WO Aktif ({duplicateGroups.length} grup)</span>
+              </h3>
             </div>
 
             {duplicateGroups.length === 0 ? (
-              <div className="p-8 text-center rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-                <CheckCircle2 className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto mb-2" />
-                <h4 className="font-bold text-sm text-emerald-900 dark:text-emerald-200">Database Bersih dari Duplikasi</h4>
-                <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">
-                  Seluruh record Work Order dalam database aktif adalah unik dan memenuhi aturan integritas data.
-                </p>
+              <div className="px-4 py-3 text-center rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                Tidak ada nomor WO duplikat.
               </div>
             ) : (
               <div className="space-y-4">

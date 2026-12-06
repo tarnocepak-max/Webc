@@ -133,7 +133,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
               {identity.initials}
             </div>
             <span
-              title={isPeerOnline ? 'Online' : isStreamLive ? 'Koneksi SSE Live' : 'Offline / Menunggu Koneksi'}
+              title={isPeerOnline ? 'Online' : isStreamLive ? 'Terhubung' : 'Offline / Menunggu Koneksi'}
               className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#0F172A] ${
                 isPeerOnline
                   ? 'bg-[#16A36A]'

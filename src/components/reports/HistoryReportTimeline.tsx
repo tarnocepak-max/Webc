@@ -4,7 +4,6 @@ import {
   ChevronUp,
   ClipboardCheck,
   Clock,
-  FileSpreadsheet,
   MessageSquare,
   MessageSquareText,
   ShieldCheck,
@@ -34,7 +33,6 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
   entries,
   contextKey,
   emptyTitle = 'Belum ada riwayat laporan untuk WO ini.',
-  emptyDescription = 'Riwayat versi laporan teknisi dan status verifikasi Dispatch akan muncul secara otomatis di sini.',
   maxHeightClassName
 }) => {
   const instancePrefix = useId();
@@ -52,14 +50,8 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
 
   if (!entries || entries.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--theme-primary-border)] dark:border-[#35105E] bg-white/75 dark:bg-[#160D29]/70 px-4 py-5 text-center space-y-1.5">
-        <div className="mx-auto w-9 h-9 rounded-xl bg-[var(--theme-primary-softer)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center">
-          <FileSpreadsheet className="w-4 h-4" />
-        </div>
-        <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{emptyTitle}</div>
-        <p className="text-[11px] text-[#64748B] dark:text-[#A79BC0] max-w-md mx-auto">
-          {emptyDescription}
-        </p>
+      <div className="rounded-xl border border-dashed border-[var(--theme-primary-border)] dark:border-[#35105E] bg-white/75 dark:bg-[#160D29]/70 px-4 py-3 text-center text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+        {emptyTitle}
       </div>
     );
   }

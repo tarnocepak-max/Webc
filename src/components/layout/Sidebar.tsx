@@ -798,7 +798,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Group A: Live RBAC Menu & Feature Results */}
             <div className="space-y-1">
               <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
-                <span>Menu &amp; Fitur (RBAC)</span>
+                <span>Menu &amp; Fitur</span>
                 <span className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]">{matchedMenus.length}</span>
               </div>
               {matchedMenus.length === 0 ? (

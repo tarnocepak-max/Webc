@@ -680,19 +680,11 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
             </button>
           </div>
         ) : rows.length === 0 ? (
-          <div className="p-10 text-center space-y-2.5">
-            <div className="w-12 h-12 rounded-2xl mx-auto bg-[var(--theme-primary-soft)] dark:bg-[#2A164E] border border-[var(--theme-primary-border)] dark:border-[#4B2C8A] flex items-center justify-center">
-              <Wrench className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-            </div>
-            <h2 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
+          <div className="px-4 py-6 text-center space-y-2.5">
+            <p className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
               {activeFilterCount > 0
-                ? 'Tidak ada WO Assigned yang cocok'
-                : 'Belum ada Work Order berstatus Assigned'}
-            </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
-              {activeFilterCount > 0
-                ? 'Ubah atau reset filter pencarian untuk melihat Work Order yang sudah ditugaskan ke teknisi.'
-                : 'Work Order yang sudah memiliki assignment teknisi/installer akan tampil di sini.'}
+                ? 'Tidak ada WO Assigned yang cocok dengan filter.'
+                : 'Belum ada Work Order berstatus Assigned.'}
             </p>
             {activeFilterCount > 0 && (
               <button

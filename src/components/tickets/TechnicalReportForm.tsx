@@ -17,7 +17,6 @@ import {
   X,
   ShieldCheck,
   Maximize2,
-  SlidersHorizontal,
   Radio,
   Package,
   Loader2
@@ -279,15 +278,8 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
             </div>
           </div>
 
-          {/* Optical Telemetry Live Summary */}
-          <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-bg-secondary)] via-[var(--theme-primary-softer)]/75 to-[var(--theme-secondary-soft)]/70 dark:bg-none dark:bg-[#0B1220] border border-[var(--theme-border)] dark:border-slate-700/80 p-3.5 text-[var(--theme-text-primary)] dark:text-white space-y-2.5">
-            <div className="flex items-center justify-between text-[10.5px] font-mono uppercase tracking-wider text-[#2E7D8B] dark:text-[#38BDF8]">
-              <span className="flex items-center gap-1.5 font-bold">
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>OPTICAL TELEMETRY RECORD</span>
-              </span>
-              <span className="text-[#218A63] dark:text-emerald-400 font-bold">VERIFIED</span>
-            </div>
+          {/* Optical Telemetry Summary */}
+          <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-bg-secondary)] via-[var(--theme-primary-softer)]/75 to-[var(--theme-secondary-soft)]/70 dark:bg-none dark:bg-[#0B1220] border border-[var(--theme-border)] dark:border-slate-700/80 p-3.5 text-[var(--theme-text-primary)] dark:text-white">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="rounded-xl bg-white/90 dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 p-3">
                 <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300">Optical Power (Redaman OPM)</div>
@@ -384,9 +376,6 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 <h4 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white text-[13.5px]">
                   Formulir Laporan Teknis Lapangan
                 </h4>
-                <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400">
-                  Wajib diisi oleh teknisi sebelum WO diverifikasi &amp; ditutup oleh Dispatch.
-                </p>
               </div>
             </div>
 

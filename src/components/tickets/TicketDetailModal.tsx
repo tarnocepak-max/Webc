@@ -1067,8 +1067,8 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border-strong)] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-center text-[var(--theme-text-muted)] text-xs">
-                  Belum ada foto bukti lapangan yang diunggah teknisi melalui Technical Report atau LiveChat.
+                <div className="p-3 rounded-xl border border-dashed border-[var(--theme-border-strong)] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-center text-[var(--theme-text-muted)] text-xs">
+                  Belum ada foto bukti lapangan.
                 </div>
               )}
             </div>
@@ -1706,7 +1706,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                   })
                                 }
                                 className="relative w-full sm:w-28 h-24 rounded-lg overflow-hidden border border-[#F2CF95] dark:border-amber-800/60 bg-[var(--theme-bg-secondary)] dark:bg-[#261942] shrink-0 group cursor-pointer"
-                                title="Klik untuk memperbesar foto bukti kendala"
+                                title="Perbesar foto"
                               >
                                 <img
                                   src={safePhoto}

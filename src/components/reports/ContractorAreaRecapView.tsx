@@ -17,10 +17,8 @@ import {
   Wrench,
   Home,
   Wifi,
-  Download,
   Eye,
-  TrendingUp,
-  Award
+  TrendingUp
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -30,7 +28,6 @@ import {
 } from '../../services/appointmentDateParser';
 import { useToast } from '../../context/ToastContext';
 import { ResponsiveModal } from '../common/ResponsiveModal';
-import ftthInspectionImg from '../../assets/images/leader_ftth_inspection_1794890485687.jpg';
 import {
   HeaderCategoryDropdown,
   HeaderDateSortFilterPopover,
@@ -440,19 +437,6 @@ export const ContractorAreaRecapView: React.FC = () => {
     return { days: daysList, maxCount, targetDaily };
   }, [activeTickets, endDate, todayWIB, selectedArea, selectedContractor, searchQuery]);
 
-  // Top performing area from groupedData
-  const topCluster = useMemo(() => {
-    if (groupedData.length === 0) return null;
-    return [...groupedData]
-      .filter(g => g.subtotal.totalWO > 0)
-      .sort((a, b) => {
-        const rateA = a.subtotal.totalWO > 0 ? a.subtotal.complete / a.subtotal.totalWO : 0;
-        const rateB = b.subtotal.totalWO > 0 ? b.subtotal.complete / b.subtotal.totalWO : 0;
-        if (rateB !== rateA) return rateB - rateA;
-        return b.subtotal.complete - a.subtotal.complete;
-      })[0] || null;
-  }, [groupedData]);
-
   // Drill-down tickets for "Lihat Rincian" modal
   const detailTickets = useMemo(() => {
     if (!detailScope) return [];
@@ -711,7 +695,7 @@ export const ContractorAreaRecapView: React.FC = () => {
           <div>
             <div className="inline-flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
               <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]">
-                01 / REKAPITULASI OPERASIONAL
+                REKAPITULASI OPERASIONAL
               </span>
               <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2]">{activeScopeSubtitle}</span>
             </div>
@@ -868,15 +852,13 @@ export const ContractorAreaRecapView: React.FC = () => {
         </div>
       </div>
 
-      {/* 02 / TREN HARIAN (8 COL SVG CHART) & EVALUASI CEPAT TOP CLUSTER (4 COL) */}
-      <div className={isCompactUI ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch'}>
-        {/* Left 8 Cols: Real 7-Day SVG Bar Chart */}
-        <div className={`${isCompactUI ? '' : 'lg:col-span-8'} card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4`}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div className="text-[10px] font-extrabold uppercase tracking-[0.07em] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
-                02 / TREN HARIAN (7 HARI HINGGA {endDate || todayWIB})
-              </div>
+      {/* TREN HARIAN 7 HARI (FULL WIDTH SVG CHART) */}
+      <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.07em] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+              TREN HARIAN (7 HARI HINGGA {endDate || todayWIB})
+            </div>
               <h3 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
                 <span>Tren Penyelesaian Work Order</span>
@@ -982,75 +964,6 @@ export const ContractorAreaRecapView: React.FC = () => {
               })}
             </svg>
           </div>
-        </div>
-
-        {/* Right 4 Cols: Evaluasi Cepat (Performa Kluster Terbaik + OPM & Assign Rate) */}
-        <div className={`${isCompactUI ? '' : 'lg:col-span-4'} card-3d-lavender bg-[var(--theme-bg)] dark:bg-[#1E1238] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4`}>
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[10px] font-extrabold uppercase tracking-[0.07em] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
-                  EVALUASI CEPAT
-                </div>
-                <h3 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
-                  Performa Kluster Terbaik
-                </h3>
-              </div>
-              <div className="w-10 h-10 rounded-xl overflow-hidden border border-[var(--theme-primary-border)] dark:border-[#5B35B1] shrink-0">
-                <img src={ftthInspectionImg} alt="Inspeksi FTTH" className="w-full h-full object-cover" />
-              </div>
-            </div>
-
-            {topCluster ? (
-              <div className="mj-tactile-well p-3.5 rounded-xl flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                    <Award className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
-                      {topCluster.areaName}
-                    </div>
-                    <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2] font-mono">
-                      {topCluster.subtotal.complete} / {topCluster.subtotal.totalWO} WO Selesai
-                    </div>
-                  </div>
-                </div>
-                <span className="font-display text-lg font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums shrink-0">
-                  {topCluster.subtotal.totalWO > 0
-                    ? `${Math.round((topCluster.subtotal.complete / topCluster.subtotal.totalWO) * 1000) / 10}%`
-                    : '0%'}
-                </span>
-              </div>
-            ) : (
-              <div className="mj-tactile-well p-3.5 rounded-xl text-xs text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                Belum ada kluster area pada rentang tanggal ini.
-              </div>
-            )}
-          </div>
-
-          {/* Telemetry Bar: Assign Rate & Real Avg OPM */}
-          <div className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#160D29] dark:via-[#27104A] dark:to-[#480123] text-[var(--theme-text-primary)] dark:text-white p-3.5 grid grid-cols-2 gap-3 border border-[var(--theme-primary-border)] dark:border-[#7135B5]/40 shadow-sm">
-            <div className="min-w-0">
-              <div className="text-[10px] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] uppercase font-bold">Assign Rate</div>
-              <div className="text-lg font-bold font-mono leading-tight tabular-nums mt-0.5">
-                {executionRates.assignPct}%
-              </div>
-              <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/75 truncate">
-                {grandTotal.assign}/{grandTotal.totalWO} Terassign
-              </div>
-            </div>
-            <div className="border-l border-[var(--theme-primary-border)] dark:border-[#D8B4FE]/20 pl-3 min-w-0">
-              <div className="text-[10px] text-[#2E7D8B] dark:text-[#D8B4FE] uppercase font-bold">Rata-rata OPM</div>
-              <div className="text-lg font-bold font-mono leading-tight tabular-nums mt-0.5">
-                {executionRates.avgOpm !== null ? `${executionRates.avgOpm} dBm` : 'N/A'}
-              </div>
-              <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/75 truncate">
-                {executionRates.opmCount > 0 ? `${executionRates.optimalOpmCount}/${executionRates.opmCount} Optimal` : 'Belum ada data OPM'}
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Middle 2-Column Grid: Distribusi Jenis Pekerjaan & WO Selesai Terakhir */}
@@ -1208,25 +1121,6 @@ export const ContractorAreaRecapView: React.FC = () => {
                 Matriks Rekap Area & Kontraktor ({groupedData.length} Area)
               </h3>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="btn-3d-emerald inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="btn-3d-primary inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print / PDF</span>
-            </button>
           </div>
         </div>
 
@@ -1659,31 +1553,6 @@ export const ContractorAreaRecapView: React.FC = () => {
             </table>
           </div>
         )}
-      </div>
-
-      {/* Bottom Export CTA Strip */}
-      <div className="card-3d-lavender p-4 text-center space-y-2">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="btn-3d-lilac flex-1 max-w-md mx-auto sm:mx-0 min-h-[44px] py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
-            <span>Export Laporan Rekap (Excel)</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="btn-3d-primary flex-1 max-w-md mx-auto sm:mx-0 min-h-[44px] py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Cetak / Simpan PDF</span>
-          </button>
-        </div>
-        <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-          Format laporan resmi operasional NOC &amp; Dispatch MoraJaws • Data langsung dari database produksi
-        </p>
       </div>
 
       {/* Drill-down Rincian Modal */}

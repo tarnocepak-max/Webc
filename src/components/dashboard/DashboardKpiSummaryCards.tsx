@@ -1602,9 +1602,6 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                      Klik kartu untuk drill-down ke daftar Work Order
-                    </p>
                   </div>
                 </div>
 
@@ -1701,9 +1698,6 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
                     Monitoring Status Operasional
                   </h2>
-                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    Ringkasan progres operasional hari ini. Klik kartu untuk drill-down ke daftar Work Order.
-                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1837,9 +1831,6 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <div>
                     <p className="text-xs font-bold text-[#9D661F] dark:text-orange-200">
                       <AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Work Order Belum Terdistribusi ke Leader
-                    </p>
-                    <p className="text-[11px] text-[#9D661F]/90 dark:text-orange-300">
-                      Mapping Vendor + Area belum menemukan Leader aktif. Klik untuk meninjau &amp; mendistribusikan manual.
                     </p>
                   </div>
                 </div>
@@ -2005,9 +1996,6 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> Menunggu Approval
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
-                      Verifikasi laporan teknisi, approval Dispatch, revisi, dan penutupan Work Order.
-                    </p>
                   </div>
                 </div>
 

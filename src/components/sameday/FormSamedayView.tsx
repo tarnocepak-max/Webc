@@ -37,7 +37,7 @@ export const FormSamedayView: React.FC = () => {
     }
 
     if (!/^[0-9]{7}$/.test(customerId.trim())) {
-      toast.error('Customer ID wajib tepat 7 digit angka murni (^[0-9]{7}$).', 'Format ID Tidak Valid');
+      toast.error('Customer ID wajib tepat 7 digit angka.', 'Format ID Tidak Valid');
       return;
     }
 
@@ -70,7 +70,7 @@ export const FormSamedayView: React.FC = () => {
         dateUpload: `${todayStr} ${new Date().toLocaleTimeString('id-ID').slice(0, 5)}`
       });
 
-      toast.success(`Work Order Sameday ${newTicket.woNumber} berhasil dibuat dan tersimpan ke Supabase PostgreSQL!`, 'Sameday Created');
+      toast.success(`Work Order Sameday ${newTicket.woNumber} berhasil dibuat dan tersimpan!`, 'Sameday Created');
       // Reset form only after confirmed DB persistence
       setWoNumber(`WO${Date.now().toString().slice(-8)}`);
       setCustomerId('');
@@ -109,18 +109,9 @@ export const FormSamedayView: React.FC = () => {
             <Zap className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#881337] dark:text-rose-300">
-              EXPRESS SAMEDAY DISPATCH · WIB
-            </div>
-            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white flex flex-wrap items-center gap-2 mt-0.5">
-              <span>Formulir Pendaftaran WO Sameday (Hari Ini)</span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#5B35B1] whitespace-nowrap">
-                Prioritas Tinggi (Express)
-              </span>
+            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              Formulir WO Sameday · {todayStr}
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
-              Pendaftaran tiket urgent dengan target pengerjaan di hari yang sama ({todayStr}).
-            </p>
           </div>
         </div>
       </div>

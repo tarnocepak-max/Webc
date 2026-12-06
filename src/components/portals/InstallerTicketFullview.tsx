@@ -1637,7 +1637,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         });
         if (!sigUpload.success || !sigUpload.downloadUrl) {
           playErrorSound();
-          const sigErr = sigUpload.error || 'Gagal mengunggah tanda tangan pelanggan ke Supabase Storage.';
+          const sigErr = sigUpload.error || 'Gagal mengunggah tanda tangan pelanggan ke server penyimpanan, silakan coba lagi.';
           setReportError(sigErr);
           toast.error(sigErr, 'Upload Tanda Tangan Gagal');
           return false;

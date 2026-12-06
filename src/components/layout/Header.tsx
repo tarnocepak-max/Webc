@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
 import { Ticket } from '../../types/index.ts';
@@ -29,7 +29,6 @@ import { getAuthHeaders } from '../../services/authService';
 import { isSyncIndicatorAllowedOnTab } from '../../services/globalRealtimeSyncService';
 import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
 import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
-import { AnimatedCount } from '../common/AnimatedCount';
 import { RoleBadge } from '../common/Badge';
 
 interface HeaderProps {
@@ -81,7 +80,6 @@ const TAB_TITLES: Record<string, string> = {
 export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectTicket }) => {
   const {
     currentUser,
-    users,
     todayWIB,
     logout,
     contractorsList,
@@ -200,36 +198,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
       document.removeEventListener('keydown', handleEscape);
     };
   }, []);
-
-  const headerTelemetry = useMemo(() => {
-    const todayScoped = (scopedTickets || []).filter(
-      t => !t.isDeleted && !t.isArchived && getTicketAppointmentDate(t) === todayWIB
-    );
-    const openCount = todayScoped.filter(
-      t => String(t.statusWOAgent || '').trim().toLowerCase() !== 'closed'
-    ).length;
-    const completedCount = todayScoped.filter(
-      t =>
-        String(t.statusWOAgent || '').trim().toLowerCase() === 'closed' ||
-        String(t.approvalStatus || '').trim().toUpperCase() === 'APPROVED'
-    ).length;
-    const slaPct =
-      todayScoped.length > 0 ? Math.round((completedCount / todayScoped.length) * 1000) / 10 : 0;
-
-    const totalTechs = (users || []).filter(u => u.role === 'installer' && u.active !== false).length;
-    const activeTechNames = new Set(
-      todayScoped
-        .map(t => String(t.installerName || t.installerId || '').trim().toLowerCase())
-        .filter(Boolean)
-    );
-    return {
-      totalToday: todayScoped.length,
-      openCount,
-      activeTechs: activeTechNames.size,
-      totalTechs,
-      slaPct
-    };
-  }, [scopedTickets, todayWIB, users]);
 
   const handleGlobalRefresh = async () => {
     if (isRefreshing) return;
@@ -542,35 +510,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                 <span className="hidden 2xl:inline text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tracking-tight whitespace-nowrap tabular-nums">
                   {activeArea ? `${activeArea} · ${formattedToday}` : formattedToday}
                 </span>
-              </div>
-
-              {/* Live Telemetry Counters on 2xl */}
-              <div className="hidden 2xl:flex items-center gap-3 pl-1 text-xs shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CEC0E8]/80 uppercase">Open:</span>
-                  <AnimatedCount
-                    value={headerTelemetry.openCount}
-                    isLoading={syncStatus === 'LOADING' && tickets.length === 0}
-                    className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white"
-                  />
-                </div>
-                <span className="w-1 h-3 bg-[var(--theme-border)] dark:bg-white/20 rounded-full" />
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CEC0E8]/80 uppercase">Techs:</span>
-                  <span className="font-display font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
-                    <AnimatedCount value={headerTelemetry.activeTechs} />/<AnimatedCount value={headerTelemetry.totalTechs} />
-                  </span>
-                </div>
-                <span className="w-1 h-3 bg-[var(--theme-border)] dark:bg-white/20 rounded-full" />
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CEC0E8]/80 uppercase">Done:</span>
-                  <AnimatedCount
-                    value={headerTelemetry.slaPct}
-                    suffix="%"
-                    isLoading={syncStatus === 'LOADING' && tickets.length === 0}
-                    className="font-display font-bold text-[#218A63] dark:text-emerald-300"
-                  />
-                </div>
               </div>
             </>
           )}

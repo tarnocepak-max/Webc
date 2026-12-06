@@ -18,15 +18,12 @@ import {
   GitBranch,
   ListFilter,
   MapPin,
-  Radio,
   RefreshCw,
-  Server,
   ShieldCheck,
   UserCheck,
   Users
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import {
@@ -139,7 +136,6 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     scopedTickets,
     kpiSummary,
     overdueSummary,
-    auditLogs,
     isKpiLoading,
     isDataLoading,
     todayWIB,
@@ -149,12 +145,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     setKpiAreaFilter,
     refreshKpiSummary,
     refreshDatabaseData,
-    databaseStatus,
     toast
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
-  const { pendingCount } = useOfflineSync();
   const { triggerRefresh } = useAnimation();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -170,12 +164,6 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
 
   const canVerifyReports = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
   const canAssignTech = currentUser.role === 'super_admin' || currentUser.role === 'leader';
-
-  const roleActionTarget = useMemo(() => {
-    if (currentUser.role === 'leader') return 'wo_assignment';
-    if (currentUser.role === 'installer') return 'installer_tasks';
-    return 'tickets';
-  }, [currentUser.role]);
 
   // All non-deleted, non-archived tickets for todayWIB within user's RBAC scope
   const baseTodayTickets = useMemo(() => {
@@ -492,12 +480,6 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     const start = (safeFeedPage - 1) * FEED_PAGE_SIZE;
     return feedTickets.slice(start, start + FEED_PAGE_SIZE);
   }, [feedTickets, safeFeedPage]);
-
-  const todayAuditCount = useMemo(() => {
-    if (!Array.isArray(auditLogs)) return 0;
-    const todayMatches = auditLogs.filter(log => String(log.timestamp || '').startsWith(todayWIB)).length;
-    return todayMatches > 0 ? todayMatches : auditLogs.length;
-  }, [auditLogs, todayWIB]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -866,18 +848,11 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               <span className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                 Standard WO Lifecycle Pipeline
               </span>
-              <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-[var(--theme-primary-soft)] dark:bg-[#58149c] text-[var(--theme-primary-deep)] dark:text-white uppercase tracking-wider">
-                AppFlow Live
-              </span>
             </div>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-0.5">
-              Alur operasional terintegrasi: Import WO → Distribusi Leader → Assign Teknisi → Check-in PROGRESS &amp;
-              Foto Rumah Geotag → Report → Approval → Closed.
-            </p>
           </div>
           <div className="flex items-center gap-2 text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#cabde8] shrink-0">
             <span className="w-2 h-2 rounded-full bg-[#218A63] dark:bg-emerald-500" />
-            <span>Auto-sync Supabase aktif</span>
+            <span>Auto-sync aktif</span>
           </div>
         </div>
 
@@ -1083,9 +1058,9 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         </div>
       </div>
 
-      {/* 5. 2-Column Bento Analytics Row (FTTH Node & Vendor Load + Telemetry Engine) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-        {/* Col 1: FTTH Node & Vendor Load */}
+      {/* 5. FTTH Node & Vendor Load */}
+      <div className="space-y-5">
+        {/* FTTH Node & Vendor Load */}
         <div className="card-3d-lavender rounded-xl p-5 flex flex-col justify-between space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -1177,76 +1152,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Col 3: Telemetry Engine */}
-        <div className="card-3d-lavender rounded-xl p-5 flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] flex items-center justify-center border border-[var(--theme-primary-border)] dark:border-transparent">
-                <Server className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                  Telemetry Engine
-                </h2>
-                <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                  Live sync, IndexedDB &amp; audit trail
-                </p>
-              </div>
-            </div>
-            <Radio className={`w-4 h-4 ${databaseStatus === 'connected' ? 'text-[#218A63] dark:text-emerald-500 animate-pulse' : 'text-[#C88735] dark:text-amber-500'}`} />
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Offline Sync</span>
-              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                {pendingCount === 0 ? 'Ready (IndexedDB)' : <><AnimatedCount value={pendingCount} /> Pending</>}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Audit Trail</span>
-              <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#160D29] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
-                <AnimatedCount value={todayAuditCount} suffix=" events today" isLoading={showLoadingPlaceholder} />
-              </span>
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-end text-[11px]">
-            <button
-              type="button"
-              onClick={() =>
-                onNavigate(
-                  currentUser.role === 'super_admin'
-                    ? 'audit_logs'
-                    : 'history_progress'
-                )
-              }
-              className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>Full Log</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* 6. Full-Width Recent Critical WO Operational Feed */}
       <div className="card-3d-lavender rounded-xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                Recent Critical WO Operational Feed
-              </h2>
-              <span className="px-2 py-0.5 rounded-full bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent text-[10.5px] font-bold">
-                Live Ticker
-              </span>
-            </div>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-              Stream Work Order aktif hari ini ({todayWIB}) dengan alamat pelanggan, status approval, dan validasi Foto Rumah geotag.
-            </p>
+            <h2 className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              Recent Critical WO Operational Feed
+            </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <TableResetFilterButton
@@ -1643,44 +1557,6 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
-      </div>
-
-      {/* 7. Operational Guardrails & Policy Banner */}
-      <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-r from-[var(--theme-surface-soft)] via-white to-[var(--theme-primary-soft)]/70 dark:bg-none dark:bg-[#1a0f30] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_2px_rgba(33,24,58,0.04)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#7135b5] dark:to-[#7135b5] text-white flex items-center justify-center shadow-xs shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-              FTTH Protocol &amp; RBAC Governance Active
-            </h3>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-              Laporan teknis 3-tingkat &amp; bukti foto geotag diverifikasi sebelum penutupan WO untuk tanggal{' '}
-              <span className="font-mono font-semibold">{todayWIB}</span>.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 self-stretch sm:self-auto justify-end shrink-0">
-          <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-            DB: {databaseStatus.toUpperCase()}
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              onNavigate(
-                currentUser.role === 'super_admin'
-                  ? 'audit_logs'
-                  : roleActionTarget
-              )
-            }
-            className="btn-3d-lilac px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
-          >
-            {currentUser.role === 'super_admin'
-              ? 'Buka Audit Trail'
-              : 'Buka Daftar WO'}
-          </button>
         </div>
       </div>
     </div>

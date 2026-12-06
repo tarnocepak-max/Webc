@@ -34,7 +34,7 @@ const CONFIG_KEY_OPTIONS = [
   { value: 'global_config', label: 'global_config (Branding & System)' },
   { value: 'ui_configuration', label: 'ui_configuration (UI Builder)' },
   { value: 'navigation_doc', label: 'navigation_doc (Navigasi Sidebar)' },
-  { value: 'role_permissions', label: 'role_permissions (Matriks RBAC)' },
+  { value: 'role_permissions', label: 'role_permissions (Hak Akses Role)' },
   { value: 'sound_settings', label: 'sound_settings (Audio Notifikasi)' },
   { value: 'workflow_rules', label: 'workflow_rules (Otomatisasi Workflow)' },
   { value: 'header_mappings', label: 'header_mappings (Alias Kolom)' },
@@ -360,13 +360,13 @@ export const AuditLogViewer: React.FC = () => {
           <ShieldAlert className="w-6 h-6" />
         </div>
         <h3 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-base">
-          Akses Ditolak: Otoritas Audit Log Dibatasi
+          Akses Dibatasi
         </h3>
         <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
-          Berdasarkan Konstitusi Keamanan MoraJaws, akses pembacaan jejak audit (Audit Log &amp; History) dibatasi hanya untuk <strong>Superadmin</strong>.
+          Hanya <strong>Superadmin</strong> yang dapat membuka halaman Audit Log.
         </p>
         <div className="p-3 bg-[var(--theme-primary-soft)] dark:bg-[#2A174B] rounded-xl text-xs text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] font-medium border border-[var(--theme-primary-border)] dark:border-[#4A2580]">
-          Akun Anda: <span className="font-bold capitalize">{currentUser.name} ({currentUser.role})</span>. Akses ditolak pada level UI dan Backend Server.
+          Akun Anda: <span className="font-bold capitalize">{currentUser.name} ({currentUser.role})</span>
         </div>
       </div>
     );
@@ -398,20 +398,14 @@ export const AuditLogViewer: React.FC = () => {
             <History className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white shadow-xs">
-                AUDIT &amp; GOVERNANCE
-              </span>
+            <div className="flex flex-wrap items-center gap-2 mb-0.5">
+              <h2 className="text-sm sm:text-base font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-snug tracking-tight">
+                System Audit Trail &amp; Config Rollback
+              </h2>
               <span className="text-[11px] font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                 {auditLogs.length} Log Tercatat
               </span>
             </div>
-            <h2 className="text-sm sm:text-base font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-snug tracking-tight">
-              System Audit Trail &amp; Global Config Version Control
-            </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5 leading-relaxed">
-              Catatan jejak audit operasional serta riwayat versi konfigurasi global dengan fitur rollback tervalidasi.
-            </p>
           </div>
         </div>
 
@@ -524,7 +518,7 @@ export const AuditLogViewer: React.FC = () => {
             <div className="space-y-2.5">
             {versionsLoading ? (
               <div className="card-3d-lavender p-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] rounded-2xl">
-                Memuat riwayat versi konfigurasi dari database...
+                Memuat riwayat versi konfigurasi...
               </div>
             ) : configVersions.length === 0 ? (
               <div className="card-3d-lavender p-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] rounded-2xl">
@@ -679,7 +673,7 @@ export const AuditLogViewer: React.FC = () => {
                   {versionsLoading ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                        Memuat riwayat versi konfigurasi dari database...
+                        Memuat riwayat versi konfigurasi...
                       </td>
                     </tr>
                   ) : sortedVersions.length === 0 ? (

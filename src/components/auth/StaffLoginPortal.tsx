@@ -17,8 +17,6 @@ import {
   EyeOff,
   AlertCircle,
   ArrowRight,
-  ShieldCheck,
-  Server,
   KeyRound,
   CheckCircle2,
   Check,
@@ -447,7 +445,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             requestId: res.requestId,
             module: 'Authentication',
             operation: 'Database Connectivity',
-            description: 'Database Supabase PostgreSQL tidak dapat dijangkau.',
+            description: 'Koneksi server autentikasi bermasalah, silakan coba lagi.',
             message: errorMsg,
             technicalDetails: techDetails,
             severity: 'HIGH',
@@ -639,7 +637,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       <div className="relative z-10 w-full max-w-md flex flex-col items-center">
         {/* Brand Header */}
         <div className="text-center mb-5 flex flex-col items-center">
-          <div className="mb-3 flex items-center justify-center gap-2">
+          <div className="mb-1 flex items-center justify-center gap-2">
             <MoraJawsLogo
               size="lg"
               variant="full"
@@ -649,15 +647,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
               withGlow={true}
             />
           </div>
-
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white/80 dark:bg-white/[0.10] backdrop-blur-md border border-[var(--theme-primary-border)] dark:border-white/[0.16] rounded-full text-[var(--theme-primary-deep)] dark:text-cyan-200 text-xs font-semibold shadow-sm">
-            <Server className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#5de6ff]" />
-            <span>MoraRepublic Fiber Operations Command</span>
-          </div>
-
-          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-white/70 mt-2.5 max-w-sm mx-auto leading-relaxed">
-            Masukkan identitas akun resmi MoraJaws. Hak akses dan peran staf diverifikasi melalui Supabase Auth.
-          </p>
         </div>
 
         {/* Login Card */}
@@ -680,20 +669,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
               </div>
             </div>
           )}
-
-          {/* Supabase Auth Gateway Notice */}
-          <div className="mb-5 p-3.5 bg-[#F4F1FF]/85 dark:bg-white/[0.06] border border-[#DDD6FE] dark:border-white/[0.12] rounded-xl flex items-center justify-between gap-3 text-xs text-[var(--theme-text-primary)] dark:text-white/90 backdrop-blur-md">
-            <div className="flex items-center gap-3 min-w-0">
-              <ShieldCheck className="w-5 h-5 text-[#6D28D9] dark:text-[#DAB9FF] shrink-0" />
-              <div className="leading-snug min-w-0">
-                <span className="font-bold text-[#1E1B3A] dark:text-white block truncate">Portal Autentikasi Staf MoraJaws</span>
-                <span className="text-[var(--theme-text-secondary)] dark:text-white/60 text-[11px] block truncate">MoraJaws Custom Authentication &amp; Supabase PostgreSQL</span>
-              </div>
-            </div>
-            <div className="hidden sm:block shrink-0 opacity-90">
-              <MoraRocketMark size={24} orientation="angled" withTrail={true} showEngineFlame={false} engineState="off" />
-            </div>
-          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Username / Email field */}
@@ -910,13 +885,10 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           )}
 
           {/* Security footnote */}
-          <div className="mt-6 pt-5 border-t border-[var(--theme-border)] dark:border-white/10 text-center space-y-1.5">
+          <div className="mt-6 pt-5 border-t border-[var(--theme-border)] dark:border-white/10 text-center">
             <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-white/60">
               <Lock className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#5de6ff]" />
               <span>Akses dibatasi hanya untuk staf berwenang. Semua aktivitas diaudit.</span>
-            </div>
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-[var(--theme-primary)]/85 dark:text-purple-300/70">
-              Powered by MoraRepublic Technology Ecosystem
             </div>
           </div>
         </div>

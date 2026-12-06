@@ -486,10 +486,10 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
           await refreshDatabaseData();
         },
         'Refreshing System Configuration...',
-        'Menyegarkan status konfigurasi & database dari Supabase PostgreSQL',
+        'Menyegarkan status konfigurasi & database dari server',
         { mode: 'banner' }
       );
-      toast.success('Status konfigurasi & database berhasil disegarkan dari Supabase PostgreSQL.');
+      toast.success('Status konfigurasi & database berhasil disegarkan.');
     } finally {
       setIsRefreshingCloud(false);
     }
@@ -516,7 +516,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
                 databaseStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
               }`}
             />
-            {databaseStatus === 'connected' ? 'PostgreSQL Connected' : 'Mode Lokal'}
+            {databaseStatus === 'connected' ? 'Database Terhubung' : 'Mode Lokal'}
           </span>
           <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
           <span className="font-mono font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
@@ -571,11 +571,10 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
               <span className="inline-flex items-center gap-1.5">
                 <Database className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                <span>Supabase PostgreSQL (</span>
+                <span>Status Database: </span>
                 <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">
                   {databaseStatus === 'connected' ? 'Terhubung' : 'Mode Lokal'}
                 </strong>
-                <span>)</span>
               </span>
               <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
               <span className="inline-flex items-center gap-1.5">
@@ -604,7 +603,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
               onClick={handleManualCloudRefresh}
               disabled={isRefreshingCloud}
               className="mj-btn-superadmin-lilac px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
-              title="Segarkan seluruh data App Setting dari Supabase PostgreSQL"
+              title="Segarkan seluruh data App Setting dari server"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
               <span>Sync Cloud</span>
@@ -617,7 +616,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
                 className="mj-btn-superadmin-primary px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5" />
-                <span>Matriks RBAC</span>
+                <span>Hak Akses</span>
               </button>
             )}
           </div>

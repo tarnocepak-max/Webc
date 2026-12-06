@@ -64,7 +64,7 @@ export const SystemHealthView: React.FC = () => {
   const isBackendHealthy = !healthError && healthData?.status === 'ok';
   const dbEngineLabel =
     healthData?.database?.engine ||
-    (databaseStatus === 'connected' ? 'Supabase PostgreSQL' : databaseStatus === 'error' ? 'Koneksi Bermasalah' : 'Memeriksa Koneksi');
+    (databaseStatus === 'connected' ? 'Terhubung' : databaseStatus === 'error' ? 'Koneksi Bermasalah' : 'Memeriksa Koneksi');
 
   return (
     <div className="space-y-6">
@@ -76,9 +76,6 @@ export const SystemHealthView: React.FC = () => {
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white shadow-xs">
-                DIAGNOSTIK SISTEM
-              </span>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                   healthError
@@ -91,18 +88,15 @@ export const SystemHealthView: React.FC = () => {
                 {healthError
                   ? `Health Check Gagal (${healthError})`
                   : isBackendHealthy
-                  ? 'Backend & API Operasional'
+                  ? 'Server & API Operasional'
                   : isLoading
                   ? 'Memeriksa Status...'
                   : 'Menunggu Respons Server'}
               </span>
             </div>
             <h2 className="text-base font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
-              System Health &amp; Integrations Diagnostic
+              Status Sistem &amp; Koneksi
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
-              Pemantauan kesehatan backend, status database, sinkronisasi Google Sheets, dan deteksi anomali.
-            </p>
           </div>
         </div>
         <button
@@ -117,10 +111,10 @@ export const SystemHealthView: React.FC = () => {
 
       {/* 4 Health Status Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Backend Status */}
+        {/* Server Status */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Backend Node.js</span>
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Layanan Server</span>
             <Server className={`w-4 h-4 ${healthError ? 'text-rose-600' : isBackendHealthy ? 'text-emerald-600' : 'text-amber-500'}`} />
           </div>
           <div className={`text-lg font-black flex items-center gap-1.5 ${healthError ? 'text-rose-600' : isBackendHealthy ? 'text-emerald-600' : 'text-amber-600'}`}>
@@ -134,49 +128,49 @@ export const SystemHealthView: React.FC = () => {
             </span>
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
-            Environment: {healthData?.environment || (healthError ? 'Offline' : 'Memuat...')} (Express + Vite)
+            Mode: {healthData?.environment || (healthError ? 'Offline' : 'Memuat...')}
           </div>
         </div>
 
-        {/* Database Status */}
+        {/* Work Order Data Status */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Database Operasional</span>
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Data Work Order</span>
             <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
           </div>
           <div className="text-lg font-black text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums flex items-center gap-1.5">
             <span>{tickets.length} Work Orders</span>
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
-            Engine: {dbEngineLabel}
+            Status: {databaseStatus === 'connected' ? 'Terhubung' : dbEngineLabel}
           </div>
         </div>
 
         {/* Google Sheets Status */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Google Sheets API</span>
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Sinkronisasi Google Sheets</span>
             <FileSpreadsheet className="w-4 h-4 text-[#2E7D8B] dark:text-[#D8B4FE]" />
           </div>
           <div className="text-lg font-black text-[#2E7D8B] dark:text-[#D8B4FE]">
-            {googleSheetsConfig.spreadsheetId ? 'Terhubung (Connected)' : 'Belum Dikonfigurasi'}
+            {googleSheetsConfig.spreadsheetId ? 'Terhubung' : 'Belum Dikonfigurasi'}
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
             {googleSheetsConfig.spreadsheetTitle || googleSheetsConfig.sheetName || 'Spreadsheet belum dipilih'}
           </div>
         </div>
 
-        {/* App Version */}
+        {/* Access & Accounts */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Versi &amp; Integritas</span>
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Akses &amp; Akun</span>
             <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
           </div>
-          <div className="text-lg font-black text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] font-mono">
-            MoraJaws v5.0.0
+          <div className="text-lg font-black text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] font-mono tabular-nums">
+            {users.length} Akun
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-            Role-Based Access: 4 Peran Resmi ({users.length} Akun)
+            4 role aktif
           </div>
         </div>
       </div>
@@ -220,16 +214,6 @@ export const SystemHealthView: React.FC = () => {
               <span>Proteksi Autentikasi &amp; Brute-Force Gate</span>
             </h3>
             <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">Batas 5x Gagal</span>
-          </div>
-
-          <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5 text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#D9CCF2]">
-            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Protokol Keamanan Aktif:</div>
-            <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
-              <li>Password disimpan dalam hash algoritma dengan salt rahasia</li>
-              <li>Akun dinonaktifkan ditolak secara instan pada level backend</li>
-              <li>Percobaan login gagal berturut-turut diblokir otomatis 5 menit</li>
-              <li>Tidak ada token atau credential rahasia yang diekspos ke client</li>
-            </ul>
           </div>
 
           <div className="space-y-2 pt-1">

@@ -489,7 +489,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         </div>
         <div>
           <h3 className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-white">
-            Gagal Memuat SLA Telemetry Engine
+            Gagal Memuat Data SLA
           </h3>
           <p className="text-xs text-[var(--theme-text-secondary)] dark:text-slate-300 mt-1">{errorMsg}</p>
         </div>
@@ -645,7 +645,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               <div className="flex flex-wrap items-center bg-white dark:bg-[#1E1238] p-0.5 rounded-lg border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs w-full sm:w-auto">
                 {(
                   [
-                    { id: 'today', label: 'Hari Ini (todayWIB)' },
+                    { id: 'today', label: 'Hari Ini' },
                     { id: '7d', label: '7 Hari Terakhir' },
                     { id: 'mtd', label: 'Bulan Ini (MTD)' }
                   ] as { id: SlaPeriod; label: string }[]
@@ -1434,7 +1434,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
 
         <div className="px-4 py-2.5 bg-white/85 dark:bg-[#1E1238] border-t border-[var(--theme-border)] dark:border-[#35105E] flex flex-col sm:flex-row items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#A78BFA] text-xs gap-2">
           <span>
-            Menampilkan {vendorLeaderboard.length} dari {activeVendorCount} Vendor Resmi Terdaftar di MoraJaws FTTH Core.
+            Menampilkan {vendorLeaderboard.length} dari {activeVendorCount} Vendor Terdaftar.
           </span>
           <span className="font-mono text-[11px]">SLA Threshold Rules: {telemetry.config.ruleVersionLabel}</span>
         </div>
@@ -1815,21 +1815,6 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           </div>
         </div>
       </section>
-
-      {/* 5. SLA TELEMETRY FOOTER BAR */}
-      <footer
-        className={`card-3d-lavender rounded-xl p-3.5 flex flex-col gap-2 text-[var(--theme-text-secondary)] dark:text-[#A78BFA] text-xs ${
-          isCompactUI ? 'items-start' : 'md:flex-row items-center justify-between'
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-          <span>Source: {telemetry.databaseSource === 'supabase' ? 'Supabase PostgreSQL' : 'Local Dev Store'}</span>
-          <span>•</span>
-          <span>Tanggal Ops: {telemetry.operationalDateWIB}</span>
-          <span>•</span>
-          <span className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-bold">MoraJaws Core Enterprise</span>
-        </div>
-      </footer>
 
       {/* MODALS */}
       <SlaConfigModal

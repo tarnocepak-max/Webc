@@ -320,17 +320,17 @@ export const NavigationConfigView: React.FC = () => {
       );
       if (result.success) {
         toast.success(
-          'Konfigurasi navigasi MoraJaws berhasil disimpan permanen ke Supabase PostgreSQL (app_settings / navigation_doc).',
+          'Konfigurasi navigasi berhasil disimpan permanen ke server.',
           'Tersimpan Permanen'
         );
         addAuditLog(
           'update_navigation_config',
           'ui_config',
           'navigation_doc',
-          'Memperbarui konfigurasi sistem navigasi di Supabase PostgreSQL (app_settings / navigation_doc)'
+          'Memperbarui konfigurasi sistem navigasi di server'
         );
       } else {
-        const detail = result.error || 'Gagal menyimpan konfigurasi navigasi ke Supabase PostgreSQL.';
+        const detail = result.error || 'Gagal menyimpan konfigurasi navigasi ke server.';
         toast.error(detail, 'Error Penyimpanan');
       }
     } catch (err: any) {
@@ -356,10 +356,10 @@ export const NavigationConfigView: React.FC = () => {
         () => resetNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin')
       );
       if (res.success) {
-        toast.success('Konfigurasi navigasi telah dikembalikan ke default canonical MoraJaws dan tersimpan di Supabase PostgreSQL.', 'Reset Berhasil');
+        toast.success('Konfigurasi navigasi telah dikembalikan ke pengaturan awal.', 'Reset Berhasil');
         setShowResetConfirm(false);
       } else {
-        toast.error(res.error || 'Gagal mereset konfigurasi navigasi di Supabase PostgreSQL.', 'Error Reset');
+        toast.error(res.error || 'Gagal mereset konfigurasi navigasi.', 'Error Reset');
       }
     } catch (err: any) {
       toast.error(err?.message || 'Kesalahan saat reset konfigurasi navigasi.', 'Gagal Reset');
@@ -379,9 +379,9 @@ export const NavigationConfigView: React.FC = () => {
         () => reloadNavigationFromSupabase()
       );
       if (res.success) {
-        toast.success('Konfigurasi navigasi terbaru berhasil dimuat dari Supabase PostgreSQL.', 'Sinkronisasi Berhasil');
+        toast.success('Konfigurasi navigasi terbaru berhasil dimuat dari server.', 'Sinkronisasi Berhasil');
       } else {
-        toast.error(res.error || 'Gagal memuat konfigurasi dari Supabase PostgreSQL.', 'Gagal Muat Ulang');
+        toast.error(res.error || 'Gagal memuat konfigurasi dari server.', 'Gagal Muat Ulang');
       }
     } finally {
       setIsReloading(false);
@@ -596,7 +596,7 @@ export const NavigationConfigView: React.FC = () => {
             </div>
             <div className="min-w-0">
               <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                Supabase PostgreSQL
+                Server Database
               </p>
               <p className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
                 {cloudSyncStatus === 'synced'
@@ -625,7 +625,7 @@ export const NavigationConfigView: React.FC = () => {
               className={`mj-btn-icon-3d-leader w-8 h-8 cursor-pointer disabled:opacity-50 ${
                 isReloading || isCloudSyncing ? 'mj-btn-loading' : ''
               }`}
-              title="Muat ulang konfigurasi dari Supabase PostgreSQL"
+              title="Muat ulang konfigurasi dari server"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
             </button>
@@ -670,7 +670,7 @@ export const NavigationConfigView: React.FC = () => {
             <ShieldAlert className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
             <div>
               <p className="text-xs font-bold text-rose-800 dark:text-rose-200">
-                Detail Error Supabase PostgreSQL (app_settings / navigation_doc)
+                Detail Error Sinkronisasi Navigasi
               </p>
               <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5 font-mono break-all">
                 {lastCloudSyncError}
@@ -694,7 +694,7 @@ export const NavigationConfigView: React.FC = () => {
       {!isSuperadmin && (
         <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/40 rounded-2xl p-3.5 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-200">
           <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span>Mode Hanya-Baca: Hanya role Super Admin yang memiliki izin untuk mengubah dan menyimpan konfigurasi navigasi ke Supabase PostgreSQL.</span>
+          <span>Mode Hanya-Baca: Hanya role Super Admin yang memiliki izin untuk mengubah dan menyimpan konfigurasi navigasi.</span>
         </div>
       )}
 
@@ -1121,7 +1121,7 @@ export const NavigationConfigView: React.FC = () => {
                   }
                 />
                 <HeaderCategoryDropdown
-                  label="Role RBAC"
+                  label="Hak Akses Role"
                   value={standaloneRoleFilter}
                   defaultValue="all"
                   allLabel={`Semua Role (${sortedStandaloneMenus.length})`}
@@ -1334,7 +1334,7 @@ export const NavigationConfigView: React.FC = () => {
                       <th className="py-3 px-4 w-32">Tipe Engine</th>
                       <th className="py-3 px-4 min-w-[240px]">
                         <HeaderCategoryDropdown
-                          label="Hak Akses RBAC"
+                          label="Hak Akses Role"
                           value={standaloneRoleFilter}
                           defaultValue="all"
                           allLabel={`Semua Role (${sortedStandaloneMenus.length})`}
@@ -2278,8 +2278,7 @@ export const NavigationConfigView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
           <span className="inline-flex items-center gap-1.5 font-bold text-[var(--theme-text-primary)] dark:text-white">
             <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>PostgreSQL Realtime:</span>
-            <span className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">app_settings / navigation_doc</span>
+            <span>Sinkronisasi Live</span>
           </span>
           <span className="text-[var(--theme-primary-border)] dark:text-[#4B386B]">|</span>
           <span className="font-mono text-[11px] tabular-nums text-[var(--theme-text-secondary)] dark:text-[#EEDBFF]">

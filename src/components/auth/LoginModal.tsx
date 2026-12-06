@@ -6,7 +6,6 @@ import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { MoraRocketMark } from '../common/branding/MoraRocketMark';
 import {
-  ShieldCheck,
   Lock,
   User,
   ArrowRight,
@@ -125,12 +124,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
         {/* Clean Login Form */}
         <div className="p-5 sm:p-6 space-y-4 text-xs min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {/* Supabase Auth Production Info */}
-          <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 text-indigo-900 dark:text-indigo-200 text-xs flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <span>Autentikasi resmi staf MoraJaws melalui Supabase Auth.</span>
-          </div>
-
           {/* Form */}
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
@@ -197,11 +190,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </form>
         </div>
 
-        {/* Footer info */}
-        <div className="px-5 sm:px-6 py-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
-          <span>Sesi Aktif: 8 Jam (Token Berenkripsi)</span>
-          <span>Audit Log Login: Tercatat Otomatis</span>
-        </div>
       </div>
     </div>
   );

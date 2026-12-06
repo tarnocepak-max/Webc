@@ -14,7 +14,6 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
-  Ticket as TicketIcon,
   UserCheck,
   Wrench,
   X
@@ -543,21 +542,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
               <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border border-[var(--theme-primary-border)] dark:border-[#35105E] font-mono text-[10.5px] font-bold tabular-nums">
                 WIB: {operationalDateWIB} ({wibLabel})
               </span>
-              {activeSubTab === 'approval_today' ? (
-                <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
-                  Total Hari Ini: <AnimatedCount value={totalAuthorizedToday} isLoading={isLoading} /> WO
-                </span>
-              ) : (
-                <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
-                  Total Assigned:{' '}
-                  <AnimatedCount
-                    value={ticketMyRepublicCount}
-                    formatter={v => String(Math.round(v))}
-                    isLoading={isDataLoading && ticketMyRepublicCount === 0}
-                  />{' '}
-                  WO
-                </span>
-              )}
             </div>
 
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -569,14 +553,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                 <span>{scopeBadgeLabel}</span>
               </span>
             </div>
-
-            <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-2xl">
-              {activeSubTab === 'wo_assigned'
-                ? 'Daftar seluruh Work Order MyRepublic aktif yang telah memiliki assignment teknisi/installer beserta Contractor, Area, Cluster, dan status verifikasinya.'
-                : isSuperAdmin
-                ? 'Monitoring seluruh Work Order yang telah diverifikasi atau di-approve oleh semua akun Dispatch pada hari ini (00:00–23:59 WIB).'
-                : 'Monitoring Work Order yang telah Anda verifikasi atau approve hari ini (00:00–23:59 WIB) beserta detail hasil laporan teknisi dan status WO aktual.'}
-            </p>
           </div>
 
           {/* Search & Refresh Controls for Approval Today */}
@@ -837,24 +813,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             </button>
           </div>
         ) : evaluatedRows.length === 0 ? (
-          <div className="p-10 text-center space-y-2.5">
-            <div className="w-12 h-12 rounded-2xl mx-auto bg-[var(--theme-primary-soft)] dark:bg-[#2A164E] border border-[var(--theme-primary-border)] dark:border-[#4B2C8A] flex items-center justify-center">
-              <TicketIcon className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-            </div>
-            <h2 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
-              {debouncedSearch
-                ? 'Ticket tidak ditemukan'
-                : isSuperAdmin
-                ? 'Belum ada Ticket di-Approve Hari Ini'
-                : 'Belum ada Ticket yang Anda Approve Hari Ini'}
-            </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
-              {debouncedSearch
-                ? `Tidak ada ticket hari ini (${operationalDateWIB} WIB) yang cocok dengan pencarian "${debouncedSearch}".`
-                : isSuperAdmin
-                ? `Work Order yang diverifikasi / di-approve oleh Dispatch pada ${operationalDateWIB} (00:00–23:59 WIB) akan tampil otomatis di sini.`
-                : `Work Order yang Anda verifikasi / approve pada ${operationalDateWIB} (00:00–23:59 WIB) akan tampil otomatis di sini.`}
-            </p>
+          <div className="px-4 py-6 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+            {debouncedSearch
+              ? `Tidak ada ticket hari ini (${operationalDateWIB} WIB) yang cocok dengan pencarian "${debouncedSearch}".`
+              : isSuperAdmin
+              ? `Belum ada Ticket di-Approve pada ${operationalDateWIB} (WIB).`
+              : `Belum ada Ticket yang Anda Approve pada ${operationalDateWIB} (WIB).`}
           </div>
         ) : isCompactUI ? (
           /* Mobile Responsive Card View — Compact, Zero Horizontal Overflow */

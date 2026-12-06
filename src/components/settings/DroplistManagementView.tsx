@@ -15,7 +15,6 @@ import {
   CornerDownRight,
   ArrowUp,
   ArrowDown,
-  Database,
   RefreshCw,
   Eye,
   EyeOff,
@@ -201,7 +200,7 @@ export const DroplistManagementView: React.FC = () => {
     try {
       const res = await saveHierarchicalDroplistsDirect(reordered, `Reordered Status WO ${temp.name}`);
       if (res.success) {
-        toast.success('Urutan Status WO berhasil disimpan ke database.');
+        toast.success('Urutan Status WO berhasil disimpan ke sistem.');
       }
     } finally {
       setIsSaving(false);
@@ -231,7 +230,7 @@ export const DroplistManagementView: React.FC = () => {
     try {
       const res = await saveHierarchicalDroplistsDirect(updated, `Reordered Reason WO ${reasonId}`);
       if (res.success) {
-        toast.success('Urutan Reason WO berhasil disimpan ke database.');
+        toast.success('Urutan Reason WO berhasil disimpan ke sistem.');
       }
     } finally {
       setIsSaving(false);
@@ -310,9 +309,9 @@ export const DroplistManagementView: React.FC = () => {
       setGeneralDroplists(updated);
       setNewGeneralLabel('');
       setNewGeneralValue('');
-      toast.success(`Item "${newItem.label}" berhasil disimpan ke database.`);
+      toast.success(`Item "${newItem.label}" berhasil disimpan ke sistem.`);
     } catch (err: any) {
-      toast.error('Gagal menyimpan ke database: ' + (err?.message || String(err)));
+      toast.error('Gagal menyimpan ke sistem: ' + (err?.message || String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -330,9 +329,9 @@ export const DroplistManagementView: React.FC = () => {
         { module: 'general_droplists', description: `Hapus item droplist statis: ${target?.label || id}` }
       );
       setGeneralDroplists(updated);
-      toast.info('Item berhasil dihapus dari database.');
+      toast.info('Item berhasil dihapus dari sistem.');
     } catch (err: any) {
-      toast.error('Gagal menghapus dari database: ' + (err?.message || String(err)));
+      toast.error('Gagal menghapus dari sistem: ' + (err?.message || String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -349,9 +348,9 @@ export const DroplistManagementView: React.FC = () => {
         { module: 'general_droplists', description: `Ubah status aktif droplist statis ${id}` }
       );
       setGeneralDroplists(updated);
-      toast.success('Status item droplist statis diperbarui di database.');
+      toast.success('Status item droplist statis diperbarui di sistem.');
     } catch (err: any) {
-      toast.error('Gagal mengubah status di database: ' + (err?.message || String(err)));
+      toast.error('Gagal mengubah status di sistem: ' + (err?.message || String(err)));
     } finally {
       setIsSaving(false);
     }
@@ -379,18 +378,9 @@ export const DroplistManagementView: React.FC = () => {
             <Layers className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#E9D5FF]" />
           </div>
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
-                DROPLIST MANAGEMENT
-              </h2>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-white/90 text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#D8B4FE] dark:border-[#D8B4FE]/30">
-                <Database className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#A855F7]" />
-                <span>Single Source of Truth • Supabase PostgreSQL</span>
-              </span>
-            </div>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]/80 mt-0.5">
-              Sistem konfigurasi terpadu 2-tingkat: <strong>Status WO (Level 1)</strong> → <strong>Reason WO (Level 2)</strong>.
-            </p>
+            <h2 className="text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
+              DROPLIST MANAGEMENT
+            </h2>
           </div>
         </div>
 
@@ -422,47 +412,6 @@ export const DroplistManagementView: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>+ Tambah Status WO (Level 1)</span>
           </button>
-        </div>
-      </div>
-
-      {/* ============================================================ */}
-      {/* 2-LEVEL ARCHITECTURE METRICS SUMMARY CARDS                   */}
-      {/* ============================================================ */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {/* Level 1: Status WO */}
-        <div className="bg-white dark:bg-[#160D29]/80 rounded-2xl border border-[var(--theme-border)] dark:border-[#D8B4FE]/20 p-3.5 flex items-center justify-between shadow-xs dark:shadow-none">
-          <div>
-            <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/60 block">
-              Level 1 (Parent)
-            </span>
-            <div className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
-              Status WO
-            </div>
-            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-mono mt-0.5">
-              {metrics.activeStatuses} Aktif <span className="text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/40">/ {metrics.totalStatuses} Total</span>
-            </div>
-          </div>
-          <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E]/80 dark:border-[#A855F7]/40 dark:text-white flex items-center justify-center font-bold text-sm">
-            {metrics.totalStatuses}
-          </div>
-        </div>
-
-        {/* Level 2: Reason WO */}
-        <div className="bg-white dark:bg-[#160D29]/80 rounded-2xl border border-[var(--theme-border)] dark:border-[#D8B4FE]/20 p-3.5 flex items-center justify-between shadow-xs dark:shadow-none">
-          <div>
-            <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/60 block">
-              Level 2 (Child)
-            </span>
-            <div className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
-              Reason WO
-            </div>
-            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-mono mt-0.5">
-              {metrics.activeReasons} Aktif <span className="text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/40">/ {metrics.totalReasons} Total</span>
-            </div>
-          </div>
-          <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E]/80 dark:border-[#A855F7]/40 dark:text-white flex items-center justify-center font-bold text-sm">
-            {metrics.totalReasons}
-          </div>
         </div>
       </div>
 
@@ -1403,7 +1352,7 @@ export const DroplistManagementView: React.FC = () => {
       >
         {confirmDeleteStatus && (
           <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]/80 leading-relaxed">
-            Status WO ini memiliki <strong className="text-[var(--theme-text-primary)] dark:text-white">{confirmDeleteStatus.totalReasons}</strong> child reasons. Menghapus status ini akan menghapus seluruh cabang di bawahnya secara global dari database.
+            Status WO ini memiliki <strong className="text-[var(--theme-text-primary)] dark:text-white">{confirmDeleteStatus.totalReasons}</strong> child reasons. Menghapus status ini akan menghapus seluruh cabang di bawahnya secara global dari sistem.
           </p>
         )}
       </ResponsiveModal>

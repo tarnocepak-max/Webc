@@ -17,7 +17,6 @@ import {
   ExternalLink,
   Eye,
   Filter,
-  GitBranch,
   ImageOff,
   Layers,
   Loader2,
@@ -26,7 +25,6 @@ import {
   MessageSquare,
   Network,
   QrCode,
-  Radio,
   RefreshCw,
   RotateCcw,
   Router,
@@ -1070,9 +1068,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       <div className="w-full flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#7135b5]/30 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] uppercase tracking-wider font-bold">
-              QC Audit Desk • Stage 04
-            </span>
             <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
@@ -1081,9 +1076,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight">
             Dispatch Command — Verification Operations &amp; QC Desk
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#cabde8] max-w-3xl leading-relaxed">
-            Verifikasi telemetri optik real-time, 3-point bukti foto lapangan, dan keputusan persetujuan penyelesaian Work Order.
-          </p>
         </div>
 
         {/* 3D Tactile Header Actions */}
@@ -1128,16 +1120,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <button
             type="button"
             onClick={handleJumpToHotDesk}
-            className="btn-3d-primary px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            className="btn-3d-primary min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Zap className="w-4 h-4 text-[var(--theme-primary-soft)] dark:text-[#eedbff]" />
-            <span>Buka Hot Desk Verifikasi (<AnimatedCount value={queueBuckets.pendingList.length} isLoading={showLoadingPlaceholder} />)</span>
+            <span>Buka Hot Desk Verifikasi</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Primary Tactile 5-Card KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      {/* 2. Primary Actionable 2-Card KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {/* Hero Highlight Card: Menunggu Verifikasi (Light: Unified Aqua-Violet Glass; Night: Preserved) */}
         <button
           type="button"
@@ -1186,82 +1178,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           </div>
         </button>
 
-        {/* KPI 2: Verifikasi Hari Ini */}
-        <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-            <span className="text-[11px] uppercase font-bold tracking-wider">VERIFIKASI HARI INI</span>
-            <ShieldCheck className="w-5 h-5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
-          </div>
-          <div className="py-2.5">
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                <AnimatedCount value={telemetryStats.verifiedTodayTotal} isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
-            </div>
-            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5 tabular-nums">
-              <AnimatedCount value={telemetryStats.approvedToday} isLoading={showLoadingPlaceholder} /> Disetujui • <AnimatedCount value={telemetryStats.revisionToday} isLoading={showLoadingPlaceholder} /> Diminta Revisi
-            </p>
-          </div>
-          <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden flex">
-            <div
-              className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
-              style={{ width: `${telemetryStats.approvedSharePct}%` }}
-            />
-            <div
-              className="bg-[#C88735] dark:bg-amber-500 h-full transition-all"
-              style={{ width: `${Math.max(0, 100 - telemetryStats.approvedSharePct)}%` }}
-            />
-          </div>
-        </div>
-
-        {/* KPI 3: WO Dalam Progress */}
-        <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-            <span className="text-[11px] uppercase font-bold tracking-wider">WO DALAM PROGRESS</span>
-            <GitBranch className="w-5 h-5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
-          </div>
-          <div className="py-2.5">
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                <AnimatedCount value={counts.checkedInProgress} isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
-            </div>
-            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5">
-              Penarikan dropcore / aktivasi ONT
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[11px] font-semibold">
-            <Radio className="w-3.5 h-3.5 shrink-0" />
-            <span>Live field dispatch tracking</span>
-          </div>
-        </div>
-
-        {/* KPI 4: Check-in Valid (Rumah) */}
-        <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-            <span className="text-[11px] uppercase font-bold tracking-wider">CHECK-IN VALID (RUMAH)</span>
-            <MapPin className="w-5 h-5 text-[#218A63] dark:text-emerald-400" />
-          </div>
-          <div className="py-2.5">
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                <AnimatedCount value={telemetryStats.geotagValidToday} isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
-            </div>
-            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5 tabular-nums">
-              <AnimatedCount value={telemetryStats.geotagValidPct} suffix="%" isLoading={showLoadingPlaceholder} /> matched optical geotag
-            </p>
-          </div>
-          <div className="flex items-center gap-1 text-[#218A63] dark:text-emerald-300 text-[11px] font-semibold">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Foto Rumah &amp; PROGRESS valid</span>
-          </div>
-        </div>
-
-        {/* KPI 5: Perlu Revisi Teknisi */}
+        {/* KPI: Perlu Revisi Teknisi */}
         <button
           type="button"
           onClick={() => {
@@ -1292,32 +1209,26 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         </button>
       </div>
 
-      {/* 2B. Role Dispatch Canonical KPI Breakdown Strip (7 Outcome & Rate KPIs) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 p-3 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-sm backdrop-blur-md">
+      {/* 2B. Compact Outcome Summary Strip (Done / Pending / Reschedule / Cancel) */}
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-sm">
         {[
-          { label: 'Total Ticket', numValue: counts.totalToday, suffix: '', sub: `WIB ${todayWIB}`, tone: 'text-[var(--theme-text-primary)] dark:text-white' },
-          { label: 'Done', numValue: counts.approvedDone, suffix: '', sub: 'Approved - Done', tone: 'text-[#218A63] dark:text-emerald-300' },
-          { label: 'Pending', numValue: counts.approvedPending, suffix: '', sub: 'Approved - Pending', tone: 'text-[#C88735] dark:text-amber-200' },
-          { label: 'Reschedule', numValue: counts.approvedReschedule, suffix: '', sub: 'Approved - Resched', tone: 'text-[var(--theme-primary)] dark:text-[#dab9ff]' },
-          { label: 'Cancel', numValue: counts.approvedCancel, suffix: '', sub: 'Approved - Cancel', tone: 'text-[#9B2C37] dark:text-rose-300' },
-          { label: 'Approval Rate', numValue: counts.approvalRatePct, suffix: '%', sub: `${counts.approved}/${counts.totalToday} Closed`, tone: 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]' },
-          { label: 'Completion Rate', numValue: counts.completionRatePct, suffix: '%', sub: `${counts.approvedDone}/${counts.totalToday} Done`, tone: 'text-[#218A63] dark:text-emerald-300' }
-        ].map(item => (
-          <div
-            key={item.label}
-            className="px-3 py-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e]"
-          >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8] truncate">
-              {item.label}
+          { label: 'Done', numValue: counts.approvedDone, icon: CheckCircle2, tone: 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60' },
+          { label: 'Pending', numValue: counts.approvedPending, icon: Clock, tone: 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60' },
+          { label: 'Reschedule', numValue: counts.approvedReschedule, icon: CalendarClock, tone: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#dab9ff] dark:border-[#5B35B1]' },
+          { label: 'Cancel', numValue: counts.approvedCancel, icon: X, tone: 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60' }
+        ].map(item => {
+          const OutcomeIcon = item.icon;
+          return (
+            <div
+              key={item.label}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold tabular-nums ${item.tone}`}
+            >
+              <OutcomeIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>{item.label}:</span>
+              <AnimatedCount value={item.numValue} isLoading={showLoadingPlaceholder} />
             </div>
-            <div className={`font-display text-xl font-extrabold tabular-nums mt-0.5 ${item.tone}`}>
-              <AnimatedCount value={item.numValue} suffix={item.suffix} isLoading={showLoadingPlaceholder} />
-            </div>
-            <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 truncate">
-              {item.sub}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* 3. Dedicated Verification Queue Hot Desk Workbench */}
@@ -1326,15 +1237,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         <div className="lg:col-span-5 flex flex-col gap-4">
           {/* Search & Filter Header Card */}
           <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-3 h-3 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135b5] shrink-0" />
-                <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
-                  Antrean Verifikasi Lapangan
-                </span>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-mono text-[11px] font-bold shrink-0 tabular-nums">
-                <AnimatedCount value={displayedQueue.length} suffix=" Aktif" isLoading={showLoadingPlaceholder} />
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-3 h-3 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135b5] shrink-0" />
+              <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                Antrean Verifikasi Lapangan
               </span>
             </div>
 
@@ -1454,14 +1360,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           {/* Ticket Queue Cards */}
           <div className="flex flex-col gap-3">
             {displayedQueue.length === 0 ? (
-              <div className="bg-white/90 dark:bg-[#1e1238] rounded-xl p-6 text-center border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
-                <CheckCircle2 className="w-8 h-8 text-[#218A63] dark:text-emerald-500 mx-auto" />
-                <p className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
-                  Antrean Verifikasi Bersih
-                </p>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                  Tidak ada Work Order yang cocok dengan filter antrean saat ini.
-                </p>
+              <div className="bg-white/90 dark:bg-[#1e1238] rounded-xl px-4 py-3 text-center border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                Antrean verifikasi bersih — tidak ada WO sesuai filter.
               </div>
             ) : (
               visibleQueueSlice.map(ticket => {

@@ -275,34 +275,6 @@ export const InstallerWhatsAppCenter: React.FC<InstallerWhatsAppCenterProps> = (
             {currentUser.name}
           </span>
         </div>
-
-        {/* 3 Real Operational Counters */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl bg-white/80 dark:bg-white/10 backdrop-blur-xs border border-[var(--theme-border)] dark:border-white/15 px-3 py-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block truncate">
-              Total Pelanggan
-            </span>
-            <span className="font-display text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums mt-0.5 block">
-              {counts.total}
-            </span>
-          </div>
-          <div className="rounded-xl bg-white/80 dark:bg-white/10 backdrop-blur-xs border border-emerald-300 dark:border-emerald-400/25 px-3 py-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-200 block truncate">
-              Terkonfirmasi
-            </span>
-            <span className="font-display text-xl font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5 block">
-              {counts.confirmed}
-            </span>
-          </div>
-          <div className="rounded-xl bg-white/80 dark:bg-white/10 backdrop-blur-xs border border-amber-300 dark:border-amber-400/25 px-3 py-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200 block truncate">
-              Perlu Konfirmasi
-            </span>
-            <span className="font-display text-xl font-extrabold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5 block">
-              {counts.unconfirmed}
-            </span>
-          </div>
-        </div>
       </section>
 
       {/* =============================================================== */}
@@ -362,20 +334,10 @@ export const InstallerWhatsAppCenter: React.FC<InstallerWhatsAppCenterProps> = (
       {/* 3. DAFTAR ANTREAN CHAT PELANGGAN + QUICK TEMPLATE A/B/C         */}
       {/* =============================================================== */}
       {filteredTickets.length === 0 ? (
-        <div className="card-3d-lavender p-8 text-center rounded-2xl space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mx-auto flex items-center justify-center border border-[var(--theme-primary-border)] dark:border-[#4B386B]">
-            <MessageSquare className="w-6 h-6" />
-          </div>
-          <h4 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
-            {myTickets.length === 0
-              ? 'Tidak ada kontak WhatsApp dari tugas WO hari ini.'
-              : 'Tidak Ada Kontak Pelanggan yang Cocok'}
-          </h4>
-          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
-            {myTickets.length === 0
-              ? 'Hanya pelanggan dari Work Order yang ditugaskan kepada Anda pada tanggal hari ini yang akan muncul di sini.'
-              : 'Tidak ditemukan kontak WhatsApp pelanggan sesuai kata kunci atau filter status hari ini.'}
-          </p>
+        <div className="card-3d-lavender px-4 py-6 text-center rounded-2xl text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+          {myTickets.length === 0
+            ? 'Tidak ada kontak WhatsApp dari tugas WO hari ini.'
+            : 'Tidak ada kontak pelanggan yang sesuai filter.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -548,23 +510,13 @@ export const InstallerWhatsAppCenter: React.FC<InstallerWhatsAppCenterProps> = (
       {/* 4. TEMPLATE PESAN RESMI SOP + INSET LIVE PREVIEW                */}
       {/* =============================================================== */}
       <section className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-primary-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-              <FileText className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
-                Template Pesan Resmi SOP
-              </h3>
-              <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate">
-                Format baku komunikasi lapangan agar seragam &amp; profesional ke pelanggan.
-              </p>
-            </div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-primary-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+            <FileText className="w-4 h-4" />
           </div>
-          <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] border border-[var(--theme-primary-border)] dark:border-[#4B386B] font-mono text-[10px] font-bold text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0">
-            Auto-Fill
-          </span>
+          <h3 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+            Template Pesan Resmi SOP
+          </h3>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

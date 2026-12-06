@@ -644,18 +644,10 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
 
           {/* TECHNICIAN CARDS LIST / GRID */}
           {filteredTechs.length === 0 ? (
-            <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-10 text-center space-y-2.5">
-              <div className="w-11 h-11 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center mx-auto">
-                <Users className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
-                Tidak ada teknisi yang sesuai filter
-              </h3>
-              <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
-                {technicians.length === 0
-                  ? `Belum ada teknisi terdaftar pada vendor ${displayContractor}. Klik "+ Tambah Teknisi" untuk mendaftarkan teknisi.`
-                  : 'Ubah kata kunci pencarian atau filter status di atas.'}
-              </p>
+            <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] px-4 py-6 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+              {technicians.length === 0
+                ? `Belum ada teknisi terdaftar pada vendor ${displayContractor}.`
+                : 'Tidak ada teknisi yang sesuai filter.'}
             </div>
           ) : (
             <div className={`grid gap-3.5 ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>

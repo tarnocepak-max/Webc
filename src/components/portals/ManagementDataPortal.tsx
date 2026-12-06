@@ -16,7 +16,6 @@ import {
   Eye,
   X,
   FileCheck,
-  BarChart3,
   ArrowUpRight
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
@@ -524,37 +523,6 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
               <div className="text-2xl font-extrabold font-mono tabular-nums text-[#2563EB] dark:text-[#38BDF8] mt-1">{metrics.awaitingValidationCount}</div>
               <div className="text-[10px] text-blue-600/80 dark:text-sky-400/80 mt-0.5">Pending penugasan</div>
             </button>
-          </div>
-
-          {/* Quick Quality Summary & Instructions */}
-          <div className="bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-[#0F172A] dark:text-white flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-[#2563EB] dark:text-[#38BDF8]" />
-              <span>Standar Kebijakan Integritas Data MoraJaws</span>
-            </h3>
-
-            <div className={`grid gap-3.5 text-xs ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'}`}>
-              <div className="p-4 bg-slate-50 dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
-                <div className="font-bold text-[#2563EB] dark:text-[#38BDF8]">1. Customer ID 7 Digit Murni</div>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Customer ID wajib tepat 7 digit numerik tanpa pembulatan ilmiah, prefix, atau sufiks.
-                </p>
-              </div>
-
-              <div className="p-4 bg-slate-50 dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
-                <div className="font-bold text-[#2563EB] dark:text-[#38BDF8]">2. Appointment Date Presisi</div>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Tidak pernah mengasumsikan hari ini atau tanggal upload bila kosong. Format ditampilkan dalam zona waktu Indonesia (WIB).
-                </p>
-              </div>
-
-              <div className="p-4 bg-slate-50 dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
-                <div className="font-bold text-[#2563EB] dark:text-[#38BDF8]">3. WO Number Unik (Zero Duplicate)</div>
-                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Satu nomor WO merepresentasikan satu pekerjaan tunggal. Duplikasi tidak diizinkan menimpa tanpa persetujuan khusus.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
       )}

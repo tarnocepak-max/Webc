@@ -85,17 +85,6 @@ interface TextToTableImporterProps {
   onImportSuccess: () => void;
 }
 
-const REQUIRED_FIELD_PILLS = [
-  'WO Number',
-  'Customer ID',
-  'Nama Pelanggan',
-  'Alamat',
-  'Area/Cluster',
-  'Tanggal Appointment',
-  'FDT / FAT',
-  'Kontraktor'
-];
-
 export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImportSuccess }) => {
   const { isCompactUI } = useResponsiveViewport();
   const {
@@ -1101,7 +1090,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
       if (isDup) {
         statusType = 'WO DUPLIKAT';
-        validationErrors.push(`Nomor WO ${woVal} sudah terdaftar di database Supabase PostgreSQL`);
+        validationErrors.push(`Nomor WO ${woVal} sudah terdaftar di sistem`);
       } else if (emptyCols.length > 0) {
         statusType = 'DATA KOSONG';
         validationErrors.push(`Kolom wajib kosong: ${emptyCols.join(', ')}`);
@@ -1597,12 +1586,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
               <div className="space-y-2 min-w-0 flex-1">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
-                    SUPERADMIN ONLY
-                  </span>
                   <span className="font-mono text-[11px] font-bold tracking-wider uppercase text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate">
                     {sourceFileName !== 'Belum ada berkas' ? `${sourceFileName} • ` : ''}
-                    {parseResult ? 'STAGING VALIDATION' : 'WOFIELD MAPPING ENGINE'}
+                    {parseResult ? 'VALIDASI DATA' : 'IMPORT WORK ORDER'}
                   </span>
                 </div>
 
@@ -1721,18 +1707,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </span>
                 )}
               </p>
-
-              {/* Canonical Required Field Pills */}
-              <div className="flex flex-wrap items-center justify-center gap-1.5 mt-4">
-                {REQUIRED_FIELD_PILLS.map(fieldLabel => (
-                  <span
-                    key={fieldLabel}
-                    className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] shadow-[0_1.5px_0_var(--theme-border)] dark:shadow-none"
-                  >
-                    {fieldLabel}
-                  </span>
-                ))}
-              </div>
             </div>
 
             {/* Integrated Text-to-Table Editor (auto-open when text loaded or toggled) */}
@@ -1744,7 +1718,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <span>Editor Text-to-Table (Paste dari Excel / Pipe-Separated)</span>
                   </span>
                   <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                    Customer ID wajib 7 digit (^[0-9]&#123;7&#125;$)
+                    Customer ID wajib tepat 7 digit angka
                   </span>
                 </div>
 
@@ -1965,105 +1939,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             }}
           />
 
-          {/* 4 Validation KPI Bento Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {/* Total Baris */}
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`card-3d-lavender text-left rounded-2xl p-4 flex flex-col justify-between min-h-[116px] transition-all cursor-pointer ${
-                statusFilter === 'ALL' && parseResult ? 'ring-2 ring-[var(--theme-primary)] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                  TOTAL BARIS
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="font-display text-3xl font-extrabold tabular-nums text-[var(--theme-text-primary)] dark:text-white leading-none my-1">
-                {validationSummary.total}
-              </div>
-              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                {parseResult ? '100% terbaca sistem' : 'Menunggu berkas / teks'}
-              </div>
-            </button>
-
-            {/* Siap Import / Valid */}
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'VALID' ? 'ALL' : 'VALID')}
-              className={`card-3d-lavender text-left rounded-2xl p-4 flex flex-col justify-between min-h-[116px] transition-all cursor-pointer ${
-                statusFilter === 'VALID' ? 'ring-2 ring-[#2E7D8B] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                  SIAP IMPORT / VALID
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="font-display text-3xl font-extrabold tabular-nums text-[#2E7D8B] dark:text-[#DAB9FF] leading-none my-1">
-                {validationSummary.valid}
-              </div>
-              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                {validationSummary.validPct}% lolos validasi
-              </div>
-            </button>
-
-            {/* Duplikat / Peringatan */}
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'DUPLICATE' ? 'ALL' : 'DUPLICATE')}
-              className={`card-3d-lavender text-left rounded-2xl p-4 flex flex-col justify-between min-h-[116px] transition-all cursor-pointer ${
-                statusFilter === 'DUPLICATE' ? 'ring-2 ring-[var(--theme-primary)] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                  DUPLIKAT / PERINGATAN
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="font-display text-3xl font-extrabold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] leading-none my-1">
-                {validationSummary.duplicate}
-              </div>
-              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                WO sudah terdaftar
-              </div>
-            </button>
-
-            {/* Error Format / Kosong */}
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'ERROR' ? 'ALL' : 'ERROR')}
-              className={`card-3d-lavender text-left rounded-2xl p-4 flex flex-col justify-between min-h-[116px] transition-all cursor-pointer ${
-                statusFilter === 'ERROR' ? 'ring-2 ring-[#BA1A1A] dark:ring-rose-400' : 'hover:border-rose-300'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#BA1A1A] dark:text-rose-300">
-                  ERROR FORMAT / KOSONG
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-[#BA1A1A] dark:text-rose-300 flex items-center justify-center shrink-0">
-                  <AlertCircle className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="font-display text-3xl font-extrabold tabular-nums text-[#BA1A1A] dark:text-rose-300 leading-none my-1">
-                {validationSummary.error}
-              </div>
-              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                Perlu perbaikan kolom
-              </div>
-            </button>
-          </div>
-
           {/* Katalog Master Canonical Fields */}
           {showMappingCatalog && (
             <div className="card-3d-lavender rounded-2xl p-5 space-y-3 text-xs">
@@ -2071,7 +1946,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 <div>
                   <h4 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
                     <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                    <span>Katalog Master Canonical Field WOFieldMappingEngine ({MASTER_CANONICAL_FIELDS.length} Master Fields)</span>
+                    <span>Katalog Kolom Import ({MASTER_CANONICAL_FIELDS.length} Kolom)</span>
                   </h4>
                   <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     Strict Whitelist {ALLOWED_IMPORT_WHITELIST.length} kolom resmi: Jadwal, ID Pelanggan, Lokasi, Perangkat Jaringan (OLT/FDT/FAT/Homepass), Kontraktor, Area, dan Status Agen. Kolom di luar whitelist diabaikan otomatis.
@@ -2244,21 +2119,21 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               <div>
                 <p className="font-display font-bold text-sm">
                   {importReport.imported === 0 && ((importReport.failed ?? 0) > 0 || Boolean(importReport.error))
-                    ? 'Import Gagal Disimpan ke Database'
+                    ? 'Import Gagal Disimpan'
                     : (importReport.failed ?? 0) > 0
                     ? 'Import Parsial — Sebagian WO Gagal Disimpan'
-                    : 'Proses Import Berhasil!'}
+                    : 'Import Berhasil!'}
                 </p>
                 <p className="mt-0.5">
                   {importReport.imported > 0 && (
                     <>
-                      {importReport.imported} tiket baru terkonfirmasi tersimpan di database ({importReport.distributedCount ?? 0} terdistribusi ke Leader
-                      {(importReport.undistributedCount ?? 0) > 0 ? `, ${importReport.undistributedCount} Belum Terdistribusi` : ''}).
+                      {importReport.imported} WO tersimpan ({importReport.distributedCount ?? 0} terdistribusi ke Leader
+                      {(importReport.undistributedCount ?? 0) > 0 ? `, ${importReport.undistributedCount} belum terdistribusi` : ''}).
                     </>
                   )}
                   {(importReport.failed ?? 0) > 0 && (
                     <span className="block mt-1 font-semibold">
-                      {importReport.failed} WO gagal disimpan dan tetap dipertahankan pada tabel preview agar dapat dicoba ulang.
+                      {importReport.failed} WO gagal disimpan (tetap ada di preview).
                     </span>
                   )}
                   {importReport.error && (
@@ -2268,12 +2143,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   )}
                   {importReport.enrolledContractors !== undefined && importReport.enrolledContractors > 0 && (
                     <span className="font-medium text-emerald-900 dark:text-emerald-200">
-                      {' '}{importReport.enrolledContractors} kategori kontraktor ({importReport.newContractors || 0} baru) telah terdaftar di Master Data.
+                      {' '}{importReport.enrolledContractors} kontraktor ({importReport.newContractors || 0} baru) terdaftar.
                     </span>
                   )}
                   {importReport.duplicates > 0 && (
                     <span className="block mt-1 text-amber-700 dark:text-amber-300 font-medium">
-                      {importReport.duplicates} tiket dengan nomor WO yang sama (duplikat) otomatis ditolak demi menjaga keunikan data.
+                      {importReport.duplicates} WO duplikat dilewati.
                     </span>
                   )}
                 </p>
@@ -2291,9 +2166,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <h3 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                       Preview &amp; Validasi Data WO
                     </h3>
-                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                      Periksa status setiap baris sebelum mengeksekusi penyimpanan ke database produksi.
-                    </p>
                   </div>
 
                   {/* Status Filter Tabs: Semua / Valid / Duplikat / Error */}
@@ -3047,7 +2919,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       Konfirmasi Eksekusi Batch
                     </h4>
                     <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
-                      Hanya <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{validationSummary.valid} baris berstatus VALID</strong> yang akan diproses ke sistem dispatch &amp; Supabase PostgreSQL.
+                      Hanya <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{validationSummary.valid} baris berstatus VALID</strong> yang akan diproses ke sistem dispatch.
                     </p>
                   </div>
                 </div>
@@ -3328,35 +3200,28 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
                 )}
 
-                <div className="p-3 bg-[var(--theme-primary-soft)]/70 dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
-                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
-                        Pendaftaran Otomatis Kontraktor Baru
-                      </span>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                      <input
-                        type="checkbox"
-                        checked={autoRegisterNewContractors}
-                        onChange={e => setAutoRegisterNewContractors(e.target.checked)}
-                        className="sr-only peer"
-                      />
-                      <div className="w-9 h-5 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--theme-primary)] dark:peer-checked:bg-[#58149C]"></div>
-                    </label>
+                <div className="p-3 bg-[var(--theme-primary-soft)]/70 dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] rounded-xl flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs truncate">
+                      Daftarkan Kontraktor Baru Otomatis
+                    </span>
                   </div>
-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                    {autoRegisterNewContractors
-                      ? 'Aktif — Kontraktor yang belum ada di master data akan langsung didaftarkan otomatis saat import disimpan.'
-                      : 'Nonaktif — Kontraktor baru tidak ditambahkan ke Master Database.'}
-                  </p>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={autoRegisterNewContractors}
+                      onChange={e => setAutoRegisterNewContractors(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-9 h-5 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--theme-primary)] dark:peer-checked:bg-[#58149C]"></div>
+                  </label>
                 </div>
 
                 <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
-                      Ukuran Batch Pemrosesan (Asynchronous Staging):
+                      Ukuran Batch
                     </span>
                     <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       {Math.ceil(validationSummary.valid / batchSize)} batch
@@ -3382,7 +3247,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
                 <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
                   <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs block">
-                    Kebijakan Duplikasi Nomor WO:
+                    Jika WO Duplikat
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <label

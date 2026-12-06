@@ -437,7 +437,7 @@ export const ManagementInstallerView: React.FC = () => {
           );
           triggerNotice(
             'success',
-            `Akun Installer ${cleanName} (@${cleanUsername}) berhasil disimpan ke Supabase PostgreSQL.`
+            `Akun Installer ${cleanName} (@${cleanUsername}) berhasil disimpan ke server.`
           );
           setIsCreateModalOpen(false);
           resetCreateForm();
@@ -540,7 +540,7 @@ export const ManagementInstallerView: React.FC = () => {
         const res = await updateInstallerAccount(editingInstaller.id, payload);
         if (res.ok && res.data?.success) {
           toast.success(`Data Installer ${cleanName} berhasil diperbarui.`, 'Data Diperbarui');
-          triggerNotice('success', `Profil Installer ${cleanName} (@${cleanUsername}) berhasil diperbarui di Supabase PostgreSQL.`);
+          triggerNotice('success', `Profil Installer ${cleanName} (@${cleanUsername}) berhasil diperbarui di server.`);
           setEditingInstaller(null);
           await Promise.all([
             fetchAuthoritativeInstallers(true),

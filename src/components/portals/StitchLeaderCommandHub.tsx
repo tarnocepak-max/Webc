@@ -1057,7 +1057,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         metadataItems={[
           formatAppointmentDateDisplay(todayWIB),
           metrics.clusterNames.length > 0 ? metrics.clusterNames.slice(0, 3).join(', ') : null,
-          `RBAC Leader ${displayArea}`
+          `Leader ${displayArea}`
         ]}
         isSyncing={isRefreshingNow}
         onSyncClick={handleManualSync}
@@ -1065,8 +1065,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           id: 'leader_quick_assign',
           label: 'Disposisi Instan WO',
           icon: <Plus className="w-4 h-4" />,
-          badgeCount: metrics.unassignedTickets.length,
-          badgeSuffix: ' New',
           onClick: () => openQuickAssignModal()
         }}
         quickActions={[
@@ -1116,15 +1114,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             hint: `${metrics.assignedCount}/${metrics.totalDailyCapacity} WO`,
             tone: metrics.capacityFillPct >= 90 ? 'warning' : 'success',
             isLoading: showLoadingPlaceholder
-          },
-          {
-            id: 'leader_unassigned',
-            label: 'Belum Assign',
-            value: metrics.unassignedTickets.length,
-            hint: metrics.unassignedTickets.length > 0 ? 'Perlu Disposisi' : 'Semua Terbagi',
-            tone: metrics.unassignedTickets.length > 0 ? 'warning' : 'default',
-            isLoading: showLoadingPlaceholder,
-            onClick: () => navigateWithDrilldown('unassigned', 'unassigned')
           }
         ]}
       />

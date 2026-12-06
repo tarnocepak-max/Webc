@@ -127,19 +127,14 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
               <RotateCcw className="w-5 h-5 text-[#B45309] dark:text-amber-300" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase tracking-wider bg-[#FEF0D1] text-[#9D661F] border border-[#F2CF95] dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700">
-                  Workflow Reversal Action
-                </span>
-              </div>
               <h2
                 id="reopen-ticket-modal-title"
-                className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1"
+                className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white"
               >
                 Re-open Ticket
               </h2>
-              <p className="text-xs text-[#6B4E23] dark:text-amber-200/90 leading-relaxed mt-0.5">
-                Membuka kembali ticket akan mengembalikan WO dari status Closed/Approved ke alur operasional aktif tanpa membuat duplikasi WO atau menghapus riwayat approval.
+              <p className="text-xs text-[#6B4E23] dark:text-amber-200/90 mt-0.5">
+                Mengembalikan WO dari Closed/Approved ke alur aktif tanpa menghapus riwayat approval.
               </p>
             </div>
           </div>
@@ -236,17 +231,10 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
               />
             </div>
 
-            {/* 4. Explicit Confirmation Box */}
-            <div className="rounded-xl bg-[#FFF6E5] dark:bg-amber-950/35 border border-[#F4CE85] dark:border-amber-700/70 px-3.5 py-3 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-[#B45309] dark:text-amber-300 shrink-0 mt-0.5" />
-              <div className="text-xs text-[#6B4E23] dark:text-amber-100 leading-relaxed">
-                <strong className="block text-[#9D661F] dark:text-amber-200">
-                  Apakah Anda yakin ingin membuka kembali ticket ini?
-                </strong>
-                <span>
-                  Setelah dikonfirmasi, status aktif WO kembali menjadi Open/In Progress dan tercatat permanen dalam histori Re-open &amp; Audit Log.
-                </span>
-              </div>
+            {/* 4. Compact Confirmation Notice */}
+            <div className="rounded-xl bg-[#FFF6E5] dark:bg-amber-950/35 border border-[#F4CE85] dark:border-amber-700/70 px-3 py-2 flex items-center gap-2 text-xs text-[#6B4E23] dark:text-amber-100">
+              <AlertTriangle className="w-4 h-4 text-[#B45309] dark:text-amber-300 shrink-0" />
+              <span>WO kembali ke status Open/In Progress dan tercatat permanen di log Re-open.</span>
             </div>
 
             {/* Error Banner */}

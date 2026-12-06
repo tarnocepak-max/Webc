@@ -15,7 +15,6 @@ import {
   PhoneCall,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Zap
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -791,18 +790,6 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 ))}
               </div>
             )}
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[var(--theme-secondary-soft)]/65 dark:bg-[#2a194b]/60 border border-[var(--theme-primary-border)] dark:border-[#4b386b] space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#2E7D8B] dark:text-[#dab9ff]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Auto-Distribution Policy</span>
-            </div>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed tabular-nums">
-              <strong><AnimatedCount value={mappedCount} isLoading={showLoadingPlaceholder} /></strong> dari <strong><AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} /></strong> WO hari ini telah terdistribusi
-              otomatis ke Vendor &amp; Area Leader. Gunakan eskalasi apabila masih terdapat <AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> WO belum
-              ditugaskan ke teknisi.
-            </p>
           </div>
 
           <button

@@ -362,7 +362,7 @@ export const GoogleSheetsSyncView: React.FC = () => {
           setBackendStatus('Synced');
           setLastErrorMessage('');
         },
-        'Menyelaraskan spreadsheet dengan Supabase PostgreSQL'
+        'Menyelaraskan data Work Order dengan Google Sheets'
       );
     } catch (err: any) {
       const errMsg = err?.message || 'Terjadi kesalahan sinkronisasi.';
@@ -426,9 +426,6 @@ export const GoogleSheetsSyncView: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-1">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white shadow-xs">
-                  GOOGLE WORKSPACE SYNC
-                </span>
                 <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${statusObj.color}`}>
                   Status: {statusObj.text}
                 </span>
@@ -436,9 +433,6 @@ export const GoogleSheetsSyncView: React.FC = () => {
               <h2 className="text-base font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
                 Konfigurasi Sinkronisasi Otomatis Google Sheets
               </h2>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1">
-                Hubungkan Google Spreadsheet untuk sinkronisasi Work Order dua arah, pembaruan status lapangan teknisi secara live, dan pendaftaran otomatis kategori kontraktor baru.
-              </p>
             </div>
           </div>
 
@@ -670,14 +664,14 @@ export const GoogleSheetsSyncView: React.FC = () => {
                     onClick={() => setShowManualTokenInput(prev => !prev)}
                     className="text-[11px] font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
                   >
-                    <span>{showManualTokenInput ? 'Sembunyikan Opsi Token Manual' : 'Opsi Pengembang: Masukkan OAuth Access Token Manual'}</span>
+                    <span>{showManualTokenInput ? 'Sembunyikan Opsi Token Manual' : 'Masukkan Token Akses Manual'}</span>
                     {showManualTokenInput ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                   </button>
 
                   {showManualTokenInput && (
                     <form onSubmit={handleApplyManualToken} className="mt-2.5 p-3 rounded-xl bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
                       <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                        Tempelkan OAuth Bearer Access Token Google Sheets (scopes <code>spreadsheets</code> dan <code>drive.file</code>):
+                        Tempelkan Token Akses Google Sheets:
                       </p>
                       <div className="flex gap-2">
                         <input
@@ -763,7 +757,7 @@ export const GoogleSheetsSyncView: React.FC = () => {
                   onClick={handleTestConnection}
                   disabled={isVerifying || !spreadsheetInput.trim()}
                   className="btn-3d-emerald px-3 py-2 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                  title="Test Connection ke Google Sheets REST API backend"
+                  title="Uji koneksi ke Google Sheets"
                 >
                   <CheckCircle2 className={`w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}`} />
                   <span>{isVerifying ? 'Testing...' : 'Test Connection'}</span>
@@ -784,7 +778,7 @@ export const GoogleSheetsSyncView: React.FC = () => {
             {/* Latency & Backend Status Metrics */}
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <span className="px-2 py-0.5 rounded-lg bg-[var(--theme-primary-soft)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-[#2A174B] text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] font-mono">
-                Backend Status: <strong>{backendStatus}</strong>
+                Status Koneksi: <strong>{backendStatus}</strong>
               </span>
               {latencyMs !== null && (
                 <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-mono font-semibold">
@@ -802,7 +796,7 @@ export const GoogleSheetsSyncView: React.FC = () => {
               <div className="p-2.5 rounded-xl text-xs bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 flex items-start gap-2 border border-rose-200 dark:border-rose-900">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                 <div className="overflow-hidden">
-                  <div className="font-semibold">Catatan Diagnostik Backend:</div>
+                  <div className="font-semibold">Detail Gangguan Koneksi:</div>
                   <div className="text-[11px] font-mono break-all">{lastErrorMessage}</div>
                 </div>
               </div>
@@ -1035,7 +1029,7 @@ export const GoogleSheetsSyncView: React.FC = () => {
         {showColumnsGuide && (
           <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-3">
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D9CCF2] leading-relaxed">
-              Sistem pencocokan cerdas MoraJaws (WOFieldMappingEngine) mendukung alias nama kolom otomatis dalam Bahasa Indonesia dan Bahasa Inggris (misal: <code>WO Number</code>, <code>No WO</code>, <code>ID Customer</code>, <code>Contactor Name</code> / <code>Kategori Kontraktor</code>).
+              Sistem pencocokan kolom otomatis mendukung alias nama kolom dalam Bahasa Indonesia dan Bahasa Inggris (misal: <code>WO Number</code>, <code>No WO</code>, <code>ID Customer</code>, <code>Contactor Name</code> / <code>Kategori Kontraktor</code>).
             </p>
 
             <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">

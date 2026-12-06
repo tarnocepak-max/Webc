@@ -398,7 +398,6 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     resolvedPercent,
     opState ?? (isDone ? 'completed' : isFailed ? 'failed' : 'running')
   );
-  const displayOpId = activeOperation?.operationId || 'op_background_task';
 
   const showRetryButton =
     (isFailed || isPartial) &&
@@ -670,9 +669,6 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
           )}
 
           <div className="mj-it-dfoot">
-            <span className="mj-it-op-id" title={displayOpId}>
-              ID: {displayOpId}
-            </span>
             <div className="mj-it-dfoot-actions">
               {showRetryButton && (
                 <button

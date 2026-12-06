@@ -11,7 +11,6 @@ import {
   Activity,
   History,
   RotateCw,
-  Radio,
   Eye
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
@@ -240,10 +239,6 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white rounded-full text-[10.5px] font-extrabold uppercase tracking-wider shadow-xs">
-              <Radio className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
-              <span>MoraJaws Sync Engine &amp; Pipeline Health</span>
-            </div>
             <RealtimeSyncIndicator
               state={globalSyncStatus.state}
               lastUpdatedAt={lastSyncTime}
@@ -260,9 +255,6 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             <Database className="w-6 h-6 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
             <span>Monitoring Sinkronisasi Database</span>
           </h2>
-          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1 max-w-2xl">
-            Pantau status koneksi, latensi, transaksi dua arah antara Database Aplikasi MoraJaws dan Google Sheets terhubung secara real-time.
-          </p>
         </div>
 
         {/* Action Buttons */}
@@ -343,23 +335,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${getStatusBadge(monitoringStatus.appDbStatus)}`}>
               {monitoringStatus.appDbStatus}
             </span>
-            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">PostgreSQL</span>
           </div>
-          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1">
-            Status:{' '}
-            <strong
-              className={
-                monitoringStatus.appDbStatus === 'Connected'
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : monitoringStatus.appDbStatus === 'Disconnected'
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-amber-600 dark:text-amber-400'
-              }
-            >
-              {monitoringStatus.appDbStatus}
-            </strong>{' '}
-            · {monitoringStatus.appDbStatus === 'Connected' ? 'Penyimpanan master tersinkron' : 'Memantau koneksi backend'}
-          </p>
         </div>
 
         {/* Card 2: Google Sheets Connection */}
@@ -440,9 +416,6 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             <History className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
             <span>Riwayat &amp; Log Transaksi Sinkronisasi</span>
           </h3>
-          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
-            Setiap proses mencatat Job ID unik, durasi eksekusi, volume data, dan operator inisiator. Gunakan ikon search/filter pada header kolom tabel.
-          </p>
         </div>
 
         <ResponsiveDataTable<SyncHistoryEntry>
@@ -458,9 +431,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             setSyncSort({ column: null, direction: null });
           }}
           emptyState={{
-            icon: <Database className="w-7 h-7" />,
-            title: 'Belum ada riwayat proses sinkronisasi tercatat',
-            description: 'Tekan tombol "Sinkronkan Sekarang" di atas untuk menjalankan sinkronisasi pertama.'
+            title: 'Belum ada riwayat sinkronisasi'
           }}
           mobileTitle={item => (
             <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{item.jobId}</span>

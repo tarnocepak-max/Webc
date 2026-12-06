@@ -38,10 +38,7 @@ export const LeaderBottomNav: React.FC<LeaderBottomNavProps> = ({
         label: 'Progress WO',
         mobileLabel: 'Progress',
         icon: BarChart3,
-        onClick: () => onTabChange('progress_dashboard'),
-        badge: 'LIVE',
-        badgeToneClass: 'bg-[#218A63] dark:bg-[#16A36A] text-white',
-        badgeGlow: true
+        onClick: () => onTabChange('progress_dashboard')
       },
       {
         id: 'wo_assignment',

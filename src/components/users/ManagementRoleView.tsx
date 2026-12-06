@@ -209,7 +209,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
       role: 'super_admin',
       label: 'Super Admin (Super Agent)',
       shortLabel: 'Super Admin',
-      desc: 'Otoritas tunggal pengelolaan sistem: manajemen user & RBAC, database, sinkronisasi, import/backup/hapus WO, konfigurasi UI & navigasi, Audit Log, serta System Health.',
+      desc: 'Otoritas tunggal pengelolaan sistem: manajemen user & hak akses, database, sinkronisasi, import/backup/hapus WO, konfigurasi UI & navigasi, Audit Log, serta System Health.',
       icon: ShieldCheck,
       color: 'text-[var(--theme-primary-deep)] bg-[var(--theme-primary-soft)] dark:text-purple-200 dark:bg-purple-950/60'
     },
@@ -384,7 +384,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
       `role_permissions_v${rolePermissionsVersion}`,
       `Mengekspor matriks hak akses RBAC v${rolePermissionsVersion} (21 permission + 11 tab Setup)`
     );
-    toast.success(`Matriks RBAC v${rolePermissionsVersion} berhasil diekspor ke CSV.`);
+    toast.success(`Matriks hak akses v${rolePermissionsVersion} berhasil diekspor ke CSV.`);
   };
 
   const handleSyncAndVerifyRbac = async () => {
@@ -398,9 +398,9 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
         second: '2-digit'
       });
       setLastVerifiedAt(`${nowLabel} WIB`);
-      toast.success(`Sinkronisasi & validasi matriks RBAC v${rolePermissionsVersion} terverifikasi.`);
+      toast.success(`Sinkronisasi & validasi matriks hak akses v${rolePermissionsVersion} terverifikasi.`);
     } catch (err: any) {
-      setLastError(err?.message || 'Gagal memverifikasi ulang matriks RBAC dari server.');
+      setLastError(err?.message || 'Gagal memverifikasi ulang matriks hak akses dari server.');
     } finally {
       setIsSyncingRbac(false);
     }
@@ -459,14 +459,11 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1.5">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-gradient-to-b from-[#881337] to-[#6B103B] dark:from-[#6b103b] dark:to-[#480123] text-white shadow-[0_1.5px_0_#4c0519] dark:shadow-[0_1.5px_0_#260112]">
-                RBAC ENFORCEMENT ENGINE
-              </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-purple-900/60 dark:text-purple-200">
                 4 Peran Resmi · 12 Tab Setup
               </span>
               <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
-                v{rolePermissionsVersion} · PostgreSQL DB-First
+                v{rolePermissionsVersion}
               </span>
               {lastVerifiedAt && (
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-mono text-[#2E7D8B] dark:text-[#DAB9FF] bg-[var(--theme-secondary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]">
@@ -475,10 +472,10 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
               )}
             </div>
             <h2 className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
-              Manajemen Role &amp; Matriks Hak Akses (RBAC)
+              Manajemen Role &amp; Matriks Hak Akses
             </h2>
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5 max-w-2xl">
-              Pratinjau isolasi 12 tab App Setting per persona role, pengawasan guardrails, dan pengaturan {permissionsList.length} izin granular yang tersinkron real-time ke PostgreSQL.
+              Pratinjau batas akses 12 tab App Setting per role dan pengaturan {permissionsList.length} izin fitur yang tersinkron ke server.
             </p>
           </div>
         </div>
@@ -513,7 +510,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
         <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center gap-3 text-xs text-amber-800 dark:text-amber-200">
           <Lock className="w-4 h-4 shrink-0 text-amber-600" />
           <span>
-            <strong>Mode Baca Saja:</strong> Hanya akun dengan role <strong>Super Admin</strong> yang berwenang mengubah matriks hak akses global (RBAC). Perubahan akan ditolak oleh server.
+            <strong>Mode Baca Saja:</strong> Hanya akun <strong>Super Admin</strong> yang berwenang mengubah matriks hak akses. Perubahan dari peran lain akan ditolak oleh server.
           </span>
         </div>
       )}
@@ -546,7 +543,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
               <span>Simulasi Tampilan &amp; Isolasi App Setting Per Persona</span>
             </div>
             <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
-              Inspector Ruang Kerja &amp; Guardrails RBAC
+              Pratinjau Hak Akses per Peran
             </h3>
           </div>
 
@@ -718,7 +715,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
                     Kendali Penuh Data, Sistem &amp; Keamanan
                   </h5>
                   <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-relaxed">
-                    Pemegang otoritas penuh untuk <strong>Konfigurasi Sistem</strong>, <strong>Menu Navigasi ({(standaloneMenus?.length || 0) + (submenuItems?.length || 0)})</strong>, <strong>Kolom UI ({config.ticketsTable.columns.length})</strong>, <strong>Database &amp; Sync</strong>, <strong>Import/Hapus WO</strong>, <strong>Manajemen User &amp; RBAC</strong>, serta <strong>Audit Log &amp; System Health</strong>.
+                    Pemegang otoritas penuh untuk <strong>Konfigurasi Sistem</strong>, <strong>Menu Navigasi ({(standaloneMenus?.length || 0) + (submenuItems?.length || 0)})</strong>, <strong>Kolom UI ({config.ticketsTable.columns.length})</strong>, <strong>Database &amp; Sync</strong>, <strong>Import/Hapus WO</strong>, <strong>Manajemen User &amp; Hak Akses</strong>, serta <strong>Audit Log &amp; System Health</strong>.
                   </p>
                 </div>
                 {onJumpSetupTab && (
@@ -749,7 +746,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
                     Isolasi Operasional, WA &amp; Otomasi
                   </h5>
                   <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-relaxed">
-                    Akses fokus ke <strong>Kategori Report ({rootCauseCategories.length} taksonomi)</strong>, <strong>Template WhatsApp</strong>, <strong>Workflows &amp; Otomasi</strong>, dan <strong>Audio Notifikasi</strong>. Terkunci penuh dari Database, RBAC, dan Akun Staf.
+                    Akses fokus ke <strong>Kategori Report ({rootCauseCategories.length} taksonomi)</strong>, <strong>Template WhatsApp</strong>, <strong>Workflows &amp; Otomasi</strong>, dan <strong>Audio Notifikasi</strong>. Terkunci penuh dari Database, Hak Akses, dan Akun Staf.
                   </p>
                 </div>
                 {onJumpSetupTab && (
@@ -782,7 +779,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]">
-            RBAC Guardrails Aktif
+            Aturan Akses Aktif
           </span>
         </div>
 

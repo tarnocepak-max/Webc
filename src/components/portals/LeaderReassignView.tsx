@@ -3,7 +3,6 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
-  ArrowRight,
   ArrowRightLeft,
   CheckCircle2,
   ClipboardList,
@@ -14,7 +13,6 @@ import {
   Filter,
   History,
   Info,
-  Lightbulb,
   MapPin,
   Phone,
   RefreshCw,
@@ -1076,33 +1074,6 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
             </div>
           </div>
 
-          {/* Leader Tips Banner */}
-          <div className="p-3.5 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4B386B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                <Lightbulb className="w-4 h-4" />
-              </div>
-              <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
-                <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Tips Leader:</strong> Pantau tab{' '}
-                <button
-                  type="button"
-                  onClick={onJumpToProgressTab}
-                  className="font-bold underline text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] cursor-pointer"
-                >
-                  Progress Live
-                </button>{' '}
-                untuk melihat Check-in lapangan atau kendala teknis secara real-time sebelum memutuskan pengalihan tugas teknisi.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onJumpToProgressTab}
-              className="text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center gap-1 whitespace-nowrap shrink-0 hover:underline cursor-pointer"
-            >
-              <span>Buka Progress Live</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
       ) : isCompactUI ? (
         /* ============================================================ */

@@ -697,7 +697,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
 
         if (apiRes.ok || apiRes.status === 200) {
           await refreshDatabaseData?.();
-          toast.success(`Data akun ${trimmedName} berhasil diperbarui di Supabase PostgreSQL.`, 'Perubahan Tersimpan');
+          toast.success(`Data akun ${trimmedName} berhasil diperbarui.`, 'Perubahan Tersimpan');
           triggerNotice('success', `Profil pengguna ${trimmedName} (@${cleanUsername}) berhasil diperbarui.`);
           setEditingUser(null);
         } else {
@@ -973,12 +973,12 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
             await adminUpdateUserStatus(createdUserId, 'inactive', 'Status awal ditahan oleh Superadmin saat pendaftaran');
           }
           toast.success(
-            `Akun ${cleanName} (${createRole}) berhasil dibuat di Supabase PostgreSQL!`,
+            `Akun ${cleanName} (${createRole}) berhasil dibuat!`,
             'Pendaftaran Sukses'
           );
           triggerNotice(
             'success',
-            `Akun baru ${cleanName} (@${cleanUsername}) berhasil didaftarkan ke Supabase PostgreSQL (${
+            `Akun baru ${cleanName} (@${cleanUsername}) berhasil didaftarkan (${
               createInitialStatus === 'inactive' ? 'Status: Nonaktif' : 'Status: Aktif'
             }).`
           );
@@ -1148,22 +1148,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
       {/* Top Stitch Header Card */}
       <div className="card-3d-lavender rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2 min-w-0 flex-1">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:border-transparent dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
-                SUPERADMIN ONLY
-              </span>
-              <span className="font-mono text-[11px] font-bold tracking-wider uppercase text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                MORAJAWS OPS COMMAND • RBAC DIRECTORY
-              </span>
-            </div>
-
+          <div className="space-y-1.5 min-w-0 flex-1">
             <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
               Management User &amp; Hak Akses
             </h2>
 
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
-              Kelola registrasi akun staff (Superadmin, Dispatcher, Leader Area) serta pembaruan dan pemulihan akses akun terdaftar pada Supabase PostgreSQL. Pendaftaran akun Installer baru dikelola khusus oleh Leader di modul Management Installer.
+              Kelola akun staf (Superadmin, Dispatcher, Leader Area) beserta pemulihan akses. Akun Installer dikelola Leader di menu Management Installer.
             </p>
           </div>
 
@@ -1184,13 +1175,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 if (onOpenRolesTab) {
                   onOpenRolesTab();
                 } else {
-                  toast.info('Buka tab Role & Permission di App Setting untuk mengatur matriks RBAC.', 'Navigasi RBAC');
+                  toast.info('Buka tab Role & Permission di App Setting untuk mengatur hak akses.', 'Navigasi Hak Akses');
                 }
               }}
               className="btn-3d-darkpurple min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <Shield className="w-4 h-4 shrink-0 text-[#DAB9FF]" />
-              <span>Konfigurasi Role RBAC</span>
+              <span>Konfigurasi Hak Akses</span>
             </button>
 
             <button
@@ -1428,15 +1419,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
           >
             <Users className="w-3.5 h-3.5" />
             <span>Direktori User ({users.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-semibold hover:bg-white/70 dark:hover:bg-[#261942] px-3.5 py-2 min-h-[38px] rounded-lg text-xs flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
-          >
-            <UserPlus className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-            <span>Tambah User Baru (4 Role)</span>
           </button>
         </div>
 
@@ -1877,7 +1859,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 {/* Live Role Composition */}
                 <div className="pt-3 border-t border-[var(--theme-border)] dark:border-white/15 space-y-2">
                   <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                    KOMPOSISI PERAN RBAC ({userStats.total} AKUN)
+                    KOMPOSISI PERAN ({userStats.total} AKUN)
                   </div>
                   {[
                     { label: 'Installer', count: userStats.byRole.installer },
@@ -2002,16 +1984,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
             {/* Modal Header */}
             <div className="px-5 sm:px-7 pt-5 pb-4 bg-white dark:bg-[#1E1238] border-b border-[var(--theme-border)] dark:border-[#35105E] flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] tracking-wider uppercase font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] dark:shadow-none border border-[var(--theme-primary-border)] dark:border-[#5B35B1]/50">
-                    <ShieldCheck className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                    SUPERADMIN ACCESS ONLY
-                  </span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#CBD5E1] dark:bg-[#5B35B1]" />
-                  <span className="font-mono text-[10.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#C5B3DF]">
-                    RBAC 3-ROLE STAFF • SUPABASE AUTH
-                  </span>
-                </div>
                 <h2
                   id="create-user-modal-title"
                   className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight"
@@ -2019,7 +1991,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                   Tambah Akun Staff Baru
                 </h2>
                 <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
-                  Daftarkan akun Superadmin, Dispatcher, atau Leader Area ke Supabase PostgreSQL. Akun Installer didaftarkan oleh Leader melalui menu Management Installer.
+                  Daftarkan akun Superadmin, Dispatcher, atau Leader Area. Akun Installer didaftarkan Leader melalui menu Management Installer.
                 </p>
               </div>
 
@@ -2262,7 +2234,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] uppercase tracking-widest font-extrabold flex items-center gap-1.5">
                     <span className="w-1.5 h-3.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
-                    Bagian B: Peran Otorisasi (RBAC Role)
+                    Bagian B: Peran &amp; Hak Akses
                   </span>
                   <span className="text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     Tingkat Hak Akses
@@ -2277,7 +2249,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                       tier: 'Tier 0 (Root Level)',
                       desc: 'Kontrol penuh sistem, manajemen akun staff, audit log, & konfigurasi master.',
                       summaryTitle: 'SUPERADMIN',
-                      summaryDesc: 'Hak akses penuh mencakup manajemen user staff & RBAC, App Setting, database sync, monitoring maps, serta verifikasi seluruh Work Order.',
+                      summaryDesc: 'Hak akses penuh mencakup manajemen user staff & hak akses, App Setting, sinkronisasi data, monitoring maps, serta verifikasi seluruh Work Order.',
                       icon: <Shield className="w-4 h-4" />,
                       iconBg: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#3d0066] dark:text-white'
                     },
@@ -2366,7 +2338,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                   const roleMeta: Record<UserRole, { title: string; summary: string }> = {
                     super_admin: {
                       title: 'SUPERADMIN',
-                      summary: 'Hak akses penuh mencakup manajemen user & RBAC, App Setting, sinkronisasi database/Google Sheets, monitoring maps, serta kendali penuh seluruh Work Order.'
+                      summary: 'Hak akses penuh mencakup manajemen user & hak akses, App Setting, sinkronisasi Google Sheets, monitoring maps, serta kendali penuh seluruh Work Order.'
                     },
                     dispatch: {
                       title: 'DISPATCHER',
@@ -2453,7 +2425,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                     <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                     <div>
                       <p className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white leading-tight">
-                        Enkripsi Bcrypt &amp; Sinkronisasi Supabase PostgreSQL
+                        Keamanan Kata Sandi &amp; Simpan Akun
                       </p>
                       <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#C5B3DF]">
                         Akun disimpan langsung ke tabel pengguna dengan audit trail Superadmin aktif.
@@ -2778,7 +2750,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
         isOpen={Boolean(editingUser)}
         onClose={() => setEditingUser(null)}
         title="Edit Profil Pengguna"
-        subtitle="Ubah data staf dan peran hak akses di Supabase PostgreSQL."
+        subtitle="Ubah data staf dan peran hak akses akun."
         icon={<Edit2 className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />}
         size="md"
         mobileVariant="sheet"

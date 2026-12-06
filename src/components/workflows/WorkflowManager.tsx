@@ -39,7 +39,7 @@ export const WorkflowManager: React.FC = () => {
               Workflow &amp; Dispatch Automation Rules
             </h3>
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-              Aturan otomatisasi global (Database-First) yang berlaku serentak di seluruh sistem setelah disimpan ke PostgreSQL.
+              Aturan otomatisasi global yang berlaku serentak di seluruh sistem setelah disimpan.
             </p>
           </div>
         </div>

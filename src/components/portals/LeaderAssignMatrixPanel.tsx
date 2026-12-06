@@ -464,7 +464,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
           </label>
           {!isLeaderRole && (
             <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4B386B] text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-              Mode Monitoring Read-Only (Write eksklusif Leader)
+              Mode Lihat Saja (Assignment khusus Leader)
             </span>
           )}
         </div>

@@ -13,7 +13,6 @@ import {
   Clock,
   Copy,
   Archive,
-  AlertCircle,
   ChevronDown,
   ChevronUp,
   ArrowUpDown
@@ -693,16 +692,15 @@ export const ReportDataWOView: React.FC = () => {
         </div>
 
         {sortedReportData.length === 0 ? (
-          <div className="p-12 text-center text-[var(--theme-text-muted)] dark:text-[#A493C2] text-xs space-y-2.5">
-            <AlertCircle className="w-8 h-8 mx-auto text-[var(--theme-text-muted)] dark:text-[#5B289B]" />
-            <div className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]">
-              Tidak ada data yang sesuai dengan kombinasi filter dan pencarian.
-            </div>
+          <div className="px-4 py-4 flex flex-wrap items-center justify-center gap-3 text-center text-[var(--theme-text-muted)] dark:text-[#A493C2] text-xs">
+            <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]">
+              Tidak ada data yang sesuai dengan filter dan pencarian.
+            </span>
             {hasActiveFilters && (
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="btn-3d-primary mt-2 px-4 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer"
+                className="btn-3d-primary px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Kosongkan Filter
               </button>

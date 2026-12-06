@@ -53,7 +53,6 @@ import {
 import {
   Trash2,
   ShieldAlert,
-  ShieldCheck,
   RotateCcw,
   History,
   RefreshCw,
@@ -764,7 +763,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     const loadOpId = startDataLoadingOperation({
       operationId: 'op_load_deletion_recent_audit',
       moduleName: 'Audit Hapus Permanen',
-      sourceName: 'Supabase Deletion Logs',
+      sourceName: 'Log Penghapusan',
       stage: 'Menghubungkan ke database'
     });
     try {
@@ -1190,10 +1189,6 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
       {/* Compact Header Banner */}
       <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[var(--theme-bg)] via-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-md dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] dark:border-[#4A2580] dark:text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-[10.5px] font-extrabold uppercase tracking-wider mb-1.5">
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Database Application · Data Deletion</span>
-          </div>
           <h2 className="text-lg sm:text-xl font-display font-black tracking-tight text-[var(--theme-text-primary)] dark:text-white">
             Database Deletion Management
           </h2>
@@ -1243,10 +1238,6 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading || isLoadingHistory ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
-          <span className="px-3 py-1.5 rounded-xl bg-white/90 border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-xs font-bold flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4" />
-            <span>{isSuperAdmin ? 'Superadmin' : 'Dispatch (WO Soft Delete)'}</span>
-          </span>
         </div>
       </div>
 

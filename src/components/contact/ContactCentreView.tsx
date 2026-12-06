@@ -3,7 +3,6 @@ import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { Ticket, ChatAttachment, ChatCategoryConfig } from '../../types';
 import {
-  MessageSquare,
   Search,
   Image as ImageIcon,
   X,
@@ -913,7 +912,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-xs ${
                     isStreamLive ? 'bg-[#16A36A]' : 'bg-amber-500'
                   }`}
-                  title={isStreamLive ? 'SSE Stream & Supabase Terhubung' : 'Mode Lokal / Offline'}
+                  title={isStreamLive ? 'Koneksi Live Terhubung' : 'Mode Lokal / Offline'}
                 />
                 <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                   Live Feeds
@@ -1126,7 +1125,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     <p className="text-[11px] leading-relaxed">
                       {searchQuery
                         ? 'Tidak ada Work Order yang cocok dengan kata kunci pencarian Anda.'
-                        : 'Belum ada Work Order sesuai filter yang aktif untuk hari ini (todayWIB).'}
+                        : 'Belum ada Work Order sesuai filter yang aktif untuk hari ini.'}
                     </p>
                     {activeCategoryFilter !== 'all' && (
                       <button
@@ -1307,7 +1306,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
               );
             })()
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[var(--theme-text-muted)] dark:text-[#C5B3DF] space-y-3">
+            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-[var(--theme-text-muted)] dark:text-[#C5B3DF] space-y-2.5">
               {isCompactUI && (
                 <button
                   type="button"
@@ -1317,12 +1316,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   Lihat Daftar Antrean WO
                 </button>
               )}
-              <MessageSquare className="w-12 h-12 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
-              <div className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-white">
-                Pilih Work Order untuk Memulai LiveChat
-              </div>
-              <p className="text-xs max-w-md leading-relaxed">
-                Pilih salah satu tiket Work Order yang telah ditugaskan ke teknisi di panel kiri untuk melihat riwayat komunikasi dan telemetri lapangan.
+              <p className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                Pilih Work Order di daftar untuk membuka LiveChat.
               </p>
             </div>
           )}

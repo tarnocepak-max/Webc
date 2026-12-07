@@ -4,16 +4,23 @@ import {
   canonicalWoKey,
   classifySupabaseError,
   normalizeWoNumber,
+  postgresRowToTicket,
+  PROTECTED_PRODUCTION_WO_IDS,
   ticketToPostgresRow,
-  toDateOnlyString
+  toDateOnlyString,
+  updateWorkOrderInSupabase
 } from './supabaseAdapter.ts';
 import { resolveLeaderForWorkOrder } from './appFlowHelpers.ts';
 import {
   buildCustomerMergePreviewStats,
   canonicalCustomerKey,
   computeNonDestructiveCustomerMerge,
+  computeUpdateWoPatch,
+  extractInstallerNameFromInput,
   extractWhitelistPayloadFromObject,
   isEmptyImportValue,
+  resolveInstallerForUpdateImport,
+  stripAssignmentFieldsFromPayload,
   type CustomerMergePreviewSummary
 } from '../src/services/importWhitelistCore.ts';
 import type {
@@ -22,6 +29,7 @@ import type {
   ImportHistoryRecord,
   ImportJobStatus,
   ImportJobSummary,
+  ImportMode,
   ImportRowErrorRecord,
   ImportTemplateType
 } from '../src/types/index.ts';
@@ -446,8 +454,11 @@ function enrichJobFlags(job: ImportJobSummary, batches?: ImportBatchSummary[]): 
 }
 
 function dbRowToJob(r: any): ImportJobSummary {
+  const meta = r?.metadata && typeof r.metadata === 'object' ? r.metadata : {};
+  const importMode: ImportMode = meta.importMode === 'update' ? 'update' : 'new';
   return enrichJobFlags({
     id: r.id,
+    importMode,
     importName: r.import_name,
     sourceFile: r.source_file,
     sourceFormat: r.source_format || 'xlsx',
@@ -462,6 +473,7 @@ function dbRowToJob(r: any): ImportJobSummary {
     updatedRows: Number(r.updated_rows || 0),
     duplicateRows: Number(r.duplicate_rows || 0),
     failedRows: Number(r.failed_rows || 0),
+    notFoundRows: typeof meta.notFoundRows === 'number' ? meta.notFoundRows : undefined,
     totalBatches: Number(r.total_batches || 0),
     completedBatches: Number(r.completed_batches || 0),
     currentBatch: Number(r.current_batch || 0),
@@ -735,7 +747,20 @@ export function createInMemoryImportTestStore(options?: {
       const out = new Set<string>();
       for (const c of candidates) {
         const key = canonicalWoKey(c.normWo);
-        if (key && workOrdersMap.has(key)) out.add(key);
+        if (!key) continue;
+        if (workOrdersMap.has(key)) {
+          out.add(key);
+          continue;
+        }
+        for (const existing of workOrdersMap.values()) {
+          const ek = canonicalWoKey(
+            existing.wo_number ?? existing.woNumber ?? existing.work_order_number ?? existing.workOrderNumber
+          );
+          if (ek === key) {
+            out.add(key);
+            break;
+          }
+        }
       }
       return out;
     },
@@ -744,6 +769,25 @@ export function createInMemoryImportTestStore(options?: {
       return Array.from(workOrdersMap.values()).filter(
         w => !w.isDeleted && !w.is_deleted && !w.isArchived && !w.is_archived
       );
+    },
+
+    async applyCustomerMergeUpdates(patches) {
+      let updatedCount = 0;
+      for (const p of patches || []) {
+        if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) continue;
+        for (const [k, existing] of workOrdersMap.entries()) {
+          if (existing?.id === p.id && !existing.isDeleted && !existing.is_deleted && !existing.isArchived && !existing.is_archived) {
+            workOrdersMap.set(k, {
+              ...existing,
+              ...(p.postgresPatch || {}),
+              ...(p.camelPatch || {})
+            });
+            updatedCount++;
+            break;
+          }
+        }
+      }
+      return updatedCount;
     },
 
     async getAuthUsersAndContractors() {
@@ -909,6 +953,43 @@ export function createInMemoryImportTestStore(options?: {
           row.id_customer ?? row.customer_id ?? row.idCustomer ?? row.customerId
         );
 
+        if (job.importMode === 'update') {
+          let existingWo = workOrdersMap.get(key);
+          if (!existingWo) {
+            for (const cand of workOrdersMap.values()) {
+              const ek = canonicalWoKey(
+                cand.wo_number ?? cand.woNumber ?? cand.work_order_number ?? cand.workOrderNumber
+              );
+              if (ek === key) {
+                existingWo = cand;
+                break;
+              }
+            }
+          }
+          if (!existingWo) {
+            failedRows.push({
+              woNumber: normWo,
+              errorCode: 'WO_NOT_FOUND',
+              errorMessage: `Nomor WO ${normWo} tidak ditemukan. Mode Update WO tidak membuat WO baru.`
+            });
+            continue;
+          }
+          if (
+            Boolean(existingWo.isDeleted || existingWo.is_deleted) ||
+            Boolean(existingWo.isArchived || existingWo.is_archived) ||
+            PROTECTED_PRODUCTION_WO_IDS.has(String(existingWo.id || ''))
+          ) {
+            failedRows.push({
+              woNumber: normWo,
+              errorCode: 'WO_NOT_FOUND',
+              errorMessage: `Nomor WO ${normWo} tidak aktif atau dilindungi sistem.`
+            });
+            continue;
+          }
+          updatedWoNumbers.push(normWo);
+          continue;
+        }
+
         if (workOrdersMap.has(key)) {
           const existingWo = workOrdersMap.get(key)!;
           if (
@@ -950,15 +1031,16 @@ export function createInMemoryImportTestStore(options?: {
             duplicateWoNumbers.push(normWo);
           }
         } else {
+          const sanitizedRow = stripAssignmentFieldsFromPayload(row, { resetStatusToUnassigned: true });
           const newRecord = {
-            ...row,
+            ...sanitizedRow,
             unmapped_headers: [],
             additional_fields: {},
             unmappedHeaders: [],
             additionalFields: {},
             wo_number: normWo,
             woNumber: normWo,
-            id: row.id || `wo_${normWo}`
+            id: sanitizedRow.id || `wo_${normWo}`
           };
           workOrdersMap.set(key, newRecord);
           insertedWoNumbers.push(normWo);
@@ -1574,7 +1656,12 @@ class ProductionImportStore implements ImportPersistenceStore {
   async createJob(job: ImportJobSummary, opts?: { clientRequestId?: string }): Promise<void> {
     await this.ensureSchemaReady();
     const client = this.getRequiredClient();
-    const metadata = opts?.clientRequestId ? { clientRequestId: opts.clientRequestId } : {};
+    const metadata: Record<string, any> = {
+      importMode: job.importMode === 'update' ? 'update' : 'new'
+    };
+    if (opts?.clientRequestId) {
+      metadata.clientRequestId = opts.clientRequestId;
+    }
     const { error } = await client.from('import_jobs').insert([
       {
         id: job.id,
@@ -1969,19 +2056,36 @@ class ProductionImportStore implements ImportPersistenceStore {
     const nowIso = new Date().toISOString();
 
     for (const p of patches) {
-      if (!p.id || !p.postgresPatch || Object.keys(p.postgresPatch).length === 0) continue;
-      const { error } = await client
-        .from('work_orders')
-        .update({
-          ...p.postgresPatch,
-          updated_at: nowIso,
-          updated_by: p.updatedBy || 'ImportMerge'
-        })
-        .eq('id', p.id)
-        .eq('is_deleted', false)
-        .eq('is_archived', false);
-      if (!error) {
-        updatedCount++;
+      if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) continue;
+      const hasCamel = p.camelPatch && Object.keys(p.camelPatch).length > 0;
+      const hasPg = p.postgresPatch && Object.keys(p.postgresPatch).length > 0;
+      if (!hasCamel && !hasPg) continue;
+
+      if (hasCamel) {
+        const res = await updateWorkOrderInSupabase(p.id, {
+          ...p.camelPatch,
+          updatedBy: p.updatedBy || 'ImportUpdate'
+        });
+        if (res.success) {
+          updatedCount++;
+          continue;
+        }
+      }
+
+      if (hasPg) {
+        const { error } = await client
+          .from('work_orders')
+          .update({
+            ...p.postgresPatch,
+            updated_at: nowIso,
+            updated_by: p.updatedBy || 'ImportMerge'
+          })
+          .eq('id', p.id)
+          .eq('is_deleted', false)
+          .eq('is_archived', false);
+        if (!error) {
+          updatedCount++;
+        }
       }
     }
     return updatedCount;
@@ -1992,7 +2096,7 @@ class ProductionImportStore implements ImportPersistenceStore {
     const [uRes, cRes] = await Promise.all([
       client
         .from('users')
-        .select('id, name, role, contractor, contractor_id, area, phone, active, is_deleted, is_archived, account_status')
+        .select('id, name, username, email, role, contractor, contractor_id, area, phone, active, is_deleted, is_archived, account_status')
         .eq('is_deleted', false),
       client.from('contractors').select('id, name, code, leader_id, leader_name, active, is_archived')
     ]);
@@ -2007,6 +2111,8 @@ class ProductionImportStore implements ImportPersistenceStore {
       return {
         id: u.id,
         name: u.name,
+        username: u.username,
+        email: u.email,
         role: u.role,
         contractor: u.contractor,
         contractorId: u.contractor_id,
@@ -2233,6 +2339,7 @@ export class EnterpriseImportEngine {
 
   async createImportJob(
     params: {
+      importMode?: ImportMode;
       importName?: string;
       sourceFile: string;
       sourceFormat?: string;
@@ -2256,6 +2363,17 @@ export class EnterpriseImportEngine {
         400
       );
     }
+
+    const hasExplicitNewMode = params.importMode === 'new';
+    const importMode: ImportMode = params.importMode === 'update' ? 'update' : 'new';
+    const effectiveDuplicatePolicy: 'skip' | 'update_allowed' =
+      importMode === 'update'
+        ? 'update_allowed'
+        : hasExplicitNewMode
+        ? 'skip'
+        : params.duplicatePolicy === 'update_allowed'
+        ? 'update_allowed'
+        : 'skip';
 
     const templateType = String(params.templateType || 'CUSTOM').trim().toUpperCase();
     if (!ALLOWED_IMPORT_TEMPLATE_TYPES.has(templateType)) {
@@ -2289,11 +2407,12 @@ export class EnterpriseImportEngine {
 
     const job: ImportJobSummary = enrichJobFlags({
       id: jobId,
+      importMode,
       importName: (params.importName || params.sourceFile || `Import ${now.slice(0, 10)}`).trim().slice(0, 255),
       sourceFile: (params.sourceFile || 'import_data.xlsx').trim().slice(0, 255),
       sourceFormat: (params.sourceFormat || 'xlsx').trim().toLowerCase().slice(0, 32),
       templateType: templateType as ImportTemplateType,
-      duplicatePolicy: params.duplicatePolicy === 'update_allowed' ? 'update_allowed' : 'skip',
+      duplicatePolicy: effectiveDuplicatePolicy,
       autoRegisterContractors: params.autoRegisterContractors !== false,
       batchSize,
       totalRows,
@@ -2406,19 +2525,48 @@ export class EnterpriseImportEngine {
     const seenCanonicalInJob = stagingIdx.canonicalWos;
     const existingRowNums = stagingIdx.rowNumbers;
 
-    // Pre-extract WO candidates for batch DB duplicate lookup
+    // Pre-extract WO candidates for batch DB lookup
+    const importMode: ImportMode = job.importMode === 'update' ? 'update' : 'new';
     const normalizedCandidates: Array<{ normWo: string; rawTrimmed: string }> = [];
+    const woStrings: string[] = [];
+    let anyRowHasInstallerInput = false;
+
     for (const r of rows) {
       const m = r?.mapped && typeof r.mapped === 'object' ? r.mapped : r;
       const rawWoVal = m?.woNumber ?? m?.workOrderNumber ?? m?.wo_number ?? '';
       const rawTrimmed = typeof rawWoVal === 'string' || typeof rawWoVal === 'number' ? String(rawWoVal).trim() : '';
       const normWo = normalizeWoNumber(rawWoVal);
-      if (normWo) normalizedCandidates.push({ normWo, rawTrimmed });
+      if (normWo) {
+        normalizedCandidates.push({ normWo, rawTrimmed });
+        woStrings.push(normWo);
+        if (rawTrimmed && rawTrimmed !== normWo) woStrings.push(rawTrimmed);
+      }
+      if (importMode === 'update' && !anyRowHasInstallerInput) {
+        if (extractInstallerNameFromInput(m, r?.raw)) {
+          anyRowHasInstallerInput = true;
+        }
+      }
     }
+
     const existingInDbSet = await this.store.findExistingWoNumbers(normalizedCandidates);
 
+    const activeWoMap = new Map<string, Record<string, any>>();
+    if (importMode === 'update' && woStrings.length > 0 && this.store.findActiveWorkOrdersForMerge) {
+      const activeList = await this.store.findActiveWorkOrdersForMerge(woStrings, []);
+      for (const rec of activeList) {
+        const k = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
+        if (k && !activeWoMap.has(k)) activeWoMap.set(k, rec);
+      }
+    }
+
+    const authUsersForUpdate =
+      importMode === 'update' && anyRowHasInstallerInput
+        ? (await this.store.getAuthUsersAndContractors()).users || []
+        : [];
+
     const baseStart = opts?.startRowNumber ?? stagingIdx.maxRowNumber + 1;
-    const strictMode = opts?.validationMode !== 'standard' && job.templateType !== 'ASSIGNED_TEKNISI';
+    const strictMode =
+      importMode === 'new' && opts?.validationMode !== 'standard' && job.templateType !== 'ASSIGNED_TEKNISI';
     const now = new Date().toISOString();
 
     const stagedBatch: InternalStagingRow[] = [];
@@ -2473,7 +2621,12 @@ export class EnterpriseImportEngine {
 
       const batchNumber = Math.min(job.totalBatches, Math.max(1, Math.ceil(rowNum / job.batchSize)));
       const rawPayload = input.raw && typeof input.raw === 'object' ? { ...input.raw } : { ...input };
-      const mappedSrc = input.mapped && typeof input.mapped === 'object' ? { ...input.mapped } : { ...input };
+      const rawMappedSrc = input.mapped && typeof input.mapped === 'object' ? { ...input.mapped } : { ...input };
+      // In 'new' mode, NEVER honor any installer/assignment field even if passed in raw or mapped
+      const mappedSrc =
+        importMode === 'new'
+          ? stripAssignmentFieldsFromPayload(rawMappedSrc, { resetStatusToUnassigned: true })
+          : rawMappedSrc;
 
       const rawWoVal = mappedSrc.woNumber ?? mappedSrc.workOrderNumber ?? mappedSrc.wo_number ?? '';
       const woStr = typeof rawWoVal === 'string' || typeof rawWoVal === 'number' ? String(rawWoVal).trim() : '';
@@ -2522,7 +2675,7 @@ export class EnterpriseImportEngine {
           : `Format Nomor WO "${woStr}" tidak valid.`;
       }
 
-      // 2. Customer ID check (7 digits)
+      // 2. Customer ID check (7 digits; mandatory in strict 'new' mode, format-checked if present in 'update' mode)
       const rawCustId = mappedSrc.idCustomer ?? mappedSrc.customerId ?? '';
       if (!errCode) {
         if (typeof rawCustId !== 'string' && typeof rawCustId !== 'number' && rawCustId !== undefined && rawCustId !== null) {
@@ -2546,7 +2699,7 @@ export class EnterpriseImportEngine {
         }
       }
 
-      // 3. Appointment Date check
+      // 3. Appointment Date check (mandatory in strict 'new' mode, format-checked if present in 'update' mode)
       const rawAppDate = mappedSrc.appointmentDate;
       let normalizedDate: string | null = null;
       if (!errCode) {
@@ -2569,7 +2722,7 @@ export class EnterpriseImportEngine {
         }
       }
 
-      // 4. Contractor & Area check in strict mode
+      // 4. Contractor & Area check in strict 'new' mode
       const contractorVal = isInvalidScalarType(mappedSrc.contractorName ?? mappedSrc.contactorName)
         ? ''
         : String(mappedSrc.contractorName || mappedSrc.contactorName || '').trim();
@@ -2590,7 +2743,10 @@ export class EnterpriseImportEngine {
         }
       }
 
-      // 5. Duplicate check (in-file first, then DB when duplicatePolicy === 'skip')
+      // 5. Mode-specific WO existence / duplicate check & Update WO Installer Name check
+      let matchedActiveWo: Record<string, any> | undefined;
+      let resolvedUpdateInstaller: ReturnType<typeof resolveInstallerForUpdateImport> | null = null;
+
       if (!errCode) {
         if (seenCanonicalInJob.has(canonWo)) {
           validationStatus = 'duplicate';
@@ -2599,7 +2755,46 @@ export class EnterpriseImportEngine {
           errMsg = `Nomor WO ${normWo} duplikat di dalam file/batch impor yang sama.`;
         } else {
           seenCanonicalInJob.add(canonWo);
-          if (existingInDbSet.has(canonWo) && job.duplicatePolicy === 'skip') {
+
+          if (importMode === 'update') {
+            matchedActiveWo = this.store.findActiveWorkOrdersForMerge
+              ? activeWoMap.get(canonWo)
+              : existingInDbSet.has(canonWo)
+              ? { woNumber: normWo }
+              : undefined;
+
+            if (!matchedActiveWo) {
+              validationStatus = 'invalid';
+              processingStatus = 'failed';
+              errCode = 'WO_NOT_FOUND';
+              errMsg = `Nomor WO ${normWo} tidak ditemukan pada database WO aktif (mode Update WO tidak membuat WO baru).`;
+            } else if (PROTECTED_PRODUCTION_WO_IDS.has(String(matchedActiveWo.id || ''))) {
+              validationStatus = 'invalid';
+              processingStatus = 'failed';
+              errCode = 'PROTECTED_WO';
+              errMsg = `Nomor WO ${normWo} termasuk data produksi yang dilindungi sistem.`;
+            } else {
+              const incomingInst = extractInstallerNameFromInput(mappedSrc, rawPayload);
+              if (incomingInst) {
+                resolvedUpdateInstaller = resolveInstallerForUpdateImport(incomingInst, authUsersForUpdate, {
+                  contractorId: matchedActiveWo.contractor_id ?? matchedActiveWo.contractorId,
+                  contractorName: matchedActiveWo.contactor_name ?? matchedActiveWo.contractor_name ?? matchedActiveWo.contractorName
+                });
+                if (resolvedUpdateInstaller.status !== 'matched') {
+                  validationStatus = 'invalid';
+                  processingStatus = 'failed';
+                  errCode =
+                    resolvedUpdateInstaller.status === 'inactive'
+                      ? 'INACTIVE_INSTALLER'
+                      : resolvedUpdateInstaller.status === 'ambiguous'
+                      ? 'AMBIGUOUS_INSTALLER'
+                      : 'INVALID_INSTALLER';
+                  errMsg =
+                    resolvedUpdateInstaller.reason || `Installer "${incomingInst}" tidak valid atau tidak aktif.`;
+                }
+              }
+            }
+          } else if (existingInDbSet.has(canonWo) && job.duplicatePolicy === 'skip') {
             validationStatus = 'duplicate';
             processingStatus = 'duplicate_skipped';
             errCode = 'DUPLICATE_EXISTING_DB';
@@ -2608,14 +2803,17 @@ export class EnterpriseImportEngine {
         }
       }
 
-      // Strict 22-header whitelist sanitization:
-      // Headers outside the 22-column whitelist are ignored and NEVER stored in additionalFields / unmappedHeaders.
-      const sanitizedWhitelist = extractWhitelistPayloadFromObject({
+      // Strict 22-header whitelist sanitization + mode-specific assignment rules
+      const sanitizedWhitelistBase = extractWhitelistPayloadFromObject({
         ...rawPayload,
         ...mappedSrc
       });
+      const sanitizedWhitelist =
+        importMode === 'new'
+          ? stripAssignmentFieldsFromPayload(sanitizedWhitelistBase, { resetStatusToUnassigned: true })
+          : sanitizedWhitelistBase;
 
-      const normalizedPayload: Record<string, any> = {
+      const normalizedPayloadBase: Record<string, any> = {
         ...sanitizedWhitelist,
         woNumber: normWo || woStr,
         workOrderNumber: normWo || woStr,
@@ -2631,6 +2829,30 @@ export class EnterpriseImportEngine {
         additionalFields: {},
         unmappedHeaders: []
       };
+
+      if (importMode === 'update' && resolvedUpdateInstaller?.status === 'matched' && resolvedUpdateInstaller.installer) {
+        normalizedPayloadBase.installerName = resolvedUpdateInstaller.installer.name;
+        normalizedPayloadBase.installerId = resolvedUpdateInstaller.installer.id;
+        normalizedPayloadBase.installerUid = resolvedUpdateInstaller.installer.id;
+        normalizedPayloadBase.assignedTo = resolvedUpdateInstaller.installer.id;
+        normalizedPayloadBase.assignedToUid = resolvedUpdateInstaller.installer.id;
+        if (resolvedUpdateInstaller.installer.phone) {
+          normalizedPayloadBase.installerContact = resolvedUpdateInstaller.installer.phone;
+        }
+        if (resolvedUpdateInstaller.installer.email) {
+          normalizedPayloadBase.installerEmail = resolvedUpdateInstaller.installer.email;
+        }
+      } else if (importMode === 'update') {
+        const rawInstOnly = extractInstallerNameFromInput(mappedSrc, rawPayload);
+        if (rawInstOnly) {
+          normalizedPayloadBase.installerName = rawInstOnly;
+        }
+      }
+
+      const normalizedPayload: Record<string, any> =
+        importMode === 'new'
+          ? stripAssignmentFieldsFromPayload(normalizedPayloadBase, { resetStatusToUnassigned: true })
+          : normalizedPayloadBase;
 
       if (validationStatus === 'valid') validCount++;
       else if (validationStatus === 'duplicate') {
@@ -2779,59 +3001,171 @@ export class EnterpriseImportEngine {
           (r.processingStatus === 'pending' || r.processingStatus === 'failed' || r.processingStatus === 'processing')
       );
 
-      const enrichedTickets: Record<string, any>[] = validPendingRows.map(r => {
-        const t = { ...r.normalizedPayload };
-        const dist = resolveLeaderForWorkOrder(t, authCtx.users, authCtx.contractors);
-        return {
-          ...t,
-          woNumber: r.woNumber,
-          workOrderNumber: r.woNumber,
-          contractorId: dist.contractorId || t.contractorId || undefined,
-          contractorName: dist.contractorName || t.contractorName || t.contactorName || '',
-          contactorName: dist.contactorName || t.contactorName || t.contractorName || '',
-          leaderId: dist.matched ? dist.leaderId : undefined,
-          leaderName: dist.matched ? dist.leaderName : undefined,
-          leaderContact: dist.matched ? dist.leaderContact : undefined,
-          corlapName: dist.matched ? dist.corlapName : '',
-          distributionStatus: dist.distributionStatus,
-          distributionNotes: dist.distributionNotes
-        };
-      });
-
+      const importMode: ImportMode = job.importMode === 'update' ? 'update' : 'new';
       const batchTag = `${jobId}_b${targetBatch.batchNumber}`;
       const nowIso = new Date().toISOString();
 
-      // Lookup active matching WOs for ID Customer non-destructive merge
+      let enrichedTickets: Record<string, any>[] = validPendingRows.map(r => {
+        const base =
+          importMode === 'new'
+            ? stripAssignmentFieldsFromPayload({ ...r.normalizedPayload }, { resetStatusToUnassigned: true })
+            : { ...r.normalizedPayload };
+
+        const dist =
+          importMode === 'update' && !base.contractorName && !base.contactorName
+            ? null
+            : resolveLeaderForWorkOrder(base, authCtx.users, authCtx.contractors);
+
+        const mergedTicket: Record<string, any> = {
+          ...base,
+          woNumber: r.woNumber,
+          workOrderNumber: r.woNumber,
+          ...(dist
+            ? {
+                contractorId: dist.contractorId || base.contractorId || undefined,
+                contractorName: dist.contractorName || base.contractorName || base.contactorName || '',
+                contactorName: dist.contactorName || base.contactorName || base.contractorName || '',
+                leaderId: dist.matched ? dist.leaderId : base.leaderId || undefined,
+                leaderName: dist.matched ? dist.leaderName : base.leaderName || undefined,
+                leaderContact: dist.matched ? dist.leaderContact : base.leaderContact || undefined,
+                corlapName: dist.matched ? dist.corlapName : base.corlapName || '',
+                distributionStatus: dist.distributionStatus,
+                distributionNotes: dist.distributionNotes
+              }
+            : {})
+        };
+
+        return importMode === 'new'
+          ? stripAssignmentFieldsFromPayload(mergedTicket, { resetStatusToUnassigned: true })
+          : mergedTicket;
+      });
+
       const woNumbersInBatch = enrichedTickets.map(t => String(t.woNumber || '').trim()).filter(Boolean);
       const customerIdsInBatch = enrichedTickets
         .map(t => canonicalCustomerKey(t.idCustomer ?? t.customerId))
         .filter(Boolean);
 
       const activeMatches = this.store.findActiveWorkOrdersForMerge
-        ? await this.store.findActiveWorkOrdersForMerge(woNumbersInBatch, customerIdsInBatch)
+        ? await this.store.findActiveWorkOrdersForMerge(woNumbersInBatch, importMode === 'update' ? [] : customerIdsInBatch)
         : [];
 
-      const activeByCustomer = new Map<string, Record<string, any>[]>();
-      for (const rec of activeMatches) {
-        const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
-        if (!cid) continue;
-        if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
-        activeByCustomer.get(cid)!.push(rec);
+      if (importMode === 'update') {
+        const activeByWo = new Map<string, Record<string, any>>();
+        for (const rec of activeMatches) {
+          const wKey = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
+          if (wKey && !activeByWo.has(wKey)) {
+            activeByWo.set(wKey, rec);
+          }
+        }
+
+        const updateWoPatches: Array<{
+          id: string;
+          postgresPatch: Record<string, any>;
+          camelPatch: Record<string, any>;
+          updatedBy: string;
+        }> = [];
+        const verifiedTicketsForCommit: Record<string, any>[] = [];
+
+        for (const ticket of enrichedTickets) {
+          const wKey = canonicalWoKey(ticket.woNumber);
+          const existingActive = activeByWo.get(wKey);
+          if (!existingActive || PROTECTED_PRODUCTION_WO_IDS.has(String(existingActive.id || ''))) {
+            // Excluded from woRows -> atomic commit never auto-creates and cleanly flags staging row failed
+            continue;
+          }
+
+          const rawInstName = extractInstallerNameFromInput(ticket);
+          let instRes: ReturnType<typeof resolveInstallerForUpdateImport> | null = null;
+          if (rawInstName) {
+            instRes = resolveInstallerForUpdateImport(rawInstName, authCtx.users, {
+              contractorId: existingActive.contractor_id ?? existingActive.contractorId,
+              contractorName: existingActive.contactor_name ?? existingActive.contractor_name ?? existingActive.contractorName
+            });
+            if (instRes.status !== 'matched') {
+              // Reject invalid/inactive/ambiguous installer cleanly without modifying the WO
+              continue;
+            }
+          }
+
+          const patchRes = computeUpdateWoPatch(existingActive, ticket, instRes, {
+            updatedBy: user.name || 'Import Update WO',
+            nowIso
+          });
+
+          if (
+            (Object.keys(patchRes.camelPatch).length > 0 || Object.keys(patchRes.postgresPatch).length > 0) &&
+            existingActive.id
+          ) {
+            Object.assign(existingActive, patchRes.postgresPatch);
+            updateWoPatches.push({
+              id: existingActive.id,
+              postgresPatch: patchRes.postgresPatch,
+              camelPatch: patchRes.camelPatch,
+              updatedBy: user.name || 'Import Update WO'
+            });
+          }
+
+          verifiedTicketsForCommit.push({
+            ...ticket,
+            id: existingActive.id
+          });
+        }
+
+        if (updateWoPatches.length > 0 && this.store.applyCustomerMergeUpdates) {
+          await this.store.applyCustomerMergeUpdates(updateWoPatches);
+        }
+
+        enrichedTickets = verifiedTicketsForCommit;
       }
 
-      const woRows = enrichedTickets.map(ticket =>
-        ticketToPostgresRow({
-          ...ticket,
+      const activeByCustomer = new Map<string, Record<string, any>[]>();
+      if (importMode !== 'update') {
+        for (const rec of activeMatches) {
+          const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
+          if (!cid) continue;
+          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+          activeByCustomer.get(cid)!.push(rec);
+        }
+      }
+
+      const woRows = enrichedTickets.map(ticket => {
+        const cleanTicket =
+          importMode === 'new'
+            ? stripAssignmentFieldsFromPayload(ticket, { resetStatusToUnassigned: true })
+            : ticket;
+        const pgRow = ticketToPostgresRow({
+          ...cleanTicket,
           additionalFields: {},
           unmappedHeaders: [],
           importBatchId: batchTag,
-          importedAt: ticket.importedAt || nowIso,
+          importedAt: cleanTicket.importedAt || nowIso,
           updatedBy: user.name || 'Import'
-        })
-      );
+        });
+        if (importMode === 'new') {
+          pgRow.installer_id = null;
+          pgRow.installer_uid = null;
+          pgRow.assigned_to = null;
+          pgRow.assigned_to_uid = null;
+          pgRow.installer_name = null;
+          pgRow.installer_contact = null;
+          pgRow.installer_contact2 = null;
+          pgRow.installer_email = null;
+          pgRow.date_assign_technician = null;
+          pgRow.assigned_at = null;
+          pgRow.assigned_by = null;
+          pgRow.status_wo_installer = 'Unassigned';
+          if (pgRow.payload && typeof pgRow.payload === 'object') {
+            pgRow.payload.installerId = null;
+            pgRow.payload.installerUid = null;
+            pgRow.payload.assignedTo = null;
+            pgRow.payload.assignedToUid = null;
+          }
+        }
+        return pgRow;
+      });
 
-      // For ProductionImportStore (applyCustomerMergeUpdates exists), enrich other active WOs matching ID Customer non-destructively
-      if (this.store.applyCustomerMergeUpdates && activeByCustomer.size > 0) {
+      // For ProductionImportStore in 'new' mode, enrich other active WOs matching ID Customer non-destructively
+      if (importMode !== 'update' && this.store.applyCustomerMergeUpdates && activeByCustomer.size > 0) {
         const customerMergePatches: Array<{
           id: string;
           postgresPatch: Record<string, any>;
@@ -3025,11 +3359,12 @@ export class EnterpriseImportEngine {
   }
 
   /**
-   * Read-only non-destructive import & customer-merge preview (ZERO database writes).
+   * Read-only non-destructive import & Update WO preview (ZERO database writes).
    */
   async previewImportMerge(
     rows: StagedRowInput[],
-    ignoredHeaders: string[] = []
+    ignoredHeaders: string[] = [],
+    importMode: ImportMode = 'new'
   ): Promise<CustomerMergePreviewSummary> {
     const woNumbers: string[] = [];
     const customerIds: string[] = [];
@@ -3038,17 +3373,43 @@ export class EnterpriseImportEngine {
       const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? '').trim();
       const cid = canonicalCustomerKey(r?.idCustomer ?? r?.customerId ?? m?.idCustomer ?? m?.customerId);
       if (wo) woNumbers.push(wo);
-      if (cid) customerIds.push(cid);
+      if (cid && importMode !== 'update') customerIds.push(cid);
     }
 
-    const existingRecords = this.store.findActiveWorkOrdersForMerge
-      ? await this.store.findActiveWorkOrdersForMerge(woNumbers, customerIds)
-      : [];
+    const [existingRecords, authCtx] = await Promise.all([
+      this.store.findActiveWorkOrdersForMerge
+        ? this.store.findActiveWorkOrdersForMerge(woNumbers, customerIds)
+        : Promise.resolve([]),
+      importMode === 'update'
+        ? this.store.getAuthUsersAndContractors().catch(() => ({ users: [], contractors: [] }))
+        : Promise.resolve({ users: [], contractors: [] })
+    ]);
 
     return buildCustomerMergePreviewStats({
       rows: rows || [],
       existingRecords,
-      ignoredHeaders
+      ignoredHeaders,
+      importMode,
+      users: authCtx.users || []
     });
+  }
+
+  /**
+   * Returns active work orders for all succeeded staging rows of a job (used when Update WO preserves original import_batch_id).
+   */
+  async getSucceededWorkOrdersForJob(jobId: string, limit = 3000): Promise<any[]> {
+    const stagingRows = await this.store.getStagingRows(jobId);
+    const succeededWos = Array.from(
+      new Set(
+        stagingRows
+          .filter(r => r.processingStatus === 'succeeded' && r.woNumber)
+          .map(r => r.woNumber)
+      )
+    ).slice(0, limit);
+    if (succeededWos.length === 0 || !this.store.findActiveWorkOrdersForMerge) {
+      return [];
+    }
+    const rows = await this.store.findActiveWorkOrdersForMerge(succeededWos, []);
+    return rows.map(r => (r && r.wo_number ? postgresRowToTicket(r) : r));
   }
 }

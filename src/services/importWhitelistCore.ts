@@ -1,4 +1,4 @@
-import type { Ticket } from '../types/index.ts';
+import type { ImportMode, Ticket } from '../types/index.ts';
 
 export type WhitelistCanonicalKey =
   | 'date'
@@ -307,6 +307,285 @@ export function matchWhitelistHeader(rawHeader: string): WhitelistHeaderSpec | n
   return ALIAS_TO_SPEC.get(normalized) || null;
 }
 
+export const INSTALLER_NAME_HEADER_ALIASES: readonly string[] = [
+  'installer name',
+  'installer_name',
+  'installername',
+  'nama teknisi',
+  'teknisi',
+  'technician',
+  'technician name',
+  'assigned installer',
+  'nama installer'
+];
+
+const INSTALLER_HEADER_NORM_SET = new Set<string>(
+  INSTALLER_NAME_HEADER_ALIASES.map(a => normalizeImportHeaderName(a))
+);
+
+export function isInstallerNameHeader(rawHeader: string): boolean {
+  const norm = normalizeImportHeaderName(rawHeader);
+  return Boolean(norm && INSTALLER_HEADER_NORM_SET.has(norm));
+}
+
+export const ASSIGNMENT_FIELD_KEYS = [
+  'installerName',
+  'installer_name',
+  'installerId',
+  'installer_id',
+  'installerUid',
+  'installer_uid',
+  'installerUserId',
+  'installer_user_id',
+  'assignedTo',
+  'assigned_to',
+  'assignedToUid',
+  'assigned_to_uid',
+  'installerContact',
+  'installer_contact',
+  'installerContact2',
+  'installer_contact2',
+  'installerEmail',
+  'installer_email',
+  'dateAssignTechnician',
+  'date_assign_technician',
+  'assignedAt',
+  'assigned_at',
+  'assignedBy',
+  'assigned_by',
+  'reassignedAt',
+  'reassigned_at',
+  'reassignedBy',
+  'reassigned_by'
+] as const;
+
+const ASSIGNMENT_RAW_HEADER_ALIASES = new Set<string>([
+  ...INSTALLER_HEADER_NORM_SET,
+  'installer id',
+  'installer uid',
+  'installer user id',
+  'assigned to',
+  'assigned to uid',
+  'installer contact',
+  'installer contact 2',
+  'installer email',
+  'date assign technician',
+  'assigned at',
+  'assigned by',
+  'reassigned at',
+  'reassigned by',
+  'kode teknisi',
+  'id teknisi'
+]);
+
+/**
+ * Removes ALL installer assignment fields from any payload/ticket object.
+ * Used strictly in 'Import WO Baru' mode across parsing, staging, preview, and persistence.
+ */
+export function stripAssignmentFieldsFromPayload<T extends Record<string, any>>(
+  obj: T,
+  options?: { resetStatusToUnassigned?: boolean }
+): T {
+  if (!obj || typeof obj !== 'object') return obj;
+  const copy: Record<string, any> = { ...obj };
+  for (const key of ASSIGNMENT_FIELD_KEYS) {
+    if (key in copy) {
+      delete copy[key];
+    }
+  }
+  for (const key of Object.keys(copy)) {
+    const norm = normalizeImportHeaderName(key);
+    if (ASSIGNMENT_RAW_HEADER_ALIASES.has(norm)) {
+      delete copy[key];
+    }
+  }
+  if (options?.resetStatusToUnassigned) {
+    copy.statusWOInstaller = 'Unassigned';
+  } else if ('statusWOInstaller' in copy) {
+    copy.statusWOInstaller = 'Unassigned';
+  }
+  return copy as T;
+}
+
+export function extractInstallerNameFromInput(
+  ...inputs: Array<Record<string, any> | null | undefined>
+): string {
+  for (const input of inputs) {
+    if (!input || typeof input !== 'object') continue;
+    // Direct canonical key first
+    if (!isEmptyImportValue(input.installerName)) {
+      return normalizeStringPreserveZeros(input.installerName);
+    }
+    if (!isEmptyImportValue(input.installer_name)) {
+      return normalizeStringPreserveZeros(input.installer_name);
+    }
+    for (const [k, v] of Object.entries(input)) {
+      if (isInstallerNameHeader(k) && !isEmptyImportValue(v)) {
+        return normalizeStringPreserveZeros(v);
+      }
+    }
+  }
+  return '';
+}
+
+export interface InstallerResolutionResult {
+  status: 'empty' | 'matched' | 'not_found' | 'inactive' | 'ambiguous';
+  rawName: string;
+  installer?: {
+    id: string;
+    name: string;
+    username?: string;
+    phone?: string;
+    email?: string;
+    contractor?: string;
+    contractorId?: string;
+  };
+  reason?: string;
+}
+
+function normMatchText(val: unknown): string {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function doesContractorScopeMatchLite(
+  aContractorId: unknown,
+  aContractorName: unknown,
+  bContractorId: unknown,
+  bContractorName: unknown
+): boolean {
+  const aid = normMatchText(aContractorId);
+  const bid = normMatchText(bContractorId);
+  if (aid && bid && aid === bid) return true;
+  const aname = normMatchText(aContractorName);
+  const bname = normMatchText(bContractorName);
+  if (!aname || !bname) return false;
+  return aname === bname || aname.includes(bname) || bname.includes(aname);
+}
+
+/**
+ * Resolves Installer Name using existing MoraJaws exact username / exact name + contractor scope rules.
+ * Never fuzzy-guesses unknown technicians; rejects ambiguous or inactive accounts.
+ */
+export function resolveInstallerForUpdateImport(
+  rawName: unknown,
+  users: Array<Record<string, any>> = [],
+  scope?: { contractorId?: string; contractorName?: string }
+): InstallerResolutionResult {
+  if (isEmptyImportValue(rawName)) {
+    return { status: 'empty', rawName: '' };
+  }
+  const cleanRaw = normalizeStringPreserveZeros(rawName);
+  const cleanNeedle = normMatchText(cleanRaw);
+  if (!cleanNeedle) {
+    return { status: 'empty', rawName: '' };
+  }
+
+  const allInstallers = (users || []).filter(
+    u => u && normMatchText(u.role) === 'installer'
+  );
+
+  // 1. Exact username match on non-deleted accounts
+  const byUsername = allInstallers.filter(
+    u => !u.isDeleted && !u.is_deleted && normMatchText(u.username) === cleanNeedle
+  );
+  let candidate: Record<string, any> | null = null;
+
+  if (byUsername.length === 1) {
+    candidate = byUsername[0];
+  } else if (byUsername.length > 1) {
+    return {
+      status: 'ambiguous',
+      rawName: cleanRaw,
+      reason: `Username Installer "${cleanRaw}" ambigu (${byUsername.length} akun cocok).`
+    };
+  } else {
+    // 2. Exact active name match, scoped by WO contractor if available
+    const activeByName = allInstallers.filter(
+      u =>
+        !u.isDeleted &&
+        !u.is_deleted &&
+        u.active !== false &&
+        normMatchText(u.name) === cleanNeedle
+    );
+
+    const hasScope = Boolean(normMatchText(scope?.contractorId) || normMatchText(scope?.contractorName));
+    const scopedByName = hasScope
+      ? activeByName.filter(u =>
+          doesContractorScopeMatchLite(
+            scope?.contractorId,
+            scope?.contractorName,
+            u.contractorId ?? u.contractor_id,
+            u.contractor
+          )
+        )
+      : activeByName;
+
+    const candidates = scopedByName.length > 0 ? scopedByName : activeByName;
+    if (candidates.length > 1) {
+      return {
+        status: 'ambiguous',
+        rawName: cleanRaw,
+        reason: `Nama Installer "${cleanRaw}" ambigu (${candidates.length} akun aktif ditemukan). Gunakan username spesifik.`
+      };
+    }
+    if (candidates.length === 1) {
+      candidate = candidates[0];
+    } else {
+      // Check if matches an inactive / deleted account to provide an accurate error
+      const inactiveMatch = allInstallers.find(
+        u => normMatchText(u.name) === cleanNeedle || normMatchText(u.username) === cleanNeedle
+      );
+      if (inactiveMatch) {
+        return {
+          status: 'inactive',
+          rawName: cleanRaw,
+          reason: `Akun Installer "${cleanRaw}" sedang tidak aktif atau telah dihapus.`
+        };
+      }
+      return {
+        status: 'not_found',
+        rawName: cleanRaw,
+        reason: `Installer "${cleanRaw}" tidak ditemukan pada data teknisi aktif.`
+      };
+    }
+  }
+
+  if (!candidate) {
+    return {
+      status: 'not_found',
+      rawName: cleanRaw,
+      reason: `Installer "${cleanRaw}" tidak ditemukan pada data teknisi aktif.`
+    };
+  }
+
+  if (candidate.active === false || candidate.isDeleted || candidate.is_deleted) {
+    return {
+      status: 'inactive',
+      rawName: cleanRaw,
+      reason: `Akun Installer "${candidate.name || cleanRaw}" sedang tidak aktif atau telah dihapus.`
+    };
+  }
+
+  return {
+    status: 'matched',
+    rawName: cleanRaw,
+    installer: {
+      id: String(candidate.id),
+      name: String(candidate.name || candidate.username || cleanRaw).trim(),
+      username: candidate.username ? String(candidate.username).trim() : undefined,
+      phone: candidate.phone ? String(candidate.phone).trim() : undefined,
+      email: candidate.email ? String(candidate.email).trim() : undefined,
+      contractor: candidate.contractor ? String(candidate.contractor).trim() : undefined,
+      contractorId: (candidate.contractorId ?? candidate.contractor_id)
+        ? String(candidate.contractorId ?? candidate.contractor_id).trim()
+        : undefined
+    }
+  };
+}
+
 export interface HeaderClassificationResult {
   allowedColumns: Array<{
     rawHeader: string;
@@ -318,7 +597,11 @@ export interface HeaderClassificationResult {
   blankHeadersCount: number;
 }
 
-export function analyzeImportHeaders(rawHeaders: string[]): HeaderClassificationResult {
+export function analyzeImportHeaders(
+  rawHeaders: string[],
+  options?: { importMode?: ImportMode }
+): HeaderClassificationResult {
+  const importMode: ImportMode = options?.importMode || 'new';
   const allowedColumns: HeaderClassificationResult['allowedColumns'] = [];
   const ignoredHeaders: string[] = [];
   const duplicateHeaders: string[] = [];
@@ -329,6 +612,10 @@ export function analyzeImportHeaders(rawHeaders: string[]): HeaderClassification
     const trimmed = String(rawH || '').trim();
     if (!trimmed || trimmed.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(trimmed)) {
       blankHeadersCount++;
+      continue;
+    }
+    if (importMode === 'update' && isInstallerNameHeader(trimmed)) {
+      // Installer Name is explicitly permitted in Update WO mode (kept outside IGNORED headers)
       continue;
     }
     const spec = matchWhitelistHeader(trimmed);
@@ -566,6 +853,168 @@ function getValueFromRecordKeys(record: Record<string, any>, keys: readonly stri
   return undefined;
 }
 
+export interface UpdateWoPatchResult {
+  camelPatch: Record<string, any>;
+  postgresPatch: Record<string, any>;
+  fieldsUpdated: string[];
+  installerUpdated: boolean;
+}
+
+/**
+ * Computes controlled Update WO patch on an active existing WO matched strictly by WO Number:
+ * - Only non-empty valid incoming whitelisted fields are updated (blank incoming cells preserve existing data).
+ * - Preserves WO Number, approvalStatus, dispatchApprovalStatus, ticketResult, technicalReport,
+ *   progressReports, kendalaReports, workSessions, checkIn/checkOut/closed timestamps, photos, chat.
+ * - If Installer Name is resolved validly, updates assignment fields safely without clearing existing assignment when empty.
+ */
+export function computeUpdateWoPatch(
+  existingRecord: Record<string, any>,
+  incomingRecord: Record<string, any>,
+  installerResolution?: InstallerResolutionResult | null,
+  options?: { updatedBy?: string; nowIso?: string }
+): UpdateWoPatchResult {
+  const camelPatch: Record<string, any> = {};
+  const postgresPatch: Record<string, any> = {};
+  const fieldsUpdated: string[] = [];
+  let installerUpdated = false;
+
+  if (
+    !existingRecord ||
+    Boolean(existingRecord.isDeleted || existingRecord.is_deleted) ||
+    Boolean(existingRecord.isArchived || existingRecord.is_archived)
+  ) {
+    return { camelPatch, postgresPatch, fieldsUpdated, installerUpdated };
+  }
+
+  const nowIso = options?.nowIso || new Date().toISOString();
+  const updatedBy = options?.updatedBy || 'Import Update WO';
+
+  for (const spec of ALLOWED_IMPORT_WHITELIST) {
+    // Primary matching key WO Number & statusWOAgent (if used operationally? allow statusWOAgent?
+    // Wait: spec includes statusWOAgent from agent portal; preserve operational/approval fields which are outside whitelist anyway,
+    // and never mutate woNumber).
+    if (spec.canonicalKey === 'woNumber') {
+      continue;
+    }
+
+    const incomingVal = getValueFromRecordKeys(incomingRecord, [...spec.ticketKeys, ...spec.dbColumns]);
+    if (incomingVal === undefined) {
+      // Blank incoming value MUST NOT clear existing populated field
+      continue;
+    }
+
+    const existingVal = getValueFromRecordKeys(existingRecord, [...spec.ticketKeys, ...spec.dbColumns]);
+    const incomingStr = String(incomingVal).trim();
+    const existingStr = existingVal !== undefined ? String(existingVal).trim() : '';
+
+    if (spec.canonicalKey === 'date') {
+      const normalizedExistingDate = String(
+        existingRecord.appointmentDate ?? existingRecord.appointment_date ?? existingStr
+      ).trim();
+      if (incomingStr !== normalizedExistingDate) {
+        camelPatch.date = incomingStr;
+        postgresPatch.date = incomingStr;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(incomingStr)) {
+          camelPatch.appointmentDate = incomingStr;
+          postgresPatch.appointment_date = incomingStr;
+        }
+        fieldsUpdated.push(spec.header);
+      }
+      continue;
+    }
+
+    if (incomingStr !== existingStr) {
+      for (const tk of spec.ticketKeys) {
+        camelPatch[tk] = incomingStr;
+      }
+      for (const col of spec.dbColumns) {
+        postgresPatch[col] = incomingStr;
+      }
+      fieldsUpdated.push(spec.header);
+    }
+  }
+
+  // Keep normalized phone updated if customerPhone updated
+  if (postgresPatch.customer_phone) {
+    const norm = incomingRecord?.customerPhoneNormalized ?? incomingRecord?.customer_phone_normalized;
+    if (!isEmptyImportValue(norm)) {
+      camelPatch.customerPhoneNormalized = String(norm).trim();
+      postgresPatch.customer_phone_normalized = String(norm).trim();
+    }
+  }
+
+  // Update leader/contractor reconciliation fields if present on resolved incoming payload & non-empty
+  if (
+    !isEmptyImportValue(incomingRecord?.contractorId) &&
+    String(incomingRecord.contractorId).trim() !== String(existingRecord.contractorId ?? existingRecord.contractor_id ?? '').trim()
+  ) {
+    camelPatch.contractorId = String(incomingRecord.contractorId).trim();
+    postgresPatch.contractor_id = String(incomingRecord.contractorId).trim();
+  }
+
+  // Controlled Installer Name assignment update
+  if (installerResolution && installerResolution.status === 'matched' && installerResolution.installer) {
+    const inst = installerResolution.installer;
+    const prevInstId = String(
+      existingRecord.installerId ?? existingRecord.installer_id ?? existingRecord.assignedTo ?? existingRecord.assigned_to ?? ''
+    ).trim();
+    const prevInstName = String(existingRecord.installerName ?? existingRecord.installer_name ?? '').trim();
+    const prevStatus = String(existingRecord.statusWOInstaller ?? existingRecord.status_wo_installer ?? 'Unassigned').trim();
+    const hasCheckedIn = Boolean(existingRecord.checkInAt || existingRecord.check_in_at);
+
+    const changedInstaller = prevInstId !== inst.id || normMatchText(prevInstName) !== normMatchText(inst.name);
+    if (changedInstaller || prevStatus === '' || prevStatus === 'Unassigned') {
+      camelPatch.installerId = inst.id;
+      camelPatch.installerUid = inst.id;
+      camelPatch.assignedTo = inst.id;
+      camelPatch.assignedToUid = inst.id;
+      camelPatch.installerName = inst.name;
+      postgresPatch.installer_id = inst.id;
+      postgresPatch.installer_name = inst.name;
+
+      if (inst.phone) {
+        camelPatch.installerContact = inst.phone;
+        postgresPatch.installer_contact = inst.phone;
+      }
+      if (inst.email) {
+        camelPatch.installerEmail = inst.email;
+        postgresPatch.installer_email = inst.email;
+      }
+
+      if (!hasCheckedIn && (!prevInstId || prevStatus === '' || prevStatus === 'Unassigned')) {
+        camelPatch.statusWOInstaller = 'Assigned';
+        postgresPatch.status_wo_installer = 'Assigned';
+        camelPatch.assignedAt = nowIso;
+        postgresPatch.assigned_at = nowIso;
+        camelPatch.assignedBy = updatedBy;
+        postgresPatch.assigned_by = updatedBy;
+      } else if (prevInstId && prevInstId !== inst.id) {
+        camelPatch.reassignedAt = nowIso;
+        postgresPatch.reassigned_at = nowIso;
+        camelPatch.reassignedBy = updatedBy;
+        postgresPatch.reassigned_by = updatedBy;
+      }
+
+      installerUpdated = true;
+      fieldsUpdated.push('Installer Name');
+    }
+  }
+
+  if (Object.keys(camelPatch).length > 0 || Object.keys(postgresPatch).length > 0) {
+    camelPatch.updatedAt = nowIso;
+    camelPatch.updatedBy = updatedBy;
+    postgresPatch.updated_at = nowIso;
+    postgresPatch.updated_by = updatedBy;
+  }
+
+  return {
+    camelPatch,
+    postgresPatch,
+    fieldsUpdated,
+    installerUpdated
+  };
+}
+
 /**
  * Computes strictly non-destructive merge updates for a single existing active record
  * matching by ID Customer:
@@ -645,6 +1094,7 @@ export function computeNonDestructiveCustomerMerge(
 }
 
 export interface CustomerMergePreviewSummary {
+  importMode?: ImportMode;
   totalSourceRows: number;
   validRows: number;
   invalidRows: number;
@@ -657,6 +1107,10 @@ export interface CustomerMergePreviewSummary {
   duplicateWoCount: number;
   missingCustomerIdCount: number;
   missingWoNumberCount: number;
+  notFoundWoCount?: number;
+  willCreateCount?: number;
+  willUpdateCount?: number;
+  invalidInstallerCount?: number;
   rowDetails?: Array<{
     rowNumber: number;
     woNumber: string;
@@ -665,6 +1119,11 @@ export interface CustomerMergePreviewSummary {
     matchedExistingCustomerCount: number;
     fieldsToFill: string[];
     unchangedFieldsCount: number;
+    willCreate?: boolean;
+    willUpdate?: boolean;
+    woNotFound?: boolean;
+    installerName?: string;
+    installerValid?: boolean;
   }>;
 }
 
@@ -694,19 +1153,25 @@ export function buildCustomerMergePreviewStats(params: {
   }>;
   existingRecords: Array<Record<string, any>>;
   ignoredHeaders?: string[];
+  importMode?: ImportMode;
+  users?: Array<Record<string, any>>;
 }): CustomerMergePreviewSummary {
-  const { rows, existingRecords, ignoredHeaders = [] } = params;
+  const { rows, existingRecords, ignoredHeaders = [], importMode = 'new', users = [] } = params;
 
   const activeRecords = existingRecords.filter(
     r => r && !r.isDeleted && !r.is_deleted && !r.isArchived && !r.is_archived
   );
 
   const woSet = new Set<string>();
+  const woByNorm = new Map<string, Record<string, any>>();
   const byCustomer = new Map<string, Array<Record<string, any>>>();
 
   for (const rec of activeRecords) {
     const woKey = normalizeWoKeyForCompare(rec.woNumber ?? rec.wo_number ?? rec.workOrderNumber ?? rec.work_order_number);
-    if (woKey) woSet.add(woKey);
+    if (woKey) {
+      woSet.add(woKey);
+      if (!woByNorm.has(woKey)) woByNorm.set(woKey, rec);
+    }
 
     const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
     if (cid) {
@@ -724,16 +1189,22 @@ export function buildCustomerMergePreviewStats(params: {
   let duplicateWoCount = 0;
   let missingCustomerIdCount = 0;
   let missingWoNumberCount = 0;
+  let notFoundWoCount = 0;
+  let willCreateCount = 0;
+  let willUpdateCount = 0;
+  let invalidInstallerCount = 0;
 
   const seenBatchWo = new Set<string>();
   const rowDetails: NonNullable<CustomerMergePreviewSummary['rowDetails']> = [];
 
   rows.forEach((row, idx) => {
     const mapped = row.mapped && typeof row.mapped === 'object' ? row.mapped : (row as Record<string, any>);
-    const sanitizedIncoming = extractWhitelistPayloadFromObject({
+    const baseSanitized = extractWhitelistPayloadFromObject({
       ...(row.raw || {}),
       ...mapped
     });
+    const sanitizedIncoming =
+      importMode === 'new' ? stripAssignmentFieldsFromPayload(baseSanitized) : baseSanitized;
 
     const woNorm = normalizeWoKeyForCompare(row.woNumber ?? sanitizedIncoming.woNumber ?? sanitizedIncoming.workOrderNumber);
     const cidNorm = canonicalCustomerKey(row.idCustomer ?? row.customerId ?? sanitizedIncoming.idCustomer ?? sanitizedIncoming.customerId);
@@ -744,13 +1215,87 @@ export function buildCustomerMergePreviewStats(params: {
     const inBatchDup = Boolean(woNorm && seenBatchWo.has(woNorm));
     if (woNorm) seenBatchWo.add(woNorm);
 
-    const inDbWoMatch = Boolean(woNorm && woSet.has(woNorm));
+    const existingWo = woNorm ? woByNorm.get(woNorm) : undefined;
+    const inDbWoMatch = Boolean(existingWo || (woNorm && woSet.has(woNorm)));
     if (inDbWoMatch) matchedWoCount++;
+
+    if (importMode === 'update') {
+      if (inBatchDup || row.isDuplicate) duplicateWoCount++;
+
+      const rawInstallerName = extractInstallerNameFromInput(mapped, row.raw);
+      let installerValid = true;
+      let resolvedInstaller: InstallerResolutionResult | null = null;
+      if (rawInstallerName) {
+        if (users.length > 0) {
+          resolvedInstaller = resolveInstallerForUpdateImport(rawInstallerName, users, {
+            contractorId: existingWo?.contractorId ?? existingWo?.contractor_id,
+            contractorName: existingWo?.contactorName ?? existingWo?.contractor_name ?? existingWo?.contractorName
+          });
+          if (resolvedInstaller.status !== 'matched') {
+            installerValid = false;
+            invalidInstallerCount++;
+          }
+        }
+      }
+
+      const woNotFound = Boolean(woNorm && !inBatchDup && !existingWo);
+      if (woNotFound) {
+        notFoundWoCount++;
+      }
+
+      const rowMatchedValid =
+        Boolean(woNorm) &&
+        !inBatchDup &&
+        Boolean(existingWo) &&
+        installerValid &&
+        row.isValid !== false;
+
+      if (rowMatchedValid) {
+        validRows++;
+        willUpdateCount++;
+      } else {
+        invalidRows++;
+      }
+
+      const custMatches = cidNorm ? byCustomer.get(cidNorm) || [] : [];
+      if (custMatches.length > 0) {
+        matchedCustomerIdCount++;
+      }
+
+      let updatedFieldsList: string[] = [];
+      if (existingWo) {
+        const patchRes = computeUpdateWoPatch(existingWo, sanitizedIncoming, resolvedInstaller);
+        updatedFieldsList = patchRes.fieldsUpdated;
+        fieldsToFillCount += updatedFieldsList.length;
+      }
+
+      rowDetails.push({
+        rowNumber: row.rowNumber ?? idx + 1,
+        woNumber: woNorm,
+        idCustomer: cidNorm,
+        matchedExistingWo: inDbWoMatch,
+        matchedExistingCustomerCount: custMatches.length,
+        fieldsToFill: updatedFieldsList,
+        unchangedFieldsCount: 0,
+        willCreate: false,
+        willUpdate: rowMatchedValid,
+        woNotFound,
+        installerName: rawInstallerName || undefined,
+        installerValid
+      });
+      return;
+    }
+
+    // Mode: 'new' (Import WO Baru)
     if (inBatchDup || inDbWoMatch || row.isDuplicate) duplicateWoCount++;
 
     const isRowValid = row.isValid !== undefined ? Boolean(row.isValid) : Boolean(woNorm && !inBatchDup && !inDbWoMatch);
-    if (isRowValid) validRows++;
-    else invalidRows++;
+    if (isRowValid) {
+      validRows++;
+      willCreateCount++;
+    } else {
+      invalidRows++;
+    }
 
     const custMatches = cidNorm ? byCustomer.get(cidNorm) || [] : [];
     if (custMatches.length > 0) {
@@ -777,13 +1322,17 @@ export function buildCustomerMergePreviewStats(params: {
       matchedExistingWo: inDbWoMatch,
       matchedExistingCustomerCount: custMatches.length,
       fieldsToFill: Array.from(rowFilledSet),
-      unchangedFieldsCount: rowUnchanged
+      unchangedFieldsCount: rowUnchanged,
+      willCreate: isRowValid,
+      willUpdate: false,
+      woNotFound: false
     });
   });
 
   const cleanIgnored = Array.from(new Set(ignoredHeaders.map(h => String(h || '').trim()).filter(Boolean)));
 
   return {
+    importMode,
     totalSourceRows: rows.length,
     validRows,
     invalidRows,
@@ -796,6 +1345,10 @@ export function buildCustomerMergePreviewStats(params: {
     duplicateWoCount,
     missingCustomerIdCount,
     missingWoNumberCount,
+    notFoundWoCount,
+    willCreateCount,
+    willUpdateCount,
+    invalidInstallerCount,
     rowDetails
   };
 }

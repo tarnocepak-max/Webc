@@ -1,9 +1,11 @@
 import {
   HeaderMapping,
+  ImportMode,
   ImportTemplateType,
   TextToTableResult,
   Contractor,
-  CoverageArea
+  CoverageArea,
+  User
 } from '../types/index.ts';
 import {
   processRawImportWithEngine,
@@ -20,6 +22,8 @@ export interface ParseOptions {
   existingWoNumbers?: string[];
   contractors?: Contractor[];
   coverageAreas?: CoverageArea[];
+  users?: User[];
+  importMode?: ImportMode;
 }
 
 export type DetectedSourceFormat = 'xlsx' | 'csv' | 'tsv' | 'markdown' | 'key_value' | 'json' | 'txt';
@@ -123,20 +127,27 @@ export function detectImportFormat(rawText: string, fileName?: string): Detected
 export function parseWorkOrderFile(fileBuffer: ArrayBuffer, options: ParseOptions = {}): TextToTableResult {
   const rawRows = parseExcelWorkbook(fileBuffer);
   const existingWoNumbers = new Set(options.existingWoNumbers || []);
+  const importMode: ImportMode = options.importMode || 'new';
 
   const engineResult = processRawImportWithEngine(
     rawRows,
     existingWoNumbers,
     options.contractors || [],
     options.coverageAreas || [],
-    MASTER_CANONICAL_FIELDS
+    MASTER_CANONICAL_FIELDS,
+    'super_admin',
+    options.users || [],
+    importMode
   );
 
   return {
+    importMode,
     totalDetected: engineResult.parsedRows.length,
     validCount: engineResult.validCount,
     problematicCount: engineResult.problematicCount,
     duplicateCount: engineResult.duplicateCount,
+    notFoundCount: engineResult.notFoundCount,
+    invalidInstallerCount: engineResult.invalidInstallerCount,
     readyToImportCount: engineResult.readyToImportCount,
     unrecognizedHeaders: engineResult.unrecognizedHeaders,
     ignoredHeaders: engineResult.ignoredHeaders,
@@ -216,13 +227,17 @@ function parseKeyValueText(rawText: string): Record<string, string>[] {
  */
 export function parseWorkOrderText(rawText: string, options: ParseOptions = {}): TextToTableResult {
   const existingWoNumbers = new Set(options.existingWoNumbers || []);
+  const importMode: ImportMode = options.importMode || 'new';
 
   if (!rawText || !rawText.trim()) {
     return {
+      importMode,
       totalDetected: 0,
       validCount: 0,
       problematicCount: 0,
       duplicateCount: 0,
+      notFoundCount: 0,
+      invalidInstallerCount: 0,
       unrecognizedHeaders: [],
       ignoredHeaders: [],
       duplicateHeaders: [],
@@ -329,7 +344,7 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
     }
   }
 
-  const preHeaderAnalysis = analyzeImportHeaders(detectedHeaders);
+  const preHeaderAnalysis = analyzeImportHeaders(detectedHeaders, { importMode });
 
   // Delegate to central WOFieldMappingEngine
   const engineResult = processRawImportWithEngine(
@@ -337,7 +352,10 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
     existingWoNumbers,
     options.contractors || [],
     options.coverageAreas || [],
-    MASTER_CANONICAL_FIELDS
+    MASTER_CANONICAL_FIELDS,
+    'super_admin',
+    options.users || [],
+    importMode
   );
 
   const mergedDuplicateHeaders = Array.from(
@@ -345,10 +363,13 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
   );
 
   return {
+    importMode,
     totalDetected: engineResult.parsedRows.length,
     validCount: engineResult.validCount,
     problematicCount: engineResult.problematicCount,
     duplicateCount: engineResult.duplicateCount,
+    notFoundCount: engineResult.notFoundCount,
+    invalidInstallerCount: engineResult.invalidInstallerCount,
     readyToImportCount: engineResult.readyToImportCount,
     unrecognizedHeaders: engineResult.unrecognizedHeaders,
     ignoredHeaders: engineResult.ignoredHeaders,

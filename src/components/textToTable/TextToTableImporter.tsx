@@ -10,13 +10,18 @@ import {
 import {
   TextToTableResult,
   ParsedRowData,
+  ImportMode,
   ImportJobSummary,
-  ImportHistoryRecord,
   ImportRowErrorRecord,
   ImportMergePreviewSummary
 } from '../../types/index.ts';
 import { MASTER_CANONICAL_FIELDS, isValidWoNumber } from '../../services/woFieldMappingEngine';
-import { ALLOWED_IMPORT_WHITELIST } from '../../services/importWhitelistCore';
+import {
+  ALLOWED_IMPORT_WHITELIST,
+  normalizeWoKeyForCompare,
+  resolveInstallerForUpdateImport,
+  stripAssignmentFieldsFromPayload
+} from '../../services/importWhitelistCore';
 import { parseAppointmentDate } from '../../services/appointmentDateParser';
 import {
   executeEnterpriseAsyncImport,
@@ -33,7 +38,6 @@ import {
   syncImportJobIdToUrl,
   buildRepairParseResultFromErrors,
   listImportJobs,
-  listImportHistory,
   previewEnterpriseImport
 } from '../../services/enterpriseImportService';
 import { ImportJobMonitorPanel } from './ImportJobMonitorPanel';
@@ -64,13 +68,12 @@ import {
   RotateCcw,
   FileWarning,
   ClipboardPaste,
-  ChevronDown,
-  ChevronUp,
   ChevronLeft,
   ChevronRight,
-  Inbox,
   Eye,
-  ArrowLeft,
+  ArrowRight,
+  PlusCircle,
+  UserCheck,
   Loader2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -90,7 +93,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const {
     headerMappings,
     tickets,
-    auditLogs,
+    users,
     contractors,
     coverageAreas,
     currentUser,
@@ -107,8 +110,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const { showToast } = useToast();
   const { withFloatingLoading } = useAnimation();
 
+  const [importMode, setImportMode] = useState<ImportMode>('new');
   const [isPullingFromSheets, setIsPullingFromSheets] = useState(false);
   const [rawText, setRawText] = useState('');
+  const [lastParsedRawText, setLastParsedRawText] = useState('');
+  const [lastUploadedBuffer, setLastUploadedBuffer] = useState<ArrayBuffer | null>(null);
+  const [lastInputMethod, setLastInputMethod] = useState<'file' | 'text' | null>(null);
   const [parseResult, setParseResult] = useState<TextToTableResult | null>(null);
   const [editingRowIndex, setEditingRowIndex] = useState<number | null>(null);
   const [editingRowData, setEditingRowData] = useState<Record<string, string>>({});
@@ -123,11 +130,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     undistributedCount?: number;
   } | null>(null);
   const [showMappingCatalog, setShowMappingCatalog] = useState(false);
-  const [showTextEditor, setShowTextEditor] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [sourceFileName, setSourceFileName] = useState('Belum ada berkas');
   const [sourceFormatDetected, setSourceFormatDetected] = useState<string>('xlsx');
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [showProcessResultModal, setShowProcessResultModal] = useState(false);
+  const [hasSessionImportActivity, setHasSessionImportActivity] = useState(false);
   const [isExecutingImport, setIsExecutingImport] = useState(false);
   const [contractorEnrollNotice, setContractorEnrollNotice] = useState<string | null>(null);
   const [batchSize, setBatchSize] = useState<number>(500);
@@ -136,9 +144,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const [activeImportJob, setActiveImportJob] = useState<ImportJobSummary | null>(null);
   const [importPhaseLabel, setImportPhaseLabel] = useState<string>('');
   const [recentImportJobs, setRecentImportJobs] = useState<ImportJobSummary[]>([]);
-  const [importHistoryRecords, setImportHistoryRecords] = useState<ImportHistoryRecord[]>([]);
   const [isJobRunnerActive, setIsJobRunnerActive] = useState<boolean>(false);
-  const [showJobResultModal, setShowJobResultModal] = useState<boolean>(false);
   const [showJobErrorsModal, setShowJobErrorsModal] = useState<boolean>(false);
   const [jobErrorRows, setJobErrorRows] = useState<ImportRowErrorRecord[]>([]);
   const [isLoadingJobErrors, setIsLoadingJobErrors] = useState<boolean>(false);
@@ -150,8 +156,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const [showIgnoredHeadersDetail, setShowIgnoredHeadersDetail] = useState<boolean>(false);
   const jobAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const batchConfirmSectionRef = useRef<HTMLDivElement>(null);
-  const postImportPanelRef = useRef<HTMLDivElement>(null);
   const importInFlightRef = useRef(false);
   const purgeInFlightRef = useRef(false);
 
@@ -218,7 +222,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
   // Policies
   const [autoRegisterNewContractors, setAutoRegisterNewContractors] = useState<boolean>(true);
-  const [duplicatePolicy, setDuplicatePolicy] = useState<'skip' | 'update_allowed'>('skip');
 
   // Preview & catalog filters (embedded inside table headers)
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VALID' | 'DUPLICATE' | 'ERROR'>('ALL');
@@ -240,25 +243,38 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   // Validation counts derived strictly from parseResult
   const validationSummary = useMemo(() => {
     if (!parseResult) {
-      return { total: 0, valid: 0, duplicate: 0, error: 0, validPct: '0.0' };
+      return {
+        total: 0,
+        valid: 0,
+        duplicate: 0,
+        error: 0,
+        notFound: 0,
+        invalidInstaller: 0,
+        validPct: '0.0'
+      };
     }
     const rows = parseResult.parsedRows;
     const total = parseResult.totalDetected || rows.length;
     const valid = rows.filter(r => r.isValid && !r.isDuplicate).length;
     const duplicate = rows.filter(r => r.isDuplicate || r.statusType === 'WO DUPLIKAT').length;
     const error = rows.filter(r => !r.isValid && !r.isDuplicate && r.statusType !== 'WO DUPLIKAT').length;
+    const notFound = rows.filter(r => r.statusType === 'WO TIDAK DITEMUKAN').length;
+    const invalidInstaller = rows.filter(r => r.statusType === 'INSTALLER TIDAK VALID').length;
     const validPct = total > 0 ? ((valid / total) * 100).toFixed(1) : '0.0';
-    return { total, valid, duplicate, error, validPct };
+    return { total, valid, duplicate, error, notFound, invalidInstaller, validPct };
   }, [parseResult]);
 
-  // Read-only backend customer-merge preview (zero DB writes)
+  // Read-only backend preview when Modal 1 Preview is opened (zero DB writes)
   useEffect(() => {
-    if (!parseResult || parseResult.parsedRows.length === 0) {
-      setMergePreview(parseResult?.mergePreview ?? null);
+    if (!showPreviewModal || !parseResult || parseResult.parsedRows.length === 0) {
+      if (!parseResult || parseResult.parsedRows.length === 0) {
+        setMergePreview(null);
+      }
       setIsLoadingMergePreview(false);
       return;
     }
 
+    const effectiveMode = parseResult.importMode || importMode;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setIsLoadingMergePreview(true);
@@ -267,12 +283,16 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           rowNumber: r.rowIndex + 1,
           woNumber: r.mapped.woNumber || '',
           idCustomer: r.mapped.idCustomer || r.mapped.customerId || '',
-          mapped: r.mapped,
+          mapped:
+            effectiveMode === 'new'
+              ? stripAssignmentFieldsFromPayload(r.mapped)
+              : r.mapped,
           isValid: r.isValid,
           isDuplicate: r.isDuplicate
         }));
         const ignored = parseResult.ignoredHeaders || parseResult.unrecognizedHeaders || [];
         const preview = await previewEnterpriseImport({
+          importMode: effectiveMode,
           rows: previewRows,
           ignoredHeaders: ignored,
           signal: controller.signal
@@ -289,86 +309,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           setIsLoadingMergePreview(false);
         }
       }
-    }, 180);
+    }, 120);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [parseResult]);
-
-  // Real Recent Import History merged from DB import_history, tickets, and auditLogs
-  const recentImportBatches = useMemo(() => {
-    const batchMap = new Map<
-      string,
-      { key: string; label: string; timeLabel: string; sortTs: number; performer: string; count: number; statusLabel: string }
-    >();
-
-    importHistoryRecords.forEach(h => {
-      const ts = new Date(h.createdAt).getTime() || 0;
-      batchMap.set(`hist_${h.jobId}`, {
-        key: `hist_${h.jobId}`,
-        label: h.sourceFile || h.importName || h.jobId,
-        timeLabel: h.createdAt,
-        sortTs: ts,
-        performer: h.importedBy || 'Superadmin',
-        count: h.successCount || 0,
-        statusLabel:
-          h.status === 'completed'
-            ? 'TERSIMPAN'
-            : h.status === 'cancelled'
-            ? 'DIBATALKAN'
-            : h.status === 'completed_with_errors'
-            ? 'SELESAI (ERROR)'
-            : 'GAGAL'
-      });
-    });
-
-    tickets.forEach(t => {
-      if (t.isArchived) return;
-      if (!t.fileName && !t.importDate && !t.dateUpload) return;
-      const fName = (t.fileName || `Import_${t.importDate || t.date}`).trim();
-      const dKey = (t.dateUpload || t.importDate || t.date || '').slice(0, 16);
-      const mapKey = `${fName}__${dKey}`;
-      const ts = new Date(t.importedAt || t.createdAt || t.date || Date.now()).getTime() || 0;
-      const existing = batchMap.get(mapKey);
-      if (existing) {
-        existing.count += 1;
-        if (ts > existing.sortTs) existing.sortTs = ts;
-      } else {
-        batchMap.set(mapKey, {
-          key: mapKey,
-          label: fName,
-          timeLabel: t.importedAt || t.createdAt || t.dateUpload || t.importDate || t.date,
-          sortTs: ts,
-          performer: t.agentId || 'Superadmin / Data',
-          count: 1,
-          statusLabel: 'TERSIMPAN'
-        });
-      }
-    });
-
-    auditLogs
-      .filter(l => l.entity === 'import_batch' || String(l.action || '').toUpperCase().includes('IMPORT'))
-      .forEach(l => {
-        const ts = new Date(l.timestamp).getTime() || 0;
-        const mapKey = `audit_${l.id}`;
-        const matchWoCount = String(l.details || '').match(/(\d+)\s*(?:WO|tiket|baris|sukses)/i);
-        batchMap.set(mapKey, {
-          key: mapKey,
-          label: l.entityId && l.entityId !== 'bulk' ? l.entityId : l.action,
-          timeLabel: l.timestamp,
-          sortTs: ts,
-          performer: l.performedBy || 'Operator',
-          count: matchWoCount ? Number(matchWoCount[1]) : 0,
-          statusLabel: 'SUKSES'
-        });
-      });
-
-    return Array.from(batchMap.values())
-      .sort((a, b) => b.sortTs - a.sortTs)
-      .slice(0, 6);
-  }, [importHistoryRecords, tickets, auditLogs]);
+  }, [showPreviewModal, parseResult, importMode]);
 
   // Detect New Contractors from parsed rows
   const newContractorsFound = useMemo(() => {
@@ -388,17 +335,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     });
     return Array.from(uniqueMap.values());
   }, [parseResult, contractors]);
-
-  // Unique detected ticket categories in preview
-  const detectedTicketCategories: string[] = useMemo(() => {
-    if (!parseResult) return [];
-    const set = new Set(
-      parseResult.parsedRows
-        .map(r => r.mapped.ticketCategory)
-        .filter((c): c is string => Boolean(c && typeof c === 'string'))
-    );
-    return Array.from(set).sort();
-  }, [parseResult]);
 
   const catalogCategoryOptions = useMemo(
     () =>
@@ -519,9 +455,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const refreshImportMonitorState = useCallback(async () => {
     if (currentUser.role !== 'super_admin' && currentUser.role !== 'dispatch') return;
     try {
-      const [jobs, history] = await Promise.all([listImportJobs(10), listImportHistory(15)]);
+      const jobs = await listImportJobs(10);
       setRecentImportJobs(jobs);
-      setImportHistoryRecords(history);
       const urlJobId = getImportJobIdFromUrl();
       const savedActiveId = getSavedActiveImportJobId();
       const lastUserJobId = getLastImportJobId(currentUser.id);
@@ -868,32 +803,98 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     );
   }
 
-  const existingWos = tickets.map(t => t.woNumber);
+  const existingWos = useMemo(
+    () => tickets.filter(t => !t.isArchived && !t.isDeleted).map(t => t.woNumber),
+    [tickets]
+  );
 
-  const handleParse = (textToParse?: string, shouldScrollToConfirm = false) => {
+  const handleSelectImportMode = (nextMode: ImportMode) => {
+    if (nextMode === importMode) return;
+    setImportMode(nextMode);
+    setImportReport(null);
+    setUnimportedLocalErrorRows([]);
+    setEditingRowIndex(null);
+    setStatusFilter('ALL');
+    setPreviewPage(1);
+
+    if (lastInputMethod === 'file' && lastUploadedBuffer) {
+      const result = parseWorkOrderFile(lastUploadedBuffer, {
+        customMappings: headerMappings,
+        existingWoNumbers: existingWos,
+        contractors,
+        coverageAreas,
+        users,
+        importMode: nextMode
+      });
+      setParseResult(result);
+    } else if (rawText.trim()) {
+      const result = parseWorkOrderText(rawText, {
+        customMappings: headerMappings,
+        existingWoNumbers: existingWos,
+        contractors,
+        coverageAreas,
+        users,
+        importMode: nextMode
+      });
+      setParseResult(result);
+      setLastParsedRawText(rawText);
+    }
+  };
+
+  const handleParse = (
+    textToParse?: string,
+    openPreviewAfter = false,
+    modeOverride?: ImportMode
+  ): TextToTableResult | null => {
     const text = textToParse !== undefined ? textToParse : rawText;
+    const activeMode = modeOverride ?? importMode;
     if (!text.trim()) {
-      showToast('Masukkan data teks/tabel atau unggah file Excel/CSV/JSON terlebih dahulu.', 'warning', 'Data Kosong');
-      return;
+      showToast('Masukkan data teks/tabel atau unggah file Excel/CSV terlebih dahulu.', 'warning', 'Data Kosong');
+      return null;
     }
     const fmt = detectImportFormat(text, sourceFileName !== 'Belum ada berkas' ? sourceFileName : undefined);
     setSourceFormatDetected(fmt);
+    if (sourceFileName === 'Belum ada berkas') {
+      setSourceFileName('Input_Text_to_Table.txt');
+    }
     const result = parseWorkOrderText(text, {
       customMappings: headerMappings,
       existingWoNumbers: existingWos,
       contractors,
-      coverageAreas
+      coverageAreas,
+      users,
+      importMode: activeMode
     });
+    setLastInputMethod('text');
+    setLastUploadedBuffer(null);
+    setLastParsedRawText(text);
     setParseResult(result);
     setImportReport(null);
     setUnimportedLocalErrorRows([]);
     setStatusFilter('ALL');
     setPreviewPage(1);
-    if (shouldScrollToConfirm) {
-      setTimeout(() => {
-        batchConfirmSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 90);
+    if (openPreviewAfter) {
+      setShowPreviewModal(true);
     }
+    return result;
+  };
+
+  const handleProceedToPreview = () => {
+    if (rawText.trim() && (!parseResult || lastInputMethod === 'text' && rawText !== lastParsedRawText)) {
+      const result = handleParse(rawText, true);
+      if (!result) return;
+      return;
+    }
+    if (!parseResult || parseResult.parsedRows.length === 0) {
+      if (rawText.trim()) {
+        handleParse(rawText, true);
+        return;
+      }
+      showToast('Silakan unggah file Excel atau tempel data Text-to-Table terlebih dahulu.', 'warning', 'Belum Ada Data');
+      return;
+    }
+    setPreviewPage(1);
+    setShowPreviewModal(true);
   };
 
   const processUploadedFile = (file: File) => {
@@ -919,16 +920,26 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       reader.onload = event => {
         const buffer = event.target?.result as ArrayBuffer;
         if (buffer) {
+          setLastUploadedBuffer(buffer);
+          setLastInputMethod('file');
+          setRawText('');
+          setLastParsedRawText('');
           const result = parseWorkOrderFile(buffer, {
             customMappings: headerMappings,
             existingWoNumbers: existingWos,
             contractors,
-            coverageAreas
+            coverageAreas,
+            users,
+            importMode
           });
           setParseResult(result);
           setImportReport(null);
           setUnimportedLocalErrorRows([]);
-          showToast(`Berkas "${file.name}" terbaca (${result.parsedRows.length} baris).`, 'success', 'Berkas Diparsing');
+          showToast(
+            `Berkas "${file.name}" siap dipreview (${result.parsedRows.length} baris).`,
+            'success',
+            'Berkas Terbaca'
+          );
         }
       };
       reader.readAsArrayBuffer(file);
@@ -939,8 +950,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           setRawText(text);
           const fmt = detectImportFormat(text, file.name);
           setSourceFormatDetected(fmt);
-          handleParse(text);
-          showToast(`Berkas "${file.name}" berhasil dibaca.`, 'success', 'Berkas Diparsing');
+          handleParse(text, false);
+          showToast(`Berkas "${file.name}" siap dipreview.`, 'success', 'Berkas Terbaca');
         }
       };
       reader.readAsText(file);
@@ -967,8 +978,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const handleResetWorkspace = () => {
     setParseResult(null);
     setRawText('');
+    setLastParsedRawText('');
+    setLastUploadedBuffer(null);
+    setLastInputMethod(null);
     setImportReport(null);
     setUnimportedLocalErrorRows([]);
+    setMergePreview(null);
     setStatusFilter('ALL');
     setPreviewCategoryFilter('ALL');
     setPreviewWoSearch('');
@@ -980,20 +995,34 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     setPreviewSort({ column: null, direction: null });
     setEditingRowIndex(null);
     setSourceFileName('Belum ada berkas');
-    setShowConfirmModal(false);
+    setShowPreviewModal(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleCloseProcessResultModal = () => {
+    if (isJobRunnerActive || isExecutingImport) return;
+    setShowProcessResultModal(false);
+    const terminalStatuses = new Set(['completed', 'completed_with_errors', 'failed', 'cancelled']);
+    if (activeImportJob && terminalStatuses.has(activeImportJob.status)) {
+      handleResetWorkspace();
+    }
   };
 
   const handleDeleteRow = (rowIndex: number) => {
     if (!parseResult) return;
     const updatedRows = parseResult.parsedRows.filter(r => r.rowIndex !== rowIndex);
-    const validCount = updatedRows.filter(r => r.isValid).length;
-    const problematicCount = updatedRows.length - validCount;
+    const validCount = updatedRows.filter(r => r.isValid && !r.isDuplicate).length;
+    const duplicateCount = updatedRows.filter(r => r.isDuplicate).length;
+    const problematicCount = updatedRows.filter(r => !r.isValid && !r.isDuplicate).length;
     setParseResult({
       ...parseResult,
       totalDetected: updatedRows.length,
       validCount,
       problematicCount,
-      duplicateCount: updatedRows.filter(r => r.isDuplicate).length,
+      duplicateCount,
+      notFoundCount: updatedRows.filter(r => r.statusType === 'WO TIDAK DITEMUKAN').length,
+      invalidInstallerCount: updatedRows.filter(r => r.statusType === 'INSTALLER TIDAK VALID').length,
+      readyToImportCount: validCount,
       parsedRows: updatedRows
     });
   };
@@ -1005,95 +1034,199 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
   const handleSaveEditRow = (rowIndex: number) => {
     if (!parseResult) return;
+    const activeMode = parseResult.importMode || importMode;
+    const existingSet = new Set(existingWos.map(w => normalizeWoKeyForCompare(w)).filter(Boolean));
+    const seenOtherWos = new Set(
+      parseResult.parsedRows
+        .filter(other => other.rowIndex !== rowIndex && !other.isDuplicate)
+        .map(other => normalizeWoKeyForCompare(other.mapped.woNumber || ''))
+        .filter(Boolean)
+    );
+
     const updatedRows = parseResult.parsedRows.map(r => {
       if (r.rowIndex !== rowIndex) return r;
-      const updatedMapped = { ...r.mapped, ...editingRowData };
-      const woVal = (updatedMapped.woNumber || '').trim().toUpperCase();
-      const isDup = existingWos.includes(woVal);
+      let updatedMapped: Record<string, any> = { ...r.mapped, ...editingRowData };
+      if (activeMode === 'new') {
+        updatedMapped = stripAssignmentFieldsFromPayload(updatedMapped);
+      }
+
+      const woVal = String(updatedMapped.woNumber || '').trim().toUpperCase();
+      updatedMapped.woNumber = woVal;
+      const canonWo = normalizeWoKeyForCompare(woVal);
 
       const emptyCols: string[] = [];
       const formatErrs: string[] = [];
       const probCols: string[] = [];
+      let isDup = false;
+      let dupReason = '';
+      let isWoNotFound = false;
+      let woNotFoundReason = '';
+      let installerErrorReason = '';
+      let installerStatus: ParsedRowData['installerStatus'] = 'none';
 
-      const custId = (updatedMapped.idCustomer || updatedMapped.customerId || '').trim();
-      if (!custId) {
-        emptyCols.push('Customer ID');
-        probCols.push('Customer ID');
-      } else if (!/^\d{7}$/.test(custId)) {
-        formatErrs.push('Customer ID harus 7 digit numerik');
-        probCols.push('Customer ID');
-      }
+      if (activeMode === 'update') {
+        if (!woVal) {
+          emptyCols.push('WO Number');
+          probCols.push('WO Number');
+        } else if (!isValidWoNumber(woVal)) {
+          formatErrs.push('WO Number tidak valid');
+          probCols.push('WO Number');
+        } else if (seenOtherWos.has(canonWo)) {
+          isDup = true;
+          dupReason = `Nomor WO ${woVal} duplikat dalam file impor`;
+          probCols.push('WO Number');
+        } else if (!existingSet.has(canonWo)) {
+          isWoNotFound = true;
+          woNotFoundReason = `Nomor WO ${woVal} tidak ditemukan di database WO aktif`;
+          probCols.push('WO Number');
+        }
 
-      if (!woVal) {
-        emptyCols.push('WO Number');
-        probCols.push('WO Number');
-      } else if (!isValidWoNumber(woVal)) {
-        formatErrs.push('WO Number tidak valid');
-        probCols.push('WO Number');
-      }
+        const custId = String(updatedMapped.idCustomer || updatedMapped.customerId || '').trim();
+        if (custId && !/^\d{7}$/.test(custId)) {
+          formatErrs.push('Customer ID harus 7 digit numerik');
+          probCols.push('Customer ID');
+        }
 
-      if (!(updatedMapped.streetName || '').trim()) {
-        emptyCols.push('Street Name');
-        probCols.push('Street Name');
-      }
+        const phone = String(updatedMapped.customerPhone || updatedMapped.customerContact1 || '')
+          .trim()
+          .replace(/\D/g, '');
+        if (phone && phone.length < 8) {
+          formatErrs.push('Customer Phone tidak valid (minimal 8 digit)');
+          probCols.push('Customer Phone');
+        }
 
-      if (!(updatedMapped.clusterName || '').trim()) {
-        emptyCols.push('Cluster Name');
-        probCols.push('Cluster Name');
-      }
+        const dateVal = String(updatedMapped.appointmentDate || '').trim();
+        if (dateVal) {
+          const parsedDate = parseAppointmentDate(dateVal);
+          if (!parsedDate.isValid || !parsedDate.date) {
+            formatErrs.push(parsedDate.error || `Format Appointment Date "${dateVal}" tidak valid`);
+            probCols.push('Appointment Date');
+          } else {
+            updatedMapped.appointmentDate = parsedDate.date;
+            updatedMapped.date = parsedDate.date;
+          }
+        }
 
-      if (!(updatedMapped.fatCode || updatedMapped.fat || '').trim()) {
-        emptyCols.push('FAT');
-        probCols.push('FAT');
-      }
-
-      if (!(updatedMapped.fdtCode || updatedMapped.fdt || '').trim()) {
-        emptyCols.push('FDT');
-        probCols.push('FDT');
-      }
-
-      const phone = (updatedMapped.customerPhone || updatedMapped.customerContact1 || '').trim().replace(/\D/g, '');
-      if (!phone) {
-        emptyCols.push('Customer Phone');
-        probCols.push('Customer Phone');
-      } else if (phone.length < 8) {
-        formatErrs.push('Customer Phone tidak valid (minimal 8 digit)');
-        probCols.push('Customer Phone');
-      }
-
-      if (!(updatedMapped.contactorName || updatedMapped.contractorName || '').trim()) {
-        emptyCols.push('Contractor Name');
-        probCols.push('Contractor Name');
-      }
-
-      if (!(updatedMapped.area || '').trim()) {
-        emptyCols.push('Area');
-        probCols.push('Area');
-      }
-
-      const dateVal = (updatedMapped.appointmentDate || '').trim();
-      if (!dateVal) {
-        emptyCols.push('Appointment Date');
-        probCols.push('Appointment Date');
+        const incomingInstaller = String(updatedMapped.installerName || '').trim();
+        if (incomingInstaller) {
+          const res = resolveInstallerForUpdateImport(incomingInstaller, users, {
+            contractorName: updatedMapped.contactorName || updatedMapped.contractorName
+          });
+          if (res.status === 'matched' && res.installer) {
+            installerStatus = 'matched';
+            updatedMapped.installerName = res.installer.name;
+            updatedMapped.installerId = res.installer.id;
+            updatedMapped.installerUid = res.installer.id;
+            updatedMapped.assignedTo = res.installer.id;
+            updatedMapped.assignedToUid = res.installer.id;
+          } else if (res.status !== 'empty') {
+            installerStatus = res.status;
+            installerErrorReason = res.reason || `Installer '${incomingInstaller}' tidak valid`;
+            probCols.push('Installer Name');
+          }
+        } else {
+          delete updatedMapped.installerName;
+          delete updatedMapped.installerId;
+          delete updatedMapped.installerUid;
+          delete updatedMapped.assignedTo;
+          delete updatedMapped.assignedToUid;
+        }
       } else {
-        const parsedDate = parseAppointmentDate(dateVal);
-        if (!parsedDate.isValid || !parsedDate.date) {
-          formatErrs.push(parsedDate.error || `Format Appointment Date "${dateVal}" tidak valid`);
+        isDup = Boolean(canonWo && (existingSet.has(canonWo) || seenOtherWos.has(canonWo)));
+        if (isDup) {
+          dupReason = `Nomor WO ${woVal} sudah terdaftar di sistem atau duplikat di file`;
+          probCols.push('WO Number');
+        }
+
+        const custId = String(updatedMapped.idCustomer || updatedMapped.customerId || '').trim();
+        if (!custId) {
+          emptyCols.push('Customer ID');
+          probCols.push('Customer ID');
+        } else if (!/^\d{7}$/.test(custId)) {
+          formatErrs.push('Customer ID harus 7 digit numerik');
+          probCols.push('Customer ID');
+        }
+
+        if (!woVal) {
+          emptyCols.push('WO Number');
+          probCols.push('WO Number');
+        } else if (!isValidWoNumber(woVal)) {
+          formatErrs.push('WO Number tidak valid');
+          probCols.push('WO Number');
+        }
+
+        if (!String(updatedMapped.streetName || '').trim()) {
+          emptyCols.push('Street Name');
+          probCols.push('Street Name');
+        }
+
+        if (!String(updatedMapped.clusterName || '').trim()) {
+          emptyCols.push('Cluster Name');
+          probCols.push('Cluster Name');
+        }
+
+        if (!String(updatedMapped.fatCode || updatedMapped.fat || '').trim()) {
+          emptyCols.push('FAT');
+          probCols.push('FAT');
+        }
+
+        if (!String(updatedMapped.fdtCode || updatedMapped.fdt || '').trim()) {
+          emptyCols.push('FDT');
+          probCols.push('FDT');
+        }
+
+        const phone = String(updatedMapped.customerPhone || updatedMapped.customerContact1 || '')
+          .trim()
+          .replace(/\D/g, '');
+        if (!phone) {
+          emptyCols.push('Customer Phone');
+          probCols.push('Customer Phone');
+        } else if (phone.length < 8) {
+          formatErrs.push('Customer Phone tidak valid (minimal 8 digit)');
+          probCols.push('Customer Phone');
+        }
+
+        if (!String(updatedMapped.contactorName || updatedMapped.contractorName || '').trim()) {
+          emptyCols.push('Contractor Name');
+          probCols.push('Contractor Name');
+        }
+
+        if (!String(updatedMapped.area || '').trim()) {
+          emptyCols.push('Area');
+          probCols.push('Area');
+        }
+
+        const dateVal = String(updatedMapped.appointmentDate || '').trim();
+        if (!dateVal) {
+          emptyCols.push('Appointment Date');
           probCols.push('Appointment Date');
         } else {
-          updatedMapped.appointmentDate = parsedDate.date;
+          const parsedDate = parseAppointmentDate(dateVal);
+          if (!parsedDate.isValid || !parsedDate.date) {
+            formatErrs.push(parsedDate.error || `Format Appointment Date "${dateVal}" tidak valid`);
+            probCols.push('Appointment Date');
+          } else {
+            updatedMapped.appointmentDate = parsedDate.date;
+            updatedMapped.date = parsedDate.date;
+          }
         }
       }
 
-      let statusType: 'VALID' | 'DATA KOSONG' | 'HEADER TIDAK DITEMUKAN' | 'FORMAT TIDAK VALID' | 'WO DUPLIKAT';
+      let statusType: ParsedRowData['statusType'];
       const validationErrors: string[] = [];
 
       if (isDup) {
         statusType = 'WO DUPLIKAT';
-        validationErrors.push(`Nomor WO ${woVal} sudah terdaftar di sistem`);
+        validationErrors.push(dupReason || `Nomor WO ${woVal} duplikat`);
       } else if (emptyCols.length > 0) {
         statusType = 'DATA KOSONG';
         validationErrors.push(`Kolom wajib kosong: ${emptyCols.join(', ')}`);
+      } else if (isWoNotFound) {
+        statusType = 'WO TIDAK DITEMUKAN';
+        validationErrors.push(woNotFoundReason);
+      } else if (installerErrorReason) {
+        statusType = 'INSTALLER TIDAK VALID';
+        validationErrors.push(installerErrorReason);
       } else if (formatErrs.length > 0) {
         statusType = 'FORMAT TIDAK VALID';
         validationErrors.push(...formatErrs);
@@ -1105,20 +1238,25 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
       return {
         ...r,
-        mapped: updatedMapped,
+        mapped: updatedMapped as any,
         isValid,
         statusType,
-        problematicColumns: probCols,
+        problematicColumns: Array.from(new Set(probCols)),
         isDuplicate: isDup,
+        installerStatus,
         validationErrors
       };
     });
 
+    const validCount = updatedRows.filter(r => r.isValid && !r.isDuplicate).length;
     setParseResult({
       ...parseResult,
-      validCount: updatedRows.filter(r => r.isValid && !r.isDuplicate).length,
-      problematicCount: updatedRows.filter(r => !r.isValid).length,
+      validCount,
+      problematicCount: updatedRows.filter(r => !r.isValid && !r.isDuplicate).length,
       duplicateCount: updatedRows.filter(r => r.isDuplicate).length,
+      notFoundCount: updatedRows.filter(r => r.statusType === 'WO TIDAK DITEMUKAN').length,
+      invalidInstallerCount: updatedRows.filter(r => r.statusType === 'INSTALLER TIDAK VALID').length,
+      readyToImportCount: validCount,
       parsedRows: updatedRows
     });
     setEditingRowIndex(null);
@@ -1129,7 +1267,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     saveLastImportJobId(currentUser.id, job.id);
     syncImportJobIdToUrl(job.id);
     setImportReport({
-      imported: job.successfulRows,
+      imported: job.importMode === 'update' ? job.updatedRows || job.successfulRows : job.successfulRows,
       duplicates: job.duplicateRows,
       failed: job.failedRows,
       error: job.errorSummary || undefined,
@@ -1138,6 +1276,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     });
 
     await refreshImportMonitorState();
+
+    if (job.failedRows > 0 || job.duplicateRows > 0) {
+      getImportJobErrors(job.id, 100, 0)
+        .then(rows => setJobErrorRows(rows))
+        .catch(() => {});
+    } else {
+      setJobErrorRows([]);
+    }
 
     if (job.successfulRows > 0 || (job.updatedRows || 0) > 0) {
       await Promise.all([
@@ -1148,50 +1294,47 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
     if (job.status === 'cancelled') {
       showToast(
-        `Job impor dibatalkan aman (${job.successfulRows} WO yang sudah diproses tetap tersimpan).`,
+        `Proses impor dibatalkan aman (${job.successfulRows + (job.updatedRows || 0)} WO yang sudah selesai tetap tersimpan).`,
         'warning',
         'Import Dibatalkan'
       );
       return;
     }
 
-    if (job.status === 'failed' && job.successfulRows === 0) {
+    if (job.status === 'failed' && job.successfulRows === 0 && (job.updatedRows || 0) === 0) {
       showToast(
-        job.errorSummary || 'Gagal memproses batch impor ke database. Periksa Data Gagal atau coba ulang.',
+        job.errorSummary || 'Gagal memproses batch impor ke database. Periksa catatan error atau coba ulang.',
         'error',
         'Import Gagal'
       );
       return;
     }
 
+    const modeActionText = job.importMode === 'update' ? 'diperbarui' : 'dibuat';
+    const countDone = job.importMode === 'update' ? (job.updatedRows || job.successfulRows) : job.successfulRows;
+
     if (job.status === 'completed_with_errors' || job.failedRows > 0) {
       showToast(
-        `${job.successfulRows} WO berhasil tersimpan, ${job.duplicateRows} duplikat dilewati, ${job.failedRows} gagal. Gunakan menu aksi di panel Hasil Import.`,
+        `${countDone} WO berhasil ${modeActionText}, ${job.duplicateRows} duplikat dilewati, ${job.failedRows} gagal.`,
         'warning',
         'Import Selesai dengan Catatan'
       );
-      setParseResult(null);
-      setRawText('');
-      window.setTimeout(() => {
-        postImportPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 120);
       return;
     }
 
     showToast(
-      `${job.successfulRows} Work Order terkonfirmasi tersimpan permanen di database.${job.duplicateRows > 0 ? ` (${job.duplicateRows} duplikat diabaikan)` : ''}`,
+      `${countDone} Work Order berhasil ${modeActionText} di database.${job.duplicateRows > 0 ? ` (${job.duplicateRows} duplikat diabaikan)` : ''}`,
       'success',
-      'Batch Import Selesai'
+      job.importMode === 'update' ? 'Update WO Selesai' : 'Import WO Baru Selesai'
     );
-    setParseResult(null);
-    setRawText('');
-    window.setTimeout(() => {
-      postImportPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 120);
   };
 
   const handleExecuteImport = async () => {
     if (!parseResult || parseResult.parsedRows.length === 0) return;
+
+    const activeMode: ImportMode = parseResult.importMode || importMode;
+    const effectiveDuplicatePolicy: 'skip' | 'update_allowed' =
+      activeMode === 'update' ? 'update_allowed' : 'skip';
 
     if (parseResult.headerCheckPassed === false) {
       showToast(
@@ -1208,7 +1351,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
     if (rowsToImport.length === 0) {
       showToast(
-        'Tidak ada baris data valid yang siap diimpor. Semua baris ditolak karena data kosong, format tidak valid, atau nomor WO duplikat.',
+        activeMode === 'update'
+          ? 'Tidak ada baris valid untuk diperbarui. Periksa WO Number atau Installer Name pada Preview.'
+          : 'Tidak ada baris data valid yang siap diimpor. Periksa data atau nomor WO duplikat.',
         'warning',
         'Tidak Ada Data Valid'
       );
@@ -1216,7 +1361,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     }
 
     let enrolledNewCount = 0;
-    if (autoRegisterNewContractors) {
+    if (activeMode === 'new' && autoRegisterNewContractors) {
       const contractorsToRegister = newContractorsFound.length > 0
         ? newContractorsFound.map((c: { name: string; area?: string; woCount: number }) => {
             const code = c.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'MTR';
@@ -1252,28 +1397,44 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     const controller = new AbortController();
     jobAbortRef.current = controller;
     setIsJobRunnerActive(true);
-    setShowConfirmModal(false);
+    setHasSessionImportActivity(true);
+    setJobErrorRows([]);
+    setImportPhaseLabel(
+      activeMode === 'update'
+        ? 'Menyiapkan batch pembaruan Work Order...'
+        : 'Menyiapkan staging Work Order baru...'
+    );
+    setShowPreviewModal(false);
+    setShowProcessResultModal(true);
 
     try {
-      const stagedPayload = rowsToImport.map((r, idx) => ({
-        rowNumber: idx + 1,
-        raw: r.raw,
-        mapped: {
-          ...r.mapped,
-          fileName: sourceFileName
-        }
-      }));
+      const stagedPayload = rowsToImport.map((r, idx) => {
+        const cleanMapped =
+          activeMode === 'new'
+            ? stripAssignmentFieldsFromPayload({ ...r.mapped, fileName: sourceFileName })
+            : { ...r.mapped, fileName: sourceFileName };
+        const cleanRaw =
+          activeMode === 'new' && r.raw
+            ? stripAssignmentFieldsFromPayload(r.raw)
+            : r.raw;
+        return {
+          rowNumber: idx + 1,
+          raw: cleanRaw,
+          mapped: cleanMapped
+        };
+      });
 
       const finalJob = await executeEnterpriseAsyncImport({
+        importMode: activeMode,
         importName: sourceFileName,
         sourceFile: sourceFileName,
         sourceFormat: sourceFormatDetected,
         templateType: templateSignature,
-        duplicatePolicy,
-        autoRegisterContractors: autoRegisterNewContractors,
+        duplicatePolicy: effectiveDuplicatePolicy,
+        autoRegisterContractors: activeMode === 'new' ? autoRegisterNewContractors : false,
         batchSize,
         rows: stagedPayload,
-        validationMode: templateSignature === 'ASSIGNED_TEKNISI' ? 'standard' : 'strict',
+        validationMode: activeMode === 'update' || templateSignature === 'ASSIGNED_TEKNISI' ? 'standard' : 'strict',
         signal: controller.signal,
         onJobUpdate: (jobUpdate, label) => {
           setActiveImportJob(jobUpdate);
@@ -1297,6 +1458,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     const controller = new AbortController();
     jobAbortRef.current = controller;
     setIsJobRunnerActive(true);
+    setHasSessionImportActivity(true);
+    setShowProcessResultModal(true);
     try {
       const finalJob = await runPendingBatchesLoop(jobId, {
         signal: controller.signal,
@@ -1320,6 +1483,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     const controller = new AbortController();
     jobAbortRef.current = controller;
     setIsJobRunnerActive(true);
+    setHasSessionImportActivity(true);
+    setShowProcessResultModal(true);
     try {
       const finalJob = await retryFailedImportBatches(jobId, {
         signal: controller.signal,
@@ -1373,10 +1538,16 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
   const handleOpenJobResultModal = async () => {
     if (!activeImportJob) return;
-    setShowJobResultModal(true);
+    setHasSessionImportActivity(true);
+    setShowProcessResultModal(true);
     try {
       const fresh = await getImportJobDetail(activeImportJob.id);
       setActiveImportJob(fresh);
+      if (fresh.failedRows > 0 || fresh.duplicateRows > 0) {
+        getImportJobErrors(fresh.id, 100, 0)
+          .then(rows => setJobErrorRows(rows))
+          .catch(() => {});
+      }
     } catch {
       // keep existing activeImportJob snapshot
     }
@@ -1405,7 +1576,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         showToast(res.error || 'Gagal memuat WO hasil batch import.', 'error', 'Gagal Memuat WO');
         return;
       }
-      setShowJobResultModal(false);
+      setShowProcessResultModal(false);
       setShowJobErrorsModal(false);
       onImportSuccess();
     } finally {
@@ -1461,6 +1632,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
   const handleRepairAndReimportFailed = async () => {
     if (!activeImportJob) return;
+    const jobMode: ImportMode = activeImportJob.importMode === 'update' ? 'update' : importMode;
     setIsPreparingRepair(true);
     try {
       const serverErrors =
@@ -1472,15 +1644,17 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       const repaired = buildRepairParseResultFromErrors({
         serverErrors,
         localFailedRows: unimportedLocalErrorRows,
-        existingWoNumbers: tickets.map(t => t.woNumber),
+        existingWoNumbers: existingWos,
         contractors,
-        coverageAreas
+        coverageAreas,
+        importMode: jobMode,
+        users
       });
 
       if (repaired.rehydratedCount === 0) {
         if (activeImportJob.canRetry || activeImportJob.hasFailedBatches) {
           setShowJobErrorsModal(false);
-          setShowJobResultModal(false);
+          setShowProcessResultModal(false);
           await handleRetryFailedImportJob(activeImportJob.id);
           return;
         }
@@ -1492,21 +1666,19 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         return;
       }
 
+      setImportMode(jobMode);
       setParseResult(repaired.parseResult);
       setSourceFileName(`Perbaikan_${activeImportJob.sourceFile || 'Import.xlsx'}`);
-      setDuplicatePolicy('skip');
       setStatusFilter(repaired.parseResult.problematicCount > 0 ? 'ERROR' : 'ALL');
       setPreviewPage(1);
       setShowJobErrorsModal(false);
-      setShowJobResultModal(false);
+      setShowProcessResultModal(false);
+      setShowPreviewModal(true);
       showToast(
-        `${repaired.rehydratedCount} baris gagal dimuat ke tabel preview perbaikan. Baris yang sudah berhasil tidak akan diimpor ulang.`,
+        `${repaired.rehydratedCount} baris gagal dimuat ke Modal Preview perbaikan.`,
         'info',
         'Siap Diperbaiki & Import Ulang'
       );
-      window.setTimeout(() => {
-        batchConfirmSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 120);
     } catch (err: any) {
       showToast(err?.message || 'Gagal memuat baris gagal untuk diperbaiki.', 'error');
     } finally {
@@ -1567,7 +1739,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       </div>
 
       {/* ============================================================ */}
-      {/* TAB 1: IMPORT WORK ORDER (STITCH SCREENSHOT 2 LAYOUT)        */}
+      {/* TAB 1: IMPORT WORK ORDER (FOCUSED & 2-MODAL WORKFLOW)        */}
       {/* ============================================================ */}
       {mainTab === 'import' && (
         <div className="space-y-5">
@@ -1581,375 +1753,370 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             id="file-upload-input"
           />
 
-          {/* Top Header Card */}
-          <div className="card-3d-lavender rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              <div className="space-y-2 min-w-0 flex-1">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <span className="font-mono text-[11px] font-bold tracking-wider uppercase text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate">
-                    {sourceFileName !== 'Belum ada berkas' ? `${sourceFileName} • ` : ''}
-                    {parseResult ? 'VALIDASI DATA' : 'IMPORT WORK ORDER'}
-                  </span>
-                </div>
+          {/* Interrupted / Active Background Job Monitor (only shown when actively running or interrupted needing recovery) */}
+          {(hasSessionImportActivity ||
+            recentImportJobs.some(
+              j =>
+                j.status === 'processing' ||
+                j.status === 'queued' ||
+                j.status === 'paused' ||
+                j.status === 'failed' ||
+                j.hasFailedBatches
+            )) && (
+            <ImportJobMonitorPanel
+              activeJob={hasSessionImportActivity ? activeImportJob : null}
+              phaseLabel={importPhaseLabel}
+              isBusy={isJobRunnerActive}
+              recentJobs={recentImportJobs}
+              onResumeJob={handleResumeImportJob}
+              onCancelJob={handleCancelActiveJob}
+              onRetryFailed={handleRetryFailedImportJob}
+              onDownloadErrors={handleDownloadJobErrorsCsv}
+              onRefreshJob={handleRefreshJobDetail}
+              onSelectJob={job => {
+                setActiveImportJob(job);
+                setHasSessionImportActivity(true);
+                saveLastImportJobId(currentUser.id, job.id);
+                syncImportJobIdToUrl(job.id);
+                void handleOpenJobResultModal();
+              }}
+            />
+          )}
 
-                <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
-                  Import Data Work Order (WO)
+          {/* Main Focused Import Workspace Card */}
+          <div className="card-3d-lavender rounded-2xl p-5 sm:p-6 space-y-5">
+            {/* Compact Header & Utility Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
+              <div className="min-w-0">
+                <h2 className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
+                  Import Work Order (WO)
                 </h2>
-
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
-                  Unggah berkas CSV/Excel, sinkronisasi Google Sheets, atau gunakan Text-to-Table deterministik untuk validasi massal sebelum masuk ke antrean dispatch FTTH.
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
+                  Pilih mode import, masukkan data via Excel atau Text-to-Table, lalu tinjau di Preview sebelum diproses.
                 </p>
               </div>
 
-              {/* 4 Action Buttons matching Stitch Screenshot 2 */}
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0 lg:max-w-[420px] lg:justify-end">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="btn-3d-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                  onClick={() => handleDownloadBlankTemplate('master_46')}
+                  className="btn-3d-lilac min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>+ Upload File CSV / Excel</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Template Excel</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleSyncFromGoogleSheetsNow}
                   disabled={isPullingFromSheets}
-                  className="btn-3d-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="btn-3d-lilac min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   title={
                     googleSheetsConfig.spreadsheetId
                       ? `Tarik data terkini dari Google Sheet: ${googleSheetsConfig.sheetName}`
-                      : 'Lihat status integrasi Google Sheets'
+                      : 'Tarik data dari Google Sheets'
                   }
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isPullingFromSheets ? 'animate-spin' : ''}`} />
-                  <span>{isPullingFromSheets ? 'Menyinkronkan...' : 'Sync Google Sheets'}</span>
+                  <span>{isPullingFromSheets ? 'Sync...' : 'Sync Sheets'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDownloadBlankTemplate('master_46')}
-                  className="btn-3d-lilac min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Template</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleResetWorkspace}
-                  className="btn-3d-lilac min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset</span>
-                </button>
-              </div>
-            </div>
-
-            {/* MoraJaws Catalog Utility Strip */}
-            <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowMappingCatalog(!showMappingCatalog)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
-                    showMappingCatalog ? 'tactile-chip-active' : 'tactile-chip text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]'
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                    showMappingCatalog ? 'btn-3d-primary' : 'btn-3d-lilac'
                   }`}
                 >
                   <Sliders className="w-3.5 h-3.5" />
-                  <span>Katalog {ALLOWED_IMPORT_WHITELIST.length} Kolom Whitelist</span>
+                  <span>{ALLOWED_IMPORT_WHITELIST.length} Kolom</span>
                 </button>
-              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowTextEditor(!showTextEditor)}
-                className="btn-3d-lilac px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <ClipboardPaste className="w-3.5 h-3.5" />
-                <span>Mode Paste Text-to-Table</span>
-                {showTextEditor || rawText ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Drag-and-Drop Dropzone Well */}
-          <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4">
-            <div
-              onDragOver={e => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={() => setIsDragOver(false)}
-              onDrop={handleDropFile}
-              onClick={() => fileInputRef.current?.click()}
-              className={`rounded-2xl border-2 border-dashed p-6 sm:p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
-                isDragOver
-                  ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)] dark:bg-[#2a154b] scale-[0.998]'
-                  : 'border-[var(--theme-primary-border)] dark:border-[#4b386b] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[var(--theme-primary)] dark:hover:border-[#7135B5]'
-              }`}
-            >
-              <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4b386b] shadow-[0_3px_0_#D2DAEA] dark:shadow-[0_3px_0_#160d29] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center mb-3">
-                <Upload className="w-5 h-5" />
-              </div>
-
-              <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                Tarik &amp; Lepas Berkas CSV atau Excel (.xlsx) di Sini
-              </h3>
-
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1">
-                Berkas aktif saat ini:{' '}
-                <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{sourceFileName}</strong>
-                {parseResult && (
-                  <span className="ml-1 font-mono tabular-nums">
-                    ({validationSummary.total} baris terdeteksi)
-                  </span>
-                )}
-              </p>
-            </div>
-
-            {/* Integrated Text-to-Table Editor (auto-open when text loaded or toggled) */}
-            {(showTextEditor || Boolean(rawText.trim())) && (
-              <div className="pt-2 space-y-2.5 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
-                    <ClipboardPaste className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                    <span>Editor Text-to-Table (Paste dari Excel / Pipe-Separated)</span>
-                  </span>
-                  <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                    Customer ID wajib tepat 7 digit angka
-                  </span>
-                </div>
-
-                <textarea
-                  rows={5}
-                  placeholder="|WO Number|Customer Name|ID Customer|Customer Phone|Area|Cluster Name|Contactor Name|Slot Time|Ticket Category|&#10;|WO20267399330|Haji Sulaiman|7399330|081299883344|Jakarta Selatan|Grand Melati Residence|PT Mitra Jaringan Solusi|09:00 - 11:00 WIB|New Installation FTTH|"
-                  value={rawText}
-                  onChange={e => {
-                    setRawText(e.target.value);
-                    setSourceFileName('Text_Input.txt');
-                  }}
-                  className="tactile-debossed-input w-full p-3 font-mono text-xs bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)]/30 dark:focus:ring-[#7135B5]/30"
-                />
-
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {rawText && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRawText('');
-                        setParseResult(null);
-                        setSourceFileName('Belum ada berkas');
-                      }}
-                      className="btn-3d-lilac px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
-                    >
-                      Kosongkan Teks
-                    </button>
-                  )}
+                {activeImportJob && (
                   <button
                     type="button"
-                    onClick={() => handleParse(undefined, true)}
-                    disabled={!rawText.trim()}
-                    className="btn-3d-primary px-4 py-2 disabled:opacity-40 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    onClick={() => void handleOpenJobResultModal()}
+                    className="btn-3d-lilac min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>1. Periksa Data</span>
+                    <History className="w-3.5 h-3.5" />
+                    <span>Hasil Terakhir</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 1. Pemilihan Mode: Import WO Baru vs Update WO */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                1. Pilih Mode Import
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleSelectImportMode('new')}
+                  aria-pressed={importMode === 'new'}
+                  data-testid="mode-import-new"
+                  className={`text-left p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-3.5 ${
+                    importMode === 'new'
+                      ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)]/90 dark:bg-[#2a154b] shadow-[0_4px_0_rgba(113,53,181,0.2)] ring-2 ring-[var(--theme-primary)]/20'
+                      : 'border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[var(--theme-primary)]/60'
+                  }`}
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                      importMode === 'new'
+                        ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary-deep)]'
+                        : 'bg-white dark:bg-[#261942] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4b386b]'
+                    }`}
+                  >
+                    <PlusCircle className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white">
+                        Import WO Baru
+                      </span>
+                      {importMode === 'new' && (
+                        <CheckCircle2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1 leading-relaxed">
+                      Memasukkan Work Order baru ke database tanpa installer. Kolom <strong>Installer Name</strong> diabaikan penuh.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectImportMode('update')}
+                  aria-pressed={importMode === 'update'}
+                  data-testid="mode-import-update"
+                  className={`text-left p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-3.5 ${
+                    importMode === 'update'
+                      ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)]/90 dark:bg-[#2a154b] shadow-[0_4px_0_rgba(113,53,181,0.2)] ring-2 ring-[var(--theme-primary)]/20'
+                      : 'border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[var(--theme-primary)]/60'
+                  }`}
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                      importMode === 'update'
+                        ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary-deep)]'
+                        : 'bg-white dark:bg-[#261942] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4b386b]'
+                    }`}
+                  >
+                    <UserCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white">
+                        Update WO
+                      </span>
+                      {importMode === 'update' && (
+                        <CheckCircle2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1 leading-relaxed">
+                      Memperbarui WO yang sudah ada via <strong>WO Number</strong>. Kolom <strong>Installer Name</strong> valid ikut diperbarui.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* 2. Dua Area Input Dominan: Upload Excel & Text-to-Table */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                2. Pilih Sumber Data (Upload Excel atau Text-to-Table)
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+                {/* Area Input 1: Upload File Excel */}
+                <div
+                  onDragOver={e => {
+                    e.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={handleDropFile}
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  className={`rounded-2xl border-2 border-dashed p-6 sm:p-7 min-h-[250px] flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
+                    isDragOver
+                      ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)] dark:bg-[#2a154b] scale-[0.996]'
+                      : lastInputMethod === 'file' && parseResult
+                      ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/20'
+                      : 'border-[var(--theme-primary-border)] dark:border-[#4b386b] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[var(--theme-primary)] dark:hover:border-[#8648F5]'
+                  }`}
+                >
+                  <div className="w-14 h-14 rounded-2xl bg-white dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4b386b] shadow-[0_4px_0_#D2DAEA] dark:shadow-[0_4px_0_#160d29] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center mb-4">
+                    <FileSpreadsheet className="w-7 h-7" />
+                  </div>
+
+                  <h3 className="font-display text-base sm:text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    Upload File Excel / CSV
+                  </h3>
+
+                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1.5 max-w-xs leading-relaxed">
+                    Tarik &amp; lepas file <span className="font-mono font-semibold">.xlsx, .xls, .csv</span> ke area ini atau klik untuk memilih berkas.
+                  </p>
+
+                  <div className="mt-4">
+                    <span className="btn-3d-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{lastInputMethod === 'file' && parseResult ? 'Ganti File Excel' : 'Pilih File Excel'}</span>
+                    </span>
+                  </div>
+
+                  {lastInputMethod === 'file' && sourceFileName !== 'Belum ada berkas' && (
+                    <div className="mt-3 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1e1238] border border-emerald-300 dark:border-emerald-800 text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300 max-w-full truncate">
+                      {sourceFileName} • {validationSummary.total.toLocaleString('id-ID')} baris
+                    </div>
+                  )}
+                </div>
+
+                {/* Area Input 2: Text-to-Table */}
+                <div
+                  className={`rounded-2xl border-2 p-5 sm:p-6 min-h-[250px] flex flex-col justify-between gap-3 transition-all ${
+                    lastInputMethod === 'text' && rawText.trim()
+                      ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)]/30 dark:bg-[#21123b]'
+                      : 'border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-white dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4b386b] shadow-[0_3px_0_#D2DAEA] dark:shadow-[0_3px_0_#160d29] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                        <ClipboardPaste className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-display text-base sm:text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                          Text-to-Table
+                        </h3>
+                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
+                          Tempel (paste) langsung tabel dari Excel, CSV, atau format pipe <code className="font-mono">|col|</code>.
+                        </p>
+                      </div>
+                    </div>
+
+                    {rawText.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleResetWorkspace}
+                        className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+
+                  <textarea
+                    rows={6}
+                    aria-label="Input Text-to-Table Work Order"
+                    placeholder={
+                      importMode === 'update'
+                        ? '|WO Number|Area|Cluster Name|Installer Name|\n|WO20267399330|Jakarta Selatan|Grand Melati Residence|Andi Saputra|'
+                        : '|WO Number|ID Customer|Customer Name|Customer Phone|Area|Cluster Name|Street Name|FAT Code|FDT Code|Contactor Name|Date|\n|WO20267399330|7399330|Budi Santoso|081299883344|Jakarta Selatan|Grand Melati Residence|Jl. Melati No. 1|FAT-01|FDT-01|PT Mitra Jaringan Solusi|2026-11-29|'
+                    }
+                    value={rawText}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setRawText(val);
+                      if (val.trim()) {
+                        setLastInputMethod('text');
+                        setLastUploadedBuffer(null);
+                        setSourceFileName('Input_Text_to_Table.txt');
+                      } else if (lastInputMethod === 'text') {
+                        setLastInputMethod(null);
+                        setParseResult(null);
+                        setSourceFileName('Belum ada berkas');
+                      }
+                    }}
+                    className="tactile-debossed-input w-full flex-1 min-h-[140px] p-3 font-mono text-xs bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)]/30 dark:focus:ring-[#8648F5]/30 resize-y"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Bar Informasi Data Terdeteksi & Tombol Lanjutkan ke Preview */}
+            {(parseResult || rawText.trim()) && (
+              <div className="p-4 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160d29] border-2 border-[var(--theme-primary-border)] dark:border-[#5b35b1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-extrabold">
+                      {importMode === 'update' ? 'Mode: Update WO' : 'Mode: Import WO Baru'}
+                    </span>
+                    <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                      {sourceFileName !== 'Belum ada berkas' ? sourceFileName : 'Input Text-to-Table'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-mono tabular-nums">
+                    {parseResult
+                      ? `${validationSummary.total.toLocaleString('id-ID')} baris terdeteksi (${validationSummary.valid.toLocaleString('id-ID')} valid, ${validationSummary.duplicate.toLocaleString('id-ID')} duplikat, ${validationSummary.error.toLocaleString('id-ID')} gagal validasi)`
+                      : `${Math.max(0, rawText.trim().split(/\r?\n/).filter(l => l.trim()).length - 1)} estimasi baris data siap divalidasi di Preview`}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleResetWorkspace}
+                    className="btn-3d-lilac min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleProceedToPreview}
+                    data-testid="proceed-to-preview-btn"
+                    className="btn-3d-primary min-h-[42px] px-5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                    <span>Lanjutkan ke Preview</span>
+                    <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             )}
+
+            {/* Google Sheets / Sync Info Banner (only shown if triggered via Sync Sheets) */}
+            {importReport && !showProcessResultModal && !activeImportJob && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    Sinkronisasi selesai: <strong>{importReport.imported}</strong> Work Order diproses.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImportReport(null)}
+                  className="text-[11px] font-bold underline cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Post-Import Result Summary & 5-Action Workflow Card */}
-          {activeImportJob && (
-            <div
-              ref={postImportPanelRef}
-              data-testid="post-import-action-panel"
-              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border-2 border-[var(--theme-primary-border)] dark:border-[#5b35b1]"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                        activeImportJob.status === 'completed'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700'
-                          : activeImportJob.status === 'completed_with_errors'
-                          ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700'
-                          : activeImportJob.status === 'failed' || activeImportJob.status === 'cancelled'
-                          ? 'bg-rose-100 text-[#BA1A1A] border-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-700'
-                          : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-purple-950/70 dark:text-[#DAB9FF] dark:border-purple-700'
-                      }`}
-                    >
-                      {activeImportJob.status === 'completed'
-                        ? 'IMPORT SELESAI'
-                        : activeImportJob.status === 'completed_with_errors'
-                        ? 'SELESAI DENGAN DATA GAGAL'
-                        : activeImportJob.status === 'failed'
-                        ? 'IMPORT GAGAL'
-                        : activeImportJob.status === 'cancelled'
-                        ? 'DIBATALKAN'
-                        : 'SEDANG MEMPROSES'}
-                    </span>
-                    <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      {activeImportJob.id}
-                    </span>
-                  </div>
-                  <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
-                    Ringkasan Hasil Import: {activeImportJob.sourceFile}
-                  </h3>
-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                    Status terverifikasi langsung dari backend database · Template {activeImportJob.templateType}
-                  </p>
-                </div>
-              </div>
-
-              {/* Real Backend Counts Only */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                  <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total Diproses</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-[var(--theme-text-primary)] dark:text-white">
-                    {activeImportJob.totalRows.toLocaleString('id-ID')}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-                  <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">WO Baru Tersimpan</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">
-                    {activeImportJob.successfulRows.toLocaleString('id-ID')}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800">
-                  <div className="text-[10px] font-bold uppercase text-sky-700 dark:text-sky-300">WO Diperbarui</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-sky-700 dark:text-sky-300">
-                    {(activeImportJob.updatedRows || 0).toLocaleString('id-ID')}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)]/80 dark:bg-purple-950/40 border border-[var(--theme-primary-border)] dark:border-purple-800">
-                  <div className="text-[10px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Duplikat Dilewati</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                    {activeImportJob.duplicateRows.toLocaleString('id-ID')}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 col-span-2 sm:col-span-1">
-                  <div className="text-[10px] font-bold uppercase text-[#BA1A1A] dark:text-rose-300">Data Gagal</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-[#BA1A1A] dark:text-rose-300">
-                    {(activeImportJob.failedRows + unimportedLocalErrorRows.length).toLocaleString('id-ID')}
-                  </div>
-                </div>
-              </div>
-
-              {activeImportJob.errorSummary && (
-                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-[#BA1A1A] dark:text-rose-200">
-                  <strong>Catatan Backend:</strong> {activeImportJob.errorSummary}
-                </div>
-              )}
-
-              {/* 5 Action Buttons — Safely cleared above Mobile Bottom Nav */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleOpenJobResultModal()}
-                  className="btn-3d-lilac min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5 shrink-0" />
-                  <span>Lihat Hasil Import</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={
-                    isOpeningBatchWo ||
-                    activeImportJob.successfulRows + (activeImportJob.updatedRows || 0) === 0
-                  }
-                  onClick={() => void handleViewImportedBatchWo()}
-                  className="btn-3d-emerald min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  {isOpeningBatchWo ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>Lihat WO Berhasil Diimport</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={
-                    activeImportJob.failedRows === 0 &&
-                    activeImportJob.duplicateRows === 0 &&
-                    unimportedLocalErrorRows.length === 0
-                  }
-                  onClick={() => void handleOpenJobErrorsModal()}
-                  className="btn-3d-lilac min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  <FileWarning className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
-                  <span>Lihat Data Gagal</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={
-                    isPreparingRepair ||
-                    isJobRunnerActive ||
-                    (activeImportJob.failedRows === 0 &&
-                      !activeImportJob.canRetry &&
-                      !activeImportJob.hasFailedBatches &&
-                      unimportedLocalErrorRows.length === 0)
-                  }
-                  onClick={() => void handleRepairAndReimportFailed()}
-                  className="btn-3d-crimson min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  {isPreparingRepair ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <Wrench className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>Perbaiki dan Import Ulang</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleBackToWoDatabase}
-                  className="btn-3d-primary min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                  <span>Kembali ke Database WO</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Enterprise Live Batch Monitor Panel */}
-          <ImportJobMonitorPanel
-            activeJob={activeImportJob}
-            phaseLabel={importPhaseLabel}
-            isBusy={isJobRunnerActive}
-            recentJobs={recentImportJobs}
-            onResumeJob={handleResumeImportJob}
-            onCancelJob={handleCancelActiveJob}
-            onRetryFailed={handleRetryFailedImportJob}
-            onDownloadErrors={handleDownloadJobErrorsCsv}
-            onRefreshJob={handleRefreshJobDetail}
-            onSelectJob={job => {
-              setActiveImportJob(job);
-              saveLastImportJobId(currentUser.id, job.id);
-              syncImportJobIdToUrl(job.id);
-              void handleRefreshJobDetail(job.id);
-            }}
-          />
-
-          {/* Katalog Master Canonical Fields */}
+          {/* Katalog Kolom Whitelist (Hanya tampil jika tombol Katalog diklik) */}
           {showMappingCatalog && (
             <div className="card-3d-lavender rounded-2xl p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between border-b border-[var(--theme-border)] dark:border-[#3b1d78] pb-2.5">
                 <div>
                   <h4 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
                     <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                    <span>Katalog Kolom Import ({MASTER_CANONICAL_FIELDS.length} Kolom)</span>
+                    <span>Katalog Kolom Import ({MASTER_CANONICAL_FIELDS.length} Kolom Whitelist)</span>
                   </h4>
                   <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                    Strict Whitelist {ALLOWED_IMPORT_WHITELIST.length} kolom resmi: Jadwal, ID Pelanggan, Lokasi, Perangkat Jaringan (OLT/FDT/FAT/Homepass), Kontraktor, Area, dan Status Agen. Kolom di luar whitelist diabaikan otomatis.
+                    Import WO Baru hanya memproses {ALLOWED_IMPORT_WHITELIST.length} kolom resmi ini. Mode Update WO juga membaca kolom Installer Name.
                   </p>
                 </div>
                 <button
@@ -2051,14 +2218,6 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     render: f => <span className="capitalize text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{f.category}</span>
                   },
                   {
-                    key: 'dataType',
-                    label: 'Tipe Data',
-                    priority: 'secondary',
-                    numeric: true,
-                    sortable: true,
-                    render: f => <span className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{f.dataType}</span>
-                  },
-                  {
                     key: 'required',
                     label: 'Wajib',
                     priority: 'hidden_mobile',
@@ -2096,1207 +2255,744 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             </div>
           )}
 
-          {/* Import Status Banner */}
-          {importReport && (
-            <div
-              className={`p-4 rounded-2xl text-xs flex items-center gap-3 border ${
-                importReport.imported === 0 && ((importReport.failed ?? 0) > 0 || Boolean(importReport.error))
-                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                  : (importReport.failed ?? 0) > 0
-                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-                  : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              }`}
-            >
-              {(importReport.failed ?? 0) > 0 || (importReport.imported === 0 && Boolean(importReport.error)) ? (
-                <AlertCircle
-                  className={`w-5 h-5 shrink-0 ${
-                    importReport.imported === 0 ? 'text-rose-600' : 'text-amber-600'
-                  }`}
-                />
-              ) : (
-                <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
-              )}
-              <div>
-                <p className="font-display font-bold text-sm">
-                  {importReport.imported === 0 && ((importReport.failed ?? 0) > 0 || Boolean(importReport.error))
-                    ? 'Import Gagal Disimpan'
-                    : (importReport.failed ?? 0) > 0
-                    ? 'Import Parsial — Sebagian WO Gagal Disimpan'
-                    : 'Import Berhasil!'}
-                </p>
-                <p className="mt-0.5">
-                  {importReport.imported > 0 && (
-                    <>
-                      {importReport.imported} WO tersimpan ({importReport.distributedCount ?? 0} terdistribusi ke Leader
-                      {(importReport.undistributedCount ?? 0) > 0 ? `, ${importReport.undistributedCount} belum terdistribusi` : ''}).
-                    </>
-                  )}
-                  {(importReport.failed ?? 0) > 0 && (
-                    <span className="block mt-1 font-semibold">
-                      {importReport.failed} WO gagal disimpan (tetap ada di preview).
-                    </span>
-                  )}
-                  {importReport.error && (
-                    <span className="block mt-1 font-medium">
-                      Detail: {importReport.error}
-                    </span>
-                  )}
-                  {importReport.enrolledContractors !== undefined && importReport.enrolledContractors > 0 && (
-                    <span className="font-medium text-emerald-900 dark:text-emerald-200">
-                      {' '}{importReport.enrolledContractors} kontraktor ({importReport.newContractors || 0} baru) terdaftar.
-                    </span>
-                  )}
-                  {importReport.duplicates > 0 && (
-                    <span className="block mt-1 text-amber-700 dark:text-amber-300 font-medium">
-                      {importReport.duplicates} WO duplikat dilewati.
-                    </span>
-                  )}
-                </p>
-              </div>
-            </div>
-          )}
+          {/* ============================================================ */}
+          {/* MODAL 1 — PREVIEW IMPORT (WAJIB SEBELUM EKSEKUSI)            */}
+          {/* ============================================================ */}
+          {parseResult && (() => {
+            const activePreviewMode: ImportMode = parseResult.importMode || importMode;
+            const willActionCount =
+              activePreviewMode === 'update'
+                ? mergePreview?.willUpdateCount ?? validationSummary.valid
+                : mergePreview?.willCreateCount ?? validationSummary.valid;
+            const hasInstallerColumnInFile =
+              activePreviewMode === 'update' &&
+              ((parseResult.detectedHeaders || []).some(h => h.toLowerCase().includes('installer')) ||
+                parseResult.parsedRows.some(r => Boolean(r.mapped?.installerName)));
 
-          {/* Parse Preview Section */}
-          {parseResult && (
-            <>
-              <div className="card-3d-lavender rounded-2xl p-5 sm:p-6 space-y-4">
-                {/* Header + 4 Status Filter Pills */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
-                  <div>
-                    <h3 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                      Preview &amp; Validasi Data WO
-                    </h3>
-                  </div>
-
-                  {/* Status Filter Tabs: Semua / Valid / Duplikat / Error */}
-                  <div className="mj-tactile-tab-bar p-1 inline-flex flex-wrap items-center gap-1 self-start lg:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter('ALL')}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
-                        statusFilter === 'ALL'
-                          ? 'btn-3d-primary'
-                          : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+            const previewColumns: ResponsiveColumn<ParsedRowData>[] = [
+              {
+                key: 'rowIndex',
+                label: 'NO',
+                priority: 'hidden_mobile',
+                numeric: true,
+                sortable: true,
+                render: row => (
+                  <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0] font-bold">
+                    {String(row.rowIndex + 1).padStart(2, '0')}
+                  </span>
+                )
+              },
+              {
+                key: 'woNumber',
+                label: 'WO NUMBER',
+                priority: 'primary',
+                numeric: true,
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: previewWoSearch,
+                  onChange: setPreviewWoSearch,
+                  placeholder: 'Cari WO Number...'
+                },
+                render: row =>
+                  editingRowIndex === row.rowIndex ? (
+                    <input
+                      type="text"
+                      value={editingRowData.woNumber || ''}
+                      onChange={e => setEditingRowData({ ...editingRowData, woNumber: e.target.value })}
+                      className="p-1.5 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                    />
+                  ) : (
+                    <span
+                      className={`font-mono font-bold ${
+                        !row.isValid && !row.isDuplicate ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                       }`}
                     >
-                      Semua ({validationSummary.total})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter('VALID')}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
-                        statusFilter === 'VALID'
-                          ? 'btn-3d-primary'
-                          : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
-                      }`}
-                    >
-                      Valid ({validationSummary.valid})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter('DUPLICATE')}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
-                        statusFilter === 'DUPLICATE'
-                          ? 'btn-3d-primary'
-                          : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
-                      }`}
-                    >
-                      Duplikat ({validationSummary.duplicate})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatusFilter('ERROR')}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
-                        statusFilter === 'ERROR'
-                          ? 'btn-3d-crimson'
-                          : 'text-[#BA1A1A] dark:text-rose-300 hover:bg-white/75 dark:hover:bg-[#261942]'
-                      }`}
-                    >
-                      Error ({validationSummary.error})
-                    </button>
-                  </div>
-                </div>
-
-                {/* Critical Alert: Missing Mandatory Headers */}
-                {(!parseResult.headerCheckPassed || (parseResult.missingMandatoryHeaders && parseResult.missingMandatoryHeaders.length > 0)) && (
-                  <div className="p-4 bg-rose-50 dark:bg-rose-950/60 border-2 border-rose-400 dark:border-rose-800 rounded-xl text-rose-900 dark:text-rose-200 text-xs flex items-start gap-3">
-                    <AlertTriangle className="w-5 h-5 text-[#BA1A1A] shrink-0 mt-0.5" />
+                      {row.mapped.woNumber || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
+                    </span>
+                  )
+              },
+              {
+                key: 'customer',
+                label: 'ID & CUSTOMER NAME',
+                priority: 'primary',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: previewCustomerSearch,
+                  onChange: setPreviewCustomerSearch,
+                  placeholder: 'Cari nama / ID...'
+                },
+                render: row =>
+                  editingRowIndex === row.rowIndex ? (
                     <div className="space-y-1">
-                      <h5 className="font-bold text-sm text-[#BA1A1A] dark:text-rose-300">
-                        HEADER WAJIB TIDAK DITEMUKAN - PROSES IMPORT DIHENTIKAN!
-                      </h5>
-                      <p>
-                        Setiap baris data wajib memiliki 9 kolom: <strong>Customer ID, WO Number, Street Name, Cluster Name, FAT, FDT, Customer Phone, Contractor Name, Area</strong> serta <strong>Appointment Date</strong> yang valid.
-                      </p>
-                      <div className="mt-2 p-2 bg-rose-100 dark:bg-rose-900/60 rounded-lg font-mono font-bold text-[#BA1A1A] dark:text-rose-200">
-                        Header wajib yang bermasalah / hilang: {parseResult.missingMandatoryHeaders?.join(', ')}
+                      <input
+                        type="text"
+                        maxLength={7}
+                        value={editingRowData.idCustomer || ''}
+                        onChange={e => setEditingRowData({ ...editingRowData, idCustomer: e.target.value })}
+                        placeholder="ID 7 digit"
+                        className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
+                      />
+                      <input
+                        type="text"
+                        value={editingRowData.customerName || ''}
+                        onChange={e => setEditingRowData({ ...editingRowData, customerName: e.target.value })}
+                        placeholder="Customer Name"
+                        className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                        {row.mapped.customerName || (activePreviewMode === 'update' ? <span className="text-[var(--theme-text-muted)]">-</span> : <span className="text-[#BA1A1A]">[Nama Kosong]</span>)}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                        {row.mapped.idCustomer || (activePreviewMode === 'update' ? '-' : '[ID Kosong]')}
                       </div>
                     </div>
-                  </div>
-                )}
-
-                {/* Whitelist Ignored Headers Notification */}
-                {((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || parseResult.unrecognizedHeaders.length > 0) && (() => {
-                  const ignoredList = parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0
-                    ? parseResult.ignoredHeaders
-                    : parseResult.unrecognizedHeaders;
-                  return (
-                    <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300 text-xs flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <Info className="w-4 h-4 shrink-0 mt-0.5" />
-                        <div className="min-w-0">
-                          <p className="font-semibold">
-                            Header di Luar Whitelist Diabaikan Otomatis ({ignoredList.length} kolom):
-                          </p>
-                          <p className="mt-0.5 text-[11px] opacity-90">
-                            Hanya 22 kolom whitelist resmi yang diproses. Kolom tambahan tidak disimpan ke database dan tidak menghalangi import.
-                          </p>
-                          {showIgnoredHeadersDetail && (
-                            <div className="mt-2 flex flex-wrap gap-1">
-                              {ignoredList.map((h, i) => (
-                                <span
-                                  key={`${h}-${i}`}
-                                  className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 rounded text-[10.5px] font-mono"
-                                >
-                                  {h}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowIgnoredHeadersDetail(prev => !prev)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold shrink-0 cursor-pointer"
-                      >
-                        {showIgnoredHeadersDetail ? 'Sembunyikan' : 'Lihat Daftar'}
-                      </button>
+                  )
+              },
+              {
+                key: 'areaCluster',
+                label: 'AREA & CLUSTER',
+                priority: 'secondary',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: previewAreaSearch,
+                  onChange: setPreviewAreaSearch,
+                  placeholder: 'Cari area / cluster...'
+                },
+                render: row =>
+                  editingRowIndex === row.rowIndex ? (
+                    <div className="space-y-1">
+                      <input
+                        type="text"
+                        value={editingRowData.area || ''}
+                        onChange={e => setEditingRowData({ ...editingRowData, area: e.target.value })}
+                        placeholder="Area"
+                        className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
+                      />
+                      <input
+                        type="text"
+                        value={editingRowData.clusterName || ''}
+                        onChange={e => setEditingRowData({ ...editingRowData, clusterName: e.target.value })}
+                        placeholder="Cluster Name"
+                        className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
+                      />
                     </div>
-                  );
-                })()}
-
-                {/* Server Read-Only Customer Merge Preview Strip */}
-                {(isLoadingMergePreview || mergePreview) && (
-                  <div className="p-3.5 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
-                        <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                        <span>Pratinjau Merge Berbasis ID Customer (Non-Destruktif)</span>
+                  ) : (
+                    <div>
+                      <div className="font-medium text-[var(--theme-text-primary)] dark:text-white">
+                        {row.mapped.area || (activePreviewMode === 'update' ? '-' : <span className="text-[#BA1A1A] font-bold">[Area Kosong]</span>)}
                       </div>
-                      {isLoadingMergePreview && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Menganalisis record aktif...</span>
-                        </span>
-                      )}
-                    </div>
-                    {mergePreview && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <div className="text-[var(--theme-text-muted)]">ID Customer Cocok</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                            {mergePreview.matchedCustomerIdCount}
-                          </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <div className="text-[var(--theme-text-muted)]">WO Aktif Cocok</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[var(--theme-text-primary)] dark:text-white">
-                            {mergePreview.matchedWoCount}
-                          </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <div className="text-[var(--theme-text-muted)]">Field Kosong Diisi</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-emerald-700 dark:text-emerald-300">
-                            {mergePreview.fieldsToFillCount}
-                          </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <div className="text-[var(--theme-text-muted)]">Field Terisi Dijaga</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#2E7D8B] dark:text-[#9BE2E7]">
-                            {mergePreview.unchangedPopulatedFieldsCount}
-                          </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <div className="text-[var(--theme-text-muted)]">WO Duplikat</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-amber-700 dark:text-amber-300">
-                            {mergePreview.duplicateWoCount}
-                          </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <div className="text-[var(--theme-text-muted)]">Header Diabaikan</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                            {mergePreview.ignoredHeadersCount}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Detected & Auto-Enrolled Contractors */}
-                {parseResult.detectedContractors && parseResult.detectedContractors.length > 0 && (
-                  <div className="p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:from-[#7135B5] dark:to-[#58149C] border border-[var(--theme-primary-border)] dark:border-transparent text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center shrink-0">
-                          <Building2 className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h5 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs flex items-center gap-2 flex-wrap">
-                            <span>Kategori Kontraktor Terdeteksi ({parseResult.detectedContractors.length} Mitra)</span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-transparent font-bold">
-                              Auto-Enrolled
-                            </span>
-                          </h5>
-                          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                            Mitra baru otomatis terdaftar ke Master Data MoraJaws saat import dieksekusi.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="flex items-center gap-2 bg-white dark:bg-[#1e1238] px-3 py-1.5 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                          <span className="text-[11px] font-semibold text-[var(--theme-text-primary)] dark:text-white">
-                            Auto-register Mitra Baru:
-                          </span>
-                          <label className="relative inline-flex items-center cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={autoRegisterNewContractors}
-                              onChange={e => setAutoRegisterNewContractors(e.target.checked)}
-                              className="sr-only peer"
-                            />
-                            <div className="w-8 h-4 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[var(--theme-primary)] dark:peer-checked:bg-[#58149C]"></div>
-                          </label>
-                          <span className={`text-[10px] font-bold ${autoRegisterNewContractors ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]' : 'text-[var(--theme-text-muted)]'}`}>
-                            {autoRegisterNewContractors ? 'ON' : 'OFF'}
-                          </span>
-                        </div>
-
-                        {parseResult.detectedContractors.some(c => c.isNew) && (
-                          <button
-                            type="button"
-                            onClick={handleEnrollContractorsNow}
-                            className="btn-3d-emerald px-3 py-1.5 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer shrink-0"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Daftarkan Sekarang</span>
-                          </button>
-                        )}
+                      <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                        {row.mapped.clusterName || '-'}
                       </div>
                     </div>
+                  )
+              }
+            ];
 
-                    {contractorEnrollNotice && (
-                      <div className="p-2.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2 font-medium">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>{contractorEnrollNotice}</span>
-                      </div>
-                    )}
-
-                    <div className={`grid grid-cols-1 ${isCompactUI ? '' : 'sm:grid-cols-2 lg:grid-cols-3'} gap-3`}>
-                      {parseResult.detectedContractors.map((c, cIdx) => (
-                        <div
-                          key={`detected-contractor-card-${c.id || c.name}-${cIdx}`}
-                          className={`p-3 rounded-xl border text-xs bg-white dark:bg-[#1e1238] ${
-                            c.isNew
-                              ? 'border-emerald-300 dark:border-emerald-800 ring-1 ring-emerald-400/30'
-                              : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2 mb-1.5">
-                            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate" title={c.name}>
-                              {c.name}
-                            </div>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                                c.isNew
-                                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
-                              }`}
-                            >
-                              {c.isNew ? 'Baru' : 'Terdaftar'}
-                            </span>
-                          </div>
-                          <div className="space-y-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[var(--theme-text-muted)]">Kode Vendor:</span>
-                              <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">[{c.code}]</span>
-                            </div>
-                            <div className="flex items-start justify-between gap-1">
-                              <span className="text-[var(--theme-text-muted)] shrink-0">Cakupan Area:</span>
-                              <span className="font-medium text-[var(--theme-text-primary)] dark:text-white text-right truncate">
-                                {c.coverageAreas.length > 0 ? c.coverageAreas.join(', ') : 'Semua Area'}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between pt-1 border-t border-[var(--theme-border)] dark:border-[#3b1d78]">
-                              <span className="text-[var(--theme-text-muted)]">Alokasi WO:</span>
-                              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{c.woCount} Work Orders</span>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Responsive Preview Table (Paginated 50 rows/page; filters & sorting live in table headers) */}
-                <ResponsiveDataTable<ParsedRowData>
-                  data={paginatedPreviewRows}
-                  getRowKey={row => String(row.rowIndex)}
-                  maxTableHeightClass="max-h-96"
-                  sortKey={previewSort.column}
-                  sortDirection={previewSort.direction}
-                  onSort={key =>
-                    setPreviewSort(prev => ({
-                      column: key,
-                      direction: prev.column === key ? getNextSortDirection(prev.direction) : 'asc'
-                    }))
-                  }
-                  activeFilterCount={
-                    (statusFilter !== 'ALL' ? 1 : 0) +
-                    (previewCategoryFilter !== 'ALL' ? 1 : 0) +
-                    (previewWoSearch.trim() ? 1 : 0) +
-                    (previewCustomerSearch.trim() ? 1 : 0) +
-                    (previewAreaSearch.trim() ? 1 : 0) +
-                    (previewExactDate || previewDateFrom || previewDateTo ? 1 : 0) +
-                    (previewSort.direction ? 1 : 0)
-                  }
-                  onResetFilters={() => {
-                    setStatusFilter('ALL');
-                    setPreviewCategoryFilter('ALL');
-                    setPreviewWoSearch('');
-                    setPreviewCustomerSearch('');
-                    setPreviewAreaSearch('');
-                    setPreviewExactDate('');
-                    setPreviewDateFrom('');
-                    setPreviewDateTo('');
-                    setPreviewSort({ column: null, direction: null });
-                  }}
-                  headerActions={
-                    <div className="flex flex-wrap items-center gap-2">
-                      {detectedTicketCategories.length > 0 && (
-                        <select
-                          aria-label="Filter Kategori Tiket"
-                          value={previewCategoryFilter}
-                          onChange={e => setPreviewCategoryFilter(e.target.value)}
-                          className="tactile-debossed-input px-2.5 py-1 text-[11px] font-semibold bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-lg text-[var(--theme-text-primary)] dark:text-white cursor-pointer"
-                        >
-                          <option value="ALL">Kategori: Semua ({detectedTicketCategories.length})</option>
-                          {detectedTicketCategories.map((cat: string) => (
-                            <option key={cat} value={cat}>{cat}</option>
-                          ))}
-                        </select>
-                      )}
-                      <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-mono tabular-nums">
-                        Hal. <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{safePreviewPage}/{totalPreviewPages}</span> • <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{paginatedPreviewRows.length}</span>/{displayedPreviewRows.length} baris
-                      </span>
-                    </div>
-                  }
-                  getRowClassName={row =>
-                    !row.isValid || row.isDuplicate ? 'bg-rose-50/40 dark:bg-rose-950/20' : ''
-                  }
-                  mobileTitle={row => (
-                    <span className="font-mono">
-                      Baris #{row.rowIndex + 1} · {row.mapped.woNumber || '[WO Kosong]'}
+            if (activePreviewMode === 'update') {
+              previewColumns.push({
+                key: 'installerName',
+                label: 'INSTALLER NAME',
+                priority: 'primary',
+                render: row =>
+                  editingRowIndex === row.rowIndex ? (
+                    <input
+                      type="text"
+                      value={editingRowData.installerName || ''}
+                      onChange={e => setEditingRowData({ ...editingRowData, installerName: e.target.value })}
+                      placeholder="Installer Name (opsional)"
+                      className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                    />
+                  ) : row.mapped.installerName ? (
+                    <span
+                      className={`font-semibold text-xs ${
+                        row.statusType === 'INSTALLER TIDAK VALID'
+                          ? 'text-[#BA1A1A] dark:text-rose-300'
+                          : 'text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {row.mapped.installerName}
                     </span>
-                  )}
-                  mobileSubtitle={row => row.mapped.customerName || row.mapped.contactorName || row.mapped.contractorName || undefined}
-                  mobileStatus={row => {
-                    const status = row.statusType || (row.isDuplicate ? 'WO DUPLIKAT' : row.isValid ? 'VALID' : 'DATA KOSONG');
-                    if (status === 'VALID') {
-                      return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800">
-                          <CheckCircle2 className="w-3 h-3" /> VALID
-                        </span>
-                      );
-                    }
-                    if (status === 'WO DUPLIKAT') {
-                      return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
-                          <AlertTriangle className="w-3 h-3" /> WO DUPLIKAT
-                        </span>
-                      );
-                    }
-                    if (status === 'HEADER TIDAK DITEMUKAN') {
-                      return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
-                          <ShieldAlert className="w-3 h-3" /> HEADER TIDAK DITEMUKAN
-                        </span>
-                      );
-                    }
-                    if (status === 'DATA KOSONG') {
-                      return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                          <AlertCircle className="w-3 h-3" /> DATA KOSONG
-                        </span>
-                      );
-                    }
+                  ) : (
+                    <span className="text-[11px] italic text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                      {hasInstallerColumnInFile ? 'Kosong (tetap)' : 'Dipertahankan'}
+                    </span>
+                  )
+              });
+            }
+
+            previewColumns.push(
+              {
+                key: 'status',
+                label: 'STATUS VALIDASI',
+                priority: 'primary',
+                sortable: true,
+                headerControl: {
+                  kind: 'select',
+                  value: statusFilter,
+                  defaultValue: 'ALL',
+                  allLabel: 'Semua Status',
+                  options: [
+                    { value: 'VALID', label: 'Valid' },
+                    { value: 'DUPLICATE', label: 'Duplikat' },
+                    { value: 'ERROR', label: 'Gagal Validasi' }
+                  ],
+                  onChange: val => setStatusFilter(val as 'ALL' | 'VALID' | 'DUPLICATE' | 'ERROR')
+                },
+                render: row => {
+                  const status = row.statusType || (row.isDuplicate ? 'WO DUPLIKAT' : row.isValid ? 'VALID' : 'DATA KOSONG');
+                  if (status === 'VALID') {
                     return (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
-                        <AlertCircle className="w-3 h-3" /> FORMAT TIDAK VALID
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800 whitespace-nowrap">
+                        VALID
                       </span>
                     );
-                  }}
-                  columns={
-                    [
-                      {
-                        key: 'rowIndex',
-                        label: 'NO',
-                        priority: 'hidden_mobile',
-                        numeric: true,
-                        sortable: true,
-                        render: row => (
-                          <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0] font-bold">
-                            {String(row.rowIndex + 1).padStart(2, '0')}
-                          </span>
-                        )
-                      },
-                      {
-                        key: 'woNumber',
-                        label: 'WO NUMBER',
-                        priority: 'primary',
-                        numeric: true,
-                        sortable: true,
-                        headerControl: {
-                          kind: 'search',
-                          value: previewWoSearch,
-                          onChange: setPreviewWoSearch,
-                          placeholder: 'Cari WO Number...'
-                        },
-                        render: row =>
-                          editingRowIndex === row.rowIndex ? (
-                            <input
-                              type="text"
-                              value={editingRowData.woNumber || ''}
-                              onChange={e => setEditingRowData({ ...editingRowData, woNumber: e.target.value })}
-                              className="p-1.5 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
-                            />
-                          ) : (
-                            <span
-                              className={`font-mono font-bold ${
-                                !row.isValid && !row.isDuplicate ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
-                              }`}
-                            >
-                              {row.mapped.woNumber || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
-                            </span>
-                          )
-                      },
-                      {
-                        key: 'customer',
-                        label: 'PELANGGAN',
-                        priority: 'primary',
-                        sortable: true,
-                        headerControl: {
-                          kind: 'search',
-                          value: previewCustomerSearch,
-                          onChange: setPreviewCustomerSearch,
-                          placeholder: 'Cari nama / ID 7 digit...'
-                        },
-                        render: row =>
-                          editingRowIndex === row.rowIndex ? (
-                            <div className="space-y-1">
-                              <input
-                                type="text"
-                                maxLength={7}
-                                value={editingRowData.idCustomer || ''}
-                                onChange={e => setEditingRowData({ ...editingRowData, idCustomer: e.target.value })}
-                                placeholder="ID 7 digit"
-                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
-                              />
-                              <input
-                                type="text"
-                                value={editingRowData.customerPhone || ''}
-                                onChange={e => setEditingRowData({ ...editingRowData, customerPhone: e.target.value })}
-                                placeholder="Telepon"
-                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
-                              />
-                            </div>
-                          ) : (
-                            <div>
-                              <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
-                                {row.mapped.customerName || <span className="text-[#BA1A1A]">[Nama Kosong]</span>}
-                              </div>
-                              <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                                <span className={row.mapped.idCustomer?.length === 7 ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold' : 'text-[#BA1A1A] font-bold'}>
-                                  {row.mapped.idCustomer || '[ID Kosong]'}
-                                </span>
-                                {' · '}
-                                {row.mapped.customerPhone || '[No HP Kosong]'}
-                              </div>
-                            </div>
-                          )
-                      },
-                      {
-                        key: 'areaCluster',
-                        label: 'AREA / CLUSTER & MITRA',
-                        priority: 'secondary',
-                        sortable: true,
-                        headerControl: {
-                          kind: 'search',
-                          value: previewAreaSearch,
-                          onChange: setPreviewAreaSearch,
-                          placeholder: 'Cari area, cluster, mitra...'
-                        },
-                        render: row =>
-                          editingRowIndex === row.rowIndex ? (
-                            <div className="space-y-1">
-                              <input
-                                type="text"
-                                value={editingRowData.area || ''}
-                                onChange={e => setEditingRowData({ ...editingRowData, area: e.target.value })}
-                                placeholder="Area"
-                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
-                              />
-                              <input
-                                type="text"
-                                value={editingRowData.clusterName || ''}
-                                onChange={e => setEditingRowData({ ...editingRowData, clusterName: e.target.value })}
-                                placeholder="Cluster"
-                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
-                              />
-                              <input
-                                type="text"
-                                value={editingRowData.contactorName || ''}
-                                onChange={e => setEditingRowData({ ...editingRowData, contactorName: e.target.value })}
-                                placeholder="Kontraktor"
-                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
-                              />
-                            </div>
-                          ) : (
-                            <div>
-                              <div className="font-medium text-[var(--theme-text-primary)] dark:text-white">
-                                {row.mapped.area || <span className="text-[#BA1A1A] font-bold">[Area Kosong]</span>}
-                                {row.mapped.clusterName ? ` / ${row.mapped.clusterName}` : ''}
-                              </div>
-                              <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                                {row.mapped.contactorName || row.mapped.contractorName || '[Mitra Kosong]'}
-                                {(row.mapped.fatCode || row.mapped.fdtCode) && ` · ${row.mapped.fatCode || row.mapped.fdtCode}`}
-                              </div>
-                            </div>
-                          )
-                      },
-                      {
-                        key: 'appointmentDate',
-                        label: 'TANGGAL JANJI',
-                        priority: 'secondary',
-                        sortable: true,
-                        headerControl: {
-                          kind: 'date',
-                          exactDate: previewExactDate,
-                          dateFrom: previewDateFrom,
-                          dateTo: previewDateTo,
-                          supportsExactDate: true,
-                          onChangeDates: next => {
-                            setPreviewExactDate(next.exactDate);
-                            setPreviewDateFrom(next.dateFrom);
-                            setPreviewDateTo(next.dateTo);
-                          }
-                        },
-                        render: row =>
-                          editingRowIndex === row.rowIndex ? (
-                            <input
-                              type="date"
-                              value={editingRowData.appointmentDate || ''}
-                              onChange={e => setEditingRowData({ ...editingRowData, appointmentDate: e.target.value })}
-                              className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-auto text-xs bg-white dark:bg-[#160d29]"
-                            />
-                          ) : (
-                            <div>
-                              <div className="font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] font-mono tabular-nums">
-                                {row.mapped.appointmentDate || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
-                              </div>
-                              {row.mapped.slotTime && (
-                                <div className="text-[10.5px] text-[var(--theme-text-muted)]">{row.mapped.slotTime}</div>
-                              )}
-                            </div>
-                          )
-                      },
-                      {
-                        key: 'status',
-                        label: 'STATUS VALIDASI',
-                        priority: 'hidden_mobile',
-                        sortable: true,
-                        headerControl: {
-                          kind: 'select',
-                          value: statusFilter,
-                          defaultValue: 'ALL',
-                          allLabel: 'Semua Status',
-                          options: [
-                            { value: 'VALID', label: 'Valid' },
-                            { value: 'DUPLICATE', label: 'WO Duplikat' },
-                            { value: 'ERROR', label: 'Error / Kosong' }
-                          ],
-                          onChange: val => setStatusFilter(val as 'ALL' | 'VALID' | 'DUPLICATE' | 'ERROR')
-                        },
-                        render: row => {
-                          const status = row.statusType || (row.isDuplicate ? 'WO DUPLIKAT' : row.isValid ? 'VALID' : 'DATA KOSONG');
-                          return status === 'VALID' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800 whitespace-nowrap">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D8B] dark:bg-emerald-400" />
-                              VALID
-                            </span>
-                          ) : status === 'WO DUPLIKAT' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800 whitespace-nowrap">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
-                              WO DUPLIKAT
-                            </span>
-                          ) : status === 'HEADER TIDAK DITEMUKAN' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800 whitespace-nowrap">
-                              <ShieldAlert className="w-3 h-3" />
-                              HEADER HILANG
-                            </span>
-                          ) : status === 'DATA KOSONG' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800 whitespace-nowrap">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                              DATA KOSONG
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300 border border-rose-200 dark:border-rose-800 whitespace-nowrap">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#BA1A1A]" />
-                              ERROR FORMAT
-                            </span>
-                          );
-                        }
-                      },
-                      {
-                        key: 'problematicColumns',
-                        label: 'KETERANGAN',
-                        priority: 'primary',
-                        render: row =>
-                          row.isValid && !row.isDuplicate ? (
-                            <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                              Siap diproses ke sistem dispatch
-                            </span>
-                          ) : (
-                            <div className={`text-[11px] font-semibold max-w-xs ${row.isDuplicate ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]' : 'text-[#BA1A1A] dark:text-rose-300'}`}>
-                              {row.validationErrors[0] || (row.problematicColumns?.length ? `Periksa: ${row.problematicColumns.join(', ')}` : 'Perlu perbaikan kolom')}
-                            </div>
-                          )
-                      },
-                      {
-                        key: 'streetName',
-                        label: 'ALAMAT',
-                        priority: 'secondary',
-                        sortable: true,
-                        render: row =>
-                          editingRowIndex === row.rowIndex ? (
-                            <input
-                              type="text"
-                              value={editingRowData.streetName || ''}
-                              onChange={e => setEditingRowData({ ...editingRowData, streetName: e.target.value })}
-                              placeholder="Alamat / Street Name"
-                              className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-44 text-xs bg-white dark:bg-[#160d29]"
-                            />
-                          ) : (
-                            <span className="max-w-[180px] block truncate text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                              {row.mapped.streetName || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
-                            </span>
-                          )
-                      }
-                    ] as ResponsiveColumn<ParsedRowData>[]
                   }
-                  getRowActions={row =>
-                    editingRowIndex === row.rowIndex
-                      ? [
-                          {
-                            id: 'save',
-                            label: 'Simpan Perbaikan',
-                            icon: <Check className="w-3.5 h-3.5" />,
-                            tone: 'success',
-                            onClick: () => handleSaveEditRow(row.rowIndex)
-                          },
-                          {
-                            id: 'cancel',
-                            label: 'Batal Edit',
-                            icon: <X className="w-3.5 h-3.5" />,
-                            onClick: () => setEditingRowIndex(null)
-                          }
-                        ]
-                      : [
-                          {
-                            id: 'edit',
-                            label: 'Edit Baris',
-                            icon: <Edit className="w-3.5 h-3.5" />,
-                            onClick: () => handleStartEditRow(row)
-                          },
-                          {
-                            id: 'delete',
-                            label: 'Hapus Baris',
-                            icon: <Trash2 className="w-3.5 h-3.5" />,
-                            tone: 'danger',
-                            onClick: () => handleDeleteRow(row.rowIndex)
-                          }
-                        ]
+                  if (status === 'WO DUPLIKAT') {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800 whitespace-nowrap">
+                        WO DUPLIKAT
+                      </span>
+                    );
                   }
-                  renderDesktopActions={row =>
-                    editingRowIndex === row.rowIndex ? (
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEditRow(row.rowIndex)}
-                          className="btn-3d-emerald px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-                          title="Simpan perbaikan data"
-                        >
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                          <span>Simpan</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingRowIndex(null)}
-                          className="btn-3d-lilac px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer"
-                          title="Batalkan edit"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditRow(row)}
-                          className="btn-3d-icon p-1.5 cursor-pointer"
-                          title="Edit data baris ini"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRow(row.rowIndex)}
-                          className="btn-3d-icon p-1.5 text-[#BA1A1A] hover:text-[#BA1A1A] cursor-pointer"
-                          title="Hapus baris data ini"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )
+                  if (status === 'WO TIDAK DITEMUKAN') {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800 whitespace-nowrap">
+                        WO TIDAK DITEMUKAN
+                      </span>
+                    );
                   }
-                />
-
-                {totalPreviewPages > 1 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#3b1d78] text-xs">
-                    <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] tabular-nums">
-                      Menampilkan baris {(safePreviewPage - 1) * previewPageSize + 1}–{Math.min(safePreviewPage * previewPageSize, displayedPreviewRows.length)} dari {displayedPreviewRows.length.toLocaleString('id-ID')}
+                  if (status === 'INSTALLER TIDAK VALID') {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800 whitespace-nowrap">
+                        INSTALLER TIDAK VALID
+                      </span>
+                    );
+                  }
+                  if (status === 'HEADER TIDAK DITEMUKAN') {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-800 whitespace-nowrap">
+                        HEADER HILANG
+                      </span>
+                    );
+                  }
+                  if (status === 'DATA KOSONG') {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800 whitespace-nowrap">
+                        DATA KOSONG
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300 border border-rose-200 dark:border-rose-800 whitespace-nowrap">
+                      FORMAT TIDAK VALID
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={safePreviewPage <= 1}
-                        onClick={() => setPreviewPage(p => Math.max(1, p - 1))}
-                        className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                        <span>Sebelumnya</span>
-                      </button>
-                      <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] font-mono text-[11px] font-bold tabular-nums text-[var(--theme-text-primary)] dark:text-white">
-                        {safePreviewPage} / {totalPreviewPages}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={safePreviewPage >= totalPreviewPages}
-                        onClick={() => setPreviewPage(p => Math.min(totalPreviewPages, p + 1))}
-                        className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
-                      >
-                        <span>Berikutnya</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom Batch Confirmation Card (Stitch Screenshot 2 Style) */}
-              <div
-                ref={batchConfirmSectionRef}
-                className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 scroll-mt-20"
-              >
-                <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white">
-                      Konfirmasi Eksekusi Batch
-                    </h4>
-                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
-                      Hanya <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{validationSummary.valid} baris berstatus VALID</strong> yang akan diproses ke sistem dispatch.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={
-                      parseResult.headerCheckPassed === false ||
-                      (parseResult.missingMandatoryHeaders && parseResult.missingMandatoryHeaders.length > 0) ||
-                      validationSummary.valid === 0
-                    }
-                    onClick={() => setShowConfirmModal(true)}
-                    className="btn-3d-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Proses &amp; Simpan {validationSummary.valid} WO Valid</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={validationSummary.error + validationSummary.duplicate === 0}
-                    onClick={handleDownloadErrorReport}
-                    className="btn-3d-lilac min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <FileWarning className="w-3.5 h-3.5" />
-                    <span>Unduh Laporan Error</span>
-                  </button>
-
-                  {rawText.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => handleParse()}
-                      className="btn-3d-lilac min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  );
+                }
+              },
+              {
+                key: 'problematicColumns',
+                label: 'KETERANGAN',
+                priority: 'secondary',
+                render: row =>
+                  row.isValid && !row.isDuplicate ? (
+                    <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                      {activePreviewMode === 'update'
+                        ? row.mapped.installerName
+                          ? `Siap update + assign ${row.mapped.installerName}`
+                          : 'Siap update field WO'
+                        : 'Siap dibuat (tanpa installer)'}
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-[11px] font-semibold block max-w-xs ${
+                        row.isDuplicate ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]' : 'text-[#BA1A1A] dark:text-rose-300'
+                      }`}
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Periksa Ulang</span>
-                    </button>
-                  )}
+                      {row.validationErrors[0] || (row.problematicColumns?.length ? `Periksa: ${row.problematicColumns.join(', ')}` : 'Perlu perbaikan kolom')}
+                    </span>
+                  )
+              }
+            );
 
-                  <button
-                    type="button"
-                    onClick={handleResetWorkspace}
-                    className="btn-3d-crimson min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Batalkan Batch</span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Riwayat Import Terakhir Card (100% Real Data from Tickets & AuditLogs) */}
-          <div className="card-3d-lavender rounded-2xl p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
-                <History className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                <span>Riwayat Import Terakhir</span>
-              </h4>
-              <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                LOG SUPERADMIN &amp; DATA
-              </span>
-            </div>
-
-            {recentImportBatches.length === 0 ? (
-              <div className="p-5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-center text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0] flex flex-col items-center gap-1.5">
-                <Inbox className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] opacity-75" />
-                <span>Belum ada riwayat batch import yang tercatat pada database aktif saat ini.</span>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {recentImportBatches.map(batch => (
-                  <div
-                    key={batch.key}
-                    className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4b386b] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                        <FileSpreadsheet className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-white truncate">
-                          {batch.label}
-                        </div>
-                        <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
-                          {new Date(batch.timeLabel).toLocaleString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}{' '}
-                          • oleh {batch.performer}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0 space-y-1">
-                      <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950/70 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800">
-                        {batch.statusLabel}
-                      </span>
-                      {batch.count > 0 && (
-                        <div className="text-xs font-extrabold font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                          {batch.count} WO Masuk
-                        </div>
+            return (
+              <ResponsiveModal
+                isOpen={showPreviewModal}
+                onClose={() => {
+                  if (!isExecutingImport && !isJobRunnerActive) {
+                    setEditingRowIndex(null);
+                    setShowPreviewModal(false);
+                  }
+                }}
+                closeOnBackdropClick={!isExecutingImport && !isJobRunnerActive}
+                size="2xl"
+                mobileVariant="sheet"
+                zIndexClass="z-70"
+                icon={<Eye className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />}
+                title={`Preview Import — ${activePreviewMode === 'update' ? 'Update WO' : 'Import WO Baru'}`}
+                subtitle={`Sumber: ${sourceFileName} • Mode ${activePreviewMode === 'update' ? 'Update WO' : 'Import WO Baru'} aktif`}
+                footer={
+                  <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {validationSummary.error + validationSummary.duplicate > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleDownloadErrorReport}
+                          className="btn-3d-lilac min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <FileWarning className="w-3.5 h-3.5" />
+                          <span>Unduh Baris Error</span>
+                        </button>
                       )}
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
 
-          {/* Confirmation Modal */}
-          {parseResult && (
-            <ResponsiveModal
-              isOpen={showConfirmModal}
-              onClose={() => {
-                if (!isExecutingImport) setShowConfirmModal(false);
-              }}
-              closeOnBackdropClick={!isExecutingImport}
-              size="md"
-              mobileVariant="sheet"
-              zIndexClass="z-70"
-              icon={<CheckCircle2 className="w-5 h-5 text-emerald-600" />}
-              title="Konfirmasi Import Work Order"
-              subtitle="Periksa ringkasan validasi sebelum data disimpan permanen ke database"
-              footer={
-                <div className="w-full flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                  <button
-                    type="button"
-                    disabled={isExecutingImport}
-                    onClick={() => setShowConfirmModal(false)}
-                    className="btn-3d-lilac px-4 py-2 rounded-xl cursor-pointer font-bold disabled:opacity-50 text-xs min-h-[38px]"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isExecutingImport}
-                    onClick={async () => {
-                      if (importInFlightRef.current || isExecutingImport) return;
-                      importInFlightRef.current = true;
-                      setIsExecutingImport(true);
-                      try {
-                        await withFloatingLoading('importer_confirm', 'Mengimpor Work Order ke database...', () =>
-                          handleExecuteImport()
-                        );
-                      } finally {
-                        importInFlightRef.current = false;
-                        setIsExecutingImport(false);
-                      }
-                    }}
-                    className={`btn-3d-emerald px-5 py-2.5 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer text-xs disabled:opacity-60 disabled:cursor-not-allowed min-h-[38px] ${
-                      isExecutingImport ? 'mj-btn-loading' : ''
-                    }`}
-                  >
-                    {isExecutingImport ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Menyimpan ke Database...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-4 h-4 stroke-[3]" />
-                        <span>Konfirmasi &amp; Simpan ({validationSummary.valid} WO Valid)</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              }
-            >
-              <div className="space-y-4 text-xs">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="p-2.5 bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl">
-                    <div className="text-[10.5px] text-[var(--theme-text-muted)]">Total Baris Dibaca</div>
-                    <div className="text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">{parseResult.parsedRows.length}</div>
-                  </div>
-                  <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl">
-                    <div className="text-[10.5px] text-emerald-700 dark:text-emerald-300">Baris Valid</div>
-                    <div className="text-base font-extrabold text-emerald-700 dark:text-emerald-300">
-                      {validationSummary.valid}
-                    </div>
-                  </div>
-                  <div className="p-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl">
-                    <div className="text-[10.5px] text-amber-700 dark:text-amber-300">Gagal Validasi</div>
-                    <div className="text-base font-extrabold text-amber-700 dark:text-amber-300">{parseResult.problematicCount}</div>
-                  </div>
-                  <div className="p-2.5 bg-[var(--theme-primary-soft)] dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] rounded-xl">
-                    <div className="text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Kontraktor Baru</div>
-                    <div className="text-base font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      {parseResult.detectedContractors?.filter(c => c.isNew).length || newContractorsFound.length}
-                    </div>
-                  </div>
-                  <div className="p-2.5 bg-[var(--theme-secondary-soft)] dark:bg-purple-950/40 border border-[var(--theme-primary-border)] dark:border-purple-800 rounded-xl">
-                    <div className="text-[10.5px] text-[#2E7D8B] dark:text-purple-300">Kontraktor Terdaftar</div>
-                    <div className="text-base font-extrabold text-[#2E7D8B] dark:text-purple-300">
-                      {parseResult.detectedContractors?.filter(c => !c.isNew).length || 0}
-                    </div>
-                  </div>
-                  <div className="p-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl">
-                    <div className="text-[10.5px] text-[#BA1A1A] dark:text-rose-300">Data Duplikat</div>
-                    <div className="text-base font-extrabold text-[#BA1A1A] dark:text-rose-300">{parseResult.duplicateCount}</div>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-1.5 text-xs">
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-[var(--theme-text-muted)]">File Sumber:</span>
-                    <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{sourceFileName}</span>
-                  </div>
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-[var(--theme-text-muted)]">Operator:</span>
-                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{currentUser.name} ({currentUser.role})</span>
-                  </div>
-                </div>
-
-                {((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || (parseResult.unrecognizedHeaders && parseResult.unrecognizedHeaders.length > 0)) && (() => {
-                  const ignoredModalList = parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0
-                    ? parseResult.ignoredHeaders
-                    : parseResult.unrecognizedHeaders;
-                  return (
-                    <div className="p-3 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs space-y-1">
-                      <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        <span>Header Di Luar Whitelist Diabaikan ({ignoredModalList.length}):</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {ignoredModalList.map((h, i) => (
-                          <span key={`${h}-${i}`} className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded text-[10.5px] font-mono">
-                            {h}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {((parseResult.detectedContractors && parseResult.detectedContractors.length > 0) || newContractorsFound.length > 0) && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                        <span>Daftar Kontraktor Terdeteksi:</span>
-                      </span>
-                      <span className="text-[11px] text-[var(--theme-text-muted)]">
-                        {parseResult.detectedContractors?.length || newContractorsFound.length} Mitra
-                      </span>
-                    </div>
-                    <div className="max-h-36 overflow-y-auto p-2.5 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-wrap gap-1.5">
-                      {parseResult.detectedContractors && parseResult.detectedContractors.length > 0
-                        ? parseResult.detectedContractors.map((c, cIdx) => (
-                            <span
-                              key={`modal-detected-cont-${c.id || c.name}-${cIdx}`}
-                              className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 ${
-                                c.isNew
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-                                  : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
-                              }`}
-                            >
-                              <span>{c.name}</span>
-                              {c.isNew && <span className="font-bold text-[9.5px] text-emerald-600 dark:text-emerald-400 uppercase">(Baru)</span>}
-                              <span className="text-[10px] opacity-75">· {c.woCount || 1} WO</span>
-                            </span>
-                          ))
-                        : newContractorsFound.map((c: any, cIdx: number) => (
-                            <span
-                              key={`modal-new-cont-${c.name}-${cIdx}`}
-                              className="px-2 py-1 rounded-lg text-[11px] font-medium bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1"
-                            >
-                              <span>{c.name}</span>
-                              <span className="font-bold text-[9.5px] uppercase">(Baru)</span>
-                              <span className="text-[10px] opacity-75">· {c.woCount} WO</span>
-                            </span>
-                          ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="p-3 bg-[var(--theme-primary-soft)]/70 dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] rounded-xl flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
-                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs truncate">
-                      Daftarkan Kontraktor Baru Otomatis
-                    </span>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={autoRegisterNewContractors}
-                      onChange={e => setAutoRegisterNewContractors(e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-9 h-5 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--theme-primary)] dark:peer-checked:bg-[#58149C]"></div>
-                  </label>
-                </div>
-
-                <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
-                      Ukuran Batch
-                    </span>
-                    <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      {Math.ceil(validationSummary.valid / batchSize)} batch
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[100, 250, 500].map(sizeOpt => (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <button
-                        key={sizeOpt}
                         type="button"
-                        onClick={() => setBatchSize(sizeOpt)}
-                        className={`py-2 px-3 rounded-xl border text-[11px] font-mono font-bold cursor-pointer transition-colors ${
-                          batchSize === sizeOpt
-                            ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
-                            : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
+                        disabled={isExecutingImport || isJobRunnerActive}
+                        onClick={() => {
+                          setEditingRowIndex(null);
+                          setShowPreviewModal(false);
+                        }}
+                        className="btn-3d-lilac min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Batal
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isExecutingImport || isJobRunnerActive}
+                        onClick={() => {
+                          setEditingRowIndex(null);
+                          setShowPreviewModal(false);
+                        }}
+                        className="btn-3d-lilac min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                        <span>Kembali / Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={
+                          isExecutingImport ||
+                          isJobRunnerActive ||
+                          parseResult.headerCheckPassed === false ||
+                          (parseResult.missingMandatoryHeaders && parseResult.missingMandatoryHeaders.length > 0) ||
+                          validationSummary.valid === 0
+                        }
+                        onClick={async () => {
+                          if (importInFlightRef.current || isExecutingImport || isJobRunnerActive) return;
+                          importInFlightRef.current = true;
+                          setIsExecutingImport(true);
+                          try {
+                            await withFloatingLoading('importer_confirm', 'Memproses Work Order ke database...', () =>
+                              handleExecuteImport()
+                            );
+                          } finally {
+                            importInFlightRef.current = false;
+                            setIsExecutingImport(false);
+                          }
+                        }}
+                        data-testid="modal-execute-import-btn"
+                        className={`btn-3d-emerald min-h-[40px] px-5 py-2 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer text-xs disabled:opacity-45 disabled:cursor-not-allowed ${
+                          isExecutingImport ? 'mj-btn-loading' : ''
                         }`}
                       >
-                        {sizeOpt} WO / batch
+                        {isExecutingImport ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Check className="w-4 h-4 stroke-[3]" />
+                        )}
+                        <span>
+                          Proses Import ({validationSummary.valid.toLocaleString('id-ID')} WO)
+                        </span>
                       </button>
-                    ))}
+                    </div>
                   </div>
-                </div>
+                }
+              >
+                <div className="space-y-4 text-xs">
+                  {/* Informasi Utama Preview */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)]/70 dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1]">
+                      <div className="text-[10px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Mode Import</div>
+                      <div className="text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 truncate">
+                        {activePreviewMode === 'update' ? 'Update WO' : 'Import WO Baru'}
+                      </div>
+                      <div className="text-[10px] text-[var(--theme-text-muted)] truncate" title={sourceFileName}>
+                        {sourceFileName}
+                      </div>
+                    </div>
 
-                <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
-                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs block">
-                    Jika WO Duplikat
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <label
-                      className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-start gap-2 transition-colors ${
-                        duplicatePolicy === 'skip'
-                          ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
-                          : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="dupPolicy"
-                        checked={duplicatePolicy === 'skip'}
-                        onChange={() => setDuplicatePolicy('skip')}
-                        className="mt-0.5 text-[var(--theme-primary-deep)] shrink-0"
-                      />
-                      <span className="min-w-0">
-                        <span className="block">Lewati No. WO Duplikat</span>
-                        <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
-                          No. WO yang sudah ada atau duplikat di file dilewati; WO baru tetap melengkapi field kosong via ID Customer.
-                        </span>
-                      </span>
-                    </label>
-                    <label
-                      className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-start gap-2 transition-colors ${
-                        duplicatePolicy === 'update_allowed'
-                          ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
-                          : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="dupPolicy"
-                        checked={duplicatePolicy === 'update_allowed'}
-                        onChange={() => setDuplicatePolicy('update_allowed')}
-                        className="mt-0.5 text-[var(--theme-primary-deep)] shrink-0"
-                      />
-                      <span className="min-w-0">
-                        <span className="block">Perbarui WO (Update)</span>
-                        <span className="block text-[10px] font-normal text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5 leading-snug">
-                          Mengisi field whitelist yang masih kosong pada WO aktif (dan via ID Customer) secara non-destruktif; WO arsip/terproteksi &amp; duplikat di file tetap dilewati, status lapangan aman.
-                        </span>
-                      </span>
-                    </label>
+                    <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                      <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total Terdeteksi</div>
+                      <div className="text-base font-extrabold font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white">
+                        {validationSummary.total.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800">
+                      <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">WO Valid</div>
+                      <div className="text-base font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+                        {validationSummary.valid.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)]/60 dark:bg-purple-950/35 border border-[var(--theme-primary-border)] dark:border-purple-800">
+                      <div className="text-[10px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Duplikat</div>
+                      <div className="text-base font-extrabold font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                        {validationSummary.duplicate.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-rose-50/80 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800">
+                      <div className="text-[10px] font-bold uppercase text-[#BA1A1A] dark:text-rose-300">Gagal Validasi</div>
+                      <div className="text-base font-extrabold font-mono tabular-nums text-[#BA1A1A] dark:text-rose-300">
+                        {validationSummary.error.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800">
+                      <div className="text-[10px] font-bold uppercase text-sky-700 dark:text-sky-300">
+                        {activePreviewMode === 'update' ? 'Akan Diperbarui' : 'Akan Dibuat'}
+                      </div>
+                      <div className="text-base font-extrabold font-mono tabular-nums text-sky-700 dark:text-sky-300">
+                        {isLoadingMergePreview ? '...' : willActionCount.toLocaleString('id-ID')}
+                      </div>
+                    </div>
                   </div>
+
+                  {/* Missing Mandatory Headers Alert */}
+                  {(!parseResult.headerCheckPassed || (parseResult.missingMandatoryHeaders && parseResult.missingMandatoryHeaders.length > 0)) && (
+                    <div className="p-3.5 bg-rose-50 dark:bg-rose-950/60 border-2 border-rose-400 dark:border-rose-800 rounded-xl text-rose-900 dark:text-rose-200 flex items-start gap-2.5">
+                      <AlertTriangle className="w-5 h-5 text-[#BA1A1A] shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <div className="font-bold text-[#BA1A1A] dark:text-rose-300">
+                          Header Wajib Tidak Ditemukan — Import Dihentikan
+                        </div>
+                        <div className="font-mono font-bold text-[11px]">
+                          Header bermasalah / hilang: {parseResult.missingMandatoryHeaders?.join(', ')}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mode rule note & batch options */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                      <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                      {activePreviewMode === 'new' ? (
+                        <span>
+                          Mode <strong>Import WO Baru</strong>: Installer Name diabaikan agar WO masuk berstatus Unassigned.
+                        </span>
+                      ) : (
+                        <span>
+                          Mode <strong>Update WO</strong>: Matching berdasarkan <strong>WO Number</strong>; kolom Installer Name kosong tidak menghapus teknisi lama.
+                        </span>
+                      )}
+                      {((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || parseResult.unrecognizedHeaders.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => setShowIgnoredHeadersDetail(prev => !prev)}
+                          className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 font-bold text-[10px] cursor-pointer"
+                        >
+                          {(parseResult.ignoredHeaders || parseResult.unrecognizedHeaders).length} header diabaikan
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {activePreviewMode === 'new' && newContractorsFound.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleEnrollContractorsNow}
+                          className="btn-3d-emerald px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                        >
+                          Daftar {newContractorsFound.length} Mitra Baru
+                        </button>
+                      )}
+                      {activePreviewMode === 'new' && (
+                        <label className="flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoRegisterNewContractors}
+                            onChange={e => setAutoRegisterNewContractors(e.target.checked)}
+                            className="rounded border-[var(--theme-border)]"
+                          />
+                          <span>Auto-daftar mitra</span>
+                        </label>
+                      )}
+                      <select
+                        aria-label="Ukuran batch import"
+                        value={batchSize}
+                        onChange={e => setBatchSize(Number(e.target.value))}
+                        className="tactile-debossed-input px-2.5 py-1 rounded-lg border border-[var(--theme-border)] dark:border-[#3b1d78] bg-white dark:bg-[#1e1238] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-white cursor-pointer"
+                      >
+                        <option value={100}>100 WO/batch</option>
+                        <option value={250}>250 WO/batch</option>
+                        <option value={500}>500 WO/batch</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {contractorEnrollNotice && (
+                    <div className="p-2.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-xs font-medium">
+                      {contractorEnrollNotice}
+                    </div>
+                  )}
+
+                  {showIgnoredHeadersDetail && ((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || parseResult.unrecognizedHeaders.length > 0) && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap gap-1">
+                      {(parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0
+                        ? parseResult.ignoredHeaders
+                        : parseResult.unrecognizedHeaders
+                      ).map((h, i) => (
+                        <span
+                          key={`${h}-${i}`}
+                          className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 rounded text-[10.5px] font-mono"
+                        >
+                          {h}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Filter Tabs + Row Count */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="mj-tactile-tab-bar p-1 inline-flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter('ALL')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          statusFilter === 'ALL'
+                            ? 'btn-3d-primary'
+                            : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+                        }`}
+                      >
+                        Semua ({validationSummary.total})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter('VALID')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          statusFilter === 'VALID'
+                            ? 'btn-3d-primary'
+                            : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+                        }`}
+                      >
+                        Valid ({validationSummary.valid})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter('DUPLICATE')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          statusFilter === 'DUPLICATE'
+                            ? 'btn-3d-primary'
+                            : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+                        }`}
+                      >
+                        Duplikat ({validationSummary.duplicate})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter('ERROR')}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          statusFilter === 'ERROR'
+                            ? 'btn-3d-crimson'
+                            : 'text-[#BA1A1A] dark:text-rose-300 hover:bg-white/75 dark:hover:bg-[#261942]'
+                        }`}
+                      >
+                        Gagal ({validationSummary.error})
+                      </button>
+                    </div>
+
+                    <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8] tabular-nums">
+                      Hal. <strong>{safePreviewPage}/{totalPreviewPages}</strong> • {paginatedPreviewRows.length}/{displayedPreviewRows.length} baris
+                    </span>
+                  </div>
+
+                  {/* Paginated Preview Table (50 baris/halaman) */}
+                  <ResponsiveDataTable<ParsedRowData>
+                    data={paginatedPreviewRows}
+                    getRowKey={row => String(row.rowIndex)}
+                    maxTableHeightClass="max-h-[45vh]"
+                    sortKey={previewSort.column}
+                    sortDirection={previewSort.direction}
+                    onSort={key =>
+                      setPreviewSort(prev => ({
+                        column: key,
+                        direction: prev.column === key ? getNextSortDirection(prev.direction) : 'asc'
+                      }))
+                    }
+                    activeFilterCount={
+                      (statusFilter !== 'ALL' ? 1 : 0) +
+                      (previewCategoryFilter !== 'ALL' ? 1 : 0) +
+                      (previewWoSearch.trim() ? 1 : 0) +
+                      (previewCustomerSearch.trim() ? 1 : 0) +
+                      (previewAreaSearch.trim() ? 1 : 0) +
+                      (previewExactDate || previewDateFrom || previewDateTo ? 1 : 0) +
+                      (previewSort.direction ? 1 : 0)
+                    }
+                    onResetFilters={() => {
+                      setStatusFilter('ALL');
+                      setPreviewCategoryFilter('ALL');
+                      setPreviewWoSearch('');
+                      setPreviewCustomerSearch('');
+                      setPreviewAreaSearch('');
+                      setPreviewExactDate('');
+                      setPreviewDateFrom('');
+                      setPreviewDateTo('');
+                      setPreviewSort({ column: null, direction: null });
+                    }}
+                    getRowClassName={row =>
+                      !row.isValid || row.isDuplicate ? 'bg-rose-50/40 dark:bg-rose-950/20' : ''
+                    }
+                    mobileTitle={row => (
+                      <span className="font-mono">
+                        #{row.rowIndex + 1} · {row.mapped.woNumber || '[WO Kosong]'}
+                      </span>
+                    )}
+                    mobileSubtitle={row =>
+                      [
+                        row.mapped.customerName,
+                        row.mapped.area,
+                        activePreviewMode === 'update' && row.mapped.installerName
+                          ? `Teknisi: ${row.mapped.installerName}`
+                          : undefined
+                      ]
+                        .filter(Boolean)
+                        .join(' • ') || undefined
+                    }
+                    mobileStatus={row => (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          row.statusType === 'VALID'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : row.isDuplicate
+                            ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-[#DAB9FF]'
+                            : 'bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300'
+                        }`}
+                      >
+                        {row.statusType || (row.isValid ? 'VALID' : 'ERROR')}
+                      </span>
+                    )}
+                    columns={previewColumns}
+                    getRowActions={row =>
+                      editingRowIndex === row.rowIndex
+                        ? [
+                            {
+                              id: 'save',
+                              label: 'Simpan',
+                              icon: <Check className="w-3.5 h-3.5" />,
+                              tone: 'success',
+                              onClick: () => handleSaveEditRow(row.rowIndex)
+                            },
+                            {
+                              id: 'cancel',
+                              label: 'Batal',
+                              icon: <X className="w-3.5 h-3.5" />,
+                              onClick: () => setEditingRowIndex(null)
+                            }
+                          ]
+                        : [
+                            {
+                              id: 'edit',
+                              label: 'Edit',
+                              icon: <Edit className="w-3.5 h-3.5" />,
+                              onClick: () => handleStartEditRow(row)
+                            },
+                            {
+                              id: 'delete',
+                              label: 'Hapus',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              tone: 'danger',
+                              onClick: () => handleDeleteRow(row.rowIndex)
+                            }
+                          ]
+                    }
+                    renderDesktopActions={row =>
+                      editingRowIndex === row.rowIndex ? (
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEditRow(row.rowIndex)}
+                            className="btn-3d-emerald px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer"
+                          >
+                            Simpan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingRowIndex(null)}
+                            className="btn-3d-lilac px-2 py-1 rounded-lg text-xs font-bold cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditRow(row)}
+                            className="btn-3d-icon p-1.5 cursor-pointer"
+                            title="Edit baris"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRow(row.rowIndex)}
+                            className="btn-3d-icon p-1.5 text-[#BA1A1A] cursor-pointer"
+                            title="Hapus baris"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )
+                    }
+                  />
+
+                  {/* Pagination Footer */}
+                  {totalPreviewPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#3b1d78]">
+                      <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] tabular-nums">
+                        Baris {(safePreviewPage - 1) * previewPageSize + 1}–{Math.min(safePreviewPage * previewPageSize, displayedPreviewRows.length)} dari {displayedPreviewRows.length.toLocaleString('id-ID')}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={safePreviewPage <= 1}
+                          onClick={() => setPreviewPage(p => Math.max(1, p - 1))}
+                          className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                          <span>Sebelumnya</span>
+                        </button>
+                        <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] font-mono text-[11px] font-bold tabular-nums">
+                          {safePreviewPage} / {totalPreviewPages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safePreviewPage >= totalPreviewPages}
+                          onClick={() => setPreviewPage(p => Math.min(totalPreviewPages, p + 1))}
+                          className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                        >
+                          <span>Berikutnya</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            </ResponsiveModal>
-          )}
+              </ResponsiveModal>
+            );
+          })()}
         </div>
       )}
 
@@ -3964,105 +3660,262 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         </div>
       )}
 
-      {/* Modal 1: Lihat Hasil Import (Detail Ringkasan & Per-Batch) */}
-      {showJobResultModal && activeImportJob && (
-        <ResponsiveModal
-          isOpen={showJobResultModal}
-          onClose={() => setShowJobResultModal(false)}
-          title="Detail Hasil Import Excel"
-          subtitle={`${activeImportJob.sourceFile} • ${activeImportJob.id}`}
-          size="xl"
-          footer={
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {activeImportJob.successfulRows + (activeImportJob.updatedRows || 0) > 0 && (
-                <button
-                  type="button"
-                  disabled={isOpeningBatchWo}
-                  onClick={() => void handleViewImportedBatchWo()}
-                  className="btn-3d-emerald min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Lihat WO Berhasil Diimport</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowJobResultModal(false)}
-                className="btn-3d-lilac min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-          }
-        >
-          <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Status Akhir</div>
-                <div className="font-mono font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 uppercase">
-                  {activeImportJob.status}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
-                <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Template / Format</div>
-                <div className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mt-0.5">
-                  {activeImportJob.templateType} ({activeImportJob.sourceFormat})
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] col-span-2 sm:col-span-1">
-                <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total / Sukses / Gagal</div>
-                <div className="font-mono font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 tabular-nums">
-                  {activeImportJob.totalRows} / {activeImportJob.successfulRows} / {activeImportJob.failedRows}
-                </div>
-              </div>
-            </div>
+      {/* ============================================================ */}
+      {/* MODAL 2 — PROSES & HASIL IMPORT                              */}
+      {/* ============================================================ */}
+      {showProcessResultModal && (() => {
+        const isProcessingActive =
+          isExecutingImport ||
+          isJobRunnerActive ||
+          (activeImportJob != null &&
+            (activeImportJob.status === 'staging' ||
+              activeImportJob.status === 'queued' ||
+              activeImportJob.status === 'processing'));
+        const jobMode: ImportMode = activeImportJob?.importMode || importMode;
+        const jobSucceededCount =
+          jobMode === 'update'
+            ? activeImportJob?.updatedRows || activeImportJob?.successfulRows || 0
+            : activeImportJob?.successfulRows || 0;
+        const totalFailedCombined =
+          (activeImportJob?.failedRows || 0) + unimportedLocalErrorRows.length;
+        const hasAnyError =
+          totalFailedCombined > 0 || (activeImportJob?.duplicateRows || 0) > 0;
+        const progressPct = Math.min(100, Math.max(0, activeImportJob?.progressPercent || (isProcessingActive ? 5 : 100)));
 
-            {activeImportJob.batches && activeImportJob.batches.length > 0 && (
-              <div className="border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl overflow-hidden">
-                <div className="px-3.5 py-2 bg-[var(--theme-bg)] dark:bg-[#160d29] border-b border-[var(--theme-border)] dark:border-[#3b1d78] font-bold text-[var(--theme-text-primary)] dark:text-white">
-                  Rincian Pemrosesan Per Batch ({activeImportJob.batches.length} Batch)
+        return (
+          <ResponsiveModal
+            isOpen={showProcessResultModal}
+            onClose={handleCloseProcessResultModal}
+            closeOnBackdropClick={!isProcessingActive}
+            size="lg"
+            mobileVariant="sheet"
+            zIndexClass="z-70"
+            icon={
+              isProcessingActive ? (
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+              ) : activeImportJob?.status === 'failed' ? (
+                <AlertCircle className="w-5 h-5 text-[#BA1A1A]" />
+              ) : (
+                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              )
+            }
+            title={
+              isProcessingActive
+                ? `Memproses ${jobMode === 'update' ? 'Update WO' : 'Import WO Baru'}...`
+                : activeImportJob?.status === 'cancelled'
+                ? 'Proses Import Dibatalkan'
+                : activeImportJob?.status === 'failed'
+                ? 'Import Gagal Diproses'
+                : `Hasil ${jobMode === 'update' ? 'Update WO' : 'Import WO Baru'}`
+            }
+            subtitle={activeImportJob?.sourceFile || sourceFileName}
+            footer={
+              <div className="w-full flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isProcessingActive && activeImportJob && (activeImportJob.failedRows + activeImportJob.duplicateRows > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadJobErrorsCsv(activeImportJob.id)}
+                      className="btn-3d-lilac min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Error CSV</span>
+                    </button>
+                  )}
+
+                  {!isProcessingActive && activeImportJob && hasAnyError && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenJobErrorsModal()}
+                      className="btn-3d-lilac min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FileWarning className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
+                      <span>Detail Error</span>
+                    </button>
+                  )}
+
+                  {!isProcessingActive &&
+                    activeImportJob &&
+                    (activeImportJob.failedRows > 0 ||
+                      activeImportJob.canRetry ||
+                      activeImportJob.hasFailedBatches ||
+                      unimportedLocalErrorRows.length > 0) && (
+                      <button
+                        type="button"
+                        disabled={isPreparingRepair}
+                        onClick={() => void handleRepairAndReimportFailed()}
+                        className="btn-3d-crimson min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        <span>Perbaiki &amp; Ulangi</span>
+                      </button>
+                    )}
                 </div>
-                <div className="overflow-x-auto max-h-64">
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="bg-white dark:bg-[#1e1238] border-b border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                      <tr>
-                        <th className="px-3 py-2 font-bold">Batch</th>
-                        <th className="px-3 py-2 font-bold">Baris</th>
-                        <th className="px-3 py-2 font-bold">Status</th>
-                        <th className="px-3 py-2 font-bold text-right">Sukses</th>
-                        <th className="px-3 py-2 font-bold text-right">Duplikat</th>
-                        <th className="px-3 py-2 font-bold text-right">Gagal</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#3b1d78]">
-                      {activeImportJob.batches.map(b => (
-                        <tr key={b.id} className="bg-white/70 dark:bg-[#160d29]/60">
-                          <td className="px-3 py-2 font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                            #{b.batchNumber}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                            {b.startRow}–{b.endRow}
-                          </td>
-                          <td className="px-3 py-2 font-mono uppercase">{b.status}</td>
-                          <td className="px-3 py-2 font-mono text-right text-emerald-700 dark:text-emerald-300 font-bold">
-                            {b.successfulRows}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-right text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                            {b.duplicateRows}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-right text-[#BA1A1A] dark:text-rose-300 font-bold">
-                            {b.failedRows}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  {isProcessingActive && activeImportJob?.canCancel && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelActiveJob(activeImportJob.id)}
+                      className="btn-3d-crimson min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Batalkan Aman
+                    </button>
+                  )}
+
+                  {!isProcessingActive && activeImportJob && jobSucceededCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={isOpeningBatchWo}
+                      onClick={() => void handleViewImportedBatchWo()}
+                      className="btn-3d-emerald min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {isOpeningBatchWo ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                      )}
+                      <span>Lihat WO Berhasil Diimport</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isProcessingActive}
+                    onClick={handleCloseProcessResultModal}
+                    className="btn-3d-primary min-h-[38px] px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {isProcessingActive ? 'Sedang Memproses...' : 'Tutup'}
+                  </button>
                 </div>
               </div>
-            )}
-          </div>
-        </ResponsiveModal>
-      )}
+            }
+          >
+            <div className="space-y-4 text-xs">
+              {isProcessingActive ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-[var(--theme-text-primary)] dark:text-white">
+                        <Loader2 className="w-4 h-4 animate-spin text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                        <span>{importPhaseLabel || 'Memproses staging dan batch import...'}</span>
+                      </div>
+                      <span className="font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                        {progressPct.toFixed(0)}%
+                      </span>
+                    </div>
+
+                    <div className="w-full h-3 rounded-full bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-300 rounded-full bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#2E7D8B]"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8] tabular-nums">
+                      <span>
+                        Baris diproses: <strong>{(activeImportJob?.processedRows || 0).toLocaleString('id-ID')}</strong> /{' '}
+                        {(activeImportJob?.totalRows || validationSummary.valid).toLocaleString('id-ID')}
+                      </span>
+                      {activeImportJob && (
+                        <span>
+                          Batch {activeImportJob.completedBatches}/{activeImportJob.totalBatches} •{' '}
+                          {activeImportJob.status.toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : activeImportJob ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                      <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total Diproses</div>
+                      <div className="font-mono text-lg font-extrabold tabular-nums text-[var(--theme-text-primary)] dark:text-white">
+                        {activeImportJob.totalRows.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800">
+                      <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                        {jobMode === 'update' ? 'Berhasil Diperbarui' : 'Berhasil Dibuat'}
+                      </div>
+                      <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">
+                        {jobSucceededCount.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[var(--theme-primary-soft)]/70 dark:bg-purple-950/35 border border-[var(--theme-primary-border)] dark:border-purple-800">
+                      <div className="text-[10px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Duplikat / Dilewati</div>
+                      <div className="font-mono text-lg font-extrabold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                        {activeImportJob.duplicateRows.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-rose-50/80 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800">
+                      <div className="text-[10px] font-bold uppercase text-[#BA1A1A] dark:text-rose-300">Gagal / Tidak Ditemukan</div>
+                      <div className="font-mono text-lg font-extrabold tabular-nums text-[#BA1A1A] dark:text-rose-300">
+                        {totalFailedCombined.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+                  </div>
+
+                  {activeImportJob.errorSummary && (
+                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-[#BA1A1A] dark:text-rose-200">
+                      <strong>Ringkasan Error:</strong> {activeImportJob.errorSummary}
+                    </div>
+                  )}
+
+                  {(jobErrorRows.length > 0 || unimportedLocalErrorRows.length > 0) && (
+                    <div className="border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl overflow-hidden">
+                      <div className="px-3.5 py-2 bg-[var(--theme-bg)] dark:bg-[#160d29] border-b border-[var(--theme-border)] dark:border-[#3b1d78] font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center justify-between gap-2">
+                        <span>Daftar Error / Baris Dilewati</span>
+                        <button
+                          type="button"
+                          onClick={handleBackToWoDatabase}
+                          className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+                        >
+                          Ke Database WO
+                        </button>
+                      </div>
+                      <div className="max-h-48 overflow-y-auto divide-y divide-[var(--theme-border)] dark:divide-[#3b1d78]">
+                        {jobErrorRows.slice(0, 8).map(err => (
+                          <div key={err.id} className="px-3.5 py-2 bg-white/70 dark:bg-[#1e1238]/60 flex items-start justify-between gap-3 text-[11px]">
+                            <div>
+                              <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white">
+                                Baris #{err.rowNumber} · {err.woNumber || '-'}
+                              </span>
+                              <div className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{err.errorMessage}</div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300 shrink-0">
+                              {err.errorCode}
+                            </span>
+                          </div>
+                        ))}
+                        {unimportedLocalErrorRows.slice(0, 8).map(r => (
+                          <div key={`res-loc-${r.rowIndex}`} className="px-3.5 py-2 bg-amber-50/40 dark:bg-amber-950/20 flex items-start justify-between gap-3 text-[11px]">
+                            <div>
+                              <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white">
+                                Baris #{r.rowIndex + 1} · {r.mapped?.woNumber || '-'}
+                              </span>
+                              <div className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                                {(r.validationErrors || []).join(' | ')}
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shrink-0">
+                              {r.statusType || 'INVALID'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </ResponsiveModal>
+        );
+      })()}
 
       {/* Modal 2: Lihat Data Gagal / Error */}
       {showJobErrorsModal && activeImportJob && (

@@ -1055,12 +1055,16 @@ export interface LeaderScheduleSlot {
   tickets: Ticket[];
 }
 
+export type ImportMode = 'new' | 'update';
+
 export type ImportRowStatusType =
   | 'VALID'
   | 'DATA KOSONG'
   | 'HEADER TIDAK DITEMUKAN'
   | 'FORMAT TIDAK VALID'
-  | 'WO DUPLIKAT';
+  | 'WO DUPLIKAT'
+  | 'WO TIDAK DITEMUKAN'
+  | 'INSTALLER TIDAK VALID';
 
 export interface ParsedRowData {
   rowIndex: number;
@@ -1073,6 +1077,8 @@ export interface ParsedRowData {
   isDuplicate: boolean;
   unrecognizedColumns: string[];
   ignoredColumns?: string[];
+  importMode?: ImportMode;
+  installerStatus?: 'none' | 'matched' | 'not_found' | 'inactive' | 'ambiguous';
   appointmentDateMeta?: {
     date: string | null;
     rawValue: string;
@@ -1097,6 +1103,7 @@ export interface DetectedImportContractor {
 }
 
 export interface ImportMergePreviewSummary {
+  importMode?: ImportMode;
   totalSourceRows: number;
   validRows: number;
   invalidRows: number;
@@ -1109,6 +1116,10 @@ export interface ImportMergePreviewSummary {
   duplicateWoCount: number;
   missingCustomerIdCount: number;
   missingWoNumberCount: number;
+  notFoundWoCount?: number;
+  willCreateCount?: number;
+  willUpdateCount?: number;
+  invalidInstallerCount?: number;
   rowDetails?: Array<{
     rowNumber: number;
     woNumber: string;
@@ -1117,14 +1128,22 @@ export interface ImportMergePreviewSummary {
     matchedExistingCustomerCount: number;
     fieldsToFill: string[];
     unchangedFieldsCount: number;
+    willCreate?: boolean;
+    willUpdate?: boolean;
+    woNotFound?: boolean;
+    installerName?: string;
+    installerValid?: boolean;
   }>;
 }
 
 export interface TextToTableResult {
+  importMode?: ImportMode;
   totalDetected: number;
   validCount: number;
   problematicCount: number;
   duplicateCount: number;
+  notFoundCount?: number;
+  invalidInstallerCount?: number;
   readyToImportCount?: number;
   unrecognizedHeaders: string[];
   ignoredHeaders?: string[];
@@ -1742,6 +1761,7 @@ export interface ImportBatchSummary {
 
 export interface ImportJobSummary {
   id: string;
+  importMode?: ImportMode;
   importName: string;
   sourceFile: string;
   sourceFormat: string;
@@ -1756,6 +1776,7 @@ export interface ImportJobSummary {
   updatedRows: number;
   duplicateRows: number;
   failedRows: number;
+  notFoundRows?: number;
   totalBatches: number;
   completedBatches: number;
   currentBatch: number;

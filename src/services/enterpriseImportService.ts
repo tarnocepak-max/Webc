@@ -10,13 +10,15 @@ import {
   ImportHistoryRecord,
   ImportJobSummary,
   ImportMergePreviewSummary,
+  ImportMode,
   ImportRowErrorRecord,
   ImportTemplateType,
   ParsedRowData,
   TextToTableResult,
-  Ticket
+  Ticket,
+  User
 } from '../types/index.ts';
-import { processRawImportWithEngine } from './woFieldMappingEngine.ts';
+import { MASTER_CANONICAL_FIELDS, processRawImportWithEngine } from './woFieldMappingEngine.ts';
 import {
   safeLocalStorageGet,
   safeLocalStorageRemove,
@@ -33,6 +35,7 @@ const STAGE_REQUEST_TIMEOUT_MS = 26_000;
 const BATCH_REQUEST_TIMEOUT_MS = 27_000;
 
 export interface RunEnterpriseImportParams {
+  importMode?: ImportMode;
   importName?: string;
   sourceFile: string;
   sourceFormat: string;
@@ -348,6 +351,7 @@ export async function fetchWorkOrdersByImportJob(
 }
 
 export async function previewEnterpriseImport(params: {
+  importMode?: ImportMode;
   rows: Array<{
     rowNumber?: number;
     woNumber?: string;
@@ -367,6 +371,7 @@ export async function previewEnterpriseImport(params: {
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     maxRetries: 1,
     body: JSON.stringify({
+      importMode: params.importMode === 'update' ? 'update' : 'new',
       rows: params.rows.slice(0, 2000),
       ignoredHeaders: params.ignoredHeaders || []
     })
@@ -532,6 +537,8 @@ export async function executeEnterpriseAsyncImport(params: RunEnterpriseImportPa
 
   const clientRequestId = params.clientRequestId || makeClientRequestId();
 
+  const importMode: ImportMode = params.importMode === 'update' ? 'update' : 'new';
+
   // 1. Create job (idempotent across transient retry via clientRequestId)
   let job = await apiRequest<ImportJobSummary>('/api/imports/jobs', {
     method: 'POST',
@@ -539,11 +546,12 @@ export async function executeEnterpriseAsyncImport(params: RunEnterpriseImportPa
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     maxRetries: 2,
     body: JSON.stringify({
+      importMode,
       importName: params.importName || params.sourceFile,
       sourceFile: params.sourceFile,
       sourceFormat: params.sourceFormat,
       templateType: params.templateType,
-      duplicatePolicy: params.duplicatePolicy,
+      duplicatePolicy: importMode === 'update' ? 'update_allowed' : params.duplicatePolicy,
       autoRegisterContractors: params.autoRegisterContractors,
       batchSize: params.batchSize || 500,
       totalRows: rows.length,
@@ -669,6 +677,8 @@ export function buildRepairParseResultFromErrors(params: {
   existingWoNumbers: string[];
   contractors?: Contractor[];
   coverageAreas?: CoverageArea[];
+  importMode?: ImportMode;
+  users?: User[];
 }): {
   parseResult: TextToTableResult;
   rehydratedCount: number;
@@ -679,7 +689,9 @@ export function buildRepairParseResultFromErrors(params: {
     localFailedRows = [],
     existingWoNumbers,
     contractors = [],
-    coverageAreas = []
+    coverageAreas = [],
+    importMode = 'new',
+    users = []
   } = params;
 
   const existingWoSet = new Set(
@@ -772,7 +784,11 @@ export function buildRepairParseResultFromErrors(params: {
     normalizedRawRows,
     existingWoSet,
     contractors,
-    coverageAreas
+    coverageAreas,
+    MASTER_CANONICAL_FIELDS,
+    'super_admin',
+    users,
+    importMode
   );
 
   const enrichedRows: ParsedRowData[] = engineResult.parsedRows.map((row, idx) => {
@@ -788,10 +804,13 @@ export function buildRepairParseResultFromErrors(params: {
 
   return {
     parseResult: {
+      importMode,
       totalDetected: enrichedRows.length,
       validCount: enrichedRows.filter(r => r.isValid && !r.isDuplicate).length,
       problematicCount: enrichedRows.filter(r => !r.isValid && !r.isDuplicate).length,
       duplicateCount: enrichedRows.filter(r => r.isDuplicate).length,
+      notFoundCount: enrichedRows.filter(r => r.statusType === 'WO TIDAK DITEMUKAN').length,
+      invalidInstallerCount: enrichedRows.filter(r => r.statusType === 'INSTALLER TIDAK VALID').length,
       readyToImportCount: enrichedRows.filter(r => r.isValid && !r.isDuplicate).length,
       unrecognizedHeaders: engineResult.unrecognizedHeaders,
       ignoredHeaders: engineResult.ignoredHeaders,

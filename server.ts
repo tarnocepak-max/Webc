@@ -17857,7 +17857,7 @@ export async function createExpressApp(options?: {
   const enterpriseImportEngine = new EnterpriseImportEngine(undefined, {
     onWorkOrdersCommitted: async ({ jobId, batchNumber, importedCount, updatedCount, committedTickets, users }) => {
       if (importedCount + updatedCount > 0) {
-        broadcastSupabaseChange('work_orders', 'INSERT', {
+        broadcastSupabaseChange('work_orders', importedCount > 0 ? 'INSERT' : 'UPDATE', {
           batchId: `${jobId}_b${batchNumber}`,
           jobId,
           batchNumber,
@@ -17865,7 +17865,7 @@ export async function createExpressApp(options?: {
           updated: updatedCount
         });
       }
-      if (committedTickets.length > 0) {
+      if (importedCount > 0 && committedTickets.length > 0) {
         await runNotificationInServerless(
           () => triggerNewWoLeaderNotifications({ tickets: committedTickets, users }),
           'EnterpriseImportLeaderNotification'
@@ -17936,12 +17936,19 @@ export async function createExpressApp(options?: {
           error: { code: 'PREVIEW_TOO_LARGE', message: 'Preview maksimal mendukung 5000 baris per permintaan.' }
         });
       }
+      if (body.importMode !== undefined && body.importMode !== 'new' && body.importMode !== 'update') {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_IMPORT_MODE', message: 'importMode harus bernilai "new" atau "update".' }
+        });
+      }
+      const importMode = body.importMode === 'update' ? 'update' : 'new';
       const ignoredHeaders = Array.isArray(body.ignoredHeaders)
         ? body.ignoredHeaders.filter((h: unknown): h is string => typeof h === 'string' && h.trim().length > 0)
         : [];
 
       if (isSupabaseMode()) {
-        const preview = await enterpriseImportEngine.previewImportMerge(rows, ignoredHeaders);
+        const preview = await enterpriseImportEngine.previewImportMerge(rows, ignoredHeaders, importMode);
         return res.json({ success: true, data: preview });
       }
       if (!isLocalJsonModeAllowed()) {
@@ -17953,7 +17960,9 @@ export async function createExpressApp(options?: {
       const preview = buildCustomerMergePreviewStats({
         rows,
         existingRecords: db.tickets.filter(t => !t?.isDeleted && !t?.isArchived),
-        ignoredHeaders
+        ignoredHeaders,
+        importMode,
+        users: db.users || []
       });
       return res.json({ success: true, data: preview });
     } catch (err: any) {
@@ -17973,6 +17982,13 @@ export async function createExpressApp(options?: {
           error: { code: 'INVALID_ROW_COUNT', message: `Jumlah totalRows wajib antara 1 hingga ${MAX_IMPORT_JOB_ROWS}.` }
         });
       }
+      if (body.importMode !== undefined && body.importMode !== 'new' && body.importMode !== 'update') {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_IMPORT_MODE', message: 'importMode harus bernilai "new" atau "update".' }
+        });
+      }
+      const importMode = body.importMode === 'update' ? 'update' : 'new';
       if (body.duplicatePolicy !== undefined && body.duplicatePolicy !== 'skip' && body.duplicatePolicy !== 'update_allowed') {
         return res.status(400).json({
           success: false,
@@ -17999,11 +18015,12 @@ export async function createExpressApp(options?: {
       }
       const job = await enterpriseImportEngine.createImportJob(
         {
+          importMode,
           importName: typeof body.importName === 'string' ? body.importName : undefined,
           sourceFile: typeof body.sourceFile === 'string' && body.sourceFile.trim() ? body.sourceFile.trim() : 'import_wo.xlsx',
           sourceFormat: typeof body.sourceFormat === 'string' ? body.sourceFormat : 'xlsx',
           templateType: typeof body.templateType === 'string' ? body.templateType : 'CUSTOM',
-          duplicatePolicy: body.duplicatePolicy === 'update_allowed' ? 'update_allowed' : 'skip',
+          duplicatePolicy: importMode === 'update' ? 'update_allowed' : body.duplicatePolicy === 'update_allowed' ? 'update_allowed' : 'skip',
           autoRegisterContractors: body.autoRegisterContractors !== false,
           batchSize: Number(body.batchSize) || 500,
           totalRows,
@@ -18209,18 +18226,24 @@ export async function createExpressApp(options?: {
         return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Import job tidak ditemukan.' } });
       }
       const limit = Math.min(5000, Math.max(1, Number(req.query.limit) || 3000));
-      const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit });
-      if (!woRes.success) {
-        return res.status(503).json({
-          success: false,
-          error: {
-            code: woRes.error?.code || 'BATCH_WO_QUERY_FAILED',
-            message: woRes.error?.message || 'Gagal mengambil daftar WO hasil import dari database.'
-          }
-        });
+      let rawTickets: any[] = [];
+      if (job.importMode === 'update') {
+        rawTickets = await enterpriseImportEngine.getSucceededWorkOrdersForJob(jobId, limit);
+      } else {
+        const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit });
+        if (!woRes.success) {
+          return res.status(503).json({
+            success: false,
+            error: {
+              code: woRes.error?.code || 'BATCH_WO_QUERY_FAILED',
+              message: woRes.error?.message || 'Gagal mengambil daftar WO hasil import dari database.'
+            }
+          });
+        }
+        rawTickets = woRes.data || [];
       }
       const todayWIB = getJakartaDateStringServer();
-      const scoped = scopeTicketsForUser(woRes.data || [], user, todayWIB);
+      const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
       return res.json({
         success: true,
         data: {

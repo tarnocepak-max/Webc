@@ -7,14 +7,21 @@ import {
   UserRole,
   WODistributionStatus,
   DetectedImportContractor,
-  User
+  User,
+  ImportMode,
+  ImportRowStatusType
 } from '../types/index.ts';
 import { parseAppointmentDate, DateParseResult } from './appointmentDateParser.ts';
 import {
   analyzeImportHeaders,
+  extractInstallerNameFromInput,
   isEmptyImportValue,
+  isInstallerNameHeader,
   matchWhitelistHeader,
-  normalizeImportHeaderName
+  normalizeImportHeaderName,
+  normalizeWoKeyForCompare,
+  resolveInstallerForUpdateImport,
+  stripAssignmentFieldsFromPayload
 } from './importWhitelistCore.ts';
 
 /**
@@ -1036,12 +1043,16 @@ export function processRawImportWithEngine(
   coverageAreas: CoverageArea[] = [],
   customConfigs: CanonicalFieldConfig[] = MASTER_CANONICAL_FIELDS,
   operatorRole: UserRole = 'super_admin',
-  users: User[] = []
+  users: User[] = [],
+  importMode: ImportMode = 'new'
 ): {
+  importMode: ImportMode;
   parsedRows: ParsedRowData[];
   validCount: number;
   problematicCount: number;
   duplicateCount: number;
+  notFoundCount: number;
+  invalidInstallerCount: number;
   readyToImportCount: number;
   unrecognizedHeaders: string[];
   ignoredHeaders: string[];
@@ -1054,10 +1065,13 @@ export function processRawImportWithEngine(
 } {
   if (rawRows.length === 0) {
     return {
+      importMode,
       parsedRows: [],
       validCount: 0,
       problematicCount: 0,
       duplicateCount: 0,
+      notFoundCount: 0,
+      invalidInstallerCount: 0,
       readyToImportCount: 0,
       unrecognizedHeaders: [],
       ignoredHeaders: [],
@@ -1070,9 +1084,15 @@ export function processRawImportWithEngine(
     };
   }
 
-  // 1. Detect headers and strictly classify against the 22-header whitelist
+  const normalizedExistingWoSet = new Set(
+    Array.from(existingWoNumbers || [])
+      .map(w => normalizeWoKeyForCompare(w))
+      .filter(Boolean)
+  );
+
+  // 1. Detect headers and classify according to importMode
   const detectedHeaders = Object.keys(rawRows[0]);
-  const headerClassification = analyzeImportHeaders(detectedHeaders);
+  const headerClassification = analyzeImportHeaders(detectedHeaders, { importMode });
   const headerToCanonicalMap: Record<string, CanonicalFieldConfig | null> = {};
   const ignoredHeaders: string[] = [...headerClassification.ignoredHeaders];
 
@@ -1083,7 +1103,9 @@ export function processRawImportWithEngine(
     headerToCanonicalMap[rawH] = match;
   });
 
-  // 2. Strict Check for Mandatory Headers (BAGIAN 1 - A & B)
+  // 2. Check mandatory headers:
+  //    - 'new': Date, ID Customer, WO Number, Customer Name, Customer Phone, Contactor Name, Area, Street Name, Cluster Name, FDT, FAT
+  //    - 'update': ONLY WO Number is mandatory (plus any optional whitelisted fields + Installer Name)
   const matchedCanonicalKeys = new Set(
     Object.values(headerToCanonicalMap)
       .filter((cfg): cfg is CanonicalFieldConfig => Boolean(cfg))
@@ -1091,7 +1113,12 @@ export function processRawImportWithEngine(
   );
 
   const missingMandatoryHeaders: string[] = [];
-  MANDATORY_IMPORT_COLUMNS.forEach(col => {
+  const requiredColumnsForMode =
+    importMode === 'update'
+      ? MANDATORY_IMPORT_COLUMNS.filter(col => col.key === 'workOrderNumber')
+      : MANDATORY_IMPORT_COLUMNS;
+
+  requiredColumnsForMode.forEach(col => {
     const directMatch =
       matchedCanonicalKeys.has(col.key) ||
       (col.key === 'appointmentDate' && matchedCanonicalKeys.has('date'));
@@ -1121,6 +1148,8 @@ export function processRawImportWithEngine(
   let validCount = 0;
   let problematicCount = 0;
   let duplicateCount = 0;
+  let notFoundCount = 0;
+  let invalidInstallerCount = 0;
 
   rawRows.forEach((row, rowIndex) => {
     const mapped: Partial<Ticket> = {
@@ -1132,11 +1161,18 @@ export function processRawImportWithEngine(
     let rowAppointmentDateMeta: DateParseResult | undefined = undefined;
     let rawAppointmentDateValue = '';
 
-    // Map ONLY the 22 whitelisted cells; first non-empty value wins on duplicate headers.
+    // Map whitelisted cells; handle Installer Name explicitly by mode
     Object.entries(row).forEach(([rawHeader, val]) => {
       const rawVal = val !== undefined && val !== null ? String(val).trim() : '';
       const matchedConfig = headerToCanonicalMap[rawHeader];
       const isUnnamed = !rawHeader || rawHeader.trim() === '' || rawHeader.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawHeader.trim());
+
+      if (importMode === 'update' && isInstallerNameHeader(rawHeader)) {
+        if (!isEmptyImportValue(rawVal) && !mapped.installerName) {
+          mapped.installerName = rawVal;
+        }
+        return;
+      }
 
       if (!matchedConfig) {
         if (!isUnnamed) {
@@ -1255,136 +1291,217 @@ export function processRawImportWithEngine(
       }
     });
 
-    // Run WODistributionEngine with merged contractors (including dynamically recognized contractors)
-    const distResult = runWODistributionEngine(mapped, mergedContractors, mergedCoverageAreas, operatorRole, users);
-    Object.assign(mapped, distResult.ticket);
-    mapped.additionalFields = {};
-    mapped.unmappedHeaders = [];
+    if (importMode === 'new') {
+      // Run WODistributionEngine and STRICTLY strip all installer assignment fields in 'new' mode
+      const distResult = runWODistributionEngine(mapped, mergedContractors, mergedCoverageAreas, operatorRole, users);
+      Object.assign(mapped, distResult.ticket);
+      const stripped = stripAssignmentFieldsFromPayload(mapped, { resetStatusToUnassigned: true });
+      for (const k of Object.keys(mapped)) {
+        if (!(k in stripped)) {
+          delete (mapped as Record<string, any>)[k];
+        }
+      }
+      Object.assign(mapped, stripped);
+      mapped.additionalFields = {};
+      mapped.unmappedHeaders = [];
+    } else {
+      // Update WO mode: only enrich contractor/leader metadata if contractor was supplied; never clear statusWOInstaller when Installer Name is blank
+      if (mapped.contactorName || mapped.contractorName) {
+        const distResult = runWODistributionEngine(mapped, mergedContractors, mergedCoverageAreas, operatorRole, users);
+        if (distResult.ticket.contractorId) mapped.contractorId = distResult.ticket.contractorId;
+        if (distResult.ticket.contractorName) mapped.contractorName = distResult.ticket.contractorName;
+        if (distResult.ticket.contactorName) mapped.contactorName = distResult.ticket.contactorName;
+        if (distResult.ticket.leaderId) mapped.leaderId = distResult.ticket.leaderId;
+        if (distResult.ticket.leaderName) mapped.leaderName = distResult.ticket.leaderName;
+        if (distResult.ticket.leaderContact) mapped.leaderContact = distResult.ticket.leaderContact;
+        if (distResult.ticket.corlapName) mapped.corlapName = distResult.ticket.corlapName;
+      }
+      mapped.additionalFields = {};
+      mapped.unmappedHeaders = [];
+    }
 
-    // -------------------------------------------------------------
-    // STRICT ROW VALIDATION (BAGIAN 1 - C & E)
-    // 9 Mandatory Columns:
-    // 1. Customer ID
-    // 2. WO Number
-    // 3. Street Name
-    // 4. Cluster Name
-    // 5. FAT
-    // 6. FDT
-    // 7. Customer Phone
-    // 8. Contractor Name
-    // 9. Area
-    // PLUS Appointment Date (Valid date format)
-    // -------------------------------------------------------------
     const emptyFields: string[] = [];
     const formatErrors: string[] = [];
     const problematicColumns: string[] = [];
 
-    // 1. Customer ID
-    const custIdVal = (mapped.idCustomer || mapped.customerId || '').trim();
-    if (!custIdVal) {
-      emptyFields.push('Customer ID');
-      problematicColumns.push('Customer ID');
-    } else if (!isValidCustomerId(custIdVal)) {
-      formatErrors.push(`Customer ID '${custIdVal}' tidak valid (harus 7 digit angka)`);
-      problematicColumns.push('Customer ID');
-    }
-
-    // 2. WO Number
     const woNumVal = (mapped.woNumber || mapped.workOrderNumber || '').trim().toUpperCase();
+    const canonWo = normalizeWoKeyForCompare(woNumVal);
     let isDuplicate = false;
     let dupReason = '';
+    let isWoNotFound = false;
+    let woNotFoundReason = '';
+    let installerStatus: ParsedRowData['installerStatus'] = 'none';
+    let installerErrorReason = '';
 
-    if (!woNumVal) {
-      emptyFields.push('WO Number');
-      problematicColumns.push('WO Number');
-    } else if (!isValidWoNumber(woNumVal)) {
-      formatErrors.push(`Format nomor WO '${woNumVal}' tidak valid (contoh: WO20267399330)`);
-      problematicColumns.push('WO Number');
-    } else if (seenWosInBatch.has(woNumVal)) {
-      isDuplicate = true;
-      dupReason = `Nomor WO ${woNumVal} duplikat dalam file impor`;
-      problematicColumns.push('WO Number');
-    } else if (existingWoNumbers.has(woNumVal)) {
-      isDuplicate = true;
-      dupReason = `Nomor WO ${woNumVal} sudah ada di database Supabase PostgreSQL (duplikat dicegah)`;
-      problematicColumns.push('WO Number');
-    } else {
-      seenWosInBatch.add(woNumVal);
-    }
-
-    // 3. Street Name
-    const streetVal = (mapped.streetName || '').trim();
-    if (!streetVal) {
-      emptyFields.push('Street Name');
-      problematicColumns.push('Street Name');
-    }
-
-    // 4. Cluster Name
-    const clusterVal = (mapped.clusterName || '').trim();
-    if (!clusterVal) {
-      emptyFields.push('Cluster Name');
-      problematicColumns.push('Cluster Name');
-    }
-
-    // 5. FAT
-    const fatVal = (mapped.fatCode || '').trim();
-    if (!fatVal) {
-      emptyFields.push('FAT');
-      problematicColumns.push('FAT');
-    }
-
-    // 6. FDT
-    const fdtVal = (mapped.fdtCode || '').trim();
-    if (!fdtVal) {
-      emptyFields.push('FDT');
-      problematicColumns.push('FDT');
-    }
-
-    // 7. Customer Phone
-    const phoneVal = (mapped.customerPhone || mapped.customerContact1 || '').trim();
-    if (!phoneVal) {
-      emptyFields.push('Customer Phone');
-      problematicColumns.push('Customer Phone');
-    } else {
-      const { valid: phoneValid } = normalizePhone(phoneVal);
-      if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
-        formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
-        problematicColumns.push('Customer Phone');
+    if (importMode === 'update') {
+      // Primary matching key: WO Number ONLY (never match by customerName alone)
+      if (!woNumVal) {
+        emptyFields.push('WO Number');
+        problematicColumns.push('WO Number');
+      } else if (!isValidWoNumber(woNumVal)) {
+        formatErrors.push(`Format nomor WO '${woNumVal}' tidak valid (contoh: WO20267399330)`);
+        problematicColumns.push('WO Number');
+      } else if (seenWosInBatch.has(canonWo)) {
+        isDuplicate = true;
+        dupReason = `Nomor WO ${woNumVal} duplikat dalam file update yang sama`;
+        problematicColumns.push('WO Number');
+      } else {
+        seenWosInBatch.add(canonWo);
+        if (!normalizedExistingWoSet.has(canonWo)) {
+          isWoNotFound = true;
+          woNotFoundReason = `Nomor WO ${woNumVal} tidak ditemukan di database WO aktif`;
+          problematicColumns.push('WO Number');
+        }
       }
-    }
 
-    // 8. Contractor Name
-    const contractorVal = (mapped.contractorName || mapped.contactorName || '').trim();
-    if (!contractorVal) {
-      emptyFields.push('Contractor Name');
-      problematicColumns.push('Contractor Name');
-    }
+      // Optional fields: validate ONLY if provided (non-empty)
+      const custIdVal = (mapped.idCustomer || mapped.customerId || '').trim();
+      if (custIdVal && !isValidCustomerId(custIdVal)) {
+        formatErrors.push(`Customer ID '${custIdVal}' tidak valid (harus 7 digit angka)`);
+        problematicColumns.push('Customer ID');
+      }
 
-    // 9. Area
-    const areaVal = (mapped.area || '').trim();
-    if (!areaVal) {
-      emptyFields.push('Area');
-      problematicColumns.push('Area');
-    }
+      const phoneVal = (mapped.customerPhone || mapped.customerContact1 || '').trim();
+      if (phoneVal) {
+        const { valid: phoneValid } = normalizePhone(phoneVal);
+        if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
+          formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
+          problematicColumns.push('Customer Phone');
+        }
+      }
 
-    // 10. Appointment Date
-    const rawApptInput = rawAppointmentDateValue || mapped.appointmentDate || '';
-    if (!rawApptInput) {
-      emptyFields.push('Appointment Date');
-      problematicColumns.push('Appointment Date');
+      if (rawAppointmentDateValue) {
+        const parsedCheck: DateParseResult = rowAppointmentDateMeta || parseAppointmentDate(rawAppointmentDateValue);
+        if (!parsedCheck.isValid || !parsedCheck.date) {
+          formatErrors.push(parsedCheck.error || `Format tanggal Appointment Date '${rawAppointmentDateValue}' tidak valid`);
+          problematicColumns.push('Appointment Date');
+        } else {
+          mapped.appointmentDate = parsedCheck.date;
+          mapped.date = parsedCheck.date;
+        }
+      }
+
+      // Installer Name mapping & validation (preserve existing if blank)
+      const incomingInstaller = extractInstallerNameFromInput(mapped, row);
+      if (incomingInstaller) {
+        if (users && users.length > 0) {
+          const instRes = resolveInstallerForUpdateImport(incomingInstaller, users, {
+            contractorId: mapped.contractorId,
+            contractorName: mapped.contractorName || mapped.contactorName
+          });
+          if (instRes.status === 'matched' && instRes.installer) {
+            installerStatus = 'matched';
+            mapped.installerId = instRes.installer.id;
+            mapped.installerUid = instRes.installer.id;
+            mapped.assignedTo = instRes.installer.id;
+            mapped.assignedToUid = instRes.installer.id;
+            mapped.installerName = instRes.installer.name;
+            if (instRes.installer.phone) mapped.installerContact = instRes.installer.phone;
+            if (instRes.installer.email) mapped.installerEmail = instRes.installer.email;
+          } else if (instRes.status !== 'empty') {
+            installerStatus = instRes.status;
+            installerErrorReason = instRes.reason || `Installer '${incomingInstaller}' tidak valid`;
+            problematicColumns.push('Installer Name');
+          }
+        } else {
+          mapped.installerName = incomingInstaller;
+        }
+      }
     } else {
-      const parsedCheck: DateParseResult = rowAppointmentDateMeta || parseAppointmentDate(rawApptInput);
-      if (!parsedCheck.isValid || !parsedCheck.date) {
-        formatErrors.push(parsedCheck.error || `Format tanggal Appointment Date '${rawApptInput}' tidak valid`);
+      // STRICT 'new' (Import WO Baru) ROW VALIDATION: 9 Mandatory Columns + Appointment Date
+      const custIdVal = (mapped.idCustomer || mapped.customerId || '').trim();
+      if (!custIdVal) {
+        emptyFields.push('Customer ID');
+        problematicColumns.push('Customer ID');
+      } else if (!isValidCustomerId(custIdVal)) {
+        formatErrors.push(`Customer ID '${custIdVal}' tidak valid (harus 7 digit angka)`);
+        problematicColumns.push('Customer ID');
+      }
+
+      if (!woNumVal) {
+        emptyFields.push('WO Number');
+        problematicColumns.push('WO Number');
+      } else if (!isValidWoNumber(woNumVal)) {
+        formatErrors.push(`Format nomor WO '${woNumVal}' tidak valid (contoh: WO20267399330)`);
+        problematicColumns.push('WO Number');
+      } else if (seenWosInBatch.has(canonWo)) {
+        isDuplicate = true;
+        dupReason = `Nomor WO ${woNumVal} duplikat dalam file impor`;
+        problematicColumns.push('WO Number');
+      } else if (normalizedExistingWoSet.has(canonWo)) {
+        isDuplicate = true;
+        dupReason = `Nomor WO ${woNumVal} sudah ada di database Supabase PostgreSQL (duplikat dicegah)`;
+        problematicColumns.push('WO Number');
+      } else {
+        seenWosInBatch.add(canonWo);
+      }
+
+      const streetVal = (mapped.streetName || '').trim();
+      if (!streetVal) {
+        emptyFields.push('Street Name');
+        problematicColumns.push('Street Name');
+      }
+
+      const clusterVal = (mapped.clusterName || '').trim();
+      if (!clusterVal) {
+        emptyFields.push('Cluster Name');
+        problematicColumns.push('Cluster Name');
+      }
+
+      const fatVal = (mapped.fatCode || '').trim();
+      if (!fatVal) {
+        emptyFields.push('FAT');
+        problematicColumns.push('FAT');
+      }
+
+      const fdtVal = (mapped.fdtCode || '').trim();
+      if (!fdtVal) {
+        emptyFields.push('FDT');
+        problematicColumns.push('FDT');
+      }
+
+      const phoneVal = (mapped.customerPhone || mapped.customerContact1 || '').trim();
+      if (!phoneVal) {
+        emptyFields.push('Customer Phone');
+        problematicColumns.push('Customer Phone');
+      } else {
+        const { valid: phoneValid } = normalizePhone(phoneVal);
+        if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
+          formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
+          problematicColumns.push('Customer Phone');
+        }
+      }
+
+      const contractorVal = (mapped.contractorName || mapped.contactorName || '').trim();
+      if (!contractorVal) {
+        emptyFields.push('Contractor Name');
+        problematicColumns.push('Contractor Name');
+      }
+
+      const areaVal = (mapped.area || '').trim();
+      if (!areaVal) {
+        emptyFields.push('Area');
+        problematicColumns.push('Area');
+      }
+
+      const rawApptInput = rawAppointmentDateValue || mapped.appointmentDate || '';
+      if (!rawApptInput) {
+        emptyFields.push('Appointment Date');
         problematicColumns.push('Appointment Date');
       } else {
-        mapped.appointmentDate = parsedCheck.date;
-        mapped.date = parsedCheck.date;
+        const parsedCheck: DateParseResult = rowAppointmentDateMeta || parseAppointmentDate(rawApptInput);
+        if (!parsedCheck.isValid || !parsedCheck.date) {
+          formatErrors.push(parsedCheck.error || `Format tanggal Appointment Date '${rawApptInput}' tidak valid`);
+          problematicColumns.push('Appointment Date');
+        } else {
+          mapped.appointmentDate = parsedCheck.date;
+          mapped.date = parsedCheck.date;
+        }
       }
     }
 
     // Determine Status Type
-    let statusType: 'VALID' | 'DATA KOSONG' | 'HEADER TIDAK DITEMUKAN' | 'FORMAT TIDAK VALID' | 'WO DUPLIKAT';
+    let statusType: ImportRowStatusType;
 
     if (isDuplicate) {
       statusType = 'WO DUPLIKAT';
@@ -1395,6 +1512,12 @@ export function processRawImportWithEngine(
     } else if (emptyFields.length > 0) {
       statusType = 'DATA KOSONG';
       validationErrors.push(`Kolom wajib kosong: ${emptyFields.join(', ')}`);
+    } else if (isWoNotFound) {
+      statusType = 'WO TIDAK DITEMUKAN';
+      validationErrors.push(woNotFoundReason);
+    } else if (installerErrorReason) {
+      statusType = 'INSTALLER TIDAK VALID';
+      validationErrors.push(installerErrorReason);
     } else if (formatErrors.length > 0) {
       statusType = 'FORMAT TIDAK VALID';
       validationErrors.push(...formatErrors);
@@ -1405,6 +1528,8 @@ export function processRawImportWithEngine(
     const isValid = statusType === 'VALID' && !isDuplicate;
 
     if (isDuplicate) duplicateCount++;
+    if (isWoNotFound) notFoundCount++;
+    if (installerErrorReason) invalidInstallerCount++;
     if (isValid) validCount++; else problematicCount++;
 
     parsedRows.push({
@@ -1418,6 +1543,8 @@ export function processRawImportWithEngine(
       isDuplicate,
       unrecognizedColumns: [],
       ignoredColumns: Array.from(new Set(ignoredColumns)),
+      importMode,
+      installerStatus,
       appointmentDateMeta: rowAppointmentDateMeta
     });
   });
@@ -1425,10 +1552,13 @@ export function processRawImportWithEngine(
   const readyToImportCount = parsedRows.filter(r => r.isValid && !r.isDuplicate).length;
 
   return {
+    importMode,
     parsedRows,
     validCount,
     problematicCount,
     duplicateCount,
+    notFoundCount,
+    invalidInstallerCount,
     readyToImportCount,
     unrecognizedHeaders: ignoredHeaders,
     ignoredHeaders,

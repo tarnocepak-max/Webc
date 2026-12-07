@@ -223,7 +223,15 @@ export type TechnicianReportStatusKey =
 export interface TechnicianReportStatusResolution {
   key: TechnicianReportStatusKey;
   label: string;
-  tone: 'emerald_neon' | 'amber_neon' | 'blue_neon' | 'crimson_neon' | 'violet_glass' | 'slate_neutral';
+  tone:
+    | 'emerald_neon'
+    | 'amber_neon'
+    | 'blue_neon'
+    | 'crimson_neon'
+    | 'orange_neon'
+    | 'pink_neon'
+    | 'violet_glass'
+    | 'slate_neutral';
   hasReport: boolean;
   rawStatus?: string;
   submittedAt?: string;

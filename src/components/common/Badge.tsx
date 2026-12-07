@@ -20,12 +20,18 @@ export type StatusBadgeVariant =
   | 'wo_installer';
 
 export type NeonStatusToneKey =
-  | 'blue_neon'
-  | 'amber_neon'
-  | 'emerald_neon'
-  | 'crimson_neon'
-  | 'violet_glass'
   | 'slate_neutral'
+  | 'violet_glass'
+  | 'cyan_neon'
+  | 'fuchsia_neon'
+  | 'indigo_neon'
+  | 'orange_neon'
+  | 'lime_neon'
+  | 'pink_neon'
+  | 'emerald_neon'
+  | 'amber_neon'
+  | 'blue_neon'
+  | 'crimson_neon'
   | 'slate_closed';
 
 export interface NeonToneStyle {
@@ -39,6 +45,7 @@ export interface UnifiedStatusVisualResolution {
   tone: NeonStatusToneKey;
   style: string;
   dot?: string;
+  hidden?: boolean;
 }
 
 export interface ApprovalOutcomeContext {
@@ -57,54 +64,96 @@ export function formatInstallerStatusDisplay(rawStatus?: string | null, displayR
 }
 
 export const UNIFIED_NEON_TONES: Record<NeonStatusToneKey, NeonToneStyle> = {
+  // UNASSIGNED / BELUM ASSIGN -> Slate Neutral
+  slate_neutral: {
+    tone: 'slate_neutral',
+    container:
+      'bg-[#F1F5F9]/95 text-[#475569] border-[#CBD5E1]/85 shadow-[0_1px_4px_-1px_rgba(100,116,139,0.12),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#1E293B]/80 dark:text-[#CBD5E1] dark:border-[#64748B]/70 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
+    dot: 'bg-[#64748B] shadow-[0_0_5px_rgba(100,116,139,0.45)] dark:bg-[#94A3B8] dark:shadow-[0_0_6px_rgba(148,163,184,0.65)]'
+  },
+  // ASSIGNED / REQUESTED -> Violet Glass
+  violet_glass: {
+    tone: 'violet_glass',
+    container:
+      'bg-[#F3F0FF]/95 text-[#5B21B6] border-[#A78BFA]/85 shadow-[0_2px_8px_-2px_rgba(124,58,237,0.20),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#2E1459]/75 dark:text-[#E9D5FF] dark:border-[#8B5CF6]/60 dark:shadow-[0_0_10px_-1px_rgba(139,92,246,0.28),inset_0_1px_0_rgba(233,213,255,0.15)]',
+    dot: 'bg-[#7C3AED] shadow-[0_0_5px_rgba(124,58,237,0.75)] dark:bg-[#C084FC] dark:shadow-[0_0_6px_rgba(192,132,252,0.85)]'
+  },
+  // EN ROUTE -> Cyan Neon
+  cyan_neon: {
+    tone: 'cyan_neon',
+    container:
+      'bg-[#ECFEFF]/95 text-[#0E7490] border-[#22D3EE]/85 shadow-[0_2px_10px_-2px_rgba(6,182,212,0.24),0_0_0_1px_rgba(34,211,238,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#083344]/75 dark:text-[#A5F3FC] dark:border-[#0891B2]/70 dark:shadow-[0_0_12px_-1px_rgba(34,211,238,0.32),inset_0_1px_0_rgba(165,243,252,0.18)]',
+    dot: 'bg-[#06B6D4] shadow-[0_0_6px_rgba(6,182,212,0.85)] dark:bg-[#22D3EE] dark:shadow-[0_0_7px_rgba(34,211,238,0.95)]'
+  },
+  // ON SITE / CHECK-IN -> Fuchsia Neon
+  fuchsia_neon: {
+    tone: 'fuchsia_neon',
+    container:
+      'bg-[#FDF4FF]/95 text-[#A21CAF] border-[#E879F9]/85 shadow-[0_2px_10px_-2px_rgba(192,38,211,0.24),0_0_0_1px_rgba(232,121,249,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#4A044E]/75 dark:text-[#F5D0FE] dark:border-[#C026D3]/65 dark:shadow-[0_0_12px_-1px_rgba(232,121,249,0.32),inset_0_1px_0_rgba(245,208,254,0.18)]',
+    dot: 'bg-[#C026D3] shadow-[0_0_6px_rgba(192,38,211,0.85)] dark:bg-[#E879F9] dark:shadow-[0_0_7px_rgba(232,121,249,0.95)]'
+  },
+  // IN PROGRESS / PROGRESS -> Indigo Neon
+  indigo_neon: {
+    tone: 'indigo_neon',
+    container:
+      'bg-[#E0E7FF]/95 text-[#3730A3] border-[#818CF8]/85 shadow-[0_2px_10px_-2px_rgba(79,70,229,0.24),0_0_0_1px_rgba(129,140,248,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#1E1B4B]/75 dark:text-[#C7D2FE] dark:border-[#6366F1]/65 dark:shadow-[0_0_12px_-1px_rgba(129,140,248,0.32),inset_0_1px_0_rgba(199,210,254,0.18)]',
+    dot: 'bg-[#4F46E5] shadow-[0_0_6px_rgba(79,70,229,0.85)] dark:bg-[#818CF8] dark:shadow-[0_0_7px_rgba(129,140,248,0.95)]'
+  },
+  // BUTUH APPROVAL / WAITING APPROVAL -> Orange Neon
+  orange_neon: {
+    tone: 'orange_neon',
+    container:
+      'bg-[#FFF7ED]/95 text-[#C2410C] border-[#FB923C]/90 shadow-[0_2px_10px_-2px_rgba(234,88,12,0.24),0_0_0_1px_rgba(251,146,60,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#431407]/75 dark:text-[#FED7AA] dark:border-[#EA580C]/65 dark:shadow-[0_0_12px_-1px_rgba(251,146,60,0.32),inset_0_1px_0_rgba(254,215,170,0.18)]',
+    dot: 'bg-[#EA580C] shadow-[0_0_6px_rgba(234,88,12,0.85)] dark:bg-[#FB923C] dark:shadow-[0_0_7px_rgba(251,146,60,0.95)]'
+  },
+  // APPROVED (tanpa hasil) -> Lime Neon
+  lime_neon: {
+    tone: 'lime_neon',
+    container:
+      'bg-[#F7FEE7]/95 text-[#3F6212] border-[#A3E635]/85 shadow-[0_2px_10px_-2px_rgba(101,163,13,0.22),0_0_0_1px_rgba(163,230,53,0.12),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#1A2E05]/75 dark:text-[#D9F99D] dark:border-[#84CC16]/65 dark:shadow-[0_0_12px_-1px_rgba(163,230,53,0.30),inset_0_1px_0_rgba(217,249,157,0.18)]',
+    dot: 'bg-[#65A30D] shadow-[0_0_6px_rgba(101,163,13,0.85)] dark:bg-[#A3E635] dark:shadow-[0_0_7px_rgba(163,230,53,0.95)]'
+  },
+  // REVISION / REJECTED / REVISI -> Pink Neon
+  pink_neon: {
+    tone: 'pink_neon',
+    container:
+      'bg-[#FDF2F8]/95 text-[#BE185D] border-[#F472B6]/85 shadow-[0_2px_10px_-2px_rgba(219,39,119,0.24),0_0_0_1px_rgba(244,114,182,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#500724]/75 dark:text-[#FBCFE8] dark:border-[#DB2777]/65 dark:shadow-[0_0_12px_-1px_rgba(244,114,182,0.34),inset_0_1px_0_rgba(251,207,232,0.16)]',
+    dot: 'bg-[#DB2777] shadow-[0_0_6px_rgba(219,39,119,0.85)] dark:bg-[#F472B6] dark:shadow-[0_0_7px_rgba(244,114,182,0.95)]'
+  },
+  // DONE / COMPLETED / CHECK-OUT -> Emerald Neon (Hijau)
+  emerald_neon: {
+    tone: 'emerald_neon',
+    container:
+      'bg-[#ECFDF5]/95 text-[#047857] border-[#34D399]/85 shadow-[0_2px_10px_-2px_rgba(16,185,129,0.24),0_0_0_1px_rgba(16,185,129,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#022C22]/75 dark:text-[#A7F3D0] dark:border-[#10B981]/60 dark:shadow-[0_0_12px_-1px_rgba(52,211,153,0.32),inset_0_1px_0_rgba(167,243,208,0.18)]',
+    dot: 'bg-[#059669] shadow-[0_0_6px_rgba(5,150,105,0.85)] dark:bg-[#34D399] dark:shadow-[0_0_7px_rgba(52,211,153,0.95)]'
+  },
+  // PENDING / PENDING TECHNICAL -> Amber Neon (Kuning)
+  amber_neon: {
+    tone: 'amber_neon',
+    container:
+      'bg-[#FEFCE8]/95 text-[#854D0E] border-[#FACC15]/90 shadow-[0_2px_10px_-2px_rgba(234,179,8,0.24),0_0_0_1px_rgba(250,204,21,0.12),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#422006]/75 dark:text-[#FEF08A] dark:border-[#EAB308]/60 dark:shadow-[0_0_12px_-1px_rgba(250,204,21,0.32),inset_0_1px_0_rgba(254,240,138,0.18)]',
+    dot: 'bg-[#EAB308] shadow-[0_0_6px_rgba(234,179,8,0.85)] dark:bg-[#FACC15] dark:shadow-[0_0_7px_rgba(250,204,21,0.95)]'
+  },
   // RESCHEDULE -> Blue Neon (Biru)
   blue_neon: {
     tone: 'blue_neon',
     container:
-      'bg-[#EFF6FF]/95 text-[#1D4ED8] border-[#60A5FA]/85 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.26),0_0_0_1px_rgba(59,130,246,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-sky-950/65 dark:text-sky-200 dark:border-sky-400/60 dark:shadow-[0_0_12px_-1px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(186,230,253,0.18)]',
-    dot: 'bg-[#2563EB] shadow-[0_0_6px_rgba(37,99,235,0.85)] dark:bg-sky-400 dark:shadow-[0_0_7px_rgba(56,189,248,0.95)]'
+      'bg-[#EFF6FF]/95 text-[#1D4ED8] border-[#60A5FA]/85 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.26),0_0_0_1px_rgba(59,130,246,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#172554]/75 dark:text-[#BFDBFE] dark:border-[#3B82F6]/60 dark:shadow-[0_0_12px_-1px_rgba(96,165,250,0.34),inset_0_1px_0_rgba(191,219,254,0.18)]',
+    dot: 'bg-[#2563EB] shadow-[0_0_6px_rgba(37,99,235,0.85)] dark:bg-[#60A5FA] dark:shadow-[0_0_7px_rgba(96,165,250,0.95)]'
   },
-  // PENDING / BUTUH APPROVAL -> Amber Neon (Kuning)
-  amber_neon: {
-    tone: 'amber_neon',
-    container:
-      'bg-[#FFFBEB]/95 text-[#B45309] border-[#FBBF24]/90 shadow-[0_2px_10px_-2px_rgba(217,119,6,0.24),0_0_0_1px_rgba(245,158,11,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-amber-950/65 dark:text-amber-200 dark:border-amber-400/60 dark:shadow-[0_0_12px_-1px_rgba(251,191,36,0.32),inset_0_1px_0_rgba(253,230,138,0.18)]',
-    dot: 'bg-[#D97706] shadow-[0_0_6px_rgba(217,119,6,0.85)] dark:bg-amber-400 dark:shadow-[0_0_7px_rgba(251,191,36,0.95)]'
-  },
-  // DONE / COMPLETE / APPROVED -> Emerald Neon (Hijau)
-  emerald_neon: {
-    tone: 'emerald_neon',
-    container:
-      'bg-[#ECFDF5]/95 text-[#047857] border-[#34D399]/85 shadow-[0_2px_10px_-2px_rgba(16,185,129,0.24),0_0_0_1px_rgba(16,185,129,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-emerald-950/65 dark:text-emerald-200 dark:border-emerald-400/60 dark:shadow-[0_0_12px_-1px_rgba(52,211,153,0.32),inset_0_1px_0_rgba(167,243,208,0.18)]',
-    dot: 'bg-[#059669] shadow-[0_0_6px_rgba(5,150,105,0.85)] dark:bg-emerald-400 dark:shadow-[0_0_7px_rgba(52,211,153,0.95)]'
-  },
-  // CANCEL / REJECTED / REVISION -> Crimson Neon (Merah)
+  // CANCEL / FAILED / CANCELLED -> Crimson Neon (Merah)
   crimson_neon: {
     tone: 'crimson_neon',
     container:
-      'bg-[#FFF1F2]/95 text-[#BE123C] border-[#FB7185]/85 shadow-[0_2px_10px_-2px_rgba(225,29,72,0.24),0_0_0_1px_rgba(244,63,94,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-400/60 dark:shadow-[0_0_12px_-1px_rgba(251,113,133,0.34),inset_0_1px_0_rgba(254,205,211,0.16)]',
-    dot: 'bg-[#E11D48] shadow-[0_0_6px_rgba(225,29,72,0.85)] dark:bg-rose-400 dark:shadow-[0_0_7px_rgba(251,113,133,0.95)]'
+      'bg-[#FEF2F2]/95 text-[#B91C1C] border-[#F87171]/85 shadow-[0_2px_10px_-2px_rgba(220,38,38,0.24),0_0_0_1px_rgba(248,113,113,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#450A0A]/75 dark:text-[#FECACA] dark:border-[#DC2626]/65 dark:shadow-[0_0_12px_-1px_rgba(248,113,113,0.34),inset_0_1px_0_rgba(254,202,202,0.16)]',
+    dot: 'bg-[#DC2626] shadow-[0_0_6px_rgba(220,38,38,0.85)] dark:bg-[#F87171] dark:shadow-[0_0_7px_rgba(248,113,113,0.95)]'
   },
-  // Intermediate operational progress (ASSIGNED / IN PROGRESS / CHECK-IN / ON SITE / EN ROUTE)
-  violet_glass: {
-    tone: 'violet_glass',
-    container:
-      'bg-[#F3F0FF]/92 text-[var(--theme-primary-deep)] border-[#A78BFA]/75 shadow-[0_2px_8px_-2px_rgba(var(--theme-primary-rgb),0.20),inset_0_1px_0_rgba(255,255,255,0.90)] dark:bg-[#2E1459]/75 dark:text-[#E9D5FF] dark:border-[#A380FE]/55 dark:shadow-[0_0_10px_-1px_rgba(163,128,254,0.28),inset_0_1px_0_rgba(238,219,255,0.15)]',
-    dot: 'bg-[var(--theme-primary)] shadow-[0_0_5px_rgba(var(--theme-primary-rgb),0.75)] dark:bg-[#C084FC] dark:shadow-[0_0_6px_rgba(192,132,252,0.85)]'
-  },
-  // Neutral / Unassigned / Empty
-  slate_neutral: {
-    tone: 'slate_neutral',
-    container:
-      'bg-[var(--theme-surface-soft)]/92 text-[var(--theme-text-secondary)] border-[#CBD5E1]/85 shadow-[0_1px_4px_-1px_rgba(var(--theme-text-rgb),0.08),inset_0_1px_0_rgba(255,255,255,0.90)] dark:bg-slate-800/75 dark:text-slate-300 dark:border-slate-600/70 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
-    dot: 'bg-[var(--theme-text-muted)] dark:bg-slate-400'
-  },
-  // Closed WO State
+  // CLOSED -> Slate Closed
   slate_closed: {
     tone: 'slate_closed',
     container:
       'bg-[var(--theme-text-primary)] text-white border-[#3B506B] shadow-[0_2px_8px_-2px_rgba(var(--theme-text-rgb),0.28),inset_0_1px_0_rgba(255,255,255,0.20)] dark:bg-slate-900/90 dark:text-slate-100 dark:border-slate-500/60 dark:shadow-[0_0_8px_rgba(148,163,184,0.18),inset_0_1px_0_rgba(255,255,255,0.12)]',
-    dot: 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.75)]'
+    dot: 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.75)] dark:bg-emerald-300 dark:shadow-[0_0_6px_rgba(110,231,183,0.85)]'
   }
 };
 
@@ -188,17 +237,23 @@ export function resolveUnifiedStatusVisual(
     if (outcome === 'CANCEL') {
       return buildVisual('APPROVED - CANCEL', 'crimson_neon');
     }
-    if (explicitUpper === 'APPROVED - DONE') {
+    if (explicitUpper === 'APPROVED - DONE' || outcome === 'DONE') {
       return buildVisual('APPROVED - DONE', 'emerald_neon');
     }
-    return buildVisual('APPROVED', 'emerald_neon');
+    return buildVisual('APPROVED', 'lime_neon');
   }
 
+  // Suppressed WO VERIFIED badge (history actionType/text & proof chips remain unaffected)
   if (u === 'VERIFIED' || u === 'TERVERIFIKASI') {
-    return buildVisual('VERIFIED', 'blue_neon');
+    return {
+      label: '',
+      tone: 'slate_neutral',
+      style: '',
+      hidden: true
+    };
   }
 
-  // 3. Waiting Approval & Revision / Rejected
+  // 3. Waiting Approval -> Orange Neon & Revision / Rejected -> Pink Neon
   if (
     u === 'BUTUH APPROVAL' ||
     u === 'WAITING APPROVAL' ||
@@ -207,7 +262,7 @@ export function resolveUnifiedStatusVisual(
     u === 'MENUNGGU QC DISPATCH'
   ) {
     const label = u === 'WAITING APPROVAL' ? 'WAITING APPROVAL' : 'BUTUH APPROVAL';
-    return buildVisual(label, 'amber_neon');
+    return buildVisual(label, 'orange_neon');
   }
 
   if (
@@ -217,7 +272,7 @@ export function resolveUnifiedStatusVisual(
     u === 'REVISION / REJECTED' ||
     u === 'PERLU REVISI'
   ) {
-    return buildVisual('REVISION / REJECTED', 'crimson_neon');
+    return buildVisual('REVISION / REJECTED', 'pink_neon');
   }
 
   // 4. CLOSED
@@ -278,19 +333,19 @@ export function resolveUnifiedStatusVisual(
     return buildVisual(u === 'DONE' ? 'DONE' : u === 'RESOLVED' ? 'RESOLVED' : 'COMPLETE', 'emerald_neon');
   }
 
-  // 9. Intermediate Operational Progress -> Violet Glass
+  // 9. Operational progress states with distinct colors
   if (u === 'ASSIGNED' || u === 'SUDAH ASSIGN' || u === 'REQUESTED') {
     return buildVisual(u === 'REQUESTED' ? 'REQUESTED' : 'ASSIGNED', 'violet_glass');
   }
-  if (
-    u === 'CHECK-IN' ||
-    u === 'SUDAH CHECK-IN' ||
-    u === 'PROGRESS' ||
-    u === 'IN PROGRESS' ||
-    u === 'ON SITE' ||
-    u === 'EN ROUTE' ||
-    u === 'SEDANG DIKERJAKAN'
-  ) {
+  if (u === 'EN ROUTE') {
+    const label = variant === 'checkin' ? 'CHECK-IN · PROGRESS' : 'EN ROUTE';
+    return buildVisual(label, 'cyan_neon');
+  }
+  if (u === 'ON SITE' || u === 'CHECK-IN' || u === 'SUDAH CHECK-IN') {
+    const label = variant === 'checkin' ? 'CHECK-IN · PROGRESS' : u;
+    return buildVisual(label, 'fuchsia_neon');
+  }
+  if (u === 'PROGRESS' || u === 'IN PROGRESS' || u === 'SEDANG DIKERJAKAN') {
     const label =
       variant === 'checkin'
         ? 'CHECK-IN · PROGRESS'
@@ -299,7 +354,7 @@ export function resolveUnifiedStatusVisual(
         : u === 'PROGRESS'
         ? 'PROGRESS'
         : u;
-    return buildVisual(label, 'violet_glass');
+    return buildVisual(label, 'indigo_neon');
   }
 
   // 10. UNASSIGNED / BELUM CHECK-IN -> Neutral Slate Glass
@@ -335,11 +390,15 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   reportStatus
 }) => {
   const effectiveStatus = formatInstallerStatusDisplay(status, displayRole);
-  const { label, style, dot } = resolveUnifiedStatusVisual(effectiveStatus || '-', variant, {
+  const visual = resolveUnifiedStatusVisual(effectiveStatus || '-', variant, {
     dispatchApprovalStatus,
     woAgentStatus,
     reportStatus
   });
+  if (visual.hidden || !visual.label) {
+    return null;
+  }
+  const { label, style, dot } = visual;
   const sizeClass =
     size === 'sm'
       ? 'px-2.5 py-1 text-[11px] leading-[15px]'
@@ -359,7 +418,11 @@ export const StatusAgentBadge: React.FC<{
   className?: string;
 }> = ({ status, size = 'xs', className = '' }) => {
   const norm = String(status || '').trim() || 'Pending';
-  const { label, style, dot } = resolveUnifiedStatusVisual(norm, 'wo_agent');
+  const visual = resolveUnifiedStatusVisual(norm, 'wo_agent');
+  if (visual.hidden || !visual.label) {
+    return null;
+  }
+  const { label, style, dot } = visual;
   const sizeClass =
     size === 'sm'
       ? 'px-2.5 py-1 text-[11px] leading-[15px]'
@@ -380,7 +443,11 @@ export const StatusInstallerBadge: React.FC<{
   className?: string;
 }> = ({ status, displayRole, size = 'xs', className = '' }) => {
   const norm = formatInstallerStatusDisplay(status, displayRole);
-  const { label, style, dot } = resolveUnifiedStatusVisual(norm, 'wo_installer');
+  const visual = resolveUnifiedStatusVisual(norm, 'wo_installer');
+  if (visual.hidden || !visual.label) {
+    return null;
+  }
+  const { label, style, dot } = visual;
   const sizeClass =
     size === 'sm'
       ? 'px-2.5 py-1 text-[11px] leading-[15px]'
@@ -444,11 +511,15 @@ export const StatusApprovalBadge: React.FC<{
       ? primaryRaw
       : secondaryRaw;
 
-  const { label, style, dot } = resolveUnifiedStatusVisual(effectivePrimary, 'approval', {
+  const visual = resolveUnifiedStatusVisual(effectivePrimary, 'approval', {
     dispatchApprovalStatus: secondaryRaw || undefined,
     woAgentStatus,
     reportStatus
   });
+  if (visual.hidden || !visual.label) {
+    return null;
+  }
+  const { label, style, dot } = visual;
 
   const sizeClass =
     size === 'sm'

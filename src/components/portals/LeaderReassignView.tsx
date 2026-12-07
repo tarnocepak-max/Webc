@@ -153,13 +153,31 @@ function getReassignBadge(t: Ticket): { label: string; cls: string; dot?: string
       dot: crimson.dot
     };
   }
-  if (t.statusWOInstaller === 'On Site' || t.statusWOInstaller === 'En Route' || t.statusWOAgent === 'In Progress') {
-    const violet = getNeonBadgeToneClasses('violet_glass');
+  if (t.statusWOInstaller === 'En Route') {
+    const cyan = getNeonBadgeToneClasses('cyan_neon');
+    return {
+      label: 'EN ROUTE',
+      tone: 'active',
+      cls: cyan.container,
+      dot: cyan.dot
+    };
+  }
+  if (t.statusWOInstaller === 'On Site') {
+    const fuchsia = getNeonBadgeToneClasses('fuchsia_neon');
+    return {
+      label: 'ON SITE',
+      tone: 'active',
+      cls: fuchsia.container,
+      dot: fuchsia.dot
+    };
+  }
+  if (t.statusWOInstaller === 'In Progress' || t.statusWOAgent === 'In Progress') {
+    const indigo = getNeonBadgeToneClasses('indigo_neon');
     return {
       label: (t.statusWOInstaller || 'IN PROGRESS').toUpperCase(),
       tone: 'active',
-      cls: violet.container,
-      dot: violet.dot
+      cls: indigo.container,
+      dot: indigo.dot
     };
   }
   const violet = getNeonBadgeToneClasses('violet_glass');

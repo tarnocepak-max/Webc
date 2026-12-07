@@ -1855,11 +1855,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       cls: neutralStyle.container
                     };
                   } else if (approval === 'REVISION') {
-                    const crimsonStyle = getNeonBadgeToneClasses('crimson_neon');
+                    const pinkStyle = getNeonBadgeToneClasses('pink_neon');
                     pill = {
                       label: 'REQUESTED (REVISI)',
-                      dot: crimsonStyle.dot,
-                      cls: crimsonStyle.container
+                      dot: pinkStyle.dot,
+                      cls: pinkStyle.container
                     };
                   } else if (rep === 'RESCHEDULE' || outcomeUpper.includes('RESCHEDULE')) {
                     const blueStyle = getNeonBadgeToneClasses('blue_neon');
@@ -1894,17 +1894,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       cls: emeraldStyle.container
                     };
                   } else if (approval === 'BUTUH APPROVAL') {
-                    const amberStyle = getNeonBadgeToneClasses('amber_neon');
+                    const orangeStyle = getNeonBadgeToneClasses('orange_neon');
                     pill = {
                       label: 'MENUNGGU QC DISPATCH',
-                      dot: amberStyle.dot,
-                      cls: amberStyle.container
+                      dot: orangeStyle.dot,
+                      cls: orangeStyle.container
                     };
                   } else if (checkedIn) {
+                    const fuchsiaStyle = getNeonBadgeToneClasses('fuchsia_neon');
                     pill = {
                       label: 'CHECK-IN VALID',
-                      dot: assignedStyle.dot,
-                      cls: assignedStyle.container
+                      dot: fuchsiaStyle.dot,
+                      cls: fuchsiaStyle.container
                     };
                   }
 

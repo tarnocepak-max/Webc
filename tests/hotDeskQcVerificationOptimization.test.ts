@@ -24,6 +24,7 @@ import {
   APPROVAL_STATUS_OPTIONS,
   getApprovalStatusConfig
 } from '../src/components/common/ApprovalStatusSelect.tsx';
+import { resolveUnifiedStatusVisual } from '../src/components/common/Badge.tsx';
 import type { Ticket } from '../src/types/index.ts';
 
 function createHotDeskMockSupabase(opts: { workOrders: any[]; users: any[] }) {
@@ -598,6 +599,9 @@ test('Hot Desk QC Verification UI & Context Contracts: direct approve without mo
   });
   assert.equal(resolveTechnicianReportStatus(cancelTechReport).label, 'CANCEL');
   assert.equal(resolveTechnicianReportStatus(cancelTechReport).tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual(doneTechReport.approvalStatus, 'approval').tone, 'orange_neon');
+  assert.equal(resolveUnifiedStatusVisual('WAITING APPROVAL', 'approval').tone, 'orange_neon');
+  assert.equal(resolveUnifiedStatusVisual('REJECTED', 'approval').tone, 'pink_neon');
 
   // 5. Quick Remarks templates preserved and guarded
   assert.ok(deskSrc.includes('+ Instalasi Sangat Rapi'));

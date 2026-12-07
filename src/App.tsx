@@ -24,7 +24,7 @@ import { SessionManagementModal } from './components/settings/SessionManagementM
 import { OfflineBanner } from './components/offline/OfflineBanner';
 
 import { Ticket } from './types';
-import { Menu, Navigation } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { MoraJawsErrorBoundary } from './components/common/MoraJawsErrorBoundary';
 import { LazyModuleErrorBoundary } from './components/common/LazyModuleErrorBoundary';
 import { lazyWithChunkRetry } from './utils/lazyChunkRecovery';
@@ -295,6 +295,20 @@ const MainLayout: React.FC = () => {
       attendanceGate.status === 'verified'
   );
 
+  const isAttendanceChecking = Boolean(
+    isAttendanceEligibleGate &&
+      attendanceKey &&
+      (attendanceGate.key !== attendanceKey ||
+        attendanceGate.status === 'idle' ||
+        attendanceGate.status === 'checking')
+  );
+
+  const isAttendanceBlockingOverlay = Boolean(
+    isAttendanceEligibleGate &&
+      attendanceGate.key === attendanceKey &&
+      (attendanceGate.status === 'required' || attendanceGate.status === 'error')
+  );
+
   useEffect(() => {
     setInstallerAttendanceCleared(isAttendanceCleared);
   }, [isAttendanceCleared, setInstallerAttendanceCleared]);
@@ -334,11 +348,13 @@ const MainLayout: React.FC = () => {
       })
       .catch(err => {
         if (cancelled) return;
+        const errMsg = err?.message || 'Gagal memverifikasi status absensi harian.';
         setAttendanceGate({
           key: attendanceKey,
           status: 'error',
-          errorMessage: err?.message || 'Gagal memverifikasi status absensi harian.'
+          errorMessage: errMsg
         });
+        toast.error(errMsg, 'Verifikasi Absensi Gagal');
       });
 
     return () => {
@@ -371,16 +387,22 @@ const MainLayout: React.FC = () => {
       return;
     }
 
-    if (!isAttendanceCleared) {
+    if (isAttendanceBlockingOverlay) {
+      if (isLoading && loadingConfig.fullScreen === true) {
+        stopLoading({ immediate: true });
+      }
       return;
     }
 
-    if (
-      !bootLoaderTriggeredRef.current &&
-      !isLoading &&
-      databaseLoading &&
-      tickets.length === 0
-    ) {
+    if (isLoading && loadingConfig.fullScreen === true) {
+      bootLoaderTriggeredRef.current = true;
+      return;
+    }
+
+    const needsInitialSplash =
+      isAttendanceChecking || (isAttendanceCleared && databaseLoading && tickets.length === 0);
+
+    if (!bootLoaderTriggeredRef.current && needsInitialSplash) {
       bootLoaderTriggeredRef.current = true;
       startLoading({
         fullScreen: true,
@@ -391,6 +413,8 @@ const MainLayout: React.FC = () => {
   }, [
     isLoggedIn,
     currentUser?.mustChangePassword,
+    isAttendanceChecking,
+    isAttendanceBlockingOverlay,
     isAttendanceCleared,
     databaseLoading,
     tickets.length,
@@ -402,16 +426,23 @@ const MainLayout: React.FC = () => {
 
   useEffect(() => {
     if (!isLoading || loadingConfig.fullScreen !== true) return;
-    if (!isLoggedIn || currentUser?.mustChangePassword || (!databaseLoading && !isDataLoading)) {
-      stopLoading(
-        !isLoggedIn || currentUser?.mustChangePassword ? { immediate: true } : undefined
-      );
+    if (
+      !isLoggedIn ||
+      currentUser?.mustChangePassword ||
+      isAttendanceBlockingOverlay ||
+      (isAttendanceCleared && !databaseLoading && !isDataLoading)
+    ) {
+      const immediate =
+        !isLoggedIn || currentUser?.mustChangePassword || isAttendanceBlockingOverlay;
+      stopLoading(immediate ? { immediate: true } : undefined);
     }
   }, [
     isLoading,
     loadingConfig.fullScreen,
     isLoggedIn,
     currentUser?.mustChangePassword,
+    isAttendanceBlockingOverlay,
+    isAttendanceCleared,
     databaseLoading,
     isDataLoading,
     stopLoading
@@ -924,7 +955,10 @@ const MainLayout: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setAttendanceCheckNonce(n => n + 1)}
+                onClick={() => {
+                  bootLoaderTriggeredRef.current = false;
+                  setAttendanceCheckNonce(n => n + 1);
+                }}
                 className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
               >
                 Coba Lagi
@@ -936,22 +970,12 @@ const MainLayout: React.FC = () => {
     }
 
     return (
-      <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
-        <ThemeBrandBackground variant="login" />
-        <div className="relative z-10 w-full max-w-sm rounded-2xl bg-white/90 dark:bg-[#0F0B2E]/90 border border-[#DDD6FE] dark:border-violet-400/25 shadow-[0_20px_50px_rgba(76,29,149,0.22)] backdrop-blur-xl px-5 py-5 flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#F4F1FF] dark:bg-violet-500/20 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center justify-center shrink-0">
-            <Navigation className="w-5 h-5 text-[#7C3AED] dark:text-cyan-300 animate-pulse" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[#1E1B3A] dark:text-white truncate">
-              Memeriksa status absensi harian...
-            </p>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-white/65 truncate mt-0.5">
-              Portal Staf MoraJaws · {todayWIB} WIB
-            </p>
-          </div>
-          <div className="w-4 h-4 border-2 border-[#7C3AED]/25 border-t-[#7C3AED] dark:border-cyan-300/25 dark:border-t-cyan-300 rounded-full animate-spin shrink-0" />
-        </div>
+      <div
+        className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] relative overflow-hidden"
+        aria-busy="true"
+        aria-label="Memuat portal MoraJaws"
+      >
+        <ThemeBrandBackground variant="loading" />
       </div>
     );
   }

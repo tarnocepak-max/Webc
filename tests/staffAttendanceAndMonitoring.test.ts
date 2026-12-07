@@ -1240,3 +1240,35 @@ test('StaffAttendanceDialog & FloatingLoadingIndicator prevent button overlap, s
   assert.match(floatingSrc, /\[data-testid="staff-attendance-dialog"\]/);
   assert.match(floatingSrc, /effectiveIsVisible\s*=\s*Boolean\(isVisible\s*&&\s*!hasAttendanceDialog\)/);
 });
+
+test('Post-login splash suppresses LOGIN BERHASIL toast and attendance checking card while enforcing timeout & retry recovery', async () => {
+  const loginPath = path.resolve(process.cwd(), 'src', 'components', 'auth', 'StaffLoginPortal.tsx');
+  const appPath = path.resolve(process.cwd(), 'src', 'App.tsx');
+  const svcPath = path.resolve(process.cwd(), 'src', 'services', 'staffAttendanceService.ts');
+
+  const loginSrc = fs.readFileSync(loginPath, 'utf8');
+  const appSrc = fs.readFileSync(appPath, 'utf8');
+  const svcSrc = fs.readFileSync(svcPath, 'utf8');
+
+  // 1. No success toast after login (both Step A & Step C), while error toasts remain intact
+  assert.equal(loginSrc.includes('LOGIN BERHASIL'), false);
+  assert.equal(loginSrc.includes('Selamat datang kembali,'), false);
+  assert.match(loginSrc, /toast\.error\(errorMsg,\s*'Login Gagal'\)/);
+
+  // 2. No "Memeriksa status absensi harian..." / "Portal Staf MoraJaws" overlay card in App.tsx
+  assert.equal(appSrc.includes('Memeriksa status absensi harian'), false);
+  assert.equal(appSrc.includes('Portal Staf MoraJaws'), false);
+
+  // 3. Single fullscreen splash covers attendance check & releases immediately on required/error
+  assert.match(appSrc, /isAttendanceChecking/);
+  assert.match(appSrc, /isAttendanceBlockingOverlay/);
+  assert.match(appSrc, /toast\.error\(errMsg,\s*'Verifikasi Absensi Gagal'\)/);
+
+  // 4. Attendance check enforces 8-10s timeout (9s) and produces Coba Lagi copy on timeout
+  assert.ok(svcSrc.includes('ATTENDANCE_CHECK_TIMEOUT_MS = 9_000'));
+  assert.match(svcSrc, /timeoutMs:\s*ATTENDANCE_CHECK_TIMEOUT_MS/);
+  const timeoutMsg = formatFriendlyAttendanceError(new Error('Request timed out'), 'fetch-today');
+  assert.match(timeoutMsg, /Coba Lagi/);
+  assert.doesNotMatch(timeoutMsg, /Kirim Ulang/);
+});
+

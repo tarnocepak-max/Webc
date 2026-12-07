@@ -130,6 +130,8 @@ export function sanitizeLegacyAttendanceLocalStorage(): number {
  * Converts technical backend/network/SQL errors into friendly Indonesian UI copy,
  * while logging the detailed error to the browser console for diagnostics.
  */
+export const ATTENDANCE_CHECK_TIMEOUT_MS = 9_000;
+
 export function formatFriendlyAttendanceError(
   err: unknown,
   context = 'attendance'
@@ -143,6 +145,7 @@ export function formatFriendlyAttendanceError(
       ? String((err as any).message || '')
       : '';
   const lower = rawMsg.toLowerCase();
+  const isFetchContext = context === 'fetch-today';
 
   if (
     lower.includes('invalid input syntax for type uuid') ||
@@ -152,28 +155,45 @@ export function formatFriendlyAttendanceError(
     return 'Terjadi kesalahan format data absensi. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
   }
   if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('network error')) {
-    return 'Koneksi internet ke server terganggu. Periksa jaringan Anda lalu tekan "Kirim Ulang".';
+    return isFetchContext
+      ? 'Koneksi internet ke server terganggu saat memeriksa status absensi harian. Silakan tekan "Coba Lagi".'
+      : 'Koneksi internet ke server terganggu. Periksa jaringan Anda lalu tekan "Kirim Ulang".';
   }
   if (lower.includes('timeout') || lower.includes('timed out') || lower.includes('abort')) {
-    return 'Waktu pengiriman absensi ke server habis. Silakan tekan "Kirim Ulang".';
+    return isFetchContext
+      ? 'Waktu pemeriksaan status absensi harian habis. Silakan tekan "Coba Lagi".'
+      : 'Waktu pengiriman absensi ke server habis. Silakan tekan "Kirim Ulang".';
   }
   if (lower.includes('http 401') || lower.includes('unauthorized') || lower.includes('sesi')) {
     return 'Sesi login Anda perlu diperbarui. Silakan keluar dan masuk kembali.';
   }
   if (lower.includes('http 503') || lower.includes('database') || lower.includes('supabase')) {
-    return 'Server absensi sedang sibuk atau belum terhubung. Silakan tekan "Kirim Ulang" beberapa saat lagi.';
+    return isFetchContext
+      ? 'Server absensi sedang sibuk atau belum terhubung. Silakan tekan "Coba Lagi" beberapa saat lagi.'
+      : 'Server absensi sedang sibuk atau belum terhubung. Silakan tekan "Kirim Ulang" beberapa saat lagi.';
   }
   if (rawMsg && !/(sql|postgres|pgrst|syntax|exception|stack|supabase)/i.test(rawMsg)) {
     return rawMsg;
   }
-  return 'Gagal mengirim data absensi ke server. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
+  return isFetchContext
+    ? 'Gagal memeriksa status absensi harian dari server. Silakan tekan "Coba Lagi".'
+    : 'Gagal mengirim data absensi ke server. Silakan tekan "Kirim Ulang" atau "Ambil Ulang Foto".';
 }
 
 export async function fetchTodayAttendance(): Promise<StaffAttendanceTodayResponse> {
   sanitizeLegacyAttendanceLocalStorage();
-  const res = await authenticatedFetch('/api/attendance/today', {
-    method: 'GET'
-  });
+  let res: Response;
+  try {
+    res = await authenticatedFetch(
+      '/api/attendance/today',
+      {
+        method: 'GET'
+      },
+      { timeoutMs: ATTENDANCE_CHECK_TIMEOUT_MS }
+    );
+  } catch (err) {
+    throw new Error(formatFriendlyAttendanceError(err, 'fetch-today'));
+  }
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) {
     throw new Error(

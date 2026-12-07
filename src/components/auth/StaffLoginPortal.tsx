@@ -255,7 +255,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       setPendingInstallerAuth(null);
       setConfirmError(null);
       setConfirmActionHint(null);
-      toast.success(`Selamat datang kembali, ${completeRes.user.name}!`, 'LOGIN BERHASIL');
       onLoginSuccess?.('installer');
     } catch (err: any) {
       stopFloating();
@@ -340,7 +339,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             subtitle: 'Synchronizing Session & Operational Data'
           });
         }
-        toast.success(`Selamat datang kembali, ${res.user.name}!`, 'LOGIN BERHASIL');
         onLoginSuccess?.(res.user.role);
       } else {
         stopFloating();

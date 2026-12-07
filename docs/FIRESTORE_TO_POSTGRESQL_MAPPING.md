@@ -2,7 +2,7 @@
 
 ## 1. Pemetaan Koleksi Cloud Firestore ke Tabel PostgreSQL (`public`)
 
-Seluruh akses baca/tulis yang dahulu diarahkan ke Cloud Firestore (atau `firestoreDb.ts` / `navigationFirestore.ts`) kini sepenuhnya diarahkan melalui Express Backend Proxy (`server.ts` -> `server/supabaseAdapter.ts`) ke 21 tabel PostgreSQL berikut:
+Seluruh akses baca/tulis yang dahulu diarahkan ke Cloud Firestore (atau `firestoreDb.ts` / `navigationFirestore.ts`) kini sepenuhnya diarahkan melalui Express Backend Proxy (`server.ts` -> `server/supabaseAdapter.ts`) ke tabel PostgreSQL inti (ditambah tabel lanjutan pada migrasi `010`–`025` seperti GPS tracking, kendala, email queue, enterprise import, deletion logs, dan attendance):
 
 | Legacy Firestore Collection / Path | Target PostgreSQL Table (`public`) | Primary Key & Relasi Utama | Catatan Implementasi |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Seluruh akses baca/tulis yang dahulu diarahkan ke Cloud Firestore (atau `firesto
 | `tickets/{id}/technicalReports` / embedded report | `technical_reports` | `id` (text PK), `ticket_id` -> `work_orders(id)` | Menyimpan laporan teknis terstruktur (`report_status`, `reason_report`, `root_cause`, `optical_power_dbm`, `photo_before_url`, `photo_after_url`, `payload`). |
 | `assignmentHistory` / embedded array | `assignment_history` | `id` (text PK), `ticket_id` -> `work_orders(id)`, `wo_number` | Jejak penugasan dan reassignment installer bersifat append-only. |
 | `users` | `users` | `id` (text PK), `username` (unique), `email` (unique), `role` -> `roles(id)` | Menyimpan `password_hash` (`bcrypt`), `session_version`, `failed_login_count`, `locked_until`, `account_status`. Kolom legacy `firebase_uid` berstatus DEPRECATED (dipertahankan read-only). |
-| `roles` | `roles` | `id` (text PK) | Menyimpan daftar 6 role resmi dan matriks permissions (`jsonb`). |
+| `roles` | `roles` | `id` (text PK) | Menyimpan daftar 4 role resmi (`super_admin`, `dispatch`, `leader`, `installer`) dan matriks permissions (`jsonb`) pasca migrasi `017`. |
 | `contractors` | `contractors` | `id` (text PK), `code` (unique) | Master data kontraktor/vendor dan daftar `coverage_areas` (`jsonb`). |
 | `coverageAreas` | `coverage_areas` | `id` (text PK), `name` (unique) | Master data area & clusters (`jsonb`). |
 | `waTemplates` | `wa_templates` | `id` (text PK) | Template pesan WhatsApp operasional. |
@@ -41,7 +41,7 @@ Seluruh akses baca/tulis yang dahulu diarahkan ke Cloud Firestore (atau `firesto
 
 ## 3. Arsip Historis Backup Produksi & Rekaman Terproteksi
 
-- File **`/data/morajaws_production_firestore_backup.json`** dipertahankan **secara read-only sebagai arsip historis**. Akses statis publik diblokir di `server.ts` (`/morajaws_production_firestore_backup.json` dan `/data/morajaws_production_firestore_backup.json` mengembalikan `403`), dan pengunduhan resmi hanya melalui endpoint terautentikasi `/api/admin/backup/morajaws-production/download` khusus `super_admin` dan `management_data`.
+- File **`/data/morajaws_production_firestore_backup.json`** dipertahankan **secara read-only sebagai arsip historis**. Akses statis publik diblokir di `server.ts` (`/morajaws_production_firestore_backup.json` dan `/data/morajaws_production_firestore_backup.json` mengembalikan `403`), dan pengunduhan resmi hanya melalui endpoint terautentikasi `/api/admin/backup/morajaws-production/download` khusus `super_admin`.
 - Tiga rekaman WO produksi historis dilindungi secara mutlak oleh trigger PostgreSQL (`trg_protect_legacy_wo_mutation` pada `migrations/009_pure_supabase_alignment.sql`) serta guard aplikasi di `server.ts`:
   1. `wo_1793825457141_u4bnht`
   2. `wo_imp_1793825458959_4i4f1h`

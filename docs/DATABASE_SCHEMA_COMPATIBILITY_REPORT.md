@@ -2,9 +2,11 @@
 
 ## 1. Tujuan Audit Kompatibilitas
 
-Laporan ini memverifikasi kesesuaian antara skema SQL pada `/migrations/001` hingga `/migrations/009_pure_supabase_alignment.sql` dengan kontrak query backend (`server/supabaseAdapter.ts`, `server/customAuthService.ts`, `server/supabaseStorage.ts`, dan `server.ts`).
+Laporan ini memverifikasi kesesuaian antara skema SQL baseline pada `/migrations/001` hingga `/migrations/009_pure_supabase_alignment.sql` dengan kontrak query backend (`server/supabaseAdapter.ts`, `server/customAuthService.ts`, `server/supabaseStorage.ts`, dan `server.ts`).
 
-**Status Eksekusi Live Database**: **BLOCKED / NOT VERIFIED** (kredensial `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` tidak tersedia pada workspace ini; seluruh validasi SQL dilakukan melalui audit statis & pembuatan migrasi forward-only tanpa eksekusi ke database live/staging/production).
+> **Catatan Pembaruan (2026-12-07):** Setelah laporan baseline `001`–`009` ini disusun, repository telah dilengkapi runner otomatis `server/migrationRunner.ts` (`FORWARD_MIGRATIONS`, 21 file hingga `024_staff_attendance_schema_alignment.sql`, ditambah `025_add_speedtest_photo_evidence_slot.sql`) serta konsolidasi RBAC ke 4 role pada migrasi `017_consolidate_roles_to_super_admin.sql`.
+
+**Status Eksekusi Live Database**: **BLOCKED / NOT VERIFIED** (kredensial `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, dan `DATABASE_URL` tidak tersedia pada workspace ini; seluruh validasi SQL dilakukan melalui audit statis tanpa eksekusi ke database live/staging/production).
 
 ---
 

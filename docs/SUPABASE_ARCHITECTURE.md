@@ -16,7 +16,7 @@ MoraJaws kini beroperasi 100% di atas **Supabase PostgreSQL (Free Plan)** dan **
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ Express.js Backend Proxy (server.ts)                                    │
-│ - Middleware: resolveUserFromHeader + requireAuth + RBAC 6-Role Guards   │
+│ - Middleware: resolveUserFromHeader + requireAuth + RBAC 4-Role Guards   │
 │ - Custom Auth Engine (server/customAuthService.ts):                     │
 │   * bcryptjs password hashing, access/refresh token rotation            │
 │   * session_version revocation, 5-attempt brute-force lockout           │
@@ -35,9 +35,9 @@ MoraJaws kini beroperasi 100% di atas **Supabase PostgreSQL (Free Plan)** dan **
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ Supabase Free Plan Platform                                             │
-│ - PostgreSQL (21 public tables, RLS enabled, anon revoked)              │
+│ - PostgreSQL (Tabel inti & operasional migrasi 006–025, RLS aktif)       │
 │ - Trigger: trg_protect_legacy_wo_mutation (protects 3 legacy WOs)       │
-│ - Storage Bucket: `morajaws-reports` (private, 1 GB Free Plan tier)     │
+│ - Storage Bucket: `morajaws-reports` & `staff-attendance-selfies`       │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -63,12 +63,12 @@ MoraJaws kini beroperasi 100% di atas **Supabase PostgreSQL (Free Plan)** dan **
 
 ### 2.3 Security & Fail-Closed Database Posture
 - **Zero Client-Side Database Access**: Tidak ada kunci `SUPABASE_SERVICE_ROLE_KEY` maupun `SUPABASE_ANON_KEY` yang terekspos ke browser bundle (`vite.config.ts` / `src/`).
-- **Deny-by-Default RLS**: Seluruh 21 tabel pada schema `public` mengaktifkan `ROW LEVEL SECURITY` dan `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon`.
+- **Deny-by-Default RLS**: Seluruh tabel pada schema `public` mengaktifkan `ROW LEVEL SECURITY` dan mencabut akses langsung dari `anon`.
 - **Fail-Closed Runtime Guard**: Saat `ALLOW_LOCAL_JSON_MODE=false` (default pada `.env.example`) dan `NODE_ENV=production`, seluruh operasi auth dan data mengembalikan HTTP `503 DATABASE_UNAVAILABLE` apabila koneksi Supabase tidak tersedia (`server.ts`, `server/customAuthService.ts`, `server/supabaseAdapter.ts`).
 
 ---
 
-## 3. Autentikasi Internal & Matriks 6 Role
+## 3. Autentikasi Internal & Matriks 4 Role
 
 MoraJaws mempertahankan **Custom Authentication internal** berbasis Supabase PostgreSQL (`users`, `auth_sessions`, `refresh_tokens`, `login_attempts`, `audit_logs`):
 - Login melalui `POST /api/auth/login` (atau alias `POST /api/auth/supabase-login`) menggunakan `username` atau `email` + `password` (`bcryptjs`).
@@ -76,13 +76,11 @@ MoraJaws mempertahankan **Custom Authentication internal** berbasis Supabase Pos
 - Header usang `x-auth-provider: firebase | google` ditolak dengan **HTTP `403 Forbidden`** (`EXTERNAL_AUTH_DISABLED`).
 - Registrasi mandiri publik (`POST /api/auth/register`, `POST /api/auth/signup`) ditolak dengan **HTTP `403 Forbidden`**. Hanya **Superadmin** yang dapat mendaftarkan akun internal dan mereset kata sandi (`POST /api/auth/admin/reset-password`, yang memutakhirkan `session_version` dan mencabut seluruh sesi aktif).
 
-Role resmi dan permission backend:
-1. `super_admin` (25 permissions)
-2. `dispatch` (10 permissions)
-3. `leader` (5 permissions, scoped by contractor/area)
-4. `installer` (4 permissions, scoped by assignment)
-5. `management_data` (7 permissions)
-6. `it_support` (6 permissions)
+Role resmi final (pasca konsolidasi migrasi `017_consolidate_roles_to_super_admin.sql`, di mana `management_data` dan `it_support` dilebur ke `super_admin`) dan matriks izin di `src/services/authService.ts`:
+1. `super_admin` (27 permissions — mencakup otoritas penuh sistem, manajemen data/import, penghapusan, audit log, dan konfigurasi)
+2. `dispatch` (10 permissions — pemantauan WO, Sameday, verifikasi laporan, droplist, dan template WhatsApp)
+3. `leader` (5 permissions — scoped by contractor/area, penugasan dan pendaftaran akun installer)
+4. `installer` (4 permissions — scoped by assignment, eksekusi lapangan, live chat, dan technical report)
 
 ---
 

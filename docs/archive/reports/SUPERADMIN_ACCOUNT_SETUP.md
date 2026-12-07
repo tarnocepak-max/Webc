@@ -5,7 +5,7 @@ The archive has been updated to prepare the primary application account.
 - Email: `rayhanafirzanx@gmail.com`
 - Role: `super_admin` (displayed as Super Admin)
 - Username: `rays`
-- Initial password: `mora2026`
+- Initial password: `[REDACTED]`
 - `must_change_password` is enabled, so the account should be required to change its initial password after first login.
 
 ## What changed

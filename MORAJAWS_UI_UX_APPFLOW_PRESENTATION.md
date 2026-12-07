@@ -1,6 +1,6 @@
 # Presentasi UI/UX, Fitur Aktual, AppFlow, Mermaid Flowchart & Wireframe — MoraJaws
 
-> **Cakupan Dokumen**: Dokumentasi menyeluruh mengenai desain UI/UX, inventori fitur aktual, alur operasional (**AppFlow**), diagram **Mermaid**, dan **Wireframe Desktop & Mobile** untuk seluruh **6 role** pada aplikasi **MoraJaws (Dispatch & Work Order Management System)** berdasarkan implementasi codebase saat ini.
+> **Cakupan Dokumen**: Dokumentasi menyeluruh mengenai desain UI/UX, inventori fitur aktual, alur operasional (**AppFlow**), diagram **Mermaid**, dan **Wireframe Desktop & Mobile** untuk seluruh **4 role** pada aplikasi **MoraJaws (Dispatch & Work Order Management System)** berdasarkan implementasi codebase saat ini.
 
 ---
 
@@ -17,10 +17,10 @@
 
 ## 1. Ringkasan Eksekutif & Identitas Produk
 
-**MoraJaws** adalah sistem manajemen *Work Order* (WO) dan *Field Dispatch* operasional untuk layanan FTTH (*Fiber To The Home*) yang menghubungkan tim pusat (**Super Admin**, **Dispatch**, **Management Data**, **IT Support**) dengan mitra pelaksana di lapangan (**Leader / Korlap** dan **Installer / Teknisi**) secara *real-time* maupun *offline-capable*.
+**MoraJaws** adalah sistem manajemen *Work Order* (WO) dan *Field Dispatch* operasional untuk layanan FTTH (*Fiber To The Home*) yang menghubungkan tim pusat (**Super Admin** dan **Dispatch**) dengan mitra pelaksana di lapangan (**Leader / Korlap** dan **Installer / Teknisi**) secara *real-time* maupun *offline-capable*.
 
 ### Karakteristik Utama Arsitektur Aktual
-- **6 Peran Staf Terisolasi**: `super_admin`, `dispatch`, `leader`, `installer`, `management_data`, dan `it_support`.
+- **4 Peran Staf Terisolasi** (pasca konsolidasi migrasi `017`): `super_admin`, `dispatch`, `leader`, dan `installer` (fungsi `management_data` & `it_support` telah dilebur ke `super_admin`).
 - **Aturan Tanggal Operasional WIB (`todayWIB`)**: Filter utama di *Dashboard*, *Tickets Table*, *Leader Portal*, *Contact Centre*, dan *Installer Portal* secara ketat menampilkan WO dengan `appointmentDate === todayWIB` (zona waktu `Asia/Jakarta` dengan *rollover* otomatis pukul `00:00 WIB`). Pengecualian berlaku untuk fitur **Cross-Date Search** milik `super_admin` dan `dispatch` ketika mencari spesifik `woNumber` atau `idCustomer`.
 - **Dual-Mode & Offline Resilience**: Sinkronisasi dua arah dengan **Supabase PostgreSQL** via Express API Proxy, pembaruan **Server-Sent Events (SSE)**, serta antrean mutasi lokal **IndexedDB (`OfflineSyncContext`)** agar teknisi/staf tetap dapat bekerja saat sinyal lemah.
 - **Konfigurasi Dinamis Terpusat**: Struktur menu navigasi, visibilitas kolom tabel, droplist laporan 3-tingkat, template WhatsApp, workflow, dan audio notifikasi dikelola langsung melalui **`SETUP TERPUSAT MORAJAWS`** (`SetupHubView`).
@@ -59,16 +59,14 @@ Setiap Work Order memvisualisasikan empat status terpisah di tabel, kartu mobile
 
 ## 3. Arsitektur Role, Isolasi Keamanan & Shell Navigasi
 
-### 3.1 Matriks 6 Role Aktual
+### 3.1 Matriks 4 Role Aktual
 
 | Role | Landing Page Default | Scope Data WO | Shell Navigasi Utama | Otoritas & Batasan Kritis |
 |---|---|---|---|---|
-| **`super_admin`** | `dashboard` | Global (Seluruh Contractor & Area) | `Sidebar` + `Header` (+ `AndroidBottomNav` di Mobile) | Akses penuh ke semua modul, **Cross-Date Search**, `SETUP TERPUSAT MORAJAWS` (11 tab), manajemen User & Role, Google Sheets Sync, serta konfigurasi navigasi. |
+| **`super_admin`** | `dashboard` | Global (Seluruh Contractor & Area) | `Sidebar` + `Header` (+ `AndroidBottomNav` di Mobile) | Akses penuh ke semua modul (termasuk eks-fungsi `management_data` & `it_support` pasca migrasi 017): **Cross-Date Search**, `SETUP TERPUSAT MORAJAWS`, **`Import Data WO`** (`TextToTableImporter`), **Purge & Soft-Delete WO**, **Download Production Backup**, manajemen User & Role, Google Sheets Sync, `AuditLogViewer`, `LoginLogView`, `SystemHealthView`, serta konfigurasi navigasi. |
 | **`dispatch`** | `tickets` | Global (Seluruh Contractor & Area) | `Sidebar` + `Header` (+ `AndroidBottomNav` di Mobile) | Pemilik eksekusi **`Form Sameday Express`** (eksklusif Dispatch), **Approval / Reject** laporan teknisi, **Close / Reopen Ticket**, Template WhatsApp, Schedule, & Report Data WO. **Dilarang** mengakses modul Installer & Import WO. |
 | **`leader`** *(Korlap)* | `wo_assignment` | Terkunci ke `contractor` & `area` miliknya | `Sidebar` + `Header` + **`LeaderBottomNav` (5 tab)** | Mengelola **`Assign WO`** & **`Reassign Installer`** (dengan riwayat alasan), memantau **`LeaderProgressDashboardView`**, mendaftarkan akun teknisi (`installer_mgmt`), serta mengatur **Kuota Harian Teknisi**. `ContactCentreView` bersifat pantauan scoped; dilarang mengakses Setup Hub & Import WO. |
 | **`installer`** *(Teknisi)* | `installer_dashboard` | Terkunci hanya WO miliknya hari ini (`assignedTo` / `installerName`) | **Tanpa Sidebar** (`Header` ringkas + **`InstallerBottomNav` 4 tab**) | Isolasi viewport total: hanya melihat `Dashboard`, `Tugas Saya` (`InstallerPortal`), `WhatsApp`, dan `Live Chat Center`. Wajib **Check-in via LiveChat kategori `PROGRESS`** sebelum menyimpan **Report 3-Tingkat**. |
-| **`management_data`** | `management_data_portal` | Global (Audit Kualitas Data & Retensi) | `Sidebar` + `Header` (+ `AndroidBottomNav` di Mobile) | Pemilik utama **`Import Data WO`** (`TextToTableImporter`), validasi kualitas data (duplikat, ID Customer 7-digit, mapping contractor), **Purge Data per Tanggal** (retensi 7 hari), **Soft-Delete WO**, **Download Production Backup**, serta akses Setup Hub subset Data/UI/Nav/DB. |
-| **`it_support`** | `dashboard` | Global (Read-Only Monitoring) | `Sidebar` + `Header` (+ `AndroidBottomNav` di Mobile) | Pemantauan sistem (*read-only*): `DashboardOverview`, **`AuditLogViewer`** (`audit_logs`), **`LoginLogView`** (`login_logs`), dan **`SystemHealthView`** (`system_health`). |
 
 ### 3.2 Struktur Menu & Navigasi Dinamis (`Sidebar`)
 Menu non-installer tersusun atas **7 Standalone Menus** dan **3 Kategori Accordion** yang dikelola lewat `NavigationConfigView`:
@@ -100,10 +98,10 @@ Menu non-installer tersusun atas **7 Standalone Menus** dan **3 Kategori Accordi
 
 | Domain | Modul / Komponen Utama | Kemampuan Fungsional Aktual |
 |---|---|---|
-| **Autentikasi & Sesi** | `StaffLoginPortal`, `SessionManagementModal` | Login kustom (`username`/`email` + password) ke Supabase Auth/Custom Auth, toggle visibilitas sandi, proteksi *brute force* & akun nonaktif (`MJ-AUTH-001` s.d. `005`, `MJ-AUTH-LOCK`, `MJ-DB-001`), pencatatan `LoginLogView`, dan manajemen sesi aktif. |
+| **Autentikasi & Sesi** | `StaffLoginPortal`, `SessionManagementModal` | Login kustom (`username`/`email` + password) melalui **MoraJaws Custom Authentication** berbasis Supabase PostgreSQL (`auth_sessions` / `refresh_tokens`), toggle visibilitas sandi, proteksi *brute force* & akun nonaktif (`MJ-AUTH-001` s.d. `005`, `MJ-AUTH-LOCK`, `MJ-DB-001`), pencatatan `LoginLogView`, dan manajemen sesi aktif. |
 | **Dashboard Operasional** | `DashboardOverview`, `LeaderProgressDashboardView`, `InstallerDashboardView` | `DashboardOverview`: 4 KPI ringkas WO aktif hari ini (`Total WO Aktif`, `Perlu Perhatian`, `Dalam Pengerjaan`, `Selesai`) + Akses Cepat.<br>`LeaderProgressDashboardView`: 6 kategori status (`Unassign`, `Assign`, `Untouch`, `Complete`, `Uncomplete`, `Cancel`), durasi kerja, ekspor XLSX/Copy.<br>`InstallerDashboardView`: Hero identitas teknisi, 5 counter KPI, notifikasi penugasan baru, daftar tugas dengan tombol cepat **`Mulai Kerjakan`**. |
 | **Manajemen Work Order** | `TicketsTable`, `TicketMobileCard`, `TicketDetailModal` | Tabel dinamis dengan 46 kolom kanonik (`BASE_DATA_WO`), *3-state column sorting*, **Cross-Date Search** (khusus `super_admin` & `dispatch`), kustomisasi visibilitas/urutan kolom, toggle otomatis `table`/`cards`, klik alamat langsung membuka **Google Maps**, dan **`TicketDetailModal`** berisi status alur kerja + banner Approve/Reject/Close/Reopen + 3 kartu ringkasan + grid kolom terisi saja (*empty-omitted*) + riwayat *reassignment* + LiveChat + Form Report. |
-| **Input & Import WO** | `TextToTableImporter`, `FormSamedayView`, `GoogleSheetsSyncView` | `TextToTableImporter`: Parse teks bertab/pipe (`Text-to-Table`) maupun file **CSV/XLSX**, pemetaan ke 46 field kanonik (`woFieldMappingEngine`), validasi 7-digit ID Customer (`^[0-9]{7}$`), deteksi duplikat (`skip` vs `update_allowed`), auto-registrasi kontraktor baru, preview per kategori, ekspor 3 format template, dan **History & Purge by Date** (khusus `management_data`).<br>`FormSamedayView`: Pendaftaran WO ekspres hari yang sama (eksklusif `dispatch`).<br>`GoogleSheetsSyncView`: Sinkronisasi sheet (eksklusif `super_admin`). |
+| **Input & Import WO** | `TextToTableImporter`, `FormSamedayView`, `GoogleSheetsSyncView` | `TextToTableImporter`: Parse teks bertab/pipe (`Text-to-Table`) maupun file **CSV/XLSX**, pemetaan ke 46 field kanonik (`woFieldMappingEngine`), validasi 7-digit ID Customer (`^[0-9]{7}$`), deteksi duplikat (`skip` vs `update_allowed`), auto-registrasi kontraktor baru, preview per kategori, ekspor 3 format template, dan **History & Purge by Date** (khusus `super_admin`).<br>`FormSamedayView`: Pendaftaran WO ekspres hari yang sama (eksklusif `dispatch`).<br>`GoogleSheetsSyncView`: Sinkronisasi sheet (eksklusif `super_admin`). |
 | **Portal Leader (Korlap)** | `LeaderPortal`, `ContractorAreaRecapView`, `LocationBasecampView`, `UploadAssignModal` | *Assign* & *Reassign Installer* satuan, massal, atau via unggah Excel (`UploadAssignModal`), matriks jadwal per slot (`09:00-11:00`, `11:00-13:00`, `13:00-15:00`, `15:00-17:00 WIB`), manajemen **Kuota Harian Teknisi** (*default & custom limit*, *strict limit enforcement*), pendaftaran akun teknisi baru oleh Leader, dan rekap performa per kontraktor/area. |
 | **Eksekusi Lapangan Teknisi** | `InstallerPortal`, `InstallerTicketFullview`, `TechnicalReportForm` | Filter kategori (`All`, `Pending`, `Butuh Approval`, `Done`, `Reschedule`, `Cancel`), aksi **`Mulai Kerjakan`** (`startWorkOnTicket` mencatat `workStartedAt`), Check-in wajib via LiveChat kategori **`PROGRESS`**, serta pengisian laporan **3-Tingkat Kaskade** (`Level 1: Report Status` → `Level 2: Reason Report` → `Level 3: Rootcause` + `Remarks Report` + OPM dBm/SN ONT/Foto Before-After max 5MB). |
 | **Komunikasi & WhatsApp** | `TicketLiveChat`, `ContactCentreView`, `WhatsAppSendModal`, `InstallerWhatsAppCenter`, `TemplateBuilder` | LiveChat per tiket dengan kategori wajib bagi teknisi (`chatCategories`), lampiran foto kamera/lokal (JPG/PNG/WebP max 5MB) dengan pratinjau zoom, status baca (*unread counter*), dan **Contact Centre 3-panel** (filter kategori & pencarian isi chat).<br>Modul WhatsApp mendukung rendering variabel (`{{customer_name}}`, `{{wo_number}}`, dll.), **Click-to-Chat URL (`wa.me`)**, pencatatan status `opened_in_whatsapp`, `confirmed`, `reschedule_requested`, dan `unreachable`. |
@@ -116,12 +114,11 @@ Menu non-installer tersusun atas **7 Standalone Menus** dan **3 Kategori Accordi
 ## 5. Penjelasan End-to-End AppFlow & Diagram Mermaid
 
 ### 5.1 Alur Autentikasi, Role Routing & Isolasi Viewport
-Saat pengguna mengakses aplikasi tanpa sesi aktif, `MainLayout` merender `StaffLoginPortal`. Setelah kredensial tervalidasi terhadap PostgreSQL / Custom Auth dan dicatat ke `LoginLog`, aplikasi menentukan rute *landing page* dan memasang **Viewport Isolation Guard**:
+Saat pengguna mengakses aplikasi tanpa sesi aktif, `MainLayout` merender `StaffLoginPortal`. Setelah kredensial tervalidasi terhadap MoraJaws Custom Authentication (`server/customAuthService.ts` + Supabase PostgreSQL) dan dicatat ke `LoginLog`, aplikasi menentukan rute *landing page* dan memasang **Viewport Isolation Guard**:
 - **`installer`** langsung dialihkan ke `#installer_dashboard`; `Sidebar` tidak dirender sama sekali, dan navigasi dibatasi hanya pada `installerAllowedTabs` via `InstallerBottomNav`.
 - **`leader`** diarahkan ke `#wo_assignment` (`LeaderPortal`) dan otomatis mendapatkan `LeaderBottomNav` (5 tab) serta pembatasan *scope* `contractor` dan `area`.
-- **`management_data`** diarahkan ke `#management_data_portal` dengan akses eksklusif ke `Import Data WO`, `Purge by Date`, dan `Soft-Delete`.
 - **`dispatch`** diarahkan ke `#tickets` (`TicketsTable`) dengan akses eksklusif ke `Form Sameday` serta aksi `Approve`/`Reject`/`Close`/`Reopen`, namun diblokir dari portal `installer` dan `import`.
-- **`super_admin`** dan **`it_support`** diarahkan ke `#dashboard`; `it_support` hanya mendapat akses *read-only* pemantauan sistem & log.
+- **`super_admin`** diarahkan ke `#dashboard` dengan akses penuh ke seluruh sistem, termasuk import/manajemen data, penghapusan, audit log, login log, dan system health.
 
 ```mermaid
 flowchart TD
@@ -139,12 +136,10 @@ flowchart TD
     RoleRouter -- leader --> GuardLead[Scope Lock: Contractor & Area]
     GuardLead --> ViewLead[LeaderPortal: wo_assignment + LeaderBottomNav 5-Tab]
 
-    RoleRouter -- management_data --> ViewMgmt[ManagementDataPortal + Import WO & Purge/Backup]
     RoleRouter -- dispatch --> ViewDisp[TicketsTable + Form Sameday + Approval/Close + Setup Subset]
-    RoleRouter -- super_admin --> ViewSA[DashboardOverview + Akses Penuh + Setup Terpusat 11 Tab]
-    RoleRouter -- it_support --> ViewIT[DashboardOverview + Audit Logs / Login Logs / System Health Read-Only]
+    RoleRouter -- super_admin --> ViewSA[DashboardOverview + Akses Penuh + Import/Audit/Health + Setup Terpusat]
 
-    ViewLead & ViewMgmt & ViewDisp & ViewSA & ViewIT --> ShellCheck{Mode Viewport?}
+    ViewLead & ViewDisp & ViewSA --> ShellCheck{Mode Viewport?}
     ShellCheck -- Desktop / Tablet --> DesktopShell[Header 3-Zona + Sidebar 3-State]
     ShellCheck -- Mobile Non-Leader --> MobileShell[Header + TicketMobileCard + AndroidBottomNav]
 ```
@@ -161,7 +156,7 @@ flowchart TD
 7. **Verifikasi Akhir Dispatch**:
    - Jika **`APPROVED`**: Status WO otomatis menjadi **`Closed`** dan `approvalStatus = APPROVED`.
    - Jika **`REJECTED`**: Status berubah menjadi **`REJECTED`** disertai `rejectionReason` agar teknisi merevisi laporan/bukti di lapangan.
-   - Tiket yang sudah `Closed` tetap dapat dibuka kembali oleh Dispatch/Super Admin melalui mekanisme **`Reopen`** dengan alasan tertulis, atau diarsipkan/soft-delete oleh `management_data`.
+   - Tiket yang sudah `Closed` tetap dapat dibuka kembali oleh Dispatch/Super Admin melalui mekanisme **`Reopen`** dengan alasan tertulis, atau diarsipkan/soft-delete oleh `super_admin`.
 
 ```mermaid
 stateDiagram-v2
@@ -185,7 +180,7 @@ stateDiagram-v2
     Approved_Closed --> Reopened: Dispatch / Super Admin Klik "Reopen" (Alasan Wajib)
     Reopened --> Work_Started: Penanganan Ulang
 
-    Approved_Closed --> Archived_or_Deleted: Archive / Soft-Delete (Management Data)
+    Approved_Closed --> Archived_or_Deleted: Archive / Soft-Delete (Super Admin)
 ```
 
 ---
@@ -283,7 +278,7 @@ DESKTOP VIEWPORT (1440 x 900) - Latar #160D29 + Efek Radial Deep Purple #35105E
 │                                                                                     │
 │                        [ Logo 3D Glossy MoraJaws ]                                  │
 │                ( Dispatch & Work Order Management System )                          │
-│         Masukkan identitas akun resmi. Diverifikasi via Supabase Auth.              │
+│         Masukkan identitas akun resmi. Diverifikasi via Custom Auth.                │
 │                                                                                     │
 │               ┌───────────────────────────────────────────────┐                     │
 │               │ ═══ Garis Gloss Lilac Top Highlight (#D8B4FE) │                     │
@@ -329,7 +324,7 @@ MOBILE VIEWPORT (390 x 844)
 
 ---
 
-### Wireframe 2: Desktop Application Shell (`Header` + `Sidebar`) & `DashboardOverview` (`super_admin` & `it_support`)
+### Wireframe 2: Desktop Application Shell (`Header` + `Sidebar`) & `DashboardOverview` (`super_admin`)
 
 ```text
 DESKTOP VIEWPORT (1440 x 900)
@@ -352,9 +347,9 @@ DESKTOP VIEWPORT (1440 x 900)
 │   - Progress WO  │  │ [ Daftar Work Order ]  [ Import WO ]  [ LiveChat ]           │ │
 │   - Rekap Total  │  └──────────────────────────────────────────────────────────────┘ │
 │   - Basecamp     │                                                                  │
-│   - Kuota        │  *(Catatan: Untuk role it_support, tombol akses edit dibatasi &  │
-│                  │    sidebar hanya menampilkan menu monitoring: Dashboard,         │
-│ [v] Menu Tambah. │    Audit Trail Log, Riwayat Sesi Login, dan Kesehatan Sistem)*   │
+│   - Kuota        │  *(Catatan: Seluruh fungsi monitoring Audit Trail Log, Riwayat   │
+│                  │    Sesi Login, dan Kesehatan Sistem kini dikelola langsung oleh  │
+│ [v] Menu Tambah. │    role super_admin setelah konsolidasi role migrasi 017)*      │
 │   ★ SETUP HUB    │                                                                  │
 │   - Nav Config   │                                                                  │
 │   - Audit Log    │                                                                  │
@@ -494,13 +489,13 @@ MODAL — WhatsAppSendModal (Desktop & Mobile)
 
 ---
 
-### Wireframe 6: `TextToTableImporter` & `ManagementDataPortal` (`management_data` & `super_admin`)
+### Wireframe 6: `TextToTableImporter` & Pengelolaan Data (`super_admin`)
 
 ```text
 DESKTOP — TextToTableImporter (Import Data WO)
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
 │ [ Import Data WO ]   [ Export Template (46 Kolom / Korlap / Teknisi) ]              │
-│ [ Riwayat & Hapus Per Tanggal (Retensi 7 Hari — Khusus Management Data) ]           │
+│ [ Riwayat & Hapus Per Tanggal (Retensi 7 Hari — Khusus Super Admin) ]               │
 ├─────────────────────────────────────────────────────────────────────────────────────┤
 │ 1. Sumber Data:                                                                     │
 │    [ Unggah File XLSX / CSV ]   [ Tarik dari Google Sheets ]   [ Paste Text-to-Table]│
@@ -521,9 +516,9 @@ DESKTOP — TextToTableImporter (Import Data WO)
 │                                              [ Eksekusi Import & Auto-Distribusi ]  │
 └─────────────────────────────────────────────────────────────────────────────────────┘
 
-DESKTOP — ManagementDataPortal
+DESKTOP — Data Quality, Audit & Backup View (Khusus Super Admin)
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
-│ [Portal Khusus Role Management Data]             [⬇ Download Production Backup JSON]│
+│ [Pengelolaan Data & Retensi — Super Admin]       [⬇ Download Production Backup JSON]│
 │ Tabs: [Dashboard Data] [Data WO & Soft-Delete] [Validasi Import] [Kualitas Data]    │
 ├─────────────────────────────────────────────────────────────────────────────────────┤
 │ ┌──────────┐ ┌───────────┐ ┌───────────────┐ ┌─────────────┐ ┌────────────────────┐ │
@@ -679,7 +674,7 @@ DESKTOP — ScheduleCalendarView
 ### Wireframe 10: `SETUP TERPUSAT MORAJAWS` (`SetupHubView`, `NavigationConfigView`, `AuditLogViewer`)
 
 ```text
-DESKTOP — SETUP TERPUSAT MORAJAWS (Akses bertingkat: super_admin, management_data, dispatch)
+DESKTOP — SETUP TERPUSAT MORAJAWS (Akses bertingkat: super_admin, dispatch)
 ┌──────────────────┬──────────────────────────────────────────────────────────────────────┐
 │ SIDEBAR          │ [Sliders] SETUP TERPUSAT MORAJAWS                      [Role Badge]  │
 │                  ├──────────────────────────────────────────────────────────────────────┤
@@ -692,14 +687,14 @@ DESKTOP — SETUP TERPUSAT MORAJAWS (Akses bertingkat: super_admin, management_d
 │                  │                                                                      │
 │                  │ ┌─ 1. STANDALONE MENUS ──────────┐ ┌─ 2. KATEGORI & SUBMENU ───────┐ │
 │                  │ │ [≡] Dashboard Monitoring [On]  │ │ [v] Contractor & Area [Acord] │ │
-│                  │ │     Roles: SA,Disp,Lead,Mgmt,IT│ │     ├ Assign WO (Lead)        │ │
+│                  │ │     Roles: SA,Disp,Lead        │ │     ├ Assign WO (Lead)        │ │
 │                  │ │ [≡] Ticket MyRepublic    [On]  │ │     ├ Progress WO (SA,Disp,L) │ │
 │                  │ │ [≡] Import Data WO       [On]  │ │ [v] Installer                 │ │
 │                  │ │ [+ Tambah / Edit Ikon & Urut]  │ │ [v] Menu Tambahan             │ │
 │                  │ └────────────────────────────────┘ └───────────────────────────────┘ │
 └──────────────────┴──────────────────────────────────────────────────────────────────────┘
 
-DESKTOP — AuditLogViewer & LoginLogView (Khusus super_admin & it_support Read-Only)
+DESKTOP — AuditLogViewer & LoginLogView (Khusus super_admin)
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
 │ [History] Audit Trail Log / Riwayat Sesi Login     [Filter Aksi v] [Filter Role v] [CSV]│
 ├────────────────────┬───────────────────┬───────────────┬──────────────┬─────────────────┤
@@ -715,4 +710,4 @@ DESKTOP — AuditLogViewer & LoginLogView (Khusus super_admin & it_support Read-
 
 ## Ringkasan Konsistensi Arsitektur
 
-Seluruh struktur komponen, nama peran (`super_admin`, `dispatch`, `leader`, `installer`, `management_data`, `it_support`), mekanisme guard (*Installer Isolation*, *Dispatch-only Form Sameday*, *Management Data Import & Purge*, *PROGRESS Check-in before Report*, *3-Tier Report Cascade*, *Approval Dispatch -> Closed*), dan tata letak responsif (*Desktop Sidebar* + *3 varian Bottom Navigation*) di atas mencerminkan perilaku aktual MoraJaws yang aktif di codebase saat ini.
+Seluruh struktur komponen, nama peran (`super_admin`, `dispatch`, `leader`, `installer`), mekanisme guard (*Installer Isolation*, *Dispatch-only Form Sameday*, *Super Admin Import & Purge*, *PROGRESS Check-in before Report*, *3-Tier Report Cascade*, *Approval Dispatch -> Closed*), dan tata letak responsif (*Desktop Sidebar* + *3 varian Bottom Navigation*) di atas mencerminkan perilaku aktual MoraJaws yang aktif di codebase pasca konsolidasi migrasi `017`.

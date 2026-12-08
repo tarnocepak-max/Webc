@@ -64,3 +64,28 @@ docker exec -i <CONTAINER_ID_OR_NAME> psql -U postgres -d morajaws < migrations/
 - **Dispatcher**: Username `dispatch` / Initial Password `12345678`
 - **Leader MJS**: Username `leadermjs` / Initial Password `12345678`
 - **Installer 1**: Username `installer1` / Initial Password `12345678`
+
+---
+
+### `026_staff_leave_and_schedule_system.sql` *(Phase 2 Draft — Pending Approval)*
+Staff Leave, Off-Day Scheduling, Quotas, National Holidays, Profile Alignment & In-App Notifications:
+
+1. **Verification & Rollback Companions** (run strictly in order when approved):
+   - **`026_preflight_verify.sql`**: 100% read-only preflight checklist (Custom Auth/table compatibility, existing `public.users` indexes, case-insensitive duplicate `username`/`email` checks ignoring soft-deleted accounts when index is partial, and baseline integrity MD5 snapshot).
+   - **`026_staff_leave_and_schedule_system.sql`**: Forward-only idempotent schema migration (NOT yet registered in `server/migrationRunner.ts` `FORWARD_MIGRATIONS`).
+   - **`026_postmigration_verify.sql`**: 100% read-only post-migration verification (tables, RLS, constraints, indexes, triggers, RPC validation rules, grants, and baseline integrity comparison).
+   - **`026_rollback.sql`**: Rollback script dropping Migration 026 functions, 7 new tables, additive columns (`assignment_history` leave override columns, `users.profile_updated_at`/`username_changed_at`), and the 4 additive leave permissions while preserving `users.session_version`, existing user unique indexes, and `manage_leader_schedule`.
+2. **Tables Introduced**:
+   - `staff_leave_role_policies` (role matrix + default `annual_leave_quota_days = 12`)
+   - `staff_leave_quotas` (per-staff annual leave quota & adjustment ledger, default 12 days/year)
+   - `staff_leave_schedule_rules` (automatic scheduling rules: `weekly_off_days` default 1, `rotation_mode` `'fixed'`/`'rotating'`, `min_active_staff`, `max_concurrent_off`, `respect_national_holidays`)
+   - `staff_national_holidays` (national/joint/company holidays on pure WIB `DATE`, managed by `super_admin`)
+   - `staff_leave_requests` (`LIBUR`/`IZIN`/`CUTI`/`SAKIT` requests & direct schedules)
+   - `staff_work_schedules` (canonical daily `APPROVED` ledger with partial unique index preventing overlap)
+   - `staff_notifications` (persistent in-app notification inbox synced via `/api/sync/delta` & SSE)
+3. **In-DB Validated RPCs (`service_role` only)**:
+   - `morajaws_staff_scope_matches(...)`: fail-closed contractor/area scope matcher.
+   - `morajaws_approve_staff_leave_tx(p_request_id, p_actor_id, ...)`: validates active actor, `staff_leave_role_policies` scope, rejects self-approval unless `auto_approve_own_request`, and guards against schedule date conflicts.
+   - `morajaws_create_direct_staff_schedule_tx(..., p_actor_id, ...)`: validates actor/target policies, scope, self-approval rule, and date conflicts.
+   - `morajaws_cancel_staff_leave_tx(p_request_id, p_actor_id, ...)`: validates actor, self-cancel (`PENDING` only unless `auto_approve_own_request`), or approver scope for subordinate cancellation.
+

@@ -27,52 +27,6 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
   onClick
 }) => {
   const palette = resolveNavCategoryPalette(id, categoryId);
-  const isCleanSolidAdmin = palette.key === 'admin';
-
-  if (isCleanSolidAdmin) {
-    return (
-      <button
-        type="button"
-        onClick={() => onClick(id)}
-        aria-current={isActive ? 'page' : undefined}
-        style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
-        className={`group relative overflow-hidden w-full flex items-center gap-2 px-2.5 ${
-          isDrawerMode ? 'min-h-[44px] py-2' : 'py-1.5'
-        } rounded-[12px] text-[12.5px] cursor-pointer transition-colors duration-150 ${
-          isActive
-            ? 'bg-[var(--theme-sb-soft-end)] border border-[var(--theme-sb-border)] font-semibold text-[var(--theme-sb-text-primary)] dark:bg-[#35105E]/85 dark:border-[#7135B5]/60 dark:text-white'
-            : 'bg-transparent border border-transparent font-medium text-[var(--theme-sb-text-primary)] hover:bg-[var(--theme-sb-bg-tint)] hover:border-[var(--theme-sb-border)] dark:text-[#CEC0E8] dark:hover:text-white dark:hover:bg-[#35105E]/45 dark:hover:border-[#58289C]/45'
-        }`}
-      >
-        {isActive && (
-          <span
-            aria-hidden="true"
-            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--theme-sb-primary)] dark:bg-[#A380FE]"
-          />
-        )}
-        <ColoredNavIcon
-          icon={SubIcon}
-          itemId={id}
-          categoryId={categoryId}
-          isActive={isActive}
-          isHighlighted={false}
-          variant="submenu"
-        />
-        <span className="flex-1 text-left truncate whitespace-nowrap">{label}</span>
-        {badgeInfo && (
-          <span
-            className={`ml-1 px-1.5 py-0.5 text-[9.5px] font-mono font-bold rounded-full tabular-nums shrink-0 ${
-              isActive
-                ? 'bg-[var(--theme-sb-primary)] text-white dark:bg-[#7135B5] dark:text-white'
-                : 'bg-[var(--theme-sb-soft)] text-[var(--theme-sb-primary)] border border-[var(--theme-sb-border)] dark:bg-[#2A174B] dark:border-[#58289C]/55 dark:text-[#D8B4FE]'
-            }`}
-          >
-            {badgeInfo.text}
-          </span>
-        )}
-      </button>
-    );
-  }
 
   return (
     <button

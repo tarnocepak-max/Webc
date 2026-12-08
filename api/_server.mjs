@@ -19834,6 +19834,510 @@ async function authorizeAndFetchAttendanceSelfie(params) {
     mimeType: inferredMime
   };
 }
+var MAX_INSTALLER_ATTENDANCE_RANGE_DAYS = 31;
+function enumerateWibDates(dateFrom, dateTo) {
+  const [fy, fm, fd] = dateFrom.split("-").map(Number);
+  const [ty, tm, td] = dateTo.split("-").map(Number);
+  const startUtc = Date.UTC(fy, fm - 1, fd);
+  const endUtc = Date.UTC(ty, tm - 1, td);
+  const dates = [];
+  for (let ms = startUtc; ms <= endUtc; ms += 864e5) {
+    const dt = new Date(ms);
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(dt.getUTCDate()).padStart(2, "0");
+    dates.push(`${y}-${m}-${d}`);
+  }
+  return dates;
+}
+function isValidAttendanceDateRange(rawFrom, rawTo, fallbackDateWib = getJakartaDateWib()) {
+  const fromStr = rawFrom && rawFrom.trim() || rawTo && rawTo.trim() || fallbackDateWib;
+  const toStr = rawTo && rawTo.trim() || fromStr;
+  if (!isValidAttendanceDateString(fromStr) || !isValidAttendanceDateString(toStr)) {
+    return {
+      valid: false,
+      code: "INVALID_DATE_FORMAT",
+      error: "Format tanggal wajib YYYY-MM-DD (zona Asia/Jakarta)."
+    };
+  }
+  if (fromStr > toStr) {
+    return {
+      valid: false,
+      code: "INVALID_DATE_RANGE",
+      error: "Tanggal awal tidak boleh lebih besar daripada tanggal akhir."
+    };
+  }
+  const dates = enumerateWibDates(fromStr, toStr);
+  if (dates.length > MAX_INSTALLER_ATTENDANCE_RANGE_DAYS) {
+    return {
+      valid: false,
+      code: "DATE_RANGE_TOO_LARGE",
+      error: `Rentang tanggal maksimal adalah ${MAX_INSTALLER_ATTENDANCE_RANGE_DAYS} hari.`
+    };
+  }
+  return { valid: true, dateFrom: fromStr, dateTo: toStr, dates };
+}
+function isInstallerWithinActorScope(actor, installer) {
+  if (!actor || !installer || installer.isDeleted) return false;
+  if (String(installer.role || "").trim().toLowerCase() !== "installer") return false;
+  const actorRole = String(actor.role || "").trim().toLowerCase();
+  if (actorRole === "super_admin") return true;
+  if (actorRole !== "leader") return false;
+  const contrOk = doesContractorScopeMatch({
+    userContractorId: actor.contractorId,
+    userContractorName: actor.contractor,
+    targetContractorId: installer.contractorId ?? installer.contractor_id,
+    targetContractorName: installer.contractor
+  });
+  if (!contrOk) return false;
+  const lArea = String(actor.area || "").trim();
+  const iArea = String(installer.area || "").trim();
+  if (lArea && iArea && !isAreaMatch(iArea, lArea)) {
+    return false;
+  }
+  return true;
+}
+function normalizeInstallerStatusFilter(raw) {
+  const norm2 = String(raw || "").trim().toUpperCase().replace(/\s+/g, " ");
+  if (!norm2 || norm2 === "ALL" || norm2 === "SEMUA") return "ALL";
+  if (norm2 === "HADIR" || norm2 === "CHECK-IN" || norm2 === "CHECKED_IN" || norm2 === "CHECKED IN") {
+    return "HADIR";
+  }
+  if (norm2 === "BELUM CHECK-IN" || norm2 === "BELUM_CHECK_IN" || norm2 === "NOT CHECKED IN" || norm2 === "NOT_CHECKED_IN") {
+    return "BELUM CHECK-IN";
+  }
+  return "ALL";
+}
+function buildInstallerAttendanceCapabilities(actorRole) {
+  return {
+    checkInSupported: true,
+    checkOutSupported: false,
+    workDurationSupported: false,
+    scheduleLateRuleSupported: false,
+    leaveStatusSupported: false,
+    selfieViewSupported: String(actorRole || "").trim().toLowerCase() === "super_admin",
+    unsupportedStatuses: ["SELESAI", "TERLAMBAT", "IZIN", "SAKIT", "ALPHA"],
+    integrationNote: "Data check-in harian dan lokasi GPS bersumber langsung dari tabel staff_attendance (Asia/Jakarta WIB). Pencatatan check-out, durasi shift kerja, aturan jam masuk (Terlambat), dan pengajuan Izin/Sakit/Alpha belum tersedia pada skema database saat ini."
+  };
+}
+function buildInstallerAttendanceMonitoringSnapshot(params) {
+  const nowMs = params.nowMs ?? Date.now();
+  const timeoutSeconds = params.timeoutSeconds ?? STAFF_PRESENCE_TIMEOUT_SECONDS;
+  const actorRole = String(params.actor.role || "").trim().toLowerCase();
+  const canViewSelfie = actorRole === "super_admin";
+  const filters = params.filters || {};
+  const scopedUsers = (params.users || []).filter((u) => isInstallerWithinActorScope(params.actor, u)).sort((a, b) => String(a.name || a.username || "").localeCompare(String(b.name || b.username || ""), "id-ID"));
+  const scopedRoster = scopedUsers.map((u) => ({
+    userId: String(u.id),
+    userCode: String(u.userId || u.id),
+    name: String(u.name || u.username || u.id),
+    username: String(u.username || ""),
+    contractor: String(u.contractor || ""),
+    area: String(u.area || ""),
+    accountActive: u.active !== false
+  }));
+  const contractorSet = /* @__PURE__ */ new Set();
+  const areaSet = /* @__PURE__ */ new Set();
+  for (const r of scopedRoster) {
+    if (r.contractor.trim()) contractorSet.add(r.contractor.trim());
+    if (r.area.trim()) areaSet.add(r.area.trim());
+  }
+  const attendanceMap = /* @__PURE__ */ new Map();
+  for (const row of params.attendanceRows || []) {
+    if (!row || !row.userId || !row.attendanceDate) continue;
+    attendanceMap.set(`${String(row.userId)}::${String(row.attendanceDate)}`, row);
+  }
+  const presenceMap = /* @__PURE__ */ new Map();
+  for (const row of params.presenceRows || []) {
+    if (!row || !row.userId) continue;
+    presenceMap.set(String(row.userId), row);
+  }
+  const installerIdFilter = String(filters.installerId || "").trim();
+  const contractorFilter = String(filters.contractor || "").trim();
+  const areaFilter = String(filters.area || "").trim();
+  const statusFilter = normalizeInstallerStatusFilter(filters.status);
+  const searchQuery = String(filters.search || "").trim().toLowerCase();
+  const candidateUsers = scopedUsers.filter((u) => {
+    const uid = String(u.id);
+    if (installerIdFilter && installerIdFilter !== "ALL" && uid !== installerIdFilter) {
+      return false;
+    }
+    if (contractorFilter && contractorFilter !== "ALL" && String(u.contractor || "").trim().toLowerCase() !== contractorFilter.toLowerCase()) {
+      return false;
+    }
+    if (areaFilter && areaFilter !== "ALL" && String(u.area || "").trim().toLowerCase() !== areaFilter.toLowerCase()) {
+      return false;
+    }
+    if (searchQuery) {
+      const hay = [u.name, u.username, u.userId, u.contractor, u.area].filter(Boolean).join(" ").toLowerCase();
+      if (!hay.includes(searchQuery)) return false;
+    }
+    return true;
+  });
+  const records = [];
+  for (const dateStr of params.dates) {
+    for (const u of candidateUsers) {
+      const uid = String(u.id);
+      const att = attendanceMap.get(`${uid}::${dateStr}`) || null;
+      const pres = presenceMap.get(uid) || null;
+      const onlineEval = computeStaffOnlineStatus(pres, nowMs, timeoutSeconds);
+      const hasCheckedIn = Boolean(att);
+      const attendanceStatus = hasCheckedIn ? "HADIR" : "BELUM CHECK-IN";
+      if (statusFilter !== "ALL" && attendanceStatus !== statusFilter) {
+        continue;
+      }
+      const accountActive = u.active !== false;
+      let notes = "";
+      if (!accountActive) {
+        notes = "Akun Installer nonaktif";
+      } else if (hasCheckedIn) {
+        notes = onlineEval.isOnline ? "Check-in tercatat \u2022 Sesi online aktif" : "Check-in harian tercatat";
+      } else {
+        notes = onlineEval.isOnline ? "Belum check-in harian \u2022 Sesi online terdeteksi" : "Belum ada catatan check-in harian";
+      }
+      records.push({
+        id: `${uid}_${dateStr}`,
+        userId: uid,
+        userCode: String(u.userId || uid),
+        name: String(u.name || u.username || uid),
+        username: String(u.username || ""),
+        contractor: String(u.contractor || ""),
+        contractorId: u.contractorId ? String(u.contractorId) : null,
+        area: String(u.area || ""),
+        phone: String(u.phone || ""),
+        accountActive,
+        attendanceDate: dateStr,
+        hasCheckedIn,
+        attendanceStatus,
+        checkInAt: att?.checkInAt || null,
+        checkOutAt: null,
+        workDurationMinutes: null,
+        latitude: att && isValidAttendanceCoordinate(att.latitude, att.longitude) ? att.latitude : null,
+        longitude: att && isValidAttendanceCoordinate(att.latitude, att.longitude) ? att.longitude : null,
+        gpsAccuracy: att?.gpsAccuracy ?? null,
+        selfiePath: canViewSelfie ? att?.selfiePath || null : null,
+        selfieViewUrl: canViewSelfie ? buildAttendanceSelfieViewUrl(att?.selfiePath || null) : null,
+        isOnline: onlineEval.isOnline,
+        onlineStatus: onlineEval.onlineStatus,
+        lastActiveAt: onlineEval.lastActiveAt,
+        notes
+      });
+    }
+  }
+  records.sort((a, b) => {
+    if (a.attendanceDate !== b.attendanceDate) {
+      return a.attendanceDate > b.attendanceDate ? -1 : 1;
+    }
+    if (a.hasCheckedIn !== b.hasCheckedIn) return a.hasCheckedIn ? -1 : 1;
+    if (a.checkInAt && b.checkInAt && a.checkInAt !== b.checkInAt) {
+      return a.checkInAt > b.checkInAt ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, "id-ID");
+  });
+  const distinctInstallerIds = new Set(records.map((r) => r.userId));
+  const hadir = records.filter((r) => r.hasCheckedIn).length;
+  const totalRecords = records.length;
+  const belumCheckIn = Math.max(0, totalRecords - hadir);
+  return {
+    summary: {
+      totalInstaller: distinctInstallerIds.size,
+      totalRecords,
+      hadir,
+      belumCheckIn,
+      selesai: 0,
+      izinSakit: null,
+      checkInRatePercent: totalRecords > 0 ? Math.round(hadir / totalRecords * 100) : 0
+    },
+    records,
+    scopedRoster,
+    filterOptions: {
+      contractors: Array.from(contractorSet).sort((a, b) => a.localeCompare(b, "id-ID")),
+      areas: Array.from(areaSet).sort((a, b) => a.localeCompare(b, "id-ID"))
+    },
+    capabilities: buildInstallerAttendanceCapabilities(actorRole)
+  };
+}
+async function getInstallerAttendanceMonitoringData(params) {
+  const actorRole = String(params.actor?.role || "").trim().toLowerCase();
+  if (actorRole !== "super_admin" && actorRole !== "leader") {
+    return {
+      success: false,
+      dateFrom: getJakartaDateWib(params.now),
+      dateTo: getJakartaDateWib(params.now),
+      todayWIB: getJakartaDateWib(params.now),
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Hanya Leader Area dan Super Admin yang berwenang memantau absensi Installer."
+    };
+  }
+  const now = params.now || /* @__PURE__ */ new Date();
+  const todayWIB = getJakartaDateWib(now);
+  const rangeCheck = isValidAttendanceDateRange(
+    params.filters?.dateFrom,
+    params.filters?.dateTo,
+    todayWIB
+  );
+  if (!rangeCheck.valid) {
+    const errMsg = "error" in rangeCheck ? rangeCheck.error : "Rentang tanggal tidak valid.";
+    const errCode = "code" in rangeCheck ? rangeCheck.code : "INVALID_DATE_RANGE";
+    return {
+      success: false,
+      dateFrom: todayWIB,
+      dateTo: todayWIB,
+      todayWIB,
+      statusCode: 400,
+      code: errCode,
+      error: errMsg
+    };
+  }
+  let usersList = [];
+  let attendanceRows = [];
+  let presenceRows = [];
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        success: false,
+        dateFrom: rangeCheck.dateFrom,
+        dateTo: rangeCheck.dateTo,
+        todayWIB,
+        statusCode: 503,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Database Supabase belum terkonfigurasi."
+      };
+    }
+    const usersRes = await getUsersFromSupabase(false);
+    if (!usersRes.success) {
+      const msg = typeof usersRes.error === "string" ? usersRes.error : usersRes.error?.message || "Gagal memuat daftar Installer dari Supabase.";
+      return {
+        success: false,
+        dateFrom: rangeCheck.dateFrom,
+        dateTo: rangeCheck.dateTo,
+        todayWIB,
+        statusCode: 503,
+        code: "USERS_QUERY_FAILED",
+        error: msg
+      };
+    }
+    usersList = usersRes.data || [];
+    const scopedIds = usersList.filter((u) => isInstallerWithinActorScope(params.actor, u)).map((u) => String(u.id));
+    if (scopedIds.length > 0) {
+      const [attRes, presRes] = await Promise.all([
+        client.from("staff_attendance").select("*").in("user_id", scopedIds).gte("attendance_date", rangeCheck.dateFrom).lte("attendance_date", rangeCheck.dateTo).order("attendance_date", { ascending: false }),
+        client.from("staff_presence").select("*").in("user_id", scopedIds)
+      ]);
+      if (attRes.error) {
+        return {
+          success: false,
+          dateFrom: rangeCheck.dateFrom,
+          dateTo: rangeCheck.dateTo,
+          todayWIB,
+          statusCode: 503,
+          code: attRes.error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "ATTENDANCE_QUERY_FAILED",
+          error: sanitizeAttendanceDbErrorMessage(attRes.error, "Gagal memuat data absensi Installer.")
+        };
+      }
+      if (presRes.error) {
+        return {
+          success: false,
+          dateFrom: rangeCheck.dateFrom,
+          dateTo: rangeCheck.dateTo,
+          todayWIB,
+          statusCode: 503,
+          code: presRes.error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "PRESENCE_QUERY_FAILED",
+          error: presRes.error.message || "Gagal memuat status online Installer."
+        };
+      }
+      attendanceRows = (attRes.data || []).map(mapSupabaseAttendanceRow);
+      presenceRows = (presRes.data || []).map(mapSupabasePresenceRow);
+    }
+  } else if (params.ctx.isLocalJsonModeAllowed) {
+    usersList = params.ctx.localUsers || [];
+    attendanceRows = (params.ctx.localAttendanceRows || []).filter(
+      (r) => r.attendanceDate >= rangeCheck.dateFrom && r.attendanceDate <= rangeCheck.dateTo
+    );
+    presenceRows = params.ctx.localPresenceRows || [];
+  } else {
+    return {
+      success: false,
+      dateFrom: rangeCheck.dateFrom,
+      dateTo: rangeCheck.dateTo,
+      todayWIB,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database produksi tidak tersedia."
+    };
+  }
+  const snapshot = buildInstallerAttendanceMonitoringSnapshot({
+    actor: params.actor,
+    users: usersList,
+    attendanceRows,
+    presenceRows,
+    dates: rangeCheck.dates,
+    filters: params.filters,
+    nowMs: now.getTime(),
+    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
+  });
+  return {
+    success: true,
+    dateFrom: rangeCheck.dateFrom,
+    dateTo: rangeCheck.dateTo,
+    todayWIB,
+    summary: snapshot.summary,
+    records: snapshot.records,
+    scopedRoster: snapshot.scopedRoster,
+    filterOptions: snapshot.filterOptions,
+    capabilities: snapshot.capabilities
+  };
+}
+async function getInstallerAttendanceHistoryData(params) {
+  const actorRole = String(params.actor?.role || "").trim().toLowerCase();
+  if (actorRole !== "super_admin" && actorRole !== "leader") {
+    return {
+      success: false,
+      dateFrom: getJakartaDateWib(params.now),
+      dateTo: getJakartaDateWib(params.now),
+      todayWIB: getJakartaDateWib(params.now),
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Hanya Leader Area dan Super Admin yang dapat melihat riwayat absensi Installer."
+    };
+  }
+  const now = params.now || /* @__PURE__ */ new Date();
+  const todayWIB = getJakartaDateWib(now);
+  const rangeCheck = isValidAttendanceDateRange(params.dateFrom, params.dateTo, todayWIB);
+  if (!rangeCheck.valid) {
+    const errMsg = "error" in rangeCheck ? rangeCheck.error : "Rentang tanggal tidak valid.";
+    const errCode = "code" in rangeCheck ? rangeCheck.code : "INVALID_DATE_RANGE";
+    return {
+      success: false,
+      dateFrom: todayWIB,
+      dateTo: todayWIB,
+      todayWIB,
+      statusCode: 400,
+      code: errCode,
+      error: errMsg
+    };
+  }
+  let usersList = [];
+  let attendanceRows = [];
+  let presenceRows = [];
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        success: false,
+        dateFrom: rangeCheck.dateFrom,
+        dateTo: rangeCheck.dateTo,
+        todayWIB,
+        statusCode: 503,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Database Supabase belum terkonfigurasi."
+      };
+    }
+    const usersRes = await getUsersFromSupabase(false);
+    if (!usersRes.success) {
+      return {
+        success: false,
+        dateFrom: rangeCheck.dateFrom,
+        dateTo: rangeCheck.dateTo,
+        todayWIB,
+        statusCode: 503,
+        code: "USERS_QUERY_FAILED",
+        error: "Gagal memuat data Installer dari Supabase."
+      };
+    }
+    usersList = usersRes.data || [];
+  } else if (params.ctx.isLocalJsonModeAllowed) {
+    usersList = params.ctx.localUsers || [];
+  } else {
+    return {
+      success: false,
+      dateFrom: rangeCheck.dateFrom,
+      dateTo: rangeCheck.dateTo,
+      todayWIB,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database produksi tidak tersedia."
+    };
+  }
+  const targetUser = usersList.find(
+    (u) => u && !u.isDeleted && String(u.role || "").trim().toLowerCase() === "installer" && (String(u.id) === params.installerId || String(u.userId || "") === params.installerId)
+  );
+  if (!targetUser) {
+    return {
+      success: false,
+      dateFrom: rangeCheck.dateFrom,
+      dateTo: rangeCheck.dateTo,
+      todayWIB,
+      statusCode: 404,
+      code: "INSTALLER_NOT_FOUND",
+      error: "Data Installer tidak ditemukan."
+    };
+  }
+  if (!isInstallerWithinActorScope(params.actor, targetUser)) {
+    return {
+      success: false,
+      dateFrom: rangeCheck.dateFrom,
+      dateTo: rangeCheck.dateTo,
+      todayWIB,
+      statusCode: 403,
+      code: "FORBIDDEN_SCOPE",
+      error: "Akses Ditolak: Anda hanya dapat melihat riwayat absensi Installer pada vendor dan area Anda."
+    };
+  }
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    const [attRes, presRes] = await Promise.all([
+      client.from("staff_attendance").select("*").eq("user_id", targetUser.id).gte("attendance_date", rangeCheck.dateFrom).lte("attendance_date", rangeCheck.dateTo).order("attendance_date", { ascending: false }),
+      client.from("staff_presence").select("*").eq("user_id", targetUser.id)
+    ]);
+    if (attRes.error) {
+      return {
+        success: false,
+        dateFrom: rangeCheck.dateFrom,
+        dateTo: rangeCheck.dateTo,
+        todayWIB,
+        statusCode: 503,
+        code: "ATTENDANCE_QUERY_FAILED",
+        error: sanitizeAttendanceDbErrorMessage(attRes.error, "Gagal memuat riwayat absensi Installer.")
+      };
+    }
+    attendanceRows = (attRes.data || []).map(mapSupabaseAttendanceRow);
+    presenceRows = presRes.data ? presRes.data.map(mapSupabasePresenceRow) : [];
+  } else {
+    attendanceRows = (params.ctx.localAttendanceRows || []).filter(
+      (r) => r.userId === String(targetUser.id) && r.attendanceDate >= rangeCheck.dateFrom && r.attendanceDate <= rangeCheck.dateTo
+    );
+    presenceRows = (params.ctx.localPresenceRows || []).filter(
+      (r) => r.userId === String(targetUser.id)
+    );
+  }
+  const snapshot = buildInstallerAttendanceMonitoringSnapshot({
+    actor: params.actor,
+    users: [targetUser],
+    attendanceRows,
+    presenceRows,
+    dates: rangeCheck.dates,
+    nowMs: now.getTime(),
+    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
+  });
+  return {
+    success: true,
+    dateFrom: rangeCheck.dateFrom,
+    dateTo: rangeCheck.dateTo,
+    todayWIB,
+    installer: snapshot.scopedRoster[0],
+    summary: {
+      totalDays: snapshot.records.length,
+      hadirDays: snapshot.summary.hadir,
+      belumCheckInDays: snapshot.summary.belumCheckIn,
+      selesaiDays: 0
+    },
+    records: snapshot.records,
+    capabilities: snapshot.capabilities
+  };
+}
 
 // server/sandbox/sandboxReplay.ts
 var MAX_REPLAY_PAGE_SIZE = 100;
@@ -46221,6 +46725,133 @@ async function createExpressApp(options) {
         success: false,
         error: err?.message || "Gagal memuat daftar Installer.",
         code: "INTERNAL_ERROR"
+      });
+    }
+  });
+  app.get("/api/installers/attendance", requireAuth, async (req, res) => {
+    try {
+      const actor = req.user;
+      if (actor.role !== "super_admin" && actor.role !== "leader") {
+        await logServerAuditAsync(
+          "ACCESS_DENIED_INSTALLER_ATTENDANCE",
+          "rbac",
+          req.originalUrl,
+          `Ditolak: ${actor.name} (${actor.role}) mencoba mengakses monitoring absensi Installer.`,
+          actor,
+          { level: "critical" }
+        );
+        return res.status(403).json({
+          success: false,
+          error: "Akses Ditolak: Hanya Leader Area dan Super Admin yang dapat mengakses Absensi Installer.",
+          code: "FORBIDDEN_ROLE"
+        });
+      }
+      const singleDate = typeof req.query.date === "string" ? req.query.date.trim() : "";
+      const dateFrom = typeof req.query.dateFrom === "string" ? req.query.dateFrom.trim() : singleDate;
+      const dateTo = typeof req.query.dateTo === "string" ? req.query.dateTo.trim() : singleDate;
+      const installerId = typeof req.query.installerId === "string" ? req.query.installerId.trim() : "";
+      const contractor = typeof req.query.contractor === "string" ? req.query.contractor.trim() : "";
+      const area = typeof req.query.area === "string" ? req.query.area.trim() : "";
+      const status = typeof req.query.status === "string" ? req.query.status.trim() : "";
+      const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const result = await getInstallerAttendanceMonitoringData({
+        ctx: getAttendanceCtx(),
+        actor: {
+          id: actor.id,
+          role: actor.role,
+          name: actor.name,
+          username: actor.username,
+          contractorId: resolveUserContractorId(actor) || actor.contractorId || null,
+          contractor: actor.contractor || null,
+          area: actor.area || null
+        },
+        filters: {
+          dateFrom: dateFrom || void 0,
+          dateTo: dateTo || void 0,
+          installerId: installerId || void 0,
+          contractor: contractor || void 0,
+          area: area || void 0,
+          status: status || void 0,
+          search: search || void 0
+        },
+        now: getNow()
+      });
+      if (!result.success) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || "INSTALLER_ATTENDANCE_LOAD_FAILED",
+          error: result.error || "Gagal memuat monitoring absensi Installer."
+        });
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "INSTALLER_ATTENDANCE_LOAD_FAILED",
+        error: err?.message || "Gagal memuat monitoring absensi Installer."
+      });
+    }
+  });
+  app.get("/api/installers/:id/attendance-history", requireAuth, async (req, res) => {
+    try {
+      const actor = req.user;
+      if (actor.role !== "super_admin" && actor.role !== "leader") {
+        await logServerAuditAsync(
+          "ACCESS_DENIED_INSTALLER_ATTENDANCE_HISTORY",
+          "rbac",
+          req.originalUrl,
+          `Ditolak: ${actor.name} (${actor.role}) mencoba mengakses riwayat absensi Installer.`,
+          actor,
+          { level: "critical" }
+        );
+        return res.status(403).json({
+          success: false,
+          error: "Akses Ditolak: Hanya Leader Area dan Super Admin yang dapat melihat riwayat absensi Installer.",
+          code: "FORBIDDEN_ROLE"
+        });
+      }
+      const singleDate = typeof req.query.date === "string" ? req.query.date.trim() : "";
+      const dateFrom = typeof req.query.dateFrom === "string" ? req.query.dateFrom.trim() : singleDate;
+      const dateTo = typeof req.query.dateTo === "string" ? req.query.dateTo.trim() : singleDate;
+      const result = await getInstallerAttendanceHistoryData({
+        ctx: getAttendanceCtx(),
+        actor: {
+          id: actor.id,
+          role: actor.role,
+          name: actor.name,
+          username: actor.username,
+          contractorId: resolveUserContractorId(actor) || actor.contractorId || null,
+          contractor: actor.contractor || null,
+          area: actor.area || null
+        },
+        installerId: String(req.params.id || "").trim(),
+        dateFrom: dateFrom || void 0,
+        dateTo: dateTo || void 0,
+        now: getNow()
+      });
+      if (!result.success) {
+        if (result.statusCode === 403) {
+          await logServerAuditAsync(
+            "ACCESS_DENIED_CROSS_SCOPE_ATTENDANCE_HISTORY",
+            "rbac",
+            String(req.params.id || ""),
+            `Ditolak: ${actor.name} (${actor.role}) mencoba melihat riwayat absensi Installer di luar cakupannya.`,
+            actor,
+            { level: "critical" }
+          );
+        }
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || "INSTALLER_ATTENDANCE_HISTORY_FAILED",
+          error: result.error || "Gagal memuat riwayat absensi Installer."
+        });
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "INSTALLER_ATTENDANCE_HISTORY_FAILED",
+        error: err?.message || "Gagal memuat riwayat absensi Installer."
       });
     }
   });

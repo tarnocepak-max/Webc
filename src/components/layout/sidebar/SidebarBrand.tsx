@@ -32,13 +32,17 @@ export const SidebarBrand: React.FC<SidebarBrandProps> = ({
           <button
             type="button"
             onClick={onExpand}
-            className="relative w-11 h-11 rounded-[14px] bg-gradient-to-br from-[var(--theme-sb-bg)] via-[var(--theme-sb-soft)] to-[var(--theme-primary-soft)] dark:bg-none dark:bg-[#281744] border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.20)] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.98),inset_0_-1px_0_rgba(var(--theme-sb-rgb),0.10),0_6px_16px_-4px_rgba(var(--theme-sb-rgb),0.28),0_2px_6px_-2px_rgba(var(--theme-primary-rgb),0.18)] dark:shadow-[0_4px_14px_rgba(12,6,26,0.48),inset_0_1px_0_rgba(185,154,255,0.08)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer overflow-hidden"
+            className="relative w-11 h-11 rounded-[14px] bg-gradient-to-br from-[#230E3D] via-[#4C1D95] to-[#7C3AED] dark:from-[#1B0A33] dark:via-[#3E1673] dark:to-[#6D28D9] border border-[#A78BFA]/45 dark:border-[#22D3EE]/30 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_6px_16px_-4px_rgba(88,20,156,0.42),0_2px_8px_-2px_rgba(6,182,212,0.22)] dark:shadow-[0_6px_16px_rgba(10,4,24,0.68),0_0_14px_-4px_rgba(34,211,238,0.28),inset_0_1px_0_rgba(233,213,255,0.2)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer overflow-hidden"
             title="Perluas Sidebar Mora"
             aria-label="Perluas Sidebar"
           >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-1 top-0.5 h-[42%] rounded-t-[10px] bg-gradient-to-b from-white/75 to-transparent dark:from-transparent"
+              className="pointer-events-none absolute inset-x-1 top-[1.5px] h-[1.5px] rounded-full bg-gradient-to-r from-[#22D3EE]/60 via-white/70 to-[#C084FC]/60"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-2 -right-2 w-6 h-6 rounded-full bg-[#22D3EE]/25 blur-[6px]"
             />
             <MoraSidebarLogo collapsed={true} appName={appName} />
           </button>

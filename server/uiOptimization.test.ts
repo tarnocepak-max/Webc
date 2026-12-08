@@ -253,50 +253,40 @@ test('UI optimization invariants are wired across BottomNav, camera/drawer overl
   assert.match(read('src/components/portals/InstallerTicketFullview.tsx'), /startFloatingLoading/);
 });
 
-test('Dark Mode sidebar normal icon refinement preserves Light Mode, active/expanded states, and removes cyan/glossy idle dark chips', async () => {
-  const { NAV_CATEGORY_PALETTES } = await import('../src/components/layout/sidebar/navIconPalette.ts');
+test('Sidebar visual redesign preserves Light Mode, active/expanded states, and applies multi-category palettes across Light and Night Mode', async () => {
+  const { NAV_CATEGORY_PALETTES, resolveNavCategoryPalette } = await import('../src/components/layout/sidebar/navIconPalette.ts');
   const root = process.cwd();
   const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf8');
 
-  // All 9 categories use unified #281744 Dark Mode idle container & subtle lavender border without cyan/teal/dark gradients
+  // Verify required 7+ category mappings
+  assert.equal(resolveNavCategoryPalette('dashboard').key, 'dashboard');
+  assert.equal(resolveNavCategoryPalette('leader_portal', 'contractor_field_ops').key, 'contractor');
+  assert.equal(resolveNavCategoryPalette('tickets').key, 'tickets');
+  assert.equal(resolveNavCategoryPalette('installer_mgmt', 'contractor_field_ops').key, 'installer_mgmt');
+  assert.equal(resolveNavCategoryPalette('monitoring_maps', 'contractor_field_ops').key, 'monitoring_maps');
+  assert.equal(resolveNavCategoryPalette('history_progress', 'reports_analytics').key, 'reports');
+  assert.equal(resolveNavCategoryPalette('settings', 'system_admin').key, 'admin');
+  assert.equal(resolveNavCategoryPalette('database_management', 'database_integrity').key, 'database');
+
   for (const [key, palette] of Object.entries(NAV_CATEGORY_PALETTES)) {
-    assert.match(palette.chipClass, /dark:bg-\[#281744\]/, `${key} idle chipClass must use #281744 in Dark Mode`);
-    assert.match(
-      palette.chipClass,
-      /dark:border-\[rgba\(185,154,255,0\.18\)\]/,
-      `${key} idle chipClass must use rgba(185,154,255,0.18) border in Dark Mode`
-    );
-    assert.equal(
-      /dark:(?:from|to|via)-/.test(palette.chipClass),
-      false,
-      `${key} idle chipClass must not use multi-hue dark gradients`
-    );
-    if (key !== 'admin') {
-      assert.match(palette.chipClass, /dark:bg-none/, `${key} idle chipClass must clear light gradient in Dark Mode`);
-      assert.match(palette.chipClass, /bg-gradient-to-br/, `${key} Light Mode gradient must remain intact`);
-      assert.match(palette.activeChipClass, /bg-gradient-to-br/, `${key} activeChipClass must remain intact`);
-    }
+    assert.match(palette.chipClass, /bg-gradient-to-br/, `${key} Light Mode gradient must be present`);
+    assert.match(palette.chipClass, /dark:from-/, `${key} Night Mode gradient tint must be present`);
+    assert.match(palette.activeChipClass, /bg-gradient-to-br/, `${key} activeChipClass must remain intact`);
     assert.ok(palette.activeRowClass.length > 0, `${key} activeRowClass must remain intact`);
   }
 
   const coloredIconSrc = read('src/components/layout/sidebar/ColoredNavIcon.tsx');
-  // Light Mode SVG gradient stroke and active white stroke preserved
+  // Light & Night Mode SVG gradient strokes and active white stroke
   assert.match(coloredIconSrc, /stroke=\{`url\(#\$\{palette\.gradId\}\)`\}/);
+  assert.match(coloredIconSrc, /stroke=\{`url\(#\$\{palette\.activeGradId\}\)`\}/);
   assert.match(coloredIconSrc, /stroke="#FFFFFF"/);
-  // Dark Mode idle hierarchy (#B99AFF main/category vs #B9A5D8 submenu/search -> #DCC5FF hover)
-  assert.match(coloredIconSrc, /text-\[#B99AFF\]/);
-  assert.match(coloredIconSrc, /text-\[#B9A5D8\]/);
-  assert.match(coloredIconSrc, /group-hover:text-\[#DCC5FF\]/);
-  // White glossy dark inset shadow removed from idle chips
-  assert.equal(coloredIconSrc.includes('dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'), false);
 
   const accordionSrc = read('src/components/layout/sidebar/AccordionNavigation.tsx');
   assert.match(accordionSrc, /isOpen \|\| hasActiveChild/);
-  assert.match(accordionSrc, /dark:text-\[#B99AFF\]/);
 
   const brandSrc = read('src/components/layout/sidebar/SidebarBrand.tsx');
-  assert.match(brandSrc, /dark:bg-\[#281744\]/);
-  assert.match(brandSrc, /dark:from-transparent/);
+  assert.match(brandSrc, /bg-gradient-to-br from-\[#230E3D\]/);
+  assert.match(brandSrc, /#22D3EE/);
 });
 
 test('Global Topbar is conditionally omitted in LiveChat across all roles and non-blocking Installer GPS status widget + failure dialog are mounted in App.tsx', () => {

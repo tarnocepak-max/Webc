@@ -39,10 +39,14 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
 
   return (
     <div className={`flex items-center gap-3 min-w-0 select-none ${className}`}>
-      <div className="relative w-10 h-10 rounded-[14px] bg-gradient-to-br from-[var(--theme-sb-bg)] via-[var(--theme-sb-soft)] to-[var(--theme-primary-soft)] dark:bg-none dark:bg-[#281744] border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.20)] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.98),inset_0_-1px_0_rgba(var(--theme-sb-rgb),0.10),0_6px_16px_-4px_rgba(var(--theme-sb-rgb),0.26),0_2px_6px_-2px_rgba(var(--theme-primary-rgb),0.16)] dark:shadow-[0_4px_14px_rgba(12,6,26,0.48),inset_0_1px_0_rgba(185,154,255,0.08)] shrink-0 overflow-hidden">
+      <div className="relative w-10 h-10 rounded-[14px] bg-gradient-to-br from-[#230E3D] via-[#4C1D95] to-[#7C3AED] dark:from-[#1B0A33] dark:via-[#3E1673] dark:to-[#6D28D9] border border-[#A78BFA]/45 dark:border-[#22D3EE]/30 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_6px_16px_-4px_rgba(88,20,156,0.42),0_2px_8px_-2px_rgba(6,182,212,0.22)] dark:shadow-[0_6px_16px_rgba(10,4,24,0.68),0_0_14px_-4px_rgba(34,211,238,0.28),inset_0_1px_0_rgba(233,213,255,0.2)] shrink-0 overflow-hidden">
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-1 top-0.5 h-[42%] rounded-t-[10px] bg-gradient-to-b from-white/75 to-transparent dark:from-transparent"
+          className="pointer-events-none absolute inset-x-1 top-[1.5px] h-[1.5px] rounded-full bg-gradient-to-r from-[#22D3EE]/60 via-white/70 to-[#C084FC]/60"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-2 -right-2 w-6 h-6 rounded-full bg-[#22D3EE]/25 blur-[6px]"
         />
         <MoraRocketMark
           size={26}
@@ -59,7 +63,7 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
           {brandLabel === 'Mora' ? (
             <>
               <span>Mo</span>
-              <span className="bg-gradient-to-r from-[#7135B5] via-[#8B5CF6] to-[#C084FC] dark:from-[#C084FC] dark:to-[#E9D5FF] bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-[#7135B5] via-[#8B5CF6] to-[#0891B2] dark:from-[#C084FC] dark:via-[#A78BFA] dark:to-[#22D3EE] bg-clip-text text-transparent">
                 ra
               </span>
             </>
@@ -68,7 +72,7 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
           )}
         </span>
 
-        {/* Minimalist purple & lilac fiber optic accent underline */}
+        {/* Minimalist purple, lavender & cyan/teal fiber optic accent underline */}
         <svg
           aria-hidden="true"
           viewBox="0 0 64 6"
@@ -77,8 +81,9 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
           <defs>
             <linearGradient id="mjSidebarFiberGrad" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#7135B5" />
-              <stop offset="55%" stopColor="#A380FE" />
-              <stop offset="100%" stopColor="#E9D5FF" stopOpacity="0.25" />
+              <stop offset="52%" stopColor="#A380FE" />
+              <stop offset="85%" stopColor="#22D3EE" stopOpacity="0.9" />
+              <stop offset="100%" stopColor="#14B8A6" stopOpacity="0.3" />
             </linearGradient>
           </defs>
           <path
@@ -89,7 +94,8 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
             fill="none"
           />
           <circle cx="2" cy="3" r="1.4" fill="#8B5CF6" />
-          <circle cx="42" cy="3" r="1.2" fill="#DAB9FF" />
+          <circle cx="32" cy="2.2" r="1.1" fill="#DAB9FF" />
+          <circle cx="52" cy="3.3" r="1.2" fill="#22D3EE" />
         </svg>
       </div>
     </div>

@@ -1,5 +1,7 @@
 import { authenticatedFetch } from './authService.ts';
 import type {
+  InstallerAttendanceHistoryResponse,
+  InstallerAttendanceMonitoringResponse,
   StaffAttendanceAdminResponse,
   StaffAttendanceRecord,
   StaffAttendanceTodayResponse
@@ -308,4 +310,58 @@ export async function fetchAttendanceSelfieObjectUrl(
 
   const blob = await res.blob();
   return URL.createObjectURL(blob);
+}
+
+export async function fetchInstallerAttendanceMonitoring(params: {
+  date?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  installerId?: string;
+  contractor?: string;
+  area?: string;
+  status?: string;
+  search?: string;
+}): Promise<InstallerAttendanceMonitoringResponse> {
+  const qs = new URLSearchParams();
+  if (params.date) qs.set('date', params.date);
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
+  if (params.installerId && params.installerId !== 'ALL') qs.set('installerId', params.installerId);
+  if (params.contractor && params.contractor !== 'ALL') qs.set('contractor', params.contractor);
+  if (params.area && params.area !== 'ALL') qs.set('area', params.area);
+  if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+  if (params.search && params.search.trim()) qs.set('search', params.search.trim());
+
+  const query = qs.toString();
+  const res = await authenticatedFetch(
+    `/api/installers/attendance${query ? `?${query}` : ''}`,
+    { method: 'GET' }
+  );
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    throw new Error(json?.error || `Gagal memuat absensi Installer (HTTP ${res.status}).`);
+  }
+  return json as InstallerAttendanceMonitoringResponse;
+}
+
+export async function fetchInstallerAttendanceHistory(
+  installerId: string,
+  params?: {
+    dateFrom?: string;
+    dateTo?: string;
+  }
+): Promise<InstallerAttendanceHistoryResponse> {
+  const qs = new URLSearchParams();
+  if (params?.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params?.dateTo) qs.set('dateTo', params.dateTo);
+  const query = qs.toString();
+  const res = await authenticatedFetch(
+    `/api/installers/${encodeURIComponent(installerId)}/attendance-history${query ? `?${query}` : ''}`,
+    { method: 'GET' }
+  );
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    throw new Error(json?.error || `Gagal memuat riwayat absensi Installer (HTTP ${res.status}).`);
+  }
+  return json as InstallerAttendanceHistoryResponse;
 }

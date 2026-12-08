@@ -207,6 +207,8 @@ import {
   ATTENDANCE_STORAGE_BUCKET,
   STAFF_PRESENCE_TIMEOUT_SECONDS,
   authorizeAndFetchAttendanceSelfie,
+  getInstallerAttendanceHistoryData,
+  getInstallerAttendanceMonitoringData,
   getJakartaDateWib,
   getStaffAttendanceForDate,
   getSuperadminStaffMonitoringData,
@@ -19149,6 +19151,143 @@ export async function createExpressApp(options?: {
         success: false,
         error: err?.message || 'Gagal memuat daftar Installer.',
         code: 'INTERNAL_ERROR'
+      });
+    }
+  });
+
+  app.get('/api/installers/attendance', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const actor = req.user!;
+      if (actor.role !== 'super_admin' && actor.role !== 'leader') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_INSTALLER_ATTENDANCE',
+          'rbac',
+          req.originalUrl,
+          `Ditolak: ${actor.name} (${actor.role}) mencoba mengakses monitoring absensi Installer.`,
+          actor,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Hanya Leader Area dan Super Admin yang dapat mengakses Absensi Installer.',
+          code: 'FORBIDDEN_ROLE'
+        });
+      }
+
+      const singleDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+      const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom.trim() : singleDate;
+      const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo.trim() : singleDate;
+      const installerId = typeof req.query.installerId === 'string' ? req.query.installerId.trim() : '';
+      const contractor = typeof req.query.contractor === 'string' ? req.query.contractor.trim() : '';
+      const area = typeof req.query.area === 'string' ? req.query.area.trim() : '';
+      const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+      const result = await getInstallerAttendanceMonitoringData({
+        ctx: getAttendanceCtx(),
+        actor: {
+          id: actor.id,
+          role: actor.role,
+          name: actor.name,
+          username: actor.username,
+          contractorId: resolveUserContractorId(actor) || actor.contractorId || null,
+          contractor: actor.contractor || null,
+          area: actor.area || null
+        },
+        filters: {
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
+          installerId: installerId || undefined,
+          contractor: contractor || undefined,
+          area: area || undefined,
+          status: status || undefined,
+          search: search || undefined
+        },
+        now: getNow()
+      });
+
+      if (!result.success) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || 'INSTALLER_ATTENDANCE_LOAD_FAILED',
+          error: result.error || 'Gagal memuat monitoring absensi Installer.'
+        });
+      }
+
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'INSTALLER_ATTENDANCE_LOAD_FAILED',
+        error: err?.message || 'Gagal memuat monitoring absensi Installer.'
+      });
+    }
+  });
+
+  app.get('/api/installers/:id/attendance-history', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const actor = req.user!;
+      if (actor.role !== 'super_admin' && actor.role !== 'leader') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_INSTALLER_ATTENDANCE_HISTORY',
+          'rbac',
+          req.originalUrl,
+          `Ditolak: ${actor.name} (${actor.role}) mencoba mengakses riwayat absensi Installer.`,
+          actor,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Hanya Leader Area dan Super Admin yang dapat melihat riwayat absensi Installer.',
+          code: 'FORBIDDEN_ROLE'
+        });
+      }
+
+      const singleDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+      const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom.trim() : singleDate;
+      const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo.trim() : singleDate;
+
+      const result = await getInstallerAttendanceHistoryData({
+        ctx: getAttendanceCtx(),
+        actor: {
+          id: actor.id,
+          role: actor.role,
+          name: actor.name,
+          username: actor.username,
+          contractorId: resolveUserContractorId(actor) || actor.contractorId || null,
+          contractor: actor.contractor || null,
+          area: actor.area || null
+        },
+        installerId: String(req.params.id || '').trim(),
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        now: getNow()
+      });
+
+      if (!result.success) {
+        if (result.statusCode === 403) {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_CROSS_SCOPE_ATTENDANCE_HISTORY',
+            'rbac',
+            String(req.params.id || ''),
+            `Ditolak: ${actor.name} (${actor.role}) mencoba melihat riwayat absensi Installer di luar cakupannya.`,
+            actor,
+            { level: 'critical' }
+          );
+        }
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || 'INSTALLER_ATTENDANCE_HISTORY_FAILED',
+          error: result.error || 'Gagal memuat riwayat absensi Installer.'
+        });
+      }
+
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'INSTALLER_ATTENDANCE_HISTORY_FAILED',
+        error: err?.message || 'Gagal memuat riwayat absensi Installer.'
       });
     }
   });

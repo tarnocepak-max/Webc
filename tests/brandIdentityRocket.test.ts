@@ -48,7 +48,7 @@ test('Login page preserves form structure, displays full MoraJaws stacked logo, 
   const appSrc = read('src/App.tsx');
   assert.match(appSrc, /useAnimation/);
   assert.match(appSrc, /if \(!isLoading \|\| loadingConfig\.fullScreen !== true\) return;/);
-  assert.match(appSrc, /\(!databaseLoading && !isDataLoading\)/);
+  assert.match(appSrc, /isAttendanceCleared && !databaseLoading && !isDataLoading/);
 });
 
 test('Account Initialization uses RocketScene3D GlobalLoadingAnimation with SVG fallback and preserves RocketLandingAnimation reduced-motion support', () => {
@@ -83,8 +83,8 @@ test('Sidebar uses compact Mora identity + rocket + minimal fiber optic without 
 
   const brandSrc = read('src/components/layout/sidebar/SidebarBrand.tsx');
   assert.match(brandSrc, /<MoraSidebarLogo/);
-  assert.match(brandSrc, /dark:bg-\[#281744\]/);
-  assert.match(brandSrc, /dark:from-transparent/);
+  assert.match(brandSrc, /bg-gradient-to-br from-\[#230E3D\]/);
+  assert.match(brandSrc, /#22D3EE/);
 });
 
 test('Top Bar displays Rocket symbol on the left with thin fiber trail and zero Mora/MoraJaws text', () => {

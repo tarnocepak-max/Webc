@@ -50,7 +50,6 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
   onTooltipHide
 }) => {
   const palette = resolveNavCategoryPalette(id, categoryId);
-  const isCleanSolidAdmin = palette.key === 'admin';
 
   if (isMiniMode) {
     return (
@@ -64,18 +63,10 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         aria-label={label}
         aria-current={isActive ? 'page' : undefined}
         style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
-        className={`group relative w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer ${
-          isCleanSolidAdmin
-            ? `transition-colors duration-150 ${
-                isActive
-                  ? palette.activeRowClass
-                  : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white ${palette.hoverRowClass}`
-              }`
-            : `transition-all duration-200 ${
-                isActive
-                  ? `backdrop-blur-md ${palette.activeRowClass}`
-                  : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
-              }`
+        className={`group relative w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer transition-all duration-200 ${
+          isActive
+            ? `backdrop-blur-md ${palette.activeRowClass}`
+            : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
         }`}
       >
         <ColoredNavIcon

@@ -66,3 +66,99 @@ export interface StaffAttendanceAdminResponse {
   code?: string;
   error?: string;
 }
+
+export type InstallerAttendanceStatus = 'HADIR' | 'BELUM CHECK-IN';
+
+export interface InstallerAttendanceRecordItem {
+  id: string;
+  userId: string;
+  userCode: string;
+  name: string;
+  username: string;
+  contractor: string;
+  contractorId: string | null;
+  area: string;
+  phone: string;
+  accountActive: boolean;
+  attendanceDate: string;
+  hasCheckedIn: boolean;
+  attendanceStatus: InstallerAttendanceStatus;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  workDurationMinutes: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  gpsAccuracy: number | null;
+  selfiePath: string | null;
+  selfieViewUrl: string | null;
+  isOnline: boolean;
+  onlineStatus: 'Online' | 'Offline';
+  lastActiveAt: string | null;
+  notes: string;
+}
+
+export interface InstallerAttendanceSummary {
+  totalInstaller: number;
+  totalRecords: number;
+  hadir: number;
+  belumCheckIn: number;
+  selesai: number;
+  izinSakit: number | null;
+  checkInRatePercent: number;
+}
+
+export interface InstallerAttendanceCapabilities {
+  checkInSupported: boolean;
+  checkOutSupported: boolean;
+  workDurationSupported: boolean;
+  scheduleLateRuleSupported: boolean;
+  leaveStatusSupported: boolean;
+  selfieViewSupported: boolean;
+  unsupportedStatuses: string[];
+  integrationNote: string;
+}
+
+export interface InstallerRosterOption {
+  userId: string;
+  userCode: string;
+  name: string;
+  username: string;
+  contractor: string;
+  area: string;
+  accountActive: boolean;
+}
+
+export interface InstallerAttendanceMonitoringResponse {
+  success: boolean;
+  dateFrom: string;
+  dateTo: string;
+  todayWIB: string;
+  summary: InstallerAttendanceSummary;
+  records: InstallerAttendanceRecordItem[];
+  scopedRoster: InstallerRosterOption[];
+  filterOptions: {
+    contractors: string[];
+    areas: string[];
+  };
+  capabilities: InstallerAttendanceCapabilities;
+  code?: string;
+  error?: string;
+}
+
+export interface InstallerAttendanceHistoryResponse {
+  success: boolean;
+  dateFrom: string;
+  dateTo: string;
+  todayWIB: string;
+  installer: InstallerRosterOption;
+  summary: {
+    totalDays: number;
+    hadirDays: number;
+    belumCheckInDays: number;
+    selesaiDays: number;
+  };
+  records: InstallerAttendanceRecordItem[];
+  capabilities: InstallerAttendanceCapabilities;
+  code?: string;
+  error?: string;
+}

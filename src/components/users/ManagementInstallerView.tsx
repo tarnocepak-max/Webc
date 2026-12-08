@@ -23,7 +23,8 @@ import {
   MessageCircle,
   BadgeCheck,
   ToggleRight,
-  RotateCcw
+  RotateCcw,
+  CalendarCheck2
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
@@ -46,6 +47,7 @@ import {
 } from '../../services/authService';
 import { MAX_PASSWORD_LENGTH, validateStrongPasswordClient } from '../../utils/passwordPolicy';
 import { SearchableAreaDropdown, SearchableContractorDropdown } from './UserManagementView';
+import { InstallerAttendanceTab } from './InstallerAttendanceTab';
 
 function isUserLocked(user: UserType): boolean {
   return Boolean(
@@ -78,6 +80,7 @@ export const ManagementInstallerView: React.FC = () => {
     users,
     contractors,
     coverageAreas,
+    todayWIB,
     refreshDatabaseData
   } = useApp();
   const { toast } = useToast();
@@ -87,6 +90,9 @@ export const ManagementInstallerView: React.FC = () => {
   const isLeader = currentUser?.role === 'leader';
   const isSuperAdmin = currentUser?.role === 'super_admin';
   const isAuthorized = isLeader || isSuperAdmin;
+
+  const [activeSubTab, setActiveSubTab] = useState<'data' | 'attendance'>('data');
+  const [attendanceSyncNonce, setAttendanceSyncNonce] = useState(0);
 
   // Authoritative list fetched from /api/installers, hydrated alongside live AppContext users
   const [serverInstallers, setServerInstallers] = useState<UserType[] | null>(null);
@@ -746,15 +752,21 @@ export const ManagementInstallerView: React.FC = () => {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => void fetchAuthoritativeInstallers()}
+              onClick={() => {
+                if (activeSubTab === 'attendance') {
+                  setAttendanceSyncNonce(n => n + 1);
+                } else {
+                  void fetchAuthoritativeInstallers();
+                }
+              }}
               disabled={isLoadingList}
               className="btn-3d-ceramic min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
-              <span>Sinkronkan Daftar</span>
+              <span>{activeSubTab === 'attendance' ? 'Sinkronkan Absensi' : 'Sinkronkan Daftar'}</span>
             </button>
 
-            {isLeader && (
+            {isLeader && activeSubTab === 'data' && (
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
@@ -767,8 +779,8 @@ export const ManagementInstallerView: React.FC = () => {
           </div>
         </div>
 
-        {/* Role Scope Governance Strip */}
-        <div className="mt-4 pt-4 border-t border-[var(--theme-border)]/70 dark:border-[#35105E] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        {/* Role Scope Governance Strip + Sub-Tabs Switcher */}
+        <div className="mt-4 pt-4 border-t border-[var(--theme-border)]/70 dark:border-[#35105E] flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
           {isLeader ? (
             <div className="flex flex-wrap items-center gap-3 text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
               <span className="inline-flex items-center gap-1.5 font-semibold">
@@ -794,9 +806,56 @@ export const ManagementInstallerView: React.FC = () => {
               </span>
             </div>
           )}
+
+          {/* Segmented Tab Switcher: Data Installer | Absensi Installer */}
+          <div
+            role="tablist"
+            aria-label="Submenu Management Installer"
+            className="inline-flex p-1 rounded-xl bg-[var(--theme-bg)] dark:bg-[#140A28] border border-[var(--theme-border)] dark:border-[#3b1d78] self-start lg:self-auto shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'data'}
+              onClick={() => setActiveSubTab('data')}
+              className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                activeSubTab === 'data'
+                  ? 'bg-gradient-to-r from-[#58149C] to-[#7135B5] text-white shadow-sm'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>Data Installer</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'attendance'}
+              onClick={() => setActiveSubTab('attendance')}
+              className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                activeSubTab === 'attendance'
+                  ? 'bg-gradient-to-r from-[#0D9488] to-[#0891B2] text-white shadow-sm'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+              }`}
+            >
+              <CalendarCheck2 className="w-3.5 h-3.5" />
+              <span>Absensi Installer</span>
+            </button>
+          </div>
         </div>
       </div>
 
+      {activeSubTab === 'attendance' ? (
+        <InstallerAttendanceTab
+          todayWIB={todayWIB}
+          isLeader={isLeader}
+          isSuperAdmin={isSuperAdmin}
+          leaderContractorName={leaderResolvedContractorName}
+          leaderAreaName={currentUser?.area || ''}
+          externalSyncNonce={attendanceSyncNonce}
+        />
+      ) : (
+        <>
       {notice && (
         <div
           className={`p-3.5 rounded-xl flex items-center justify-between gap-3 text-xs font-semibold ${
@@ -1108,6 +1167,8 @@ export const ManagementInstallerView: React.FC = () => {
           }}
         />
       </div>
+        </>
+      )}
 
       {/* MODAL 1: LEADER-EXCLUSIVE INSTALLER REGISTRATION */}
       <ResponsiveModal

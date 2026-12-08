@@ -13,7 +13,10 @@ import {
   Phone,
   GitBranch,
   AlertTriangle,
-  Loader2
+  Loader2,
+  Calendar,
+  Search,
+  RotateCcw
 } from 'lucide-react';
 import { Ticket } from '../../types/index.ts';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
@@ -37,6 +40,12 @@ import {
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import { getTicketWorkStatus, formatJakartaTimeOnly } from '../../services/workSessionService';
 import { isTicketAssignedName } from '../../services/assignmentClientHelpers';
+import {
+  formatAppointmentDateShortDisplay,
+  getTicketAppointmentDate,
+  isTodayInJakarta,
+  parseAppointmentDate
+} from '../../services/appointmentDateParser';
 import { getNeonBadgeToneClasses, resolveUnifiedStatusVisual } from '../common/Badge';
 
 interface LeaderAssignMatrixPanelProps {
@@ -70,6 +79,19 @@ interface LeaderAssignMatrixPanelProps {
   onInstallerFilterChange: (inst: string) => void;
   extraFilterCount?: number;
   onResetFilters: () => void;
+
+  // Date range search (Assign WO)
+  todayWIB?: string;
+  draftDateFrom?: string;
+  draftDateTo?: string;
+  onDraftDateFromChange?: (val: string) => void;
+  onDraftDateToChange?: (val: string) => void;
+  appliedDateFrom?: string;
+  appliedDateTo?: string;
+  isDateRangeSearching?: boolean;
+  dateRangeError?: string | null;
+  onSearchByDateRange?: () => void;
+  onResetDateRange?: () => void;
 
   // Bulk selection & actions
   selectedTicketIds: string[];
@@ -198,6 +220,17 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   onInstallerFilterChange,
   extraFilterCount = 0,
   onResetFilters,
+  todayWIB,
+  draftDateFrom = '',
+  draftDateTo = '',
+  onDraftDateFromChange,
+  onDraftDateToChange,
+  appliedDateFrom = '',
+  appliedDateTo = '',
+  isDateRangeSearching = false,
+  dateRangeError = null,
+  onSearchByDateRange,
+  onResetDateRange,
   selectedTicketIds,
   onToggleSelectTicket,
   onSelectAllUnassigned,
@@ -363,6 +396,85 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
           })}
         </div>
 
+        {/* FILTER TANGGAL WO (DATE RANGE SEARCH) */}
+        <div className="rounded-xl bg-[var(--theme-bg-secondary)]/70 dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#35105E] p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>FILTER TANGGAL WO</span>
+            </span>
+            {(appliedDateFrom || appliedDateTo) && (
+              <span
+                data-testid="assign-wo-active-date-range-badge"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70 tabular-nums"
+              >
+                Rentang Aktif: {appliedDateFrom ? formatAppointmentDateShortDisplay(appliedDateFrom) : 'Awal'} - {appliedDateTo ? formatAppointmentDateShortDisplay(appliedDateTo) : 'Akhir'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 flex-1 min-w-0">
+              <input
+                type="date"
+                aria-label="Tanggal Mulai"
+                data-testid="assign-wo-date-from"
+                value={draftDateFrom}
+                onChange={e => onDraftDateFromChange?.(e.target.value)}
+                className="tactile-debossed-input w-full px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-mono text-[var(--theme-text-primary)] dark:text-white"
+              />
+              <span className="text-xs font-bold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">-</span>
+              <input
+                type="date"
+                aria-label="Tanggal Akhir"
+                data-testid="assign-wo-date-to"
+                value={draftDateTo}
+                onChange={e => onDraftDateToChange?.(e.target.value)}
+                className="tactile-debossed-input w-full px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-mono text-[var(--theme-text-primary)] dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="assign-wo-date-search-btn"
+                disabled={isDateRangeSearching}
+                onClick={() => onSearchByDateRange?.()}
+                className="mj-btn-leader-primary mj-btn-compact flex-1 sm:flex-initial px-3.5 py-1.5 min-h-[36px] text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                {isDateRangeSearching ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                <span>{isDateRangeSearching ? 'Mencari...' : 'Cari WO'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="assign-wo-date-reset-btn"
+                disabled={isDateRangeSearching || (!draftDateFrom && !draftDateTo && !appliedDateFrom && !appliedDateTo)}
+                onClick={() => onResetDateRange?.()}
+                className="mj-btn-leader-neutral mj-btn-compact flex-1 sm:flex-initial px-3 py-1.5 min-h-[36px] text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            </div>
+          </div>
+
+          {dateRangeError && (
+            <div
+              role="alert"
+              data-testid="assign-wo-date-error"
+              className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-300"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{dateRangeError}</span>
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
           <div className="flex flex-wrap items-center gap-2">
             {isCompactUI && (
@@ -523,8 +635,22 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
         )}
       </TableSelectionToolbar>
 
-      {/* BODY: EMPTY STATE OR STITCH CARDS OR CLASSIC TABLE */}
-      {filteredTickets.length === 0 ? (
+      {/* BODY: LOADING, EMPTY STATE, STITCH CARDS, OR CLASSIC TABLE */}
+      {isDateRangeSearching && filteredTickets.length === 0 ? (
+        <div className="mj-enterprise-card rounded-2xl p-10 text-center space-y-3" data-testid="assign-wo-loading-state">
+          <div className="w-11 h-11 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
+            <Loader2 className="w-5 h-5 animate-spin" />
+          </div>
+          <div>
+            <h4 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
+              Memuat Work Order sesuai rentang tanggal...
+            </h4>
+            <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-1">
+              Sedang mengambil data dari database sesuai hak akses Anda.
+            </p>
+          </div>
+        </div>
+      ) : filteredTickets.length === 0 ? (
         <div className="mj-enterprise-card rounded-2xl p-10 text-center space-y-3">
           <div className="w-11 h-11 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
             <Clock className="w-5 h-5" />
@@ -534,7 +660,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
               Tidak ada Work Order yang cocok dengan filter aktif
             </h4>
             <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-1">
-              Coba ubah filter Slot Waktu, Status, Kategori, atau kata kunci pencarian Anda.
+              Coba ubah rentang Tanggal WO, Slot Waktu, Status, Kategori, atau kata kunci pencarian Anda.
             </p>
           </div>
           {hasActiveFilters && (
@@ -646,16 +772,31 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                     </span>
                   </div>
 
-                  {/* Secondary meta line: Slot Time & WA status */}
-                  <div className="flex flex-wrap items-center gap-1.5 pl-6 text-[11px]">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold tabular-nums">
-                      <Clock className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
-                      {slotBadgeLabel}
-                    </span>
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-all duration-200 backdrop-blur-sm ${waBadge.cls}`}>
-                      {waBadge.label}
-                    </span>
-                  </div>
+                  {/* Secondary meta line: Tanggal WO (+ HARI INI), Slot Time & WA status */}
+                  {(() => {
+                    const cardWoDate = getTicketAppointmentDate(t) || parseAppointmentDate(t.date).date;
+                    const isCardToday = Boolean(cardWoDate && isTodayInJakarta(cardWoDate, todayWIB));
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 pl-6 text-[11px]">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold tabular-nums">
+                          <Calendar className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                          <span>{cardWoDate ? formatAppointmentDateShortDisplay(cardWoDate) : '-'}</span>
+                          {isCardToday && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-700/70 leading-none">
+                              HARI INI
+                            </span>
+                          )}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold tabular-nums">
+                          <Clock className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                          {slotBadgeLabel}
+                        </span>
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-all duration-200 backdrop-blur-sm ${waBadge.cls}`}>
+                          {waBadge.label}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Optional Real OTDR/OPM Telemetry Bar (Only shown if real OPM exists in DB) */}

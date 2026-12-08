@@ -8479,9 +8479,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    const targetTicket = getTicketById(ticketId);
+    const targetTicket = getTicketById(ticketId) || (await refreshTicketById(ticketId));
     if (!targetTicket) {
-      const errMsg = `Work Order (${ticketId}) tidak ditemukan di state lokal.`;
+      const errMsg = `Work Order (${ticketId}) tidak ditemukan di sistem.`;
       toast.error(errMsg, 'Penugasan Gagal');
       return { success: false, count: 0, error: errMsg };
     }
@@ -8642,7 +8642,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('[WO_ASSIGN] Post-commit workflow execution warning:', wfErr);
       }
 
-      setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...committedWo } : t)));
+      setTickets(prev => {
+        const exists = prev.some(t => t.id === ticketId);
+        return exists
+          ? prev.map(t => (t.id === ticketId ? { ...t, ...committedWo } : t))
+          : [committedWo, ...prev];
+      });
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();
@@ -8757,7 +8762,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     const targetTickets: Ticket[] = [];
     for (const id of cleanIds) {
-      const t = currentTicketsMap.get(id);
+      const t = currentTicketsMap.get(id) || (await refreshTicketById(id));
       if (!t) {
         const errMsg = `Work Order (${id}) tidak ditemukan di daftar aktif. Silakan muat ulang data.`;
         toast.error(errMsg, 'WO Tidak Ditemukan');
@@ -8922,7 +8927,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (workflowLogs.length > 0) {
         setTicketActivities(act => [...workflowLogs, ...act]);
       }
-      setTickets(prev => prev.map(t => (committedById.has(t.id) ? { ...t, ...committedById.get(t.id)! } : t)));
+      setTickets(prev => {
+        const updated = prev.map(t => (committedById.has(t.id) ? { ...t, ...committedById.get(t.id)! } : t));
+        const existingIds = new Set(prev.map(t => t.id));
+        const missing = Array.from(committedById.values()).filter(t => !existingIds.has(t.id));
+        return missing.length > 0 ? [...missing, ...updated] : updated;
+      });
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();

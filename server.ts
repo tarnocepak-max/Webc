@@ -3748,6 +3748,8 @@ export function assertInstallerNoCrossDateQuery(
 
   const dateQueryKeys = [
     'appointmentDate',
+    'appointmentDateFrom',
+    'appointmentDateTo',
     'date',
     'dateFrom',
     'dateTo',
@@ -16704,6 +16706,12 @@ export async function createExpressApp(options?: {
         statusWOAgent,
         statusWOInstaller,
         appointmentDate,
+        appointmentDateFrom,
+        appointmentDateTo,
+        startDate,
+        endDate,
+        dateFrom,
+        dateTo,
         search,
         includeArchived,
         includeDeleted,
@@ -16712,6 +16720,39 @@ export async function createExpressApp(options?: {
         page,
         lightweight
       } = req.query as Record<string, string | undefined>;
+
+      const rawApptFrom = String(appointmentDateFrom || startDate || dateFrom || '').trim();
+      const rawApptTo = String(appointmentDateTo || endDate || dateTo || '').trim();
+      const normalizedApptDate = appointmentDate ? normalizeAppointmentDate(appointmentDate) : undefined;
+      if (appointmentDate && !normalizedApptDate) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_DATE_FORMAT', message: `Format appointmentDate "${appointmentDate}" tidak valid.` }
+        });
+      }
+      const normalizedDateFrom = rawApptFrom ? normalizeAppointmentDate(rawApptFrom) : undefined;
+      if (rawApptFrom && !normalizedDateFrom) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_DATE_FORMAT', message: `Format Tanggal Mulai "${rawApptFrom}" tidak valid.` }
+        });
+      }
+      const normalizedDateTo = rawApptTo ? normalizeAppointmentDate(rawApptTo) : undefined;
+      if (rawApptTo && !normalizedDateTo) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_DATE_FORMAT', message: `Format Tanggal Akhir "${rawApptTo}" tidak valid.` }
+        });
+      }
+      if (normalizedDateFrom && normalizedDateTo && normalizedDateTo < normalizedDateFrom) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_DATE_RANGE',
+            message: 'Tanggal Akhir tidak boleh lebih kecil daripada Tanggal Mulai.'
+          }
+        });
+      }
 
       let tickets: any[] = [];
       let totalCount: number | undefined;
@@ -16731,7 +16772,9 @@ export async function createExpressApp(options?: {
             installerName,
             statusWOAgent,
             statusWOInstaller,
-            appointmentDate: isInstallerRole ? undefined : (appointmentDate ? normalizeAppointmentDate(appointmentDate) : undefined),
+            appointmentDate: isInstallerRole ? undefined : normalizedApptDate,
+            appointmentDateFrom: isInstallerRole ? undefined : normalizedDateFrom,
+            appointmentDateTo: isInstallerRole ? undefined : normalizedDateTo,
             search,
             includeArchived: isInstallerRole ? false : includeArchived === 'true',
             includeDeleted: isInstallerRole ? false : includeDeleted === 'true',
@@ -16765,7 +16808,9 @@ export async function createExpressApp(options?: {
             area,
             contractorId,
             installerName,
-            appointmentDate: isInstallerRole ? undefined : (appointmentDate ? normalizeAppointmentDate(appointmentDate) : undefined),
+            appointmentDate: isInstallerRole ? undefined : normalizedApptDate,
+            appointmentDateFrom: isInstallerRole ? undefined : normalizedDateFrom,
+            appointmentDateTo: isInstallerRole ? undefined : normalizedDateTo,
             includeArchived: isInstallerRole ? false : includeArchived === 'true',
             includeDeleted: isInstallerRole ? false : includeDeleted === 'true',
             lightweight: lightweight === 'true'
@@ -16805,6 +16850,22 @@ export async function createExpressApp(options?: {
 
       // Enforce strict server-side RBAC scoping (includes today-only + active check-in gate for Installer)
       let scoped = scopeTicketsForUser(tickets, user, todayWIB);
+
+      // Apply authoritative inclusive date filters (handles non-Supabase/local fallback & strict WIB appointment_date)
+      if (user.role !== 'installer') {
+        if (normalizedApptDate) {
+          scoped = scoped.filter((t: any) => getStrictAppointmentDateServer(t) === normalizedApptDate);
+        }
+        if (normalizedDateFrom || normalizedDateTo) {
+          scoped = scoped.filter((t: any) => {
+            const woDate = getStrictAppointmentDateServer(t);
+            if (!woDate) return false;
+            if (normalizedDateFrom && woDate < normalizedDateFrom) return false;
+            if (normalizedDateTo && woDate > normalizedDateTo) return false;
+            return true;
+          });
+        }
+      }
 
       // Apply in-memory secondary filters if provided
       if (statusWOAgent && statusWOAgent.toLowerCase() !== 'all') {
@@ -21286,7 +21347,34 @@ export async function createExpressApp(options?: {
       const qStatusWa = String(req.query.statusWhatsApp || '').trim();
       const qApproval = String(req.query.approvalStatus || '').trim();
       const qCategory = String(req.query.category || '').trim();
-      const qApptDate = req.user!.role === 'installer' ? '' : String(req.query.appointmentDate || '').trim();
+      const qApptDateRaw = req.user!.role === 'installer' ? '' : String(req.query.appointmentDate || '').trim();
+      const qApptDateFromRaw = req.user!.role === 'installer'
+        ? ''
+        : String(req.query.appointmentDateFrom || req.query.startDate || req.query.dateFrom || '').trim();
+      const qApptDateToRaw = req.user!.role === 'installer'
+        ? ''
+        : String(req.query.appointmentDateTo || req.query.endDate || req.query.dateTo || '').trim();
+
+      const qApptDate = qApptDateRaw ? (normalizeAppointmentDate(qApptDateRaw) || '') : '';
+      if (qApptDateRaw && !qApptDate) {
+        return res.status(400).json({ success: false, code: 'INVALID_DATE_FORMAT', error: `Format appointmentDate "${qApptDateRaw}" tidak valid.` });
+      }
+      const qApptDateFrom = qApptDateFromRaw ? (normalizeAppointmentDate(qApptDateFromRaw) || '') : '';
+      if (qApptDateFromRaw && !qApptDateFrom) {
+        return res.status(400).json({ success: false, code: 'INVALID_DATE_FORMAT', error: `Format Tanggal Mulai "${qApptDateFromRaw}" tidak valid.` });
+      }
+      const qApptDateTo = qApptDateToRaw ? (normalizeAppointmentDate(qApptDateToRaw) || '') : '';
+      if (qApptDateToRaw && !qApptDateTo) {
+        return res.status(400).json({ success: false, code: 'INVALID_DATE_FORMAT', error: `Format Tanggal Akhir "${qApptDateToRaw}" tidak valid.` });
+      }
+      if (qApptDateFrom && qApptDateTo && qApptDateTo < qApptDateFrom) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_DATE_RANGE',
+          error: 'Tanggal Akhir tidak boleh lebih kecil daripada Tanggal Mulai.'
+        });
+      }
+
       const qUpdatedSince = String(req.query.updatedSince || '').trim();
       const sortBy = String(req.query.sortBy || 'updatedAt');
       const sortDir = String(req.query.sortDir || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
@@ -21308,6 +21396,8 @@ export async function createExpressApp(options?: {
           statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== 'all' ? qStatusAgent : undefined,
           statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== 'all' ? qStatusInstaller : undefined,
           appointmentDate: isInstallerRole ? undefined : (qApptDate || undefined),
+          appointmentDateFrom: isInstallerRole ? undefined : (qApptDateFrom || undefined),
+          appointmentDateTo: isInstallerRole ? undefined : (qApptDateTo || undefined),
           search: qSearch || undefined,
           updatedSince: qUpdatedSince || undefined,
           sortBy,
@@ -21354,6 +21444,9 @@ export async function createExpressApp(options?: {
       if (isSupabaseMode()) {
         const supaRes = await getWorkOrdersFromSupabase({
           includeArchived,
+          appointmentDate: req.user!.role === 'installer' ? undefined : (qApptDate || undefined),
+          appointmentDateFrom: req.user!.role === 'installer' ? undefined : (qApptDateFrom || undefined),
+          appointmentDateTo: req.user!.role === 'installer' ? undefined : (qApptDateTo || undefined),
           lightweight: phase === 'critical'
         });
         if (supaRes.success && supaRes.data) {
@@ -21397,6 +21490,12 @@ export async function createExpressApp(options?: {
         if (qApprovalLower && qApprovalLower !== 'all' && String(t.approvalStatus || '').toLowerCase() !== qApprovalLower) return false;
         if (qCategoryLower && qCategoryLower !== 'all' && String(t.category || '').toLowerCase() !== qCategoryLower) return false;
         if (qApptDate && String(getStrictAppointmentDateServer(t) || '') !== qApptDate) return false;
+        if (qApptDateFrom || qApptDateTo) {
+          const woDate = getStrictAppointmentDateServer(t);
+          if (!woDate) return false;
+          if (qApptDateFrom && woDate < qApptDateFrom) return false;
+          if (qApptDateTo && woDate > qApptDateTo) return false;
+        }
         if (qUpdatedSince) {
           const ts = new Date(t.updatedAt || t.createdAt || 0).getTime();
           const sinceTs = new Date(qUpdatedSince).getTime();

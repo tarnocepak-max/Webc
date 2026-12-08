@@ -1,6 +1,6 @@
 import type { Ticket, User, WOAssignmentHistory } from '../types/index';
 import { parseSafeApiResponse } from '../utils/apiClient';
-import { getTicketAppointmentDate } from './appointmentDateParser';
+import { getTicketAppointmentDate, matchesWODateRange } from './appointmentDateParser';
 
 export interface AssignmentActionResult {
   success: boolean;
@@ -218,19 +218,24 @@ export function isTicketCancelledOrExcludedForAssign(
   return false;
 }
 
+export type LeaderDateFilterOption = string | { startDate?: string; endDate?: string };
+
 /**
  * Returns deduplicated, active, eligible Unsign (unassigned) Work Orders
- * scoped strictly to the Leader's contractor & area (and optional todayWIB).
+ * scoped strictly to the Leader's contractor & area (and optional todayWIB or inclusive date range).
  */
 export function filterLeaderUnsignWorkOrders(
   tickets: Ticket[],
   leader: Pick<User, 'role' | 'contractorId' | 'contractor' | 'area'> | null | undefined,
-  todayWIB?: string
+  dateFilter?: LeaderDateFilterOption
 ): Ticket[] {
   if (!leader || !Array.isArray(tickets) || tickets.length === 0) return [];
 
   const deduped: Ticket[] = [];
   const seenIds = new Set<string>();
+  const singleDate = typeof dateFilter === 'string' ? dateFilter.trim() : '';
+  const rangeStart = typeof dateFilter === 'object' && dateFilter ? (dateFilter.startDate || '').trim() : '';
+  const rangeEnd = typeof dateFilter === 'object' && dateFilter ? (dateFilter.endDate || '').trim() : '';
 
   for (const ticket of tickets) {
     if (!ticket) continue;
@@ -238,7 +243,8 @@ export function filterLeaderUnsignWorkOrders(
     if (!uniqueKey || seenIds.has(uniqueKey)) continue;
 
     if (!isTicketInLeaderScope(ticket, leader)) continue;
-    if (todayWIB && getTicketAppointmentDate(ticket) !== todayWIB) continue;
+    if (singleDate && getTicketAppointmentDate(ticket) !== singleDate) continue;
+    if ((rangeStart || rangeEnd) && !matchesWODateRange(ticket, rangeStart, rangeEnd)) continue;
     if (isTicketCancelledOrExcludedForAssign(ticket)) continue;
 
     const unassignedCheck = isTicketUnassignedForInitialAssign(ticket);
@@ -259,9 +265,9 @@ export function filterLeaderUnsignWorkOrders(
 export function countLeaderUnsignWorkOrders(
   tickets: Ticket[],
   leader: Pick<User, 'role' | 'contractorId' | 'contractor' | 'area'> | null | undefined,
-  todayWIB?: string
+  dateFilter?: LeaderDateFilterOption
 ): number {
-  return filterLeaderUnsignWorkOrders(tickets, leader, todayWIB).length;
+  return filterLeaderUnsignWorkOrders(tickets, leader, dateFilter).length;
 }
 
 /**

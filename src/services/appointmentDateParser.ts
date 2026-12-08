@@ -420,3 +420,137 @@ export function matchesScheduleDateFilter(
 
   return true;
 }
+
+/**
+ * Formats a stored YYYY-MM-DD date in concise Indonesian format (e.g. "8 Des 2026").
+ * Uses Asia/Jakarta calendar parsing without UTC shift.
+ */
+export function formatAppointmentDateShortDisplay(input?: unknown): string {
+  if (input === null || input === undefined) return '-';
+  const parsed = typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())
+    ? input.trim()
+    : parseAppointmentDate(input).date;
+
+  if (!parsed) {
+    const raw = String(input).trim();
+    return raw && raw !== 'null' && raw !== 'undefined' ? raw : '-';
+  }
+
+  const match = parsed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return parsed;
+
+  const [, yyyy, mm, dd] = match;
+  const mIndex = parseInt(mm, 10) - 1;
+  const monthShort = INDONESIAN_MONTH_SHORT[mIndex] || mm;
+  return `${parseInt(dd, 10)} ${monthShort} ${yyyy}`;
+}
+
+/**
+ * Evaluates whether a ticket or date value matches today's calendar date in Asia/Jakarta (WIB).
+ */
+export function isTodayInJakarta(ticketOrDate: unknown, referenceTodayWIB?: string): boolean {
+  if (ticketOrDate === null || ticketOrDate === undefined || ticketOrDate === '') {
+    return false;
+  }
+
+  const normalized =
+    typeof ticketOrDate === 'object'
+      ? getTicketAppointmentDate(ticketOrDate)
+      : parseAppointmentDate(ticketOrDate).date;
+
+  if (!normalized) return false;
+  const todayStr = getOperationalTodayDate(referenceTodayWIB);
+  return normalized === todayStr;
+}
+
+export interface WODateRangeValidationResult {
+  valid: boolean;
+  startDate: string;
+  endDate: string;
+  error?: string;
+}
+
+/**
+ * Validates and normalizes an inclusive WO date range (YYYY-MM-DD).
+ * Rejects invalid dates and prevents endDate < startDate.
+ */
+export function validateWODateRange(startInput?: string | null, endInput?: string | null): WODateRangeValidationResult {
+  const rawStart = String(startInput || '').trim();
+  const rawEnd = String(endInput || '').trim();
+
+  if (!rawStart && !rawEnd) {
+    return {
+      valid: false,
+      startDate: '',
+      endDate: '',
+      error: 'Pilih Tanggal Mulai atau Tanggal Akhir terlebih dahulu.'
+    };
+  }
+
+  let normalizedStart = '';
+  if (rawStart) {
+    const parsedStart = parseAppointmentDate(rawStart);
+    if (!parsedStart.isValid || !parsedStart.date) {
+      return {
+        valid: false,
+        startDate: '',
+        endDate: '',
+        error: `Format Tanggal Mulai "${rawStart}" tidak valid.`
+      };
+    }
+    normalizedStart = parsedStart.date;
+  }
+
+  let normalizedEnd = '';
+  if (rawEnd) {
+    const parsedEnd = parseAppointmentDate(rawEnd);
+    if (!parsedEnd.isValid || !parsedEnd.date) {
+      return {
+        valid: false,
+        startDate: normalizedStart,
+        endDate: '',
+        error: `Format Tanggal Akhir "${rawEnd}" tidak valid.`
+      };
+    }
+    normalizedEnd = parsedEnd.date;
+  }
+
+  if (normalizedStart && normalizedEnd && normalizedEnd < normalizedStart) {
+    return {
+      valid: false,
+      startDate: normalizedStart,
+      endDate: normalizedEnd,
+      error: 'Tanggal Akhir tidak boleh lebih kecil daripada Tanggal Mulai.'
+    };
+  }
+
+  return {
+    valid: true,
+    startDate: normalizedStart,
+    endDate: normalizedEnd
+  };
+}
+
+/**
+ * Checks whether a ticket or date falls inside an inclusive [startDate, endDate] range in Asia/Jakarta.
+ */
+export function matchesWODateRange(
+  ticketOrDate: unknown,
+  startDate?: string | null,
+  endDate?: string | null
+): boolean {
+  const cleanStart = startDate ? (parseAppointmentDate(startDate).date || '') : '';
+  const cleanEnd = endDate ? (parseAppointmentDate(endDate).date || '') : '';
+  if (!cleanStart && !cleanEnd) return true;
+
+  const ticketDate =
+    typeof ticketOrDate === 'object' && ticketOrDate !== null
+      ? getTicketAppointmentDate(ticketOrDate)
+      : parseAppointmentDate(ticketOrDate).date;
+
+  if (!ticketDate) return false;
+  if (cleanStart && ticketDate < cleanStart) return false;
+  if (cleanEnd && ticketDate > cleanEnd) return false;
+  return true;
+}
+

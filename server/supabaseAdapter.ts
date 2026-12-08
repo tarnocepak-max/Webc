@@ -1675,6 +1675,8 @@ export interface GetWorkOrdersOptions {
   contractorId?: string;
   installerName?: string;
   appointmentDate?: string;
+  appointmentDateFrom?: string;
+  appointmentDateTo?: string;
   lightweight?: boolean;
 }
 
@@ -1732,6 +1734,12 @@ export async function getWorkOrdersFromSupabase(options: GetWorkOrdersOptions = 
     }
     if (options.appointmentDate) {
       query = query.eq('appointment_date', options.appointmentDate);
+    }
+    if (options.appointmentDateFrom) {
+      query = query.gte('appointment_date', options.appointmentDateFrom);
+    }
+    if (options.appointmentDateTo) {
+      query = query.lte('appointment_date', options.appointmentDateTo);
     }
     return query.order('created_at', { ascending: false }).order('id', { ascending: true });
   };
@@ -1894,6 +1902,12 @@ export async function getWorkOrdersFromSupabasePaginated(
     }
     if (options.appointmentDate) {
       q = q.eq('appointment_date', options.appointmentDate.trim());
+    }
+    if (options.appointmentDateFrom) {
+      q = q.gte('appointment_date', options.appointmentDateFrom.trim());
+    }
+    if (options.appointmentDateTo) {
+      q = q.lte('appointment_date', options.appointmentDateTo.trim());
     }
     if (options.statusWOAgent && options.statusWOAgent.toLowerCase() !== 'all') {
       q = q.ilike('status_wo_agent', options.statusWOAgent.trim());

@@ -16,7 +16,11 @@ import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl } from '../../servic
 import {
   parseAppointmentDate,
   getJakartaDateString,
-  getTicketAppointmentDate
+  getTicketAppointmentDate,
+  formatAppointmentDateShortDisplay,
+  isTodayInJakarta,
+  matchesWODateRange,
+  validateWODateRange
 } from '../../services/appointmentDateParser';
 import {
   getTicketWorkStatus,
@@ -88,6 +92,7 @@ import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
 import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
 import {
   countLeaderUnsignWorkOrders,
+  filterLeaderUnsignWorkOrders,
   isContractorScopeMatchClient,
   isTicketAssignedName,
   isTicketCancelledOrExcludedForAssign,
@@ -104,6 +109,8 @@ import {
   buildTechnicianCapacitySummaries,
   normalizeSlotIndex,
   normalizeQuotaKeySlug,
+  fetchLeaderWorkOrdersByDateRange,
+  reconcileDateRangeTickets,
   DEFAULT_LEADER_QUOTA_CONFIG,
   LeaderQuotaConfig,
   AssignmentFeedEntry
@@ -408,6 +415,37 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [bulkQuickInstaller, setBulkQuickInstaller] = useState<string>('');
   const [bulkQuickInstallerId, setBulkQuickInstallerId] = useState<string>('');
 
+  // Date Range Search state for Assign WO ("FILTER TANGGAL WO")
+  const [draftDateFrom, setDraftDateFrom] = useState<string>('');
+  const [draftDateTo, setDraftDateTo] = useState<string>('');
+  const [appliedDateFrom, setAppliedDateFrom] = useState<string>('');
+  const [appliedDateTo, setAppliedDateTo] = useState<string>('');
+  const [isDateRangeSearching, setIsDateRangeSearching] = useState<boolean>(false);
+  const [dateRangeError, setDateRangeError] = useState<string | null>(null);
+  const [searchedRangeTickets, setSearchedRangeTickets] = useState<Ticket[] | null>(null);
+  const rangeSearchAbortRef = useRef<AbortController | null>(null);
+  const rangeSearchInFlightKeyRef = useRef<string | null>(null);
+  const seenRangeLiveIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    return () => {
+      rangeSearchAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    rangeSearchAbortRef.current?.abort();
+    rangeSearchInFlightKeyRef.current = null;
+    setIsDateRangeSearching(false);
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setAppliedDateFrom('');
+    setAppliedDateTo('');
+    setDateRangeError(null);
+    setSearchedRangeTickets(null);
+    seenRangeLiveIdsRef.current = new Set();
+  }, [currentUser.id, leaderContractor, leaderArea]);
+
   useEffect(() => {
     if (!activeKpiDrilldown) return;
     setSearchQuery('');
@@ -426,6 +464,13 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setExactAppointmentDate('');
     setDateFrom('');
     setDateTo('');
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setAppliedDateFrom('');
+    setAppliedDateTo('');
+    setDateRangeError(null);
+    setSearchedRangeTickets(null);
+    seenRangeLiveIdsRef.current = new Set();
     setSelectedInstallerFilter(activeKpiDrilldown.installerName || 'ALL');
     setSlotFilter('ALL');
     setClusterFilter('ALL');
@@ -602,22 +647,130 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     }
   };
 
+  const matchesLeaderScope = React.useCallback((t: Ticket): boolean => {
+    if (!t || t.isArchived || t.isDeleted) return false;
+    if (currentUser.role === 'super_admin') return true;
+    if (isTicketInLeaderScope(t, currentUser)) return true;
+    const directLeaderAssigned =
+      (t.leaderId && t.leaderId === currentUser.id) ||
+      (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
+    if (!directLeaderAssigned) return false;
+    const cName = t.contactorName || t.contractorName || '';
+    if (!leaderContractor && !currentUser.contractorId) return true;
+    return isContractorScopeMatchClient(currentUser.contractorId, leaderContractor, t.contractorId, cName);
+  }, [currentUser, leaderContractor]);
+
   // Scoped tickets for this Leader's contractor (ID or name) & area (plus direct leaderId/leaderName match)
   const contractorTickets = useMemo(() => {
-    return currentUser.role === 'super_admin'
-      ? tickets.filter(t => !t.isArchived && !t.isDeleted)
-      : tickets.filter(t => {
-          if (t.isArchived || t.isDeleted) return false;
-          if (isTicketInLeaderScope(t, currentUser)) return true;
-          const directLeaderAssigned =
-            (t.leaderId && t.leaderId === currentUser.id) ||
-            (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
-          if (!directLeaderAssigned) return false;
-          const cName = t.contactorName || t.contractorName || '';
-          if (!leaderContractor && !currentUser.contractorId) return true;
-          return isContractorScopeMatchClient(currentUser.contractorId, leaderContractor, t.contractorId, cName);
-        });
-  }, [tickets, currentUser, leaderContractor]);
+    return tickets.filter(matchesLeaderScope);
+  }, [tickets, matchesLeaderScope]);
+
+  const hasActiveAssignDateRange = Boolean(appliedDateFrom || appliedDateTo);
+
+  const assignDateScopedTickets = useMemo(() => {
+    if (!hasActiveAssignDateRange) {
+      return contractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
+    }
+    return reconcileDateRangeTickets({
+      searchedTickets: searchedRangeTickets,
+      liveTickets: contractorTickets,
+      startDate: appliedDateFrom,
+      endDate: appliedDateTo,
+      seenInLiveIds: seenRangeLiveIdsRef.current
+    }).filter(matchesLeaderScope);
+  }, [
+    hasActiveAssignDateRange,
+    contractorTickets,
+    todayWIB,
+    searchedRangeTickets,
+    appliedDateFrom,
+    appliedDateTo,
+    matchesLeaderScope
+  ]);
+
+  const allAvailableScopedTickets = useMemo(() => {
+    if (!hasActiveAssignDateRange || assignDateScopedTickets.length === 0) {
+      return contractorTickets;
+    }
+    const map = new Map<string, Ticket>();
+    assignDateScopedTickets.forEach(t => map.set(t.id, t));
+    contractorTickets.forEach(t => map.set(t.id, t));
+    return Array.from(map.values());
+  }, [hasActiveAssignDateRange, assignDateScopedTickets, contractorTickets]);
+
+  const handleSearchByDateRange = async () => {
+    const validation = validateWODateRange(draftDateFrom, draftDateTo);
+    if (!validation.valid) {
+      const msg = validation.error || 'Rentang tanggal tidak valid.';
+      setDateRangeError(msg);
+      toast.warning(msg, 'Validasi Tanggal WO');
+      return;
+    }
+
+    const requestKey = `${validation.startDate}|${validation.endDate}|${currentUser.id}|${leaderContractor}|${leaderArea}`;
+    if (isDateRangeSearching && rangeSearchInFlightKeyRef.current === requestKey) {
+      return;
+    }
+
+    rangeSearchAbortRef.current?.abort();
+    const controller = new AbortController();
+    rangeSearchAbortRef.current = controller;
+    rangeSearchInFlightKeyRef.current = requestKey;
+    setDateRangeError(null);
+    setIsDateRangeSearching(true);
+
+    try {
+      const res = await fetchLeaderWorkOrdersByDateRange({
+        startDate: validation.startDate,
+        endDate: validation.endDate,
+        signal: controller.signal
+      });
+      if (res.cancelled) return;
+      if (!res.success) {
+        const errMsg = res.error || 'Gagal mencari Work Order berdasarkan rentang tanggal.';
+        setDateRangeError(errMsg);
+        toast.error(errMsg, 'Pencarian Tanggal Gagal');
+        return;
+      }
+
+      const nextSeen = new Set<string>();
+      contractorTickets.forEach(t => {
+        if (t?.id) nextSeen.add(t.id);
+      });
+      seenRangeLiveIdsRef.current = nextSeen;
+
+      const scopedResults = (res.tickets || []).filter(matchesLeaderScope);
+      setSearchedRangeTickets(scopedResults);
+      setAppliedDateFrom(res.startDate);
+      setAppliedDateTo(res.endDate);
+      setExactAppointmentDate('');
+      setDateFrom('');
+      setDateTo('');
+      setCurrentPage(1);
+    } finally {
+      if (rangeSearchAbortRef.current === controller) {
+        rangeSearchInFlightKeyRef.current = null;
+        setIsDateRangeSearching(false);
+      }
+    }
+  };
+
+  const handleResetDateRange = () => {
+    rangeSearchAbortRef.current?.abort();
+    rangeSearchInFlightKeyRef.current = null;
+    setIsDateRangeSearching(false);
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setAppliedDateFrom('');
+    setAppliedDateTo('');
+    setDateRangeError(null);
+    setSearchedRangeTickets(null);
+    seenRangeLiveIdsRef.current = new Set();
+    setExactAppointmentDate('');
+    setDateFrom('');
+    setDateTo('');
+    setCurrentPage(1);
+  };
 
   // Active installers belonging to this contractor (ID or name) & area scope
   const myInstallers = useMemo(() => {
@@ -705,12 +858,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   // Get Installer Work Order Count for a specific target date
   const getInstallerWOCountForDate = (installerName: string, targetDate?: string): number => {
-    return contractorTickets.filter(t => {
+    return allAvailableScopedTickets.filter(t => {
       if (t.installerName?.toLowerCase().trim() !== installerName.toLowerCase().trim()) return false;
       if (targetDate) {
-        const rawDate = t.appointmentDate;
-        const parsed = parseAppointmentDate(rawDate);
-        const tDate = parsed.date || (rawDate ? String(rawDate).slice(0, 10) : '');
+        const tDate = getTicketAppointmentDate(t);
         return tDate === targetDate;
       }
       return t.statusWOInstaller !== 'Completed' && t.statusWOInstaller !== 'Failed / Cancelled';
@@ -781,54 +932,67 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return contractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
   }, [contractorTickets, todayWIB]);
 
+  const assignUnassignedTickets = useMemo(() => {
+    const dateFilter = hasActiveAssignDateRange
+      ? { startDate: appliedDateFrom, endDate: appliedDateTo }
+      : todayWIB;
+    return filterLeaderUnsignWorkOrders(assignDateScopedTickets, currentUser, dateFilter);
+  }, [assignDateScopedTickets, currentUser, hasActiveAssignDateRange, appliedDateFrom, appliedDateTo, todayWIB]);
+
+  const activeAssignUnassignedCount = hasActiveAssignDateRange
+    ? assignUnassignedTickets.length
+    : summaryMetrics.unassigned;
+
+  const activeAssignDataset = activeTab === 'wo_assignment' && hasActiveAssignDateRange
+    ? assignDateScopedTickets
+    : todayContractorTickets;
+
   const clusterOptions = useMemo(() => {
     const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
+    activeAssignDataset.forEach(t => {
       const c = String(t.clusterName || t.area || '').trim();
       if (c) set.add(c);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
+  }, [activeAssignDataset]);
 
   const scopedAreaOptions = useMemo(() => {
     const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
+    activeAssignDataset.forEach(t => {
       const a = String(t.area || '').trim();
       if (a) set.add(a);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
+  }, [activeAssignDataset]);
 
   const scopedContractorOptions = useMemo(() => {
     const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
+    activeAssignDataset.forEach(t => {
       const c = String(t.contactorName || t.contractorName || '').trim();
       if (c) set.add(c);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
+  }, [activeAssignDataset]);
 
   const workStatusOptions = useMemo(() => {
     const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
+    activeAssignDataset.forEach(t => {
       const ws = getTicketWorkStatus(t).status;
       if (ws) set.add(ws);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
+  }, [activeAssignDataset]);
 
   const assignCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
-    todayContractorTickets
-      .filter(t => !isTicketAssigned(t))
-      .forEach(t => {
-        const cat = String(t.ticketCategory || '').trim();
-        if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
-      });
+    assignUnassignedTickets.forEach(t => {
+      const cat = String(t.ticketCategory || '').trim();
+      if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
+    });
     return Array.from(counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count);
-  }, [todayContractorTickets]);
+  }, [assignUnassignedTickets]);
 
   const reassignCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -918,162 +1082,171 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return list.sort((a, b) => new Date(b.timestamp || b.createdAt || 0).getTime() - new Date(a.timestamp || a.createdAt || 0).getTime());
   }, [assignmentFeed, contractorTickets]);
 
+  const matchesNonSlotAssignFilters = React.useCallback((t: Ticket): boolean => {
+    const { category } = classifyTicketOperational(t);
+
+    if (activeKpiDrilldown) {
+      if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
+        const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
+        if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
+      }
+      if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
+        const tArea = String(t.area || '').trim().toLowerCase();
+        if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
+      }
+      if (activeKpiDrilldown.installerName) {
+        const tInst = String(t.installerName || '').trim().toLowerCase();
+        if (tInst !== activeKpiDrilldown.installerName.trim().toLowerCase()) return false;
+      }
+      if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
+    } else if (activeTab === 'wo_assignment') {
+      // Default Assign WO view strictly displays eligible unassigned WOs
+      if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
+        return false;
+      }
+    } else {
+      if (statusFilter === 'unassigned' && (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned)) return false;
+      if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
+      if (statusFilter === 'waiting' && category !== 'waiting') return false;
+      if (statusFilter === 'in_progress' && category !== 'in_progress') return false;
+      if (statusFilter === 'completed' && category !== 'completed') return false;
+      if (statusFilter === 'pending' && category !== 'pending') return false;
+      if (statusFilter === 'problem' && category !== 'problem') return false;
+    }
+
+    if (selectedInstallerFilter !== 'ALL') {
+      if ((t.installerName || '').toLowerCase().trim() !== selectedInstallerFilter.toLowerCase().trim()) {
+        return false;
+      }
+    }
+
+    if (clusterFilter !== 'ALL') {
+      const cName = String(t.clusterName || t.area || '').trim();
+      if (cName.toLowerCase() !== clusterFilter.toLowerCase()) return false;
+    }
+
+    if (categoryFilter !== 'ALL') {
+      const tCat = String(t.ticketCategory || '').trim();
+      if (tCat.toLowerCase() !== categoryFilter.toLowerCase()) return false;
+    }
+
+    const ticketDate = getTicketAppointmentDate(t);
+    if (activeTab === 'wo_assignment' && hasActiveAssignDateRange) {
+      if (!ticketDate || !matchesWODateRange(ticketDate, appliedDateFrom, appliedDateTo)) return false;
+    } else if (exactAppointmentDate || dateFrom || dateTo) {
+      if (!ticketDate) return false;
+    } else {
+      if (!ticketDate || ticketDate !== todayWIB) return false;
+    }
+
+    if (exactAppointmentDate && ticketDate !== exactAppointmentDate) return false;
+    if (dateFrom && (!ticketDate || ticketDate < dateFrom)) return false;
+    if (dateTo && (!ticketDate || ticketDate > dateTo)) return false;
+
+    if (colFilters.woNumber.trim()) {
+      if (!String(t.woNumber ?? '').toLowerCase().includes(colFilters.woNumber.trim().toLowerCase())) {
+        return false;
+      }
+    }
+    if (colFilters.idCustomer.trim()) {
+      if (!String(t.idCustomer || t.customerId || '').toLowerCase().includes(colFilters.idCustomer.trim().toLowerCase())) {
+        return false;
+      }
+    }
+    if (colFilters.customerName.trim()) {
+      if (!String(t.customerName || '').toLowerCase().includes(colFilters.customerName.trim().toLowerCase())) {
+        return false;
+      }
+    }
+    if (colFilters.customerPhone.trim()) {
+      if (!String(t.customerPhone || '').toLowerCase().includes(colFilters.customerPhone.trim().toLowerCase())) {
+        return false;
+      }
+    }
+    if (colFilters.streetName.trim()) {
+      const addr = `${t.streetName || ''} ${t.streetAlternatif || ''} ${t.clusterName || ''}`.toLowerCase();
+      if (!addr.includes(colFilters.streetName.trim().toLowerCase())) {
+        return false;
+      }
+    }
+    if (areaFilter !== 'ALL') {
+      if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) return false;
+    }
+    if (contractorFilter !== 'ALL') {
+      const cont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
+      if (cont !== contractorFilter.trim().toLowerCase()) return false;
+    }
+    if (workStatusFilter !== 'ALL') {
+      if (getTicketWorkStatus(t).status !== workStatusFilter) return false;
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const matchWo = String(t.woNumber ?? '').toLowerCase().includes(q);
+      const matchCustId = String(t.idCustomer || '').toLowerCase().includes(q);
+      const matchCustName = String(t.customerName || '').toLowerCase().includes(q);
+      const matchPhone = String(t.customerPhone || '').toLowerCase().includes(q);
+      const matchInst = String(t.installerName || '').toLowerCase().includes(q);
+      const matchCluster = String(t.clusterName || '').toLowerCase().includes(q);
+      const matchStreet = String(t.streetName || '').toLowerCase().includes(q);
+      const matchArea = String(t.area || '').toLowerCase().includes(q);
+
+      if (!matchWo && !matchCustId && !matchCustName && !matchPhone && !matchInst && !matchCluster && !matchStreet && !matchArea) {
+        return false;
+      }
+    }
+
+    return true;
+  }, [
+    activeKpiDrilldown,
+    activeTab,
+    statusFilter,
+    selectedInstallerFilter,
+    clusterFilter,
+    categoryFilter,
+    hasActiveAssignDateRange,
+    appliedDateFrom,
+    appliedDateTo,
+    exactAppointmentDate,
+    dateFrom,
+    dateTo,
+    todayWIB,
+    colFilters,
+    areaFilter,
+    contractorFilter,
+    workStatusFilter,
+    searchQuery
+  ]);
+
+  const slotUnassignedTicketsSource = useMemo(() => {
+    const base = hasActiveAssignDateRange ? assignDateScopedTickets : contractorTickets;
+    return base.filter(t => {
+      if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
+        return false;
+      }
+      return matchesNonSlotAssignFilters(t);
+    });
+  }, [hasActiveAssignDateRange, assignDateScopedTickets, contractorTickets, matchesNonSlotAssignFilters]);
+
   // FILTERED WORK ORDERS FOR ASSIGN WO TABLE (STRICTLY UNASSIGNED IN wo_assignment)
   const filteredTickets = useMemo(() => {
-    return contractorTickets.filter(t => {
-      const { category } = classifyTicketOperational(t);
-
-      // When a KPI drilldown from Dashboard Leader is active, show exact KPI-matched WOs even if assigned
-      if (activeKpiDrilldown) {
-        if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
-          const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-          if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
-        }
-        if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
-          const tArea = String(t.area || '').trim().toLowerCase();
-          if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
-        }
-        if (activeKpiDrilldown.installerName) {
-          const tInst = String(t.installerName || '').trim().toLowerCase();
-          if (tInst !== activeKpiDrilldown.installerName.trim().toLowerCase()) return false;
-        }
-        if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
-      } else if (activeTab === 'wo_assignment') {
-        // Default Assign WO view strictly displays eligible unassigned WOs
-        if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
-          return false;
-        }
-      } else {
-        if (statusFilter === 'unassigned' && (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned)) return false;
-        if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
-        if (statusFilter === 'waiting' && category !== 'waiting') return false;
-        if (statusFilter === 'in_progress' && category !== 'in_progress') return false;
-        if (statusFilter === 'completed' && category !== 'completed') return false;
-        if (statusFilter === 'pending' && category !== 'pending') return false;
-        if (statusFilter === 'problem' && category !== 'problem') return false;
-      }
-
-      // Installer dropdown filter
-      if (selectedInstallerFilter !== 'ALL') {
-        if ((t.installerName || '').toLowerCase().trim() !== selectedInstallerFilter.toLowerCase().trim()) {
-          return false;
-        }
-      }
-
-      // Slot filter
+    const source = activeTab === 'wo_assignment' && hasActiveAssignDateRange
+      ? assignDateScopedTickets
+      : contractorTickets;
+    return source.filter(t => {
       if (slotFilter !== 'ALL') {
         const idx = normalizeSlotIndex(t.slotTime);
         if (String(idx || '') !== slotFilter) return false;
       }
-
-      // Sub-Cluster filter
-      if (clusterFilter !== 'ALL') {
-        const cName = String(t.clusterName || t.area || '').trim();
-        if (cName.toLowerCase() !== clusterFilter.toLowerCase()) return false;
-      }
-
-      // Ticket Category filter
-      if (categoryFilter !== 'ALL') {
-        const tCat = String(t.ticketCategory || '').trim();
-        if (tCat.toLowerCase() !== categoryFilter.toLowerCase()) return false;
-      }
-
-      // Strict Asia/Jakarta Appointment Date === todayWIB (Auto-resets at 00:00 WIB)
-      const ticketDate = getTicketAppointmentDate(t);
-      if (!ticketDate || ticketDate !== todayWIB) return false;
-
-      if (exactAppointmentDate && ticketDate !== exactAppointmentDate) return false;
-      if (dateFrom && ticketDate < dateFrom) return false;
-      if (dateTo && ticketDate > dateTo) return false;
-
-      // Embedded column header filters
-      if (colFilters.woNumber.trim()) {
-        if (!String(t.woNumber ?? '').toLowerCase().includes(colFilters.woNumber.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.idCustomer.trim()) {
-        if (!String(t.idCustomer || t.customerId || '').toLowerCase().includes(colFilters.idCustomer.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.customerName.trim()) {
-        if (!String(t.customerName || '').toLowerCase().includes(colFilters.customerName.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.customerPhone.trim()) {
-        if (!String(t.customerPhone || '').toLowerCase().includes(colFilters.customerPhone.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.streetName.trim()) {
-        const addr = `${t.streetName || ''} ${t.streetAlternatif || ''} ${t.clusterName || ''}`.toLowerCase();
-        if (!addr.includes(colFilters.streetName.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (areaFilter !== 'ALL') {
-        if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) return false;
-      }
-      if (contractorFilter !== 'ALL') {
-        const cont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-        if (cont !== contractorFilter.trim().toLowerCase()) return false;
-      }
-      if (workStatusFilter !== 'ALL') {
-        if (getTicketWorkStatus(t).status !== workStatusFilter) return false;
-      }
-
-      // Search query filter (WO Number, Customer ID, Customer Name, Phone, Installer, Cluster, Street)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchWo = String(t.woNumber ?? '').toLowerCase().includes(q);
-        const matchCustId = String(t.idCustomer || '').toLowerCase().includes(q);
-        const matchCustName = String(t.customerName || '').toLowerCase().includes(q);
-        const matchPhone = String(t.customerPhone || '').toLowerCase().includes(q);
-        const matchInst = String(t.installerName || '').toLowerCase().includes(q);
-        const matchCluster = String(t.clusterName || '').toLowerCase().includes(q);
-        const matchStreet = String(t.streetName || '').toLowerCase().includes(q);
-        const matchArea = String(t.area || '').toLowerCase().includes(q);
-
-        if (!matchWo && !matchCustId && !matchCustName && !matchPhone && !matchInst && !matchCluster && !matchStreet && !matchArea) {
-          return false;
-        }
-      }
-
-      // KPI Dashboard Drill-Down filter
-      if (activeKpiDrilldown) {
-        if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
-          const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-          if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
-        }
-        if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
-          const tArea = String(t.area || '').trim().toLowerCase();
-          if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
-        }
-        if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
-      }
-
-      return true;
+      return matchesNonSlotAssignFilters(t);
     });
   }, [
-    contractorTickets,
     activeTab,
-    statusFilter,
-    categoryFilter,
-    selectedInstallerFilter,
+    hasActiveAssignDateRange,
+    assignDateScopedTickets,
+    contractorTickets,
     slotFilter,
-    clusterFilter,
-    areaFilter,
-    contractorFilter,
-    workStatusFilter,
-    exactAppointmentDate,
-    dateFrom,
-    dateTo,
-    colFilters,
-    todayWIB,
-    searchQuery,
-    activeKpiDrilldown
+    matchesNonSlotAssignFilters
   ]);
 
   // Sorting State for Leader Assign WO Table
@@ -1104,7 +1277,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         case 'woNumber':
           return t.woNumber || '';
         case 'date':
-          return t.date || '';
+          return getTicketAppointmentDate(t) || parseAppointmentDate(t.date).date || t.date || '';
         case 'idCustomer':
           return t.idCustomer || t.customerId || '';
         case 'customerName':
@@ -1153,18 +1326,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   // Paginated Rows
   const totalPages = rowsPerPage === -1 ? 1 : Math.max(1, Math.ceil(sortedTickets.length / rowsPerPage));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedTickets = useMemo(() => {
     if (rowsPerPage === -1) return sortedTickets;
-    const start = (currentPage - 1) * rowsPerPage;
+    const start = (safeCurrentPage - 1) * rowsPerPage;
     return sortedTickets.slice(start, start + rowsPerPage);
-  }, [sortedTickets, currentPage, rowsPerPage]);
+  }, [sortedTickets, safeCurrentPage, rowsPerPage]);
 
   // Prune stale IDs (deleted or already assigned while in default Assign WO view) from selection
   useEffect(() => {
     if (isSubmittingAssign) return;
     setSelectedTicketIds(prev => {
       if (prev.length === 0) return prev;
-      const byId = new Map(contractorTickets.map(t => [t.id, t]));
+      const byId = new Map(allAvailableScopedTickets.map(t => [t.id, t]));
       const next = prev.filter(id => {
         const t = byId.get(id);
         if (!t) return false;
@@ -1175,7 +1349,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       });
       return next.length === prev.length ? prev : next;
     });
-  }, [contractorTickets, activeTab, activeKpiDrilldown, isSubmittingAssign]);
+  }, [allAvailableScopedTickets, activeTab, activeKpiDrilldown, isSubmittingAssign]);
 
   // Checkbox selection helpers (Realtime "Selected Data: N")
   const isAllPageSelected =
@@ -1296,6 +1470,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
 
       const persistedTicket = res.workOrders?.[0] || ticket;
+      setSearchedRangeTickets(prev =>
+        prev ? prev.map(item => (item.id === persistedTicket.id ? { ...item, ...persistedTicket } : item)) : prev
+      );
       void reloadAssignmentFeed();
       triggerNotice(
         'success',
@@ -1335,7 +1512,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
     const validation = validateBulkAssignSelection({
       selectedIds: selectedTicketIds,
-      allTickets: contractorTickets,
+      allTickets: allAvailableScopedTickets,
       users,
       leader: currentUser,
       installerName: bulkTargetInstaller,
@@ -1395,6 +1572,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         return;
       }
 
+      if (res.workOrders && res.workOrders.length > 0) {
+        const updatedMap = new Map(res.workOrders.map(w => [w.id, w]));
+        setSearchedRangeTickets(prev =>
+          prev ? prev.map(item => (updatedMap.has(item.id) ? { ...item, ...updatedMap.get(item.id)! } : item)) : prev
+        );
+      }
       triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke teknisi ${targetInst.name}.`);
       setSelectedTicketIds([]);
       setBulkTargetInstaller('');
@@ -1403,7 +1586,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       void reloadAssignmentFeed();
 
       if (targetIdsSnapshot.length === 1) {
-        const t = res.workOrders?.[0] || contractorTickets.find(item => item.id === targetIdsSnapshot[0]);
+        const t = res.workOrders?.[0] || allAvailableScopedTickets.find(item => item.id === targetIdsSnapshot[0]);
         if (t) {
           const msg = buildInstallerAssignmentMessage(t, targetInst);
           setAssignmentNoticeModal({
@@ -1441,7 +1624,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
     const validation = validateBulkAssignSelection({
       selectedIds: selectedTicketIds,
-      allTickets: contractorTickets,
+      allTickets: allAvailableScopedTickets,
       users,
       leader: currentUser,
       installerName: bulkQuickInstaller,
@@ -1503,6 +1686,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         }
         return;
       }
+      if (res.workOrders && res.workOrders.length > 0) {
+        const updatedMap = new Map(res.workOrders.map(w => [w.id, w]));
+        setSearchedRangeTickets(prev =>
+          prev ? prev.map(item => (updatedMap.has(item.id) ? { ...item, ...updatedMap.get(item.id)! } : item)) : prev
+        );
+      }
       setSelectedTicketIds([]);
       setBulkQuickInstaller('');
       setBulkQuickInstallerId('');
@@ -1535,6 +1724,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           triggerNotice('error', res.error || `Gagal menugaskan WO ke ${installer.name}.`);
           return;
         }
+        if (res.workOrders && res.workOrders.length > 0) {
+          const updatedMap = new Map(res.workOrders.map(w => [w.id, w]));
+          setSearchedRangeTickets(prev =>
+            prev ? prev.map(item => (updatedMap.has(item.id) ? { ...item, ...updatedMap.get(item.id)! } : item)) : prev
+          );
+        }
         setSelectedTicketIds([]);
         triggerNotice('success', `${res.count} WO terpilih berhasil ditugaskan langsung ke ${installer.name}.`);
       } finally {
@@ -1545,7 +1740,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     }
     const firstUnassigned =
       filteredTickets.find(t => !isTicketAssigned(t)) ||
-      todayContractorTickets.find(t => !isTicketAssigned(t));
+      assignDateScopedTickets.find(t => !isTicketAssigned(t));
     if (!firstUnassigned) {
       toast.info('Tidak ada WO Unassigned yang tersedia untuk ditugaskan saat ini.', 'Semua Terjadwal');
       return;
@@ -1607,7 +1802,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     const headers = ['WO Number', 'Tanggal', 'Customer ID', 'Customer Name', 'Phone', 'Slot', 'Cluster', 'Street', 'Teknisi', 'Status'];
     const rows = sortedTickets.map(t => [
       t.woNumber,
-      t.appointmentDate || '-',
+      getTicketAppointmentDate(t) || t.appointmentDate || t.date || '-',
       t.idCustomer,
       t.customerName,
       t.customerPhone,
@@ -1625,22 +1820,25 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const handleExportCSV = () => {
     if (sortedTickets.length === 0) return;
     const worksheet = XLSX.utils.json_to_sheet(
-      sortedTickets.map(t => ({
-        'WO Number': t.woNumber,
-        'Tanggal WO': t.appointmentDate || '',
-        'Appointment Date': t.appointmentDate || '',
-        'Customer ID': t.idCustomer,
-        'Customer Name': t.customerName,
-        'Customer Phone': t.customerPhone,
-        'Area': t.area,
-        'Cluster Name': t.clusterName || '',
-        'Street Name': t.streetName || '',
-        'Slot Time': t.slotTime,
-        'Ticket Category': t.ticketCategory,
-        'Teknisi': t.installerName || 'Unassigned',
-        'Status Installer': t.statusWOInstaller,
-        'Status Agent': t.statusWOAgent
-      }))
+      sortedTickets.map(t => {
+        const woDate = getTicketAppointmentDate(t) || t.appointmentDate || t.date || '';
+        return {
+          'WO Number': t.woNumber,
+          'Tanggal WO': woDate,
+          'Appointment Date': woDate,
+          'Customer ID': t.idCustomer,
+          'Customer Name': t.customerName,
+          'Customer Phone': t.customerPhone,
+          'Area': t.area,
+          'Cluster Name': t.clusterName || '',
+          'Street Name': t.streetName || '',
+          'Slot Time': t.slotTime,
+          'Ticket Category': t.ticketCategory,
+          'Teknisi': t.installerName || 'Unassigned',
+          'Status Installer': t.statusWOInstaller,
+          'Status Agent': t.statusWOAgent
+        };
+      })
     );
     const csvOutput = XLSX.utils.sheet_to_csv(worksheet);
     const blob = new Blob([csvOutput], { type: 'text/csv;charset=utf-8;' });
@@ -1656,23 +1854,26 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const handleExportExcel = () => {
     if (sortedTickets.length === 0) return;
     const worksheet = XLSX.utils.json_to_sheet(
-      sortedTickets.map(t => ({
-        'WO Number': t.woNumber,
-        'Tanggal WO': t.appointmentDate || '',
-        'Appointment Date': t.appointmentDate || '',
-        'Customer ID': t.idCustomer,
-        'Customer Name': t.customerName,
-        'Customer Phone': t.customerPhone,
-        'Area': t.area,
-        'Cluster Name': t.clusterName || '',
-        'Street Name': t.streetName || '',
-        'Slot Time': t.slotTime,
-        'Ticket Category': t.ticketCategory,
-        'Teknisi': t.installerName || 'Unassigned',
-        'Status Installer': t.statusWOInstaller,
-        'Status Agent': t.statusWOAgent,
-        'Remarks': t.remarksWOInstaller || ''
-      }))
+      sortedTickets.map(t => {
+        const woDate = getTicketAppointmentDate(t) || t.appointmentDate || t.date || '';
+        return {
+          'WO Number': t.woNumber,
+          'Tanggal WO': woDate,
+          'Appointment Date': woDate,
+          'Customer ID': t.idCustomer,
+          'Customer Name': t.customerName,
+          'Customer Phone': t.customerPhone,
+          'Area': t.area,
+          'Cluster Name': t.clusterName || '',
+          'Street Name': t.streetName || '',
+          'Slot Time': t.slotTime,
+          'Ticket Category': t.ticketCategory,
+          'Teknisi': t.installerName || 'Unassigned',
+          'Status Installer': t.statusWOInstaller,
+          'Status Agent': t.statusWOAgent,
+          'Remarks': t.remarksWOInstaller || ''
+        };
+      })
     );
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Assign WO Data');
@@ -2107,12 +2308,28 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             </div>
           </td>
         );
-      case 'date':
+      case 'date': {
+        const woDate = getTicketAppointmentDate(t) || parseAppointmentDate(t.date).date;
+        const isToday = Boolean(woDate && isTodayInJakarta(woDate, todayWIB));
+        const displayDate = woDate ? formatAppointmentDateShortDisplay(woDate) : (t.date || '-');
         return (
-          <td key={col.id} className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">
-            {t.date || '-'}
+          <td key={col.id} className="py-2.5 px-3 whitespace-nowrap">
+            <div className="inline-flex items-center gap-1.5">
+              <span className="font-mono text-slate-700 dark:text-slate-200 tabular-nums">
+                {displayDate}
+              </span>
+              {isToday && (
+                <span
+                  data-testid="assign-wo-today-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-700/70 leading-none shrink-0"
+                >
+                  HARI INI
+                </span>
+              )}
+            </div>
           </td>
         );
+      }
       case 'idCustomer':
         return (
           <td key={col.id} className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
@@ -2168,12 +2385,26 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             </button>
           </td>
         );
-      case 'appointmentDate':
+      case 'appointmentDate': {
+        const woDate = getTicketAppointmentDate(t) || parseAppointmentDate(t.appointmentDate).date;
+        const isToday = Boolean(woDate && isTodayInJakarta(woDate, todayWIB));
+        const hasDateColVisible = visibleColumns.some(c => c.id === 'date');
         return (
           <td key={col.id} className="py-2.5 px-3 font-mono whitespace-nowrap text-slate-700 dark:text-slate-300">
-            {t.appointmentDate || '-'}
+            <div className="inline-flex items-center gap-1.5">
+              <span>{woDate ? formatAppointmentDateShortDisplay(woDate) : (t.appointmentDate || '-')}</span>
+              {!hasDateColVisible && isToday && (
+                <span
+                  data-testid="assign-wo-today-badge"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-700/70 leading-none shrink-0"
+                >
+                  HARI INI
+                </span>
+              )}
+            </div>
           </td>
         );
+      }
       case 'slotTime':
         return (
           <td key={col.id} className="py-2.5 px-3 font-medium whitespace-nowrap text-slate-800 dark:text-slate-200">
@@ -2540,14 +2771,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={summaryMetrics.unassigned} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={activeAssignUnassignedCount} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">WO</span>
               </div>
               <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[var(--theme-primary)] rounded-full"
-                  style={{ width: `${summaryMetrics.total > 0 ? Math.min(100, Math.round((summaryMetrics.unassigned / summaryMetrics.total) * 100)) : 0}%` }}
+                  style={{ width: `${summaryMetrics.total > 0 ? Math.min(100, Math.round((activeAssignUnassignedCount / summaryMetrics.total) * 100)) : 0}%` }}
                 />
               </div>
             </div>
@@ -2691,7 +2922,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {!isCompactUI ? (
         <div className="hidden md:flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--theme-bg-secondary)] dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-[#35105E] overflow-x-auto scrollbar-none">
           {[
-            { id: 'wo_assignment' as const, label: 'Assign WO', badge: summaryMetrics.unassigned, icon: Layers },
+            { id: 'wo_assignment' as const, label: 'Assign WO', badge: activeAssignUnassignedCount, icon: Layers },
             { id: 'reassign_wo' as const, label: 'Reassign WO', badge: activeAssignedEligibleForReassign.length, icon: ArrowRightLeft },
             { id: 'progress_dashboard' as const, label: 'Progress Live', icon: Activity },
             { id: 'installer_mgmt' as const, label: 'Tim Teknisi', badge: myInstallers.length, icon: UserPlus },
@@ -2741,7 +2972,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <Layers className="w-3.5 h-3.5" />
             <span>Assign WO</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-              <AnimatedCount value={summaryMetrics.unassigned} isLoading={showLoadingPlaceholder} />
+              <AnimatedCount value={activeAssignUnassignedCount} isLoading={showLoadingPlaceholder} />
             </span>
           </button>
           <button
@@ -2849,11 +3080,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             {/* LEFT 8 COLUMNS: FILTER, BULK ACTIONS, CARD MATRIX / TABLE */}
             <div className={isCompactUI ? 'min-w-0' : 'xl:col-span-8 min-w-0'}>
               <LeaderAssignMatrixPanel
-                totalScopedCount={summaryMetrics.unassigned}
-                slotTicketsSource={todayContractorTickets.filter(t => !isTicketAssigned(t))}
+                totalScopedCount={activeAssignUnassignedCount}
+                slotTicketsSource={slotUnassignedTicketsSource}
                 filteredTickets={filteredTickets}
                 paginatedTickets={paginatedTickets}
-                unassignedCount={summaryMetrics.unassigned}
+                unassignedCount={activeAssignUnassignedCount}
                 assignedCount={summaryMetrics.assigned}
                 inProgressCount={summaryMetrics.inProgress}
                 completedCount={summaryMetrics.completed}
@@ -2902,7 +3133,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   (contractorFilter !== 'ALL' ? 1 : 0) +
                   (workStatusFilter !== 'ALL' ? 1 : 0) +
                   (exactAppointmentDate ? 1 : 0) +
-                  (dateFrom || dateTo ? 1 : 0)
+                  (dateFrom || dateTo ? 1 : 0) +
+                  (hasActiveAssignDateRange ? 1 : 0)
                 }
                 onResetFilters={() => {
                   setSearchQuery('');
@@ -2916,9 +3148,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   setAreaFilter('ALL');
                   setContractorFilter('ALL');
                   setWorkStatusFilter('ALL');
-                  setExactAppointmentDate('');
-                  setDateFrom('');
-                  setDateTo('');
                   setSlotFilter('ALL');
                   setStatusFilter('all');
                   setCategoryFilter('ALL');
@@ -2926,8 +3155,27 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   setSelectedInstallerFilter('ALL');
                   setActiveKpiDrilldown(null);
                   setSortState({ column: null, direction: null });
-                  setCurrentPage(1);
+                  handleResetDateRange();
                 }}
+                todayWIB={todayWIB}
+                draftDateFrom={draftDateFrom}
+                draftDateTo={draftDateTo}
+                onDraftDateFromChange={val => {
+                  setDraftDateFrom(val);
+                  if (dateRangeError) setDateRangeError(null);
+                }}
+                onDraftDateToChange={val => {
+                  setDraftDateTo(val);
+                  if (dateRangeError) setDateRangeError(null);
+                }}
+                appliedDateFrom={appliedDateFrom}
+                appliedDateTo={appliedDateTo}
+                isDateRangeSearching={isDateRangeSearching}
+                dateRangeError={dateRangeError}
+                onSearchByDateRange={() => {
+                  void handleSearchByDateRange();
+                }}
+                onResetDateRange={handleResetDateRange}
                 selectedTicketIds={selectedTicketIds}
                 onToggleSelectTicket={handleToggleSelectTicket}
                 onSelectAllUnassigned={checked => {
@@ -2985,7 +3233,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 setRowsPerPage(r);
                 setCurrentPage(1);
               }}
-              currentPage={currentPage}
+              currentPage={safeCurrentPage}
               totalPages={totalPages}
               onPageChange={setCurrentPage}
             />
@@ -3001,7 +3249,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               canManageQuota={isSuperAdminRole}
               isSavingQuota={isSavingQuota}
               selectedCount={selectedTicketIds.length}
-              hasUnassignedTickets={summaryMetrics.unassigned > 0}
+              hasUnassignedTickets={activeAssignUnassignedCount > 0}
               onToggleStrictEnforcement={nextStrict => {
                 saveQuotaSettings({ enforceStrictLimit: nextStrict });
               }}
@@ -3308,7 +3556,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {/* MODAL 1: BULK / MANUAL ASSIGN WO MODAL                      */}
       {/* ============================================================ */}
       {(() => {
-        const modalTargetTickets = contractorTickets.filter(t => selectedTicketIds.includes(t.id));
+        const modalTargetTickets = allAvailableScopedTickets.filter(t => selectedTicketIds.includes(t.id));
         const firstTicket = modalTargetTickets[0];
         const isSingle = modalTargetTickets.length === 1;
 

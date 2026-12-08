@@ -1,6 +1,6 @@
 import { Ticket, User } from '../types/index.ts';
 import { authenticatedFetch, getAuthHeaders } from './authService';
-import { getTicketAppointmentDate } from './appointmentDateParser';
+import { getTicketAppointmentDate, matchesWODateRange, validateWODateRange } from './appointmentDateParser';
 import { apiFetchJson, DEFAULT_API_TIMEOUT_MS, HEAVY_API_TIMEOUT_MS } from '../utils/apiClient';
 
 export interface LeaderQuotaConfig {
@@ -522,3 +522,140 @@ export function computeAutoBalancePlan(params: {
 
   return { planned, skipped };
 }
+
+export interface LeaderDateRangeFetchResult {
+  success: boolean;
+  tickets: Ticket[];
+  startDate: string;
+  endDate: string;
+  error?: string;
+  cancelled?: boolean;
+}
+
+/**
+ * Fetches scoped Work Orders within an inclusive appointment_date range via Supabase-backed API.
+ * Enforces date-range validation and server-side RBAC scoping.
+ */
+export async function fetchLeaderWorkOrdersByDateRange(params: {
+  startDate?: string | null;
+  endDate?: string | null;
+  signal?: AbortSignal;
+}): Promise<LeaderDateRangeFetchResult> {
+  const validation = validateWODateRange(params.startDate, params.endDate);
+  if (!validation.valid) {
+    return {
+      success: false,
+      tickets: [],
+      startDate: validation.startDate,
+      endDate: validation.endDate,
+      error: validation.error || 'Rentang tanggal tidak valid.'
+    };
+  }
+
+  const query = new URLSearchParams();
+  if (validation.startDate) query.set('appointmentDateFrom', validation.startDate);
+  if (validation.endDate) query.set('appointmentDateTo', validation.endDate);
+  query.set('lightweight', 'true');
+
+  const res = await apiFetchJson<{
+    success?: boolean;
+    data?: Ticket[];
+    error?: string | { message?: string };
+  }>(`/api/supabase/work-orders?${query.toString()}`, {
+    method: 'GET',
+    timeoutMs: HEAVY_API_TIMEOUT_MS,
+    signal: params.signal,
+    fetchImpl: (url, init) => authenticatedFetch(url, init)
+  });
+
+  if (res.cancelled) {
+    return {
+      success: false,
+      tickets: [],
+      startDate: validation.startDate,
+      endDate: validation.endDate,
+      cancelled: true
+    };
+  }
+
+  if (!res.ok || !res.data?.success) {
+    const errMsg =
+      typeof res.data?.error === 'string'
+        ? res.data.error
+        : res.data?.error?.message || res.error || 'Gagal mencari Work Order berdasarkan rentang tanggal.';
+    return {
+      success: false,
+      tickets: [],
+      startDate: validation.startDate,
+      endDate: validation.endDate,
+      error: errMsg
+    };
+  }
+
+  const list = Array.isArray(res.data.data) ? res.data.data : [];
+  return {
+    success: true,
+    tickets: list,
+    startDate: validation.startDate,
+    endDate: validation.endDate
+  };
+}
+
+/**
+ * Reconciles a server-fetched date-range snapshot with live Global System Sync tickets
+ * so active search results are never overwritten back to today's default while reflecting live updates.
+ */
+export function reconcileDateRangeTickets(params: {
+  searchedTickets: Ticket[] | null;
+  liveTickets: Ticket[];
+  startDate?: string | null;
+  endDate?: string | null;
+  seenInLiveIds?: Set<string>;
+}): Ticket[] {
+  const { searchedTickets, liveTickets, startDate, endDate, seenInLiveIds } = params;
+  const cleanStart = String(startDate || '').trim();
+  const cleanEnd = String(endDate || '').trim();
+  if (!cleanStart && !cleanEnd) return [];
+
+  const liveById = new Map<string, Ticket>();
+  for (const t of liveTickets || []) {
+    if (!t || !t.id) continue;
+    liveById.set(t.id, t);
+    if (seenInLiveIds) {
+      seenInLiveIds.add(t.id);
+    }
+  }
+
+  const mergedById = new Map<string, Ticket>();
+
+  // 1. Keep searched server rows, overlaid with live Global Sync / optimistic mutations when available
+  for (const t of searchedTickets || []) {
+    if (!t || !t.id) continue;
+    const liveVersion = liveById.get(t.id);
+    if (liveVersion) {
+      if (!liveVersion.isDeleted && !liveVersion.isArchived && matchesWODateRange(liveVersion, cleanStart, cleanEnd)) {
+        mergedById.set(t.id, liveVersion);
+      }
+      continue;
+    }
+    // If previously tracked in liveTickets and subsequently removed by delta sync (deleted/archived), omit it
+    if (seenInLiveIds && seenInLiveIds.has(t.id)) {
+      continue;
+    }
+    if (!t.isDeleted && !t.isArchived && matchesWODateRange(t, cleanStart, cleanEnd)) {
+      mergedById.set(t.id, t);
+    }
+  }
+
+  // 2. Include any newly arrived/imported live tickets falling within the active date range
+  for (const t of liveTickets || []) {
+    if (!t || !t.id || t.isDeleted || t.isArchived) continue;
+    if (mergedById.has(t.id)) continue;
+    if (matchesWODateRange(t, cleanStart, cleanEnd)) {
+      mergedById.set(t.id, t);
+    }
+  }
+
+  return Array.from(mergedById.values());
+}
+

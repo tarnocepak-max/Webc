@@ -263,16 +263,6 @@ const MainLayout: React.FC = () => {
   const { isHidden: isBottomNavHidden } = useBottomNavVisibility();
   const isInstaller = Boolean(isLoggedIn && currentUser?.role === 'installer');
 
-  // Lightweight independent Online/Offline staff presence heartbeat
-  useStaffPresenceHeartbeat({
-    enabled: Boolean(
-      isLoggedIn &&
-        currentUser?.id &&
-        currentUser?.mustChangePassword !== true
-    ),
-    userId: currentUser?.id
-  });
-
   // Daily WIB Staff Attendance gate (checked once per workday after login & password change)
   const attendanceKey = isLoggedIn && currentUser?.id ? `${currentUser.id}:${todayWIB}` : '';
   const [attendanceGate, setAttendanceGate] = useState<{
@@ -280,6 +270,7 @@ const MainLayout: React.FC = () => {
     status: 'idle' | 'checking' | 'required' | 'verified' | 'error';
     attendanceDateWIB?: string;
     errorMessage?: string;
+    isAuthError?: boolean;
   }>({ key: '', status: 'idle' });
   const [attendanceCheckNonce, setAttendanceCheckNonce] = useState(0);
 
@@ -294,6 +285,17 @@ const MainLayout: React.FC = () => {
       attendanceGate.key === attendanceKey &&
       attendanceGate.status === 'verified'
   );
+
+  // Lightweight independent Online/Offline staff presence heartbeat (deferred until attendance check clears to avoid request contention on login)
+  useStaffPresenceHeartbeat({
+    enabled: Boolean(
+      isLoggedIn &&
+        currentUser?.id &&
+        currentUser?.mustChangePassword !== true &&
+        isAttendanceCleared
+    ),
+    userId: currentUser?.id
+  });
 
   const isAttendanceChecking = Boolean(
     isAttendanceEligibleGate &&
@@ -323,15 +325,17 @@ const MainLayout: React.FC = () => {
     }
 
     let cancelled = false;
+    const controller = new AbortController();
+
     setAttendanceGate(prev =>
       prev.key === attendanceKey && prev.status === 'verified'
         ? prev
         : { key: attendanceKey, status: 'checking' }
     );
 
-    fetchTodayAttendance()
+    fetchTodayAttendance({ signal: controller.signal })
       .then(res => {
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
         if (res.requireAttendance === false || res.hasCheckedInToday) {
           setAttendanceGate({
             key: attendanceKey,
@@ -347,18 +351,20 @@ const MainLayout: React.FC = () => {
         }
       })
       .catch(err => {
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted || err?.cancelled) return;
+        const isAuthError = Boolean(err?.isAuthError);
         const errMsg = err?.message || 'Gagal memverifikasi status absensi harian.';
         setAttendanceGate({
           key: attendanceKey,
           status: 'error',
-          errorMessage: errMsg
+          errorMessage: errMsg,
+          isAuthError
         });
-        toast.error(errMsg, 'Verifikasi Absensi Gagal');
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [isLoggedIn, currentUser?.id, isAttendanceEligibleGate, attendanceKey, todayWIB, attendanceCheckNonce]);
 
@@ -938,8 +944,17 @@ const MainLayout: React.FC = () => {
       return (
         <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
           <ThemeBrandBackground variant="login" />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl bg-white/95 dark:bg-[#0F0B2E]/95 border border-rose-200 dark:border-rose-500/35 shadow-2xl backdrop-blur-xl p-5 space-y-3 text-center">
-            <h2 className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="mj-attendance-error-title"
+            data-testid="attendance-verification-error-dialog"
+            className="relative z-10 w-full max-w-sm rounded-2xl bg-white/95 dark:bg-[#0F0B2E]/95 border border-rose-200 dark:border-rose-500/35 shadow-2xl backdrop-blur-xl p-5 space-y-3 text-center"
+          >
+            <h2
+              id="mj-attendance-error-title"
+              className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white"
+            >
               Verifikasi Absensi Gagal
             </h2>
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-white/75 leading-relaxed">
@@ -953,16 +968,21 @@ const MainLayout: React.FC = () => {
               >
                 Keluar
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  bootLoaderTriggeredRef.current = false;
-                  setAttendanceCheckNonce(n => n + 1);
-                }}
-                className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Coba Lagi
-              </button>
+              {!attendanceGate.isAuthError && (
+                <button
+                  type="button"
+                  disabled={isAttendanceChecking}
+                  onClick={() => {
+                    if (isAttendanceChecking) return;
+                    bootLoaderTriggeredRef.current = false;
+                    setAttendanceGate({ key: attendanceKey, status: 'checking' });
+                    setAttendanceCheckNonce(n => n + 1);
+                  }}
+                  className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Coba Lagi
+                </button>
+              )}
             </div>
           </div>
         </div>

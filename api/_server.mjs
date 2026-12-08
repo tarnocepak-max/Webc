@@ -10022,8 +10022,14 @@ async function verifyAccessToken(token) {
   let matchedSession = null;
   let sessionLookupError = null;
   if (client) {
+    const AUTH_SESSION_COLS = "id,user_id,session_id_hash,token_hash,expires_at,last_activity_at,revoked_at,ip_address,user_agent,device_type,created_at";
     try {
-      const { data, error } = await client.from("auth_sessions").select("*").or(`session_id_hash.eq.${tokenHash},token_hash.eq.${tokenHash}`).limit(1).maybeSingle();
+      let { data, error } = await client.from("auth_sessions").select(AUTH_SESSION_COLS).eq("token_hash", tokenHash).limit(1).maybeSingle();
+      if (!error && !data) {
+        const fallback = await client.from("auth_sessions").select(AUTH_SESSION_COLS).eq("session_id_hash", tokenHash).limit(1).maybeSingle();
+        data = fallback.data;
+        error = fallback.error;
+      }
       if (error) {
         sessionLookupError = classifySupabaseError(error, {
           table: "auth_sessions",
@@ -10178,8 +10184,11 @@ async function verifyAccessToken(token) {
       }
     };
   }
-  const activityIso = (/* @__PURE__ */ new Date()).toISOString();
-  if (client) {
+  const LAST_ACTIVITY_SYNC_THROTTLE_MS = 6e4;
+  const activityIso = new Date(now).toISOString();
+  const prevActivityMs = matchedSession.lastActivityAt ? new Date(matchedSession.lastActivityAt).getTime() : 0;
+  const shouldSyncActivity = !Number.isFinite(prevActivityMs) || prevActivityMs <= 0 || now - prevActivityMs >= LAST_ACTIVITY_SYNC_THROTTLE_MS;
+  if (client && shouldSyncActivity) {
     const isServerless = Boolean(
       process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
     );
@@ -18963,6 +18972,7 @@ var ATTENDANCE_ELIGIBLE_ROLES = /* @__PURE__ */ new Set([
   "installer"
 ]);
 var presenceWriteThrottleMap = /* @__PURE__ */ new Map();
+var inFlightCheckInByUserDate = /* @__PURE__ */ new Map();
 function isAttendanceEligibleRole(role) {
   const norm2 = String(role || "").trim().toLowerCase();
   return ATTENDANCE_ELIGIBLE_ROLES.has(norm2);
@@ -19292,7 +19302,8 @@ async function getStaffAttendanceForDate(params) {
         error: "Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi."
       };
     }
-    const { data, error } = await client.from("staff_attendance").select("*").eq("user_id", params.userId).eq("attendance_date", dateWIB).maybeSingle();
+    const ATTENDANCE_SELECT_COLS = "id,user_id,attendance_date,check_in_at,latitude,longitude,gps_accuracy,selfie_path,selfie_mime_type,selfie_size_bytes,created_at,updated_at";
+    const { data, error } = await client.from("staff_attendance").select(ATTENDANCE_SELECT_COLS).eq("user_id", params.userId).eq("attendance_date", dateWIB).maybeSingle();
     if (error) {
       console.error("[StaffAttendance][getStaffAttendanceForDate] Supabase query error:", {
         userId: params.userId,
@@ -19368,126 +19379,194 @@ async function submitStaffAttendanceCheckIn(params) {
   const latNum = Number(Number(params.latitude).toFixed(7));
   const lngNum = Number(Number(params.longitude).toFixed(7));
   const gpsAccuracy = normalizeGpsAccuracy(params.gpsAccuracy);
-  const existingCheck = await getStaffAttendanceForDate({
-    ctx: params.ctx,
-    userId: params.user.id,
-    dateWIB: todayWIB
-  });
-  if (!existingCheck.success) {
-    return {
-      success: false,
-      statusCode: existingCheck.statusCode || 503,
-      code: existingCheck.code || "ATTENDANCE_QUERY_FAILED",
-      error: existingCheck.error
-    };
+  const flightKey = `${params.user.id}:${todayWIB}`;
+  const existingFlight = inFlightCheckInByUserDate.get(flightKey);
+  if (existingFlight) {
+    const leaderResult = await existingFlight;
+    if (leaderResult.success && leaderResult.attendance) {
+      return {
+        success: true,
+        alreadyCheckedIn: true,
+        attendance: leaderResult.attendance
+      };
+    }
+    return leaderResult;
   }
-  if (existingCheck.attendance) {
-    return {
-      success: true,
-      alreadyCheckedIn: true,
-      attendance: existingCheck.attendance
-    };
-  }
-  const parsedSelfie = parseAndValidateSelfiePayload({
-    fileData: params.fileData,
-    mimeType: params.mimeType,
-    fileName: params.fileName
-  });
-  if (!parsedSelfie.valid) {
-    return {
-      success: false,
-      statusCode: 400,
-      code: "INVALID_SELFIE_IMAGE",
-      error: "error" in parsedSelfie ? parsedSelfie.error : "Foto selfie tidak valid."
-    };
-  }
-  const storagePath = buildAttendanceSelfieStoragePath(
-    params.user.id,
-    todayWIB,
-    parsedSelfie.extension
-  );
-  if (params.ctx.isSupabaseMode) {
-    const uploadRes = await uploadBufferToSupabaseStorage({
-      bucket: ATTENDANCE_STORAGE_BUCKET,
-      storagePath,
-      fileBuffer: parsedSelfie.buffer,
-      mimeType: parsedSelfie.mimeType,
-      upsert: false
+  const executeCheckIn = async () => {
+    const existingCheck = await getStaffAttendanceForDate({
+      ctx: params.ctx,
+      userId: params.user.id,
+      dateWIB: todayWIB
     });
-    if (!uploadRes.success) {
-      console.error("[StaffAttendance][check-in] Storage upload failed:", {
-        userId: params.user.id,
+    if (!existingCheck.success) {
+      return {
+        success: false,
+        statusCode: existingCheck.statusCode || 503,
+        code: existingCheck.code || "ATTENDANCE_QUERY_FAILED",
+        error: existingCheck.error
+      };
+    }
+    if (existingCheck.attendance) {
+      return {
+        success: true,
+        alreadyCheckedIn: true,
+        attendance: existingCheck.attendance
+      };
+    }
+    const parsedSelfie = parseAndValidateSelfiePayload({
+      fileData: params.fileData,
+      mimeType: params.mimeType,
+      fileName: params.fileName
+    });
+    if (!parsedSelfie.valid) {
+      return {
+        success: false,
+        statusCode: 400,
+        code: "INVALID_SELFIE_IMAGE",
+        error: "error" in parsedSelfie ? parsedSelfie.error : "Foto selfie tidak valid."
+      };
+    }
+    const storagePath = buildAttendanceSelfieStoragePath(
+      params.user.id,
+      todayWIB,
+      parsedSelfie.extension
+    );
+    if (params.ctx.isSupabaseMode) {
+      const uploadRes = await uploadBufferToSupabaseStorage({
         bucket: ATTENDANCE_STORAGE_BUCKET,
         storagePath,
-        error: uploadRes.error
+        fileBuffer: parsedSelfie.buffer,
+        mimeType: parsedSelfie.mimeType,
+        upsert: false
+      });
+      if (!uploadRes.success) {
+        console.error("[StaffAttendance][check-in] Storage upload failed:", {
+          userId: params.user.id,
+          bucket: ATTENDANCE_STORAGE_BUCKET,
+          storagePath,
+          error: uploadRes.error
+        });
+        return {
+          success: false,
+          statusCode: 503,
+          code: "SELFIE_UPLOAD_FAILED",
+          error: sanitizeAttendanceDbErrorMessage(
+            uploadRes.error,
+            "Gagal mengunggah foto selfie absensi ke server. Silakan coba kirim ulang."
+          )
+        };
+      }
+      const client = getSupabaseBackendClient();
+      if (!client) {
+        await removeOrphanSelfieFile(params.ctx, storagePath);
+        return {
+          success: false,
+          statusCode: 503,
+          code: "SUPABASE_NOT_CONFIGURED",
+          error: "Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi."
+        };
+      }
+      const insertRow = {
+        user_id: params.user.id,
+        attendance_date: todayWIB,
+        check_in_at: checkInAtIso,
+        latitude: latNum,
+        longitude: lngNum,
+        gps_accuracy: gpsAccuracy,
+        selfie_path: storagePath,
+        selfie_mime_type: parsedSelfie.mimeType,
+        selfie_size_bytes: parsedSelfie.buffer.length
+      };
+      const { data, error } = await client.from("staff_attendance").insert(insertRow).select("*").single();
+      if (error) {
+        await removeOrphanSelfieFile(params.ctx, storagePath);
+        const isUniqueConflict = error.code === "23505" || String(error.message || "").toLowerCase().includes("duplicate key");
+        if (isUniqueConflict) {
+          const refetched = await getStaffAttendanceForDate({
+            ctx: params.ctx,
+            userId: params.user.id,
+            dateWIB: todayWIB
+          });
+          if (refetched.success && refetched.attendance) {
+            return {
+              success: true,
+              alreadyCheckedIn: true,
+              attendance: refetched.attendance
+            };
+          }
+        }
+        console.error("[StaffAttendance][check-in] Supabase insert error:", {
+          userId: params.user.id,
+          dateWIB: todayWIB,
+          code: error.code,
+          message: error.message,
+          details: error.details
+        });
+        return {
+          success: false,
+          statusCode: 503,
+          code: "ATTENDANCE_SAVE_FAILED",
+          error: sanitizeAttendanceDbErrorMessage(
+            error,
+            'Gagal menyimpan data absensi harian ke server. Silakan tekan "Kirim Ulang".'
+          )
+        };
+      }
+      const saved = mapSupabaseAttendanceRow(data);
+      void recordStaffPresenceHeartbeat({
+        ctx: params.ctx,
+        userId: params.user.id,
+        status: "online",
+        source: "attendance",
+        forceWrite: true,
+        now
+      }).catch(() => {
       });
       return {
-        success: false,
-        statusCode: 503,
-        code: "SELFIE_UPLOAD_FAILED",
-        error: sanitizeAttendanceDbErrorMessage(
-          uploadRes.error,
-          "Gagal mengunggah foto selfie absensi ke server. Silakan coba kirim ulang."
-        )
+        success: true,
+        alreadyCheckedIn: false,
+        attendance: saved
       };
     }
-    const client = getSupabaseBackendClient();
-    if (!client) {
-      await removeOrphanSelfieFile(params.ctx, storagePath);
+    if (!params.ctx.isLocalJsonModeAllowed) {
       return {
         success: false,
         statusCode: 503,
-        code: "SUPABASE_NOT_CONFIGURED",
-        error: "Layanan database absensi belum terhubung. Silakan coba beberapa saat lagi."
+        code: "DATABASE_UNAVAILABLE",
+        error: "Database produksi tidak tersedia."
       };
     }
-    const insertRow = {
-      user_id: params.user.id,
-      attendance_date: todayWIB,
-      check_in_at: checkInAtIso,
+    const root = getLocalUploadsAttendanceRoot();
+    const targetFile = path3.resolve(root, storagePath);
+    if (!targetFile.startsWith(root + path3.sep)) {
+      return {
+        success: false,
+        statusCode: 400,
+        code: "INVALID_STORAGE_PATH",
+        error: "Path penyimpanan selfie tidak valid."
+      };
+    }
+    fs3.mkdirSync(path3.dirname(targetFile), { recursive: true });
+    fs3.writeFileSync(targetFile, parsedSelfie.buffer);
+    const localRecord = {
+      id: crypto10.randomUUID(),
+      userId: params.user.id,
+      attendanceDate: todayWIB,
+      checkInAt: checkInAtIso,
       latitude: latNum,
       longitude: lngNum,
-      gps_accuracy: gpsAccuracy,
-      selfie_path: storagePath,
-      selfie_mime_type: parsedSelfie.mimeType,
-      selfie_size_bytes: parsedSelfie.buffer.length
+      gpsAccuracy,
+      selfiePath: storagePath,
+      selfieMimeType: parsedSelfie.mimeType,
+      selfieSizeBytes: parsedSelfie.buffer.length,
+      createdAt: checkInAtIso,
+      updatedAt: checkInAtIso
     };
-    const { data, error } = await client.from("staff_attendance").insert(insertRow).select("*").single();
-    if (error) {
-      await removeOrphanSelfieFile(params.ctx, storagePath);
-      const isUniqueConflict = error.code === "23505" || String(error.message || "").toLowerCase().includes("duplicate key");
-      if (isUniqueConflict) {
-        const refetched = await getStaffAttendanceForDate({
-          ctx: params.ctx,
-          userId: params.user.id,
-          dateWIB: todayWIB
-        });
-        if (refetched.success && refetched.attendance) {
-          return {
-            success: true,
-            alreadyCheckedIn: true,
-            attendance: refetched.attendance
-          };
-        }
-      }
-      console.error("[StaffAttendance][check-in] Supabase insert error:", {
-        userId: params.user.id,
-        dateWIB: todayWIB,
-        code: error.code,
-        message: error.message,
-        details: error.details
-      });
-      return {
-        success: false,
-        statusCode: 503,
-        code: "ATTENDANCE_SAVE_FAILED",
-        error: sanitizeAttendanceDbErrorMessage(
-          error,
-          'Gagal menyimpan data absensi harian ke server. Silakan tekan "Kirim Ulang".'
-        )
-      };
+    if (!params.ctx.localAttendanceRows) {
+      params.ctx.localAttendanceRows = [];
     }
-    const saved = mapSupabaseAttendanceRow(data);
+    params.ctx.localAttendanceRows.push(localRecord);
+    params.ctx.saveLocalDb?.();
     await recordStaffPresenceHeartbeat({
       ctx: params.ctx,
       userId: params.user.id,
@@ -19500,62 +19579,18 @@ async function submitStaffAttendanceCheckIn(params) {
     return {
       success: true,
       alreadyCheckedIn: false,
-      attendance: saved
+      attendance: localRecord
     };
-  }
-  if (!params.ctx.isLocalJsonModeAllowed) {
-    return {
-      success: false,
-      statusCode: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: "Database produksi tidak tersedia."
-    };
-  }
-  const root = getLocalUploadsAttendanceRoot();
-  const targetFile = path3.resolve(root, storagePath);
-  if (!targetFile.startsWith(root + path3.sep)) {
-    return {
-      success: false,
-      statusCode: 400,
-      code: "INVALID_STORAGE_PATH",
-      error: "Path penyimpanan selfie tidak valid."
-    };
-  }
-  fs3.mkdirSync(path3.dirname(targetFile), { recursive: true });
-  fs3.writeFileSync(targetFile, parsedSelfie.buffer);
-  const localRecord = {
-    id: crypto10.randomUUID(),
-    userId: params.user.id,
-    attendanceDate: todayWIB,
-    checkInAt: checkInAtIso,
-    latitude: latNum,
-    longitude: lngNum,
-    gpsAccuracy,
-    selfiePath: storagePath,
-    selfieMimeType: parsedSelfie.mimeType,
-    selfieSizeBytes: parsedSelfie.buffer.length,
-    createdAt: checkInAtIso,
-    updatedAt: checkInAtIso
   };
-  if (!params.ctx.localAttendanceRows) {
-    params.ctx.localAttendanceRows = [];
+  const flightPromise = executeCheckIn();
+  inFlightCheckInByUserDate.set(flightKey, flightPromise);
+  try {
+    return await flightPromise;
+  } finally {
+    if (inFlightCheckInByUserDate.get(flightKey) === flightPromise) {
+      inFlightCheckInByUserDate.delete(flightKey);
+    }
   }
-  params.ctx.localAttendanceRows.push(localRecord);
-  params.ctx.saveLocalDb?.();
-  await recordStaffPresenceHeartbeat({
-    ctx: params.ctx,
-    userId: params.user.id,
-    status: "online",
-    source: "attendance",
-    forceWrite: true,
-    now
-  }).catch(() => {
-  });
-  return {
-    success: true,
-    alreadyCheckedIn: false,
-    attendance: localRecord
-  };
 }
 async function recordStaffPresenceHeartbeat(params) {
   const now = params.now || /* @__PURE__ */ new Date();
@@ -52423,6 +52458,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     saveLocalDb: saveDatabaseToDisk
   });
   app.get("/api/attendance/today", requireAuth, async (req, res) => {
+    const startedAtMs = Date.now();
     const user = req.user;
     const todayWIB = getJakartaDateWib(getNow());
     const eligible = isAttendanceEligibleRole(user.role);
@@ -52441,6 +52477,14 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         userId: user.id,
         dateWIB: todayWIB
       });
+      const durationMs = Date.now() - startedAtMs;
+      if (durationMs > 2500) {
+        console.warn("[Attendance][/api/attendance/today] Slow attendance lookup:", {
+          userId: user.id,
+          durationMs,
+          success: result.success
+        });
+      }
       if (!result.success) {
         return res.status(result.statusCode || 503).json({
           success: false,
@@ -52460,7 +52504,11 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         } : null
       });
     } catch (err) {
-      console.error("[Attendance][/api/attendance/today] Unexpected error:", err);
+      console.error("[Attendance][/api/attendance/today] Unexpected error:", {
+        userId: user.id,
+        durationMs: Date.now() - startedAtMs,
+        error: err?.message || err
+      });
       return res.status(503).json({
         success: false,
         code: "ATTENDANCE_CHECK_FAILED",
@@ -52469,6 +52517,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
   });
   app.post("/api/attendance/check-in", requireAuth, async (req, res) => {
+    const startedAtMs = Date.now();
     const user = req.user;
     const {
       id: legacyClientId,
@@ -52509,6 +52558,15 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         clientAttemptId: clientAttemptId ?? attemptId ?? requestAttemptId,
         now: getNow()
       });
+      const durationMs = Date.now() - startedAtMs;
+      if (durationMs > 3e3) {
+        console.warn("[Attendance][/api/attendance/check-in] Slow check-in execution:", {
+          userId: user.id,
+          durationMs,
+          success: result.success,
+          alreadyCheckedIn: Boolean(result.alreadyCheckedIn)
+        });
+      }
       if (!result.success || !result.attendance) {
         return res.status(result.statusCode || 400).json({
           success: false,
@@ -52517,15 +52575,14 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
       if (!result.alreadyCheckedIn) {
-        await logServerAuditAsync(
+        logServerAudit(
           "STAFF_ATTENDANCE_CHECK_IN",
           "attendance",
           result.attendance.id,
           `Staf ${user.name} (${user.role}) mencatat absensi harian ${result.attendance.attendanceDate} WIB.`,
           user,
           { level: "informational" }
-        ).catch(() => {
-        });
+        );
       }
       return res.status(result.alreadyCheckedIn ? 200 : 201).json({
         success: true,
@@ -52538,7 +52595,11 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         }
       });
     } catch (err) {
-      console.error("[Attendance][/api/attendance/check-in] Unexpected error:", err);
+      console.error("[Attendance][/api/attendance/check-in] Unexpected error:", {
+        userId: user.id,
+        durationMs: Date.now() - startedAtMs,
+        error: err?.message || err
+      });
       return res.status(503).json({
         success: false,
         code: "ATTENDANCE_CHECKIN_ERROR",

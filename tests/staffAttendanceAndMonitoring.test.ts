@@ -24,12 +24,17 @@ import {
   setSupabaseBackendClientForTesting
 } from '../server/supabaseClient.ts';
 import {
+  ATTENDANCE_CHECK_TIMEOUT_MS,
+  ATTENDANCE_CHECKIN_TIMEOUT_MS,
+  fetchTodayAttendance,
   formatFriendlyAttendanceError,
   generatePureUuid,
   normalizeAttendanceUuid as normalizeFrontendAttendanceUuid,
   sanitizeAttendanceRecord,
-  sanitizeLegacyAttendanceLocalStorage
+  sanitizeLegacyAttendanceLocalStorage,
+  submitAttendanceCheckIn
 } from '../src/services/staffAttendanceService.ts';
+import { createTimeoutError } from '../src/utils/apiClient.ts';
 
 const PURE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 import {
@@ -1206,18 +1211,18 @@ test('POST /api/attendance/check-in ignores legacy client att_ id payloads and r
   }
 });
 
-test('StaffAttendanceDialog & FloatingLoadingIndicator prevent button overlap, support fresh retry/retake UUIDs, and guard HTTPS media', () => {
+test('StaffAttendanceDialog & FloatingLoadingIndicator prevent button overlap, reconcile retries cleanly, and guard HTTPS media', () => {
   const dialogPath = path.resolve(process.cwd(), 'src', 'components', 'attendance', 'StaffAttendanceDialog.tsx');
   const floatingPath = path.resolve(process.cwd(), 'src', 'components', 'common', 'FloatingLoadingIndicator.tsx');
   const dialogSrc = fs.readFileSync(dialogPath, 'utf8');
   const floatingSrc = fs.readFileSync(floatingPath, 'utf8');
 
-  // 1. Retry ("Kirim Ulang") always creates a fresh pure UUID; failed attempts clear previous ID
+  // 1. Retry ("Kirim Ulang") reconciles today's attendance first and preserves pure UUIDs (never att_)
   const retryIdx = dialogSrc.indexOf('const handleRetrySubmission');
   assert.ok(retryIdx !== -1, 'handleRetrySubmission must exist');
-  const retryBlock = dialogSrc.slice(retryIdx, retryIdx + 350);
-  assert.ok(retryBlock.includes('generatePureUuid()'), 'handleRetrySubmission must generate fresh pure UUID');
-  assert.match(dialogSrc, /submissionAttemptIdRef\.current\s*=\s*null/);
+  const retryBlock = dialogSrc.slice(retryIdx, retryIdx + 1200);
+  assert.ok(retryBlock.includes('fetchTodayAttendance'), 'handleRetrySubmission must reconcile status before re-uploading');
+  assert.ok(retryBlock.includes('generatePureUuid()'), 'handleRetrySubmission must fall back to pure UUID');
   assert.doesNotMatch(dialogSrc, /att_/i);
 
   // 2. Retake ("Ambil Ulang Foto") resets selfie, error, stability, and attempt ID
@@ -1241,7 +1246,7 @@ test('StaffAttendanceDialog & FloatingLoadingIndicator prevent button overlap, s
   assert.match(floatingSrc, /effectiveIsVisible\s*=\s*Boolean\(isVisible\s*&&\s*!hasAttendanceDialog\)/);
 });
 
-test('Post-login splash suppresses LOGIN BERHASIL toast and attendance checking card while enforcing timeout & retry recovery', async () => {
+test('Post-login splash suppresses LOGIN BERHASIL toast, eliminates duplicate Verifikasi Absensi Gagal toast, and aligns timeouts', async () => {
   const loginPath = path.resolve(process.cwd(), 'src', 'components', 'auth', 'StaffLoginPortal.tsx');
   const appPath = path.resolve(process.cwd(), 'src', 'App.tsx');
   const svcPath = path.resolve(process.cwd(), 'src', 'services', 'staffAttendanceService.ts');
@@ -1250,7 +1255,7 @@ test('Post-login splash suppresses LOGIN BERHASIL toast and attendance checking 
   const appSrc = fs.readFileSync(appPath, 'utf8');
   const svcSrc = fs.readFileSync(svcPath, 'utf8');
 
-  // 1. No success toast after login (both Step A & Step C), while error toasts remain intact
+  // 1. No success toast after login, while error toasts remain intact
   assert.equal(loginSrc.includes('LOGIN BERHASIL'), false);
   assert.equal(loginSrc.includes('Selamat datang kembali,'), false);
   assert.match(loginSrc, /toast\.error\(errorMsg,\s*'Login Gagal'\)/);
@@ -1259,16 +1264,339 @@ test('Post-login splash suppresses LOGIN BERHASIL toast and attendance checking 
   assert.equal(appSrc.includes('Memeriksa status absensi harian'), false);
   assert.equal(appSrc.includes('Portal Staf MoraJaws'), false);
 
-  // 3. Single fullscreen splash covers attendance check & releases immediately on required/error
+  // 3. Single error modal without duplicate toast.error('Verifikasi Absensi Gagal')
   assert.match(appSrc, /isAttendanceChecking/);
   assert.match(appSrc, /isAttendanceBlockingOverlay/);
-  assert.match(appSrc, /toast\.error\(errMsg,\s*'Verifikasi Absensi Gagal'\)/);
+  assert.equal(appSrc.includes("toast.error(errMsg, 'Verifikasi Absensi Gagal')"), false);
+  assert.match(appSrc, /data-testid="attendance-verification-error-dialog"/);
+  assert.match(appSrc, /useStaffPresenceHeartbeat\(\{[\s\S]*isAttendanceCleared/);
 
-  // 4. Attendance check enforces 8-10s timeout (9s) and produces Coba Lagi copy on timeout
-  assert.ok(svcSrc.includes('ATTENDANCE_CHECK_TIMEOUT_MS = 9_000'));
-  assert.match(svcSrc, /timeoutMs:\s*ATTENDANCE_CHECK_TIMEOUT_MS/);
-  const timeoutMsg = formatFriendlyAttendanceError(new Error('Request timed out'), 'fetch-today');
+  // 4. Aligned timeouts (12s check > 10s Supabase timeout, 24s check-in < 30s Vercel ceiling) & friendly timeout message
+  assert.equal(ATTENDANCE_CHECK_TIMEOUT_MS, 12_000);
+  assert.equal(ATTENDANCE_CHECKIN_TIMEOUT_MS, 24_000);
+  assert.ok(svcSrc.includes('ATTENDANCE_CHECK_TIMEOUT_MS = 12_000'));
+  const timeoutErr = createTimeoutError(ATTENDANCE_CHECK_TIMEOUT_MS);
+  const timeoutMsg = formatFriendlyAttendanceError(timeoutErr, 'fetch-today');
   assert.match(timeoutMsg, /Coba Lagi/);
+  assert.doesNotMatch(timeoutMsg, /9 detik/i);
   assert.doesNotMatch(timeoutMsg, /Kirim Ulang/);
+});
+
+test('Attendance resilience across 9 failure, retry, reconciliation, concurrent click, and expired session scenarios', async () => {
+  const prevFetch = globalThis.fetch;
+  const prevStorage = (globalThis as any).localStorage;
+  const prevWindow = (globalThis as any).window;
+  const prevConsoleErr = console.error;
+  console.error = () => {};
+
+  const store = new Map<string, string>();
+  const mockStorage = {
+    get length() {
+      return store.size;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    getItem(k: string) {
+      return store.has(k) ? store.get(k)! : null;
+    },
+    setItem(k: string, v: string) {
+      store.set(k, String(v));
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    }
+  };
+  (globalThis as any).localStorage = mockStorage;
+  const dispatchedEvents: string[] = [];
+  (globalThis as any).window = {
+    localStorage: mockStorage,
+    dispatchEvent: (ev: any) => {
+      if (ev?.type) dispatchedEvents.push(ev.type);
+      return true;
+    }
+  };
+
+  const resetSession = () => {
+    store.set('morajaws_logged_in', 'true');
+    store.set(
+      'morajaws_auth_session',
+      JSON.stringify({
+        userId: 'u-inst-1',
+        token: 'tok_valid_1',
+        refreshToken: 'rt_valid_1'
+      })
+    );
+    dispatchedEvents.length = 0;
+  };
+
+  const sampleRecord = {
+    id: crypto.randomUUID(),
+    userId: 'u-inst-1',
+    attendanceDate: '2026-12-08',
+    checkInAt: '2026-12-08T01:00:00.000Z',
+    latitude: -6.2,
+    longitude: 106.8,
+    gpsAccuracy: 10,
+    selfiePath: 'u-inst-1/2026-12-08.jpg',
+    selfieMimeType: 'image/jpeg',
+    selfieSizeBytes: 1200
+  };
+
+  try {
+    // Scenario 1: Normal connection succeeds immediately
+    resetSession();
+    let callCount = 0;
+    globalThis.fetch = (async () => {
+      callCount += 1;
+      return new Response(
+        JSON.stringify({
+          success: true,
+          attendanceDateWIB: '2026-12-08',
+          requireAttendance: false,
+          hasCheckedInToday: true,
+          attendance: sampleRecord
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as any;
+    const s1 = await fetchTodayAttendance({ retryDelayMs: 50 });
+    assert.equal(s1.hasCheckedInToday, true);
+    assert.equal(callCount, 1);
+
+    // Scenario 2: Slow / flaky network recovers via bounded exponential backoff retry
+    resetSession();
+    let s2Calls = 0;
+    globalThis.fetch = (async () => {
+      s2Calls += 1;
+      if (s2Calls < 3) {
+        return new Response(
+          JSON.stringify({ success: false, code: 'GATEWAY_TIMEOUT', error: 'Transient 503' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          attendanceDateWIB: '2026-12-08',
+          requireAttendance: true,
+          hasCheckedInToday: false,
+          attendance: null
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as any;
+    const s2 = await fetchTodayAttendance({ maxRetries: 2, retryDelayMs: 50 });
+    assert.equal(s2.requireAttendance, true);
+    assert.equal(s2Calls, 3);
+
+    // Scenario 3: Disconnected network fails safely after bounded retries with friendly message
+    resetSession();
+    let s3Calls = 0;
+    globalThis.fetch = (async () => {
+      s3Calls += 1;
+      throw new TypeError('Failed to fetch');
+    }) as any;
+    await assert.rejects(
+      () => fetchTodayAttendance({ maxRetries: 2, retryDelayMs: 50 }),
+      (err: any) => {
+        assert.equal(err.isNetworkError, true);
+        assert.match(err.message, /Coba Lagi/);
+        return true;
+      }
+    );
+    assert.equal(s3Calls, 3);
+
+    // Scenario 4: Server timeout error triggers bounded retry and never exposes hardcoded "9 detik"
+    resetSession();
+    let s4Calls = 0;
+    globalThis.fetch = (async () => {
+      s4Calls += 1;
+      throw createTimeoutError(ATTENDANCE_CHECK_TIMEOUT_MS);
+    }) as any;
+    await assert.rejects(
+      () => fetchTodayAttendance({ maxRetries: 2, retryDelayMs: 50 }),
+      (err: any) => {
+        assert.equal(err.isTimeout, true);
+        assert.match(err.message, /melebihi batas waktu.*Coba Lagi/);
+        assert.doesNotMatch(err.message, /9 detik/i);
+        return true;
+      }
+    );
+    assert.equal(s4Calls, 2); // bounded at most 1 retry for full timeouts
+
+    // Scenario 5: Database 503 / DATABASE_UNAVAILABLE surfaces cleanly without false success
+    resetSession();
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          code: 'DATABASE_UNAVAILABLE',
+          error: 'Database produksi tidak tersedia.'
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } }
+      )) as any;
+    await assert.rejects(
+      () => fetchTodayAttendance({ maxRetries: 1, retryDelayMs: 50 }),
+      (err: any) => {
+        assert.equal(err.status, 503);
+        assert.match(err.message, /Coba Lagi/);
+        return true;
+      }
+    );
+
+    // Scenario 6 (Backend single-flight concurrency): Rapid parallel POST check-ins coalesce cleanly into 1 storage/DB write
+    const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+    const prevSupabaseUrl = process.env.SUPABASE_URL;
+    const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+    clearPresenceThrottleCacheForTests();
+    const localRows: any[] = [];
+    const concurrentCtx = {
+      isSupabaseMode: false,
+      isLocalJsonModeAllowed: true,
+      localAttendanceRows: localRows,
+      localPresenceRows: [],
+      saveLocalDb: () => {}
+    };
+    const [c1, c2, c3] = await Promise.all([
+      submitStaffAttendanceCheckIn({
+        ctx: concurrentCtx,
+        user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
+        latitude: -6.2,
+        longitude: 106.8,
+        gpsAccuracy: 10,
+        fileData: createValidJpegDataUri(),
+        mimeType: 'image/jpeg',
+        fileName: 'selfie.jpg'
+      }),
+      submitStaffAttendanceCheckIn({
+        ctx: concurrentCtx,
+        user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
+        latitude: -6.2,
+        longitude: 106.8,
+        gpsAccuracy: 10,
+        fileData: createValidJpegDataUri(),
+        mimeType: 'image/jpeg',
+        fileName: 'selfie.jpg'
+      }),
+      submitStaffAttendanceCheckIn({
+        ctx: concurrentCtx,
+        user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
+        latitude: -6.2,
+        longitude: 106.8,
+        gpsAccuracy: 10,
+        fileData: createValidJpegDataUri(),
+        mimeType: 'image/jpeg',
+        fileName: 'selfie.jpg'
+      })
+    ]);
+    assert.equal(localRows.length, 1, 'Concurrent clicks must create at most 1 attendance row');
+    assert.equal(c1.success && c2.success && c3.success, true);
+    assert.equal(c2.alreadyCheckedIn || c3.alreadyCheckedIn, true);
+    const createdPath = path.resolve(process.cwd(), 'data', 'uploads', ATTENDANCE_STORAGE_BUCKET, localRows[0].selfiePath);
+    if (fs.existsSync(createdPath)) fs.unlinkSync(createdPath);
+    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
+    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
+    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
+
+    // Scenario 7: Server commits check-in, response drops/times out -> frontend reconciles via /api/attendance/today & succeeds without duplicate
+    resetSession();
+    const phases: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/api/attendance/check-in')) {
+        throw createTimeoutError(ATTENDANCE_CHECKIN_TIMEOUT_MS);
+      }
+      if (String(url).includes('/api/attendance/today')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            attendanceDateWIB: '2026-12-08',
+            requireAttendance: false,
+            hasCheckedInToday: true,
+            attendance: sampleRecord
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }) as any;
+    const s7 = await submitAttendanceCheckIn({
+      latitude: -6.2,
+      longitude: 106.8,
+      gpsAccuracy: 12,
+      selfieDataUrl: createValidJpegDataUri(),
+      onPhaseChange: p => phases.push(p)
+    });
+    assert.equal(s7.success, true);
+    assert.equal(s7.alreadyCheckedIn, true);
+    assert.equal(s7.attendance.id, sampleRecord.id);
+    assert.deepEqual(phases, ['submitting', 'reconciling']);
+
+    // Scenario 8: "Coba Lagi" after initial timeout recovers cleanly when server responds
+    resetSession();
+    let s8Phase = 'fail';
+    globalThis.fetch = (async () => {
+      if (s8Phase === 'fail') {
+        throw createTimeoutError(ATTENDANCE_CHECK_TIMEOUT_MS);
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          attendanceDateWIB: '2026-12-08',
+          requireAttendance: false,
+          hasCheckedInToday: true,
+          attendance: sampleRecord
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as any;
+    await assert.rejects(() => fetchTodayAttendance({ maxRetries: 0, retryDelayMs: 50 }));
+    s8Phase = 'ok';
+    const s8 = await fetchTodayAttendance({ maxRetries: 0, retryDelayMs: 50 });
+    assert.equal(s8.hasCheckedInToday, true);
+
+    // Scenario 9: Expired session (401 TOKEN_EXPIRED + failed refresh) NEVER retries /api/attendance/today and marks isAuthError
+    resetSession();
+    let s9AttendanceCalls = 0;
+    let s9RefreshCalls = 0;
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/api/attendance/today')) {
+        s9AttendanceCalls += 1;
+        return new Response(
+          JSON.stringify({ success: false, code: 'TOKEN_EXPIRED', error: 'Sesi login telah kedaluwarsa.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (String(url).includes('/api/auth/refresh')) {
+        s9RefreshCalls += 1;
+        return new Response(
+          JSON.stringify({ success: false, code: 'TOKEN_EXPIRED', error: 'Refresh token kedaluwarsa.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    }) as any;
+    await assert.rejects(
+      () => fetchTodayAttendance({ maxRetries: 2, retryDelayMs: 50 }),
+      (err: any) => {
+        assert.equal(err.isAuthError, true);
+        assert.equal(err.status, 401);
+        assert.match(err.message, /kedaluwarsa/i);
+        return true;
+      }
+    );
+    assert.equal(s9AttendanceCalls, 1, '401 must never loop through fetchTodayAttendance retries');
+    assert.equal(s9RefreshCalls, 1, 'authenticatedFetch refreshes at most once');
+    assert.ok(dispatchedEvents.includes('morajaws:session-expired'));
+  } finally {
+    console.error = prevConsoleErr;
+    globalThis.fetch = prevFetch;
+    (globalThis as any).localStorage = prevStorage;
+    (globalThis as any).window = prevWindow;
+  }
 });
 

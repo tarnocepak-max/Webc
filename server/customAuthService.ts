@@ -796,15 +796,28 @@ export async function verifyAccessToken(
   let matchedSession: StoredAuthSession | null = null;
   let sessionLookupError: SupabaseOpError | null = null;
 
-  // 1. Check Supabase PostgreSQL auth_sessions
+  // 1. Check Supabase PostgreSQL auth_sessions using indexed single-column lookup first
   if (client) {
+    const AUTH_SESSION_COLS =
+      'id,user_id,session_id_hash,token_hash,expires_at,last_activity_at,revoked_at,ip_address,user_agent,device_type,created_at';
     try {
-      const { data, error } = await client
+      let { data, error } = await client
         .from('auth_sessions')
-        .select('*')
-        .or(`session_id_hash.eq.${tokenHash},token_hash.eq.${tokenHash}`)
+        .select(AUTH_SESSION_COLS)
+        .eq('token_hash', tokenHash)
         .limit(1)
         .maybeSingle();
+
+      if (!error && !data) {
+        const fallback = await client
+          .from('auth_sessions')
+          .select(AUTH_SESSION_COLS)
+          .eq('session_id_hash', tokenHash)
+          .limit(1)
+          .maybeSingle();
+        data = fallback.data;
+        error = fallback.error;
+      }
 
       if (error) {
         sessionLookupError = classifySupabaseError(error, {
@@ -993,9 +1006,16 @@ export async function verifyAccessToken(
     };
   }
 
-  // Extend last activity timestamp in database
-  const activityIso = new Date().toISOString();
-  if (client) {
+  // Extend last activity timestamp in database (throttled to >=60s to avoid blocking every serverless call)
+  const LAST_ACTIVITY_SYNC_THROTTLE_MS = 60_000;
+  const activityIso = new Date(now).toISOString();
+  const prevActivityMs = matchedSession.lastActivityAt
+    ? new Date(matchedSession.lastActivityAt).getTime()
+    : 0;
+  const shouldSyncActivity =
+    !Number.isFinite(prevActivityMs) || prevActivityMs <= 0 || now - prevActivityMs >= LAST_ACTIVITY_SYNC_THROTTLE_MS;
+
+  if (client && shouldSyncActivity) {
     const isServerless = Boolean(
       process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
     );

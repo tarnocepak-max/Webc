@@ -25625,6 +25625,7 @@ export async function createExpressApp(options?: {
   });
 
   app.get('/api/attendance/today', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const startedAtMs = Date.now();
     const user = req.user!;
     const todayWIB = getJakartaDateWib(getNow());
     const eligible = isAttendanceEligibleRole(user.role);
@@ -25644,6 +25645,14 @@ export async function createExpressApp(options?: {
         userId: user.id,
         dateWIB: todayWIB
       });
+      const durationMs = Date.now() - startedAtMs;
+      if (durationMs > 2500) {
+        console.warn('[Attendance][/api/attendance/today] Slow attendance lookup:', {
+          userId: user.id,
+          durationMs,
+          success: result.success
+        });
+      }
       if (!result.success) {
         return res.status(result.statusCode || 503).json({
           success: false,
@@ -25666,7 +25675,11 @@ export async function createExpressApp(options?: {
           : null
       });
     } catch (err: any) {
-      console.error('[Attendance][/api/attendance/today] Unexpected error:', err);
+      console.error('[Attendance][/api/attendance/today] Unexpected error:', {
+        userId: user.id,
+        durationMs: Date.now() - startedAtMs,
+        error: err?.message || err
+      });
       return res.status(503).json({
         success: false,
         code: 'ATTENDANCE_CHECK_FAILED',
@@ -25676,6 +25689,7 @@ export async function createExpressApp(options?: {
   });
 
   app.post('/api/attendance/check-in', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const startedAtMs = Date.now();
     const user = req.user!;
     const {
       id: legacyClientId,
@@ -25721,6 +25735,16 @@ export async function createExpressApp(options?: {
         now: getNow()
       });
 
+      const durationMs = Date.now() - startedAtMs;
+      if (durationMs > 3000) {
+        console.warn('[Attendance][/api/attendance/check-in] Slow check-in execution:', {
+          userId: user.id,
+          durationMs,
+          success: result.success,
+          alreadyCheckedIn: Boolean(result.alreadyCheckedIn)
+        });
+      }
+
       if (!result.success || !result.attendance) {
         return res.status(result.statusCode || 400).json({
           success: false,
@@ -25730,14 +25754,14 @@ export async function createExpressApp(options?: {
       }
 
       if (!result.alreadyCheckedIn) {
-        await logServerAuditAsync(
+        logServerAudit(
           'STAFF_ATTENDANCE_CHECK_IN',
           'attendance',
           result.attendance.id,
           `Staf ${user.name} (${user.role}) mencatat absensi harian ${result.attendance.attendanceDate} WIB.`,
           user,
           { level: 'informational' }
-        ).catch(() => {});
+        );
       }
 
       return res.status(result.alreadyCheckedIn ? 200 : 201).json({
@@ -25751,7 +25775,11 @@ export async function createExpressApp(options?: {
         }
       });
     } catch (err: any) {
-      console.error('[Attendance][/api/attendance/check-in] Unexpected error:', err);
+      console.error('[Attendance][/api/attendance/check-in] Unexpected error:', {
+        userId: user.id,
+        durationMs: Date.now() - startedAtMs,
+        error: err?.message || err
+      });
       return res.status(503).json({
         success: false,
         code: 'ATTENDANCE_CHECKIN_ERROR',

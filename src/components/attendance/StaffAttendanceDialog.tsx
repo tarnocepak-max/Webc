@@ -26,6 +26,7 @@ import {
   type LocalFaceDetectorHandle
 } from '../../services/faceSelfieDetectionService.ts';
 import {
+  fetchTodayAttendance,
   formatFriendlyAttendanceError,
   generatePureUuid,
   sanitizeLegacyAttendanceLocalStorage,
@@ -93,6 +94,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitPhase, setSubmitPhase] = useState<'submitting' | 'reconciling' | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cameraRetryNonce, setCameraRetryNonce] = useState(0);
 
@@ -400,6 +402,12 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     };
   }, [cameraRetryNonce, captureAutomaticSelfie, closeDetector, stopCameraTracks]);
 
+  const handleSafeLogout = useCallback(() => {
+    stopCameraTracks();
+    closeDetector();
+    onLogout();
+  }, [stopCameraTracks, closeDetector, onLogout]);
+
   // Automatic backend submission once both selfie & GPS are ready
   const executeSubmission = useCallback(
     async (explicitAttemptId?: string) => {
@@ -413,6 +421,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
 
       submittingRef.current = true;
       setIsSubmitting(true);
+      setSubmitPhase('submitting');
       setSubmitError(null);
 
       try {
@@ -423,23 +432,31 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
           gpsAccuracy: gpsState.accuracyMeters,
           selfieDataUrl: capturedSelfieUrl,
           mimeType: 'image/jpeg',
-          fileName: 'attendance_selfie.jpg'
+          fileName: 'attendance_selfie.jpg',
+          onPhaseChange: phase => {
+            if (mountedRef.current) {
+              setSubmitPhase(phase);
+            }
+          }
         });
         if (!mountedRef.current) return;
         onAttendanceCompleted(res.attendance);
       } catch (err: any) {
         if (!mountedRef.current) return;
-        // Clear failed attempt ID so subsequent retry generates a brand new clean UUID
-        submissionAttemptIdRef.current = null;
+        if (err?.isAuthError) {
+          handleSafeLogout();
+          return;
+        }
         setSubmitError(formatFriendlyAttendanceError(err, 'submit-check-in'));
       } finally {
         submittingRef.current = false;
         if (mountedRef.current) {
           setIsSubmitting(false);
+          setSubmitPhase(null);
         }
       }
     },
-    [capturedSelfieUrl, gpsState, onAttendanceCompleted]
+    [capturedSelfieUrl, gpsState, onAttendanceCompleted, handleSafeLogout]
   );
 
   useEffect(() => {
@@ -453,13 +470,42 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     }
   }, [capturedSelfieUrl, gpsState.status, isSubmitting, submitError, executeSubmission]);
 
-  // Always generates a brand-new pure UUID so retry never repeats a previous failed ID
-  const handleRetrySubmission = () => {
+  // Reconcile server state BEFORE re-uploading selfie on retry so a committed check-in after timeout never duplicates
+  const handleRetrySubmission = async () => {
     if (submittingRef.current) return;
-    const freshAttemptId = generatePureUuid();
-    submissionAttemptIdRef.current = freshAttemptId;
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSubmitPhase('reconciling');
     setSubmitError(null);
-    void executeSubmission(freshAttemptId);
+
+    try {
+      const checkRes = await fetchTodayAttendance({ maxRetries: 0, timeoutMs: 8_000 });
+      if (!mountedRef.current) return;
+      if (checkRes.hasCheckedInToday && checkRes.attendance) {
+        onAttendanceCompleted(checkRes.attendance);
+        return;
+      }
+    } catch (reconcileErr: any) {
+      if (!mountedRef.current) return;
+      if (reconcileErr?.isAuthError) {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        setSubmitPhase(null);
+        handleSafeLogout();
+        return;
+      }
+      // Continue to submitAttempt below if status check had transient error; backend check-in enforces idempotency
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) {
+        setIsSubmitting(false);
+        setSubmitPhase(null);
+      }
+    }
+
+    const activeAttemptId = submissionAttemptIdRef.current || generatePureUuid();
+    submissionAttemptIdRef.current = activeAttemptId;
+    void executeSubmission(activeAttemptId);
   };
 
   // Resets selfie, error, stability state, and attempt ID cleanly
@@ -470,17 +516,12 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     stabilityRef.current = resetFaceStabilityState();
     setCapturedSelfieUrl(null);
     setSubmitError(null);
+    setSubmitPhase(null);
     setCameraError(null);
     setFaceStatus('NO_FACE');
     setFaceWarning(false);
     setStabilityProgress(0);
     setCameraRetryNonce(n => n + 1);
-  };
-
-  const handleSafeLogout = () => {
-    stopCameraTracks();
-    closeDetector();
-    onLogout();
   };
 
   const roleLabel = ROLE_DISPLAY[user.role] || user.role;
@@ -673,7 +714,11 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
           {isSubmitting && (
             <div className="px-3 py-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/45 border border-violet-200 dark:border-violet-500/35 flex items-center justify-center gap-2 text-xs font-bold text-violet-900 dark:text-violet-100">
               <div className="w-4 h-4 border-2 border-violet-400/35 border-t-violet-500 dark:border-t-violet-200 rounded-full animate-spin" />
-              <span>Menyimpan absensi ke server MoraJaws...</span>
+              <span>
+                {submitPhase === 'reconciling'
+                  ? 'Memeriksa status absensi di server...'
+                  : 'Menyimpan absensi ke server MoraJaws...'}
+              </span>
             </div>
           )}
 
@@ -691,7 +736,8 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
                   type="button"
                   data-testid="attendance-retake-btn"
                   onClick={handleRetakeSelfie}
-                  className="btn-3d-lilac px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer"
+                  disabled={isSubmitting}
+                  className="btn-3d-lilac px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50"
                 >
                   Ambil Ulang Foto
                 </button>

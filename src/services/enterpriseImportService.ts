@@ -597,7 +597,7 @@ export async function executeEnterpriseAsyncImport(params: RunEnterpriseImportPa
 
 const CANONICAL_TO_HEADER_FALLBACK: Record<string, string> = {
   date: 'Date',
-  appointmentDate: 'Date',
+  appointmentDate: 'Appointment Date',
   idCustomer: 'ID Customer',
   customerId: 'ID Customer',
   woNumber: 'WO Number',
@@ -751,6 +751,10 @@ export function buildRepairParseResultFromErrors(params: {
         detectedHeaders: [],
         missingMandatoryHeaders: [],
         headerCheckPassed: true,
+        sourceProfile: 'custom',
+        headerMappingInspection: [],
+        mappingConflicts: [],
+        hasMappingConflicts: false,
         parsedRows: [],
         detectedContractors: [],
         newCoverageAreas: []
@@ -818,6 +822,10 @@ export function buildRepairParseResultFromErrors(params: {
       detectedHeaders: engineResult.detectedHeaders,
       missingMandatoryHeaders: engineResult.missingMandatoryHeaders,
       headerCheckPassed: engineResult.headerCheckPassed,
+      sourceProfile: engineResult.sourceProfile,
+      headerMappingInspection: engineResult.headerMappingInspection,
+      mappingConflicts: engineResult.mappingConflicts,
+      hasMappingConflicts: engineResult.hasMappingConflicts,
       parsedRows: enrichedRows,
       detectedContractors: engineResult.detectedContractors,
       newCoverageAreas: engineResult.newCoverageAreas

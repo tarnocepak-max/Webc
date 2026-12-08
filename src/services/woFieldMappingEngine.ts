@@ -9,14 +9,22 @@ import {
   DetectedImportContractor,
   User,
   ImportMode,
-  ImportRowStatusType
+  ImportRowStatusType,
+  ImportSourceProfile,
+  ImportHeaderInspectionItem,
+  ImportMappingConflictInfo
 } from '../types/index.ts';
 import { parseAppointmentDate, DateParseResult } from './appointmentDateParser.ts';
 import {
   analyzeImportHeaders,
+  buildImportHeaderInspection,
+  detectImportSourceProfile,
   extractInstallerNameFromInput,
+  extractWhitelistPayloadWithConflicts,
+  getOrderedRowCells,
   isEmptyImportValue,
   isInstallerNameHeader,
+  isOrderMyRepSeparateCustomerIdHeader,
   matchWhitelistHeader,
   normalizeImportHeaderName,
   normalizeWoKeyForCompare,
@@ -33,7 +41,18 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'date',
     displayLabel: 'Date',
-    aliases: ['date', 'appointment date', 'appointment_date', 'tanggal', 'tgl appointment', 'visit date', 'schedule date'],
+    aliases: [
+      'date',
+      'appointment date',
+      'appointment_date',
+      'ikr date',
+      'ikr_date',
+      'ikrdate',
+      'tanggal',
+      'tgl appointment',
+      'visit date',
+      'schedule date'
+    ],
     dataType: 'date',
     category: 'core',
     required: true,
@@ -47,7 +66,21 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'customerId',
     displayLabel: 'ID Customer',
-    aliases: ['id customer', 'customer id', 'id_customer', 'customer_id', 'customerid', 'idcustomer', 'cust id', 'no pelanggan', 'id pelanggan'],
+    aliases: [
+      'id customer',
+      'customer no',
+      'customer_no',
+      'customerno',
+      'cust no',
+      'customer id',
+      'id_customer',
+      'customer_id',
+      'customerid',
+      'idcustomer',
+      'cust id',
+      'no pelanggan',
+      'id pelanggan'
+    ],
     dataType: 'string',
     category: 'customer',
     required: true,
@@ -61,7 +94,22 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'workOrderNumber',
     displayLabel: 'WO Number',
-    aliases: ['wo number', 'work order number', 'wo_number', 'work_order_number', 'wonumber', 'no wo', 'nomor wo', 'no. wo', 'wo id'],
+    aliases: [
+      'wo number',
+      'wo no',
+      'wo. no',
+      'wo no.',
+      'wo_no',
+      'wono',
+      'work order number',
+      'wo_number',
+      'work_order_number',
+      'wonumber',
+      'no wo',
+      'nomor wo',
+      'no. wo',
+      'wo id'
+    ],
     dataType: 'string',
     category: 'core',
     required: true,
@@ -89,7 +137,25 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'customerContact1',
     displayLabel: 'Customer Phone',
-    aliases: ['customer phone', 'customer phone 1', 'customer phone1', 'customer contact 1', 'customer_phone', 'customer_contact1', 'customerphone', 'no hp', 'no telp', 'nomor telepon', 'telepon', 'phone', 'mobile'],
+    aliases: [
+      'customer phone',
+      'customer telephone',
+      'customer_telephone',
+      'customertelephone',
+      'telephone',
+      'customer phone 1',
+      'customer phone1',
+      'customer contact 1',
+      'customer_phone',
+      'customer_contact1',
+      'customerphone',
+      'no hp',
+      'no telp',
+      'nomor telepon',
+      'telepon',
+      'phone',
+      'mobile'
+    ],
     dataType: 'phone',
     category: 'customer',
     required: true,
@@ -103,7 +169,23 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'customerContact2',
     displayLabel: 'Customer Phone2',
-    aliases: ['customer phone2', 'customer phone 2', 'customer contact 2', 'customer_phone2', 'customer_phone_2', 'customer_contact2', 'customerphone2', 'no hp 2', 'no telp 2', 'phone 2', 'phone2'],
+    aliases: [
+      'customer phone2',
+      'customer phone 2',
+      'customer mobile',
+      'customer_mobile',
+      'customermobile',
+      'mobile phone',
+      'customer contact 2',
+      'customer_phone2',
+      'customer_phone_2',
+      'customer_contact2',
+      'customerphone2',
+      'no hp 2',
+      'no telp 2',
+      'phone 2',
+      'phone2'
+    ],
     dataType: 'phone',
     category: 'customer',
     required: false,
@@ -145,7 +227,7 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'area',
     displayLabel: 'Area',
-    aliases: ['area', 'wilayah', 'regional', 'region', 'kota', 'city', 'zone'],
+    aliases: ['area', 'area name', 'area_name', 'areaname', 'wilayah', 'regional', 'region', 'kota', 'city', 'zone'],
     dataType: 'string',
     category: 'location',
     required: true,
@@ -173,7 +255,7 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'streetName',
     displayLabel: 'Street Name',
-    aliases: ['street name', 'street_name', 'streetname', 'street', 'alamat', 'alamat pelanggan', 'jalan', 'nama jalan'],
+    aliases: ['street name', 'customer address', 'customer_address', 'customeraddress', 'street_name', 'streetname', 'street', 'alamat', 'alamat pelanggan', 'jalan', 'nama jalan'],
     dataType: 'string',
     category: 'location',
     required: true,
@@ -215,7 +297,7 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'fdtCode',
     displayLabel: 'FDT Code',
-    aliases: ['fdt code', 'fdt_code', 'fdtcode', 'fdt', 'kode fdt', 'id fdt'],
+    aliases: ['fdt code', 'cluster id', 'cluster_id', 'clusterid', 'fdt_code', 'fdtcode', 'fdt', 'kode fdt', 'id fdt'],
     dataType: 'string',
     category: 'technical',
     required: true,
@@ -353,17 +435,17 @@ export const MANDATORY_IMPORT_COLUMNS: MandatoryImportColumnDef[] = [
   {
     key: 'customerId',
     label: 'Customer ID',
-    aliases: ['customer id', 'id customer', 'customerid', 'id_customer', 'cust id', 'no pelanggan', 'id pelanggan']
+    aliases: ['customer no', 'customer_no', 'customerno', 'cust no', 'customer id', 'id customer', 'customerid', 'id_customer', 'cust id', 'no pelanggan', 'id pelanggan']
   },
   {
     key: 'workOrderNumber',
     label: 'WO Number',
-    aliases: ['wo number', 'no wo', 'nomor wo', 'work order number', 'wonumber', 'no. wo', 'wo_number', 'wo id']
+    aliases: ['wo number', 'wo no', 'wo. no', 'wo no.', 'wo_no', 'wono', 'no wo', 'nomor wo', 'work order number', 'wonumber', 'no. wo', 'wo_number', 'wo id']
   },
   {
     key: 'streetName',
     label: 'Street Name',
-    aliases: ['street name', 'streetname', 'street_name', 'alamat', 'jalan', 'nama jalan', 'street']
+    aliases: ['street name', 'customer address', 'customer_address', 'customeraddress', 'streetname', 'street_name', 'alamat', 'jalan', 'nama jalan', 'street']
   },
   {
     key: 'clusterName',
@@ -378,12 +460,12 @@ export const MANDATORY_IMPORT_COLUMNS: MandatoryImportColumnDef[] = [
   {
     key: 'fdtCode',
     label: 'FDT',
-    aliases: ['fdt', 'fdt code', 'fdt_code', 'kode fdt', 'id fdt']
+    aliases: ['fdt', 'fdt code', 'cluster id', 'cluster_id', 'clusterid', 'fdt_code', 'kode fdt', 'id fdt']
   },
   {
     key: 'customerContact1',
     label: 'Customer Phone',
-    aliases: ['customer phone', 'customer phone 1', 'customer phone1', 'customer_phone', 'customerphone', 'no telp', 'no hp', 'phone', 'telepon', 'no handphone']
+    aliases: ['customer phone', 'customer telephone', 'customer_telephone', 'customertelephone', 'telephone', 'customer phone 1', 'customer phone1', 'customer_phone', 'customerphone', 'no telp', 'no hp', 'phone', 'telepon', 'no handphone']
   },
   {
     key: 'contractorName',
@@ -393,12 +475,12 @@ export const MANDATORY_IMPORT_COLUMNS: MandatoryImportColumnDef[] = [
   {
     key: 'area',
     label: 'Area',
-    aliases: ['area', 'wilayah', 'region']
+    aliases: ['area', 'area name', 'area_name', 'areaname', 'wilayah', 'region']
   },
   {
     key: 'appointmentDate',
     label: 'Appointment Date',
-    aliases: ['appointment date', 'date', 'appointment_date', 'tanggal janji', 'tgl appointment', 'visit date', 'schedule date', 'tanggal']
+    aliases: ['appointment date', 'ikr date', 'ikr_date', 'ikrdate', 'date', 'appointment_date', 'tanggal janji', 'tgl appointment', 'visit date', 'schedule date', 'tanggal']
   }
 ];
 
@@ -418,12 +500,12 @@ export function isValidCustomerId(id: string | null | undefined): boolean {
 }
 
 /**
- * Work Order Number must be non-empty and match approved WO pattern (e.g. WO20267399330 or WO-2026-9101)
+ * Work Order Number must be non-empty and match approved WO pattern (e.g. WO20268269601 or WO-2026-9101)
  */
 export function isValidWoNumber(wo: string | null | undefined): boolean {
   if (!wo) return false;
   const cleaned = String(wo).trim();
-  return /^(WO[-_]?[0-9A-Z]{4,20})$/i.test(cleaned);
+  return /^WO[-_.]?[0-9A-Z]{4,24}(?:[-_.][0-9A-Z]{1,12})*$/i.test(cleaned);
 }
 
 export function normalizePhone(rawPhone: string | null | undefined): { normalized: string; valid: boolean } {
@@ -462,10 +544,14 @@ export function normalizeDate(rawDate: string | null | undefined): string {
  */
 export function matchHeaderToCanonical(
   rawHeader: string,
-  configs: CanonicalFieldConfig[] = MASTER_CANONICAL_FIELDS
+  configs: CanonicalFieldConfig[] = MASTER_CANONICAL_FIELDS,
+  options?: { sourceHeaders?: Iterable<string> }
 ): CanonicalFieldConfig | null {
   if (!rawHeader) return null;
-  const spec = matchWhitelistHeader(rawHeader);
+  if (options?.sourceHeaders && isOrderMyRepSeparateCustomerIdHeader(rawHeader, options.sourceHeaders)) {
+    return null;
+  }
+  const spec = matchWhitelistHeader(rawHeader, options);
   if (spec) {
     const found = configs.find(
       c =>
@@ -1047,6 +1133,7 @@ export function processRawImportWithEngine(
   importMode: ImportMode = 'new'
 ): {
   importMode: ImportMode;
+  sourceProfile: ImportSourceProfile;
   parsedRows: ParsedRowData[];
   validCount: number;
   problematicCount: number;
@@ -1060,12 +1147,16 @@ export function processRawImportWithEngine(
   detectedHeaders: string[];
   missingMandatoryHeaders: string[];
   headerCheckPassed: boolean;
+  headerMappingInspection: ImportHeaderInspectionItem[];
+  mappingConflicts: ImportMappingConflictInfo[];
+  hasMappingConflicts: boolean;
   detectedContractors: DetectedImportContractor[];
   newCoverageAreas: string[];
 } {
   if (rawRows.length === 0) {
     return {
       importMode,
+      sourceProfile: 'custom',
       parsedRows: [],
       validCount: 0,
       problematicCount: 0,
@@ -1079,6 +1170,9 @@ export function processRawImportWithEngine(
       detectedHeaders: [],
       missingMandatoryHeaders: [],
       headerCheckPassed: true,
+      headerMappingInspection: [],
+      mappingConflicts: [],
+      hasMappingConflicts: false,
       detectedContractors: [],
       newCoverageAreas: []
     };
@@ -1090,40 +1184,61 @@ export function processRawImportWithEngine(
       .filter(Boolean)
   );
 
-  // 1. Detect headers and classify according to importMode
-  const detectedHeaders = Object.keys(rawRows[0]);
+  // 1. Detect headers (preserving ordered duplicate headers when available) & classify according to importMode
+  const firstRowOrdered = getOrderedRowCells(rawRows[0]);
+  const detectedHeaders =
+    firstRowOrdered && firstRowOrdered.length > 0
+      ? firstRowOrdered.map(c => c.header)
+      : Object.keys(rawRows[0]);
+
+  const sourceProfile = detectImportSourceProfile(detectedHeaders);
+  const isMyRepublicProfile = sourceProfile === 'myrepublic' || sourceProfile === 'mixed';
   const headerClassification = analyzeImportHeaders(detectedHeaders, { importMode });
   const headerToCanonicalMap: Record<string, CanonicalFieldConfig | null> = {};
   const ignoredHeaders: string[] = [...headerClassification.ignoredHeaders];
 
   detectedHeaders.forEach((rawH, idx) => {
-    const isUnnamed = !rawH || rawH.trim() === '' || rawH.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawH.trim());
+    const isUnnamed =
+      !rawH || rawH.trim() === '' || rawH.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawH.trim());
     const headerLabel = isUnnamed ? `UNNAMED_COLUMN_${idx + 1}` : rawH;
-    const match = isUnnamed ? null : matchHeaderToCanonical(headerLabel, customConfigs);
+    const match = isUnnamed
+      ? null
+      : matchHeaderToCanonical(headerLabel, customConfigs, { sourceHeaders: detectedHeaders });
     headerToCanonicalMap[rawH] = match;
   });
 
   // 2. Check mandatory headers:
-  //    - 'new': Date, ID Customer, WO Number, Customer Name, Customer Phone, Contactor Name, Area, Street Name, Cluster Name, FDT, FAT
   //    - 'update': ONLY WO Number is mandatory (plus any optional whitelisted fields + Installer Name)
+  //    - 'new' (Order_MYREP): Contactor Name is optional in file; Customer Mobile may cover Customer Phone
   const matchedCanonicalKeys = new Set(
     Object.values(headerToCanonicalMap)
       .filter((cfg): cfg is CanonicalFieldConfig => Boolean(cfg))
       .map(cfg => cfg.canonicalField)
   );
+  const hasContractorHeader = matchedCanonicalKeys.has('contractorName');
+  const hasPhone2Header = matchedCanonicalKeys.has('customerContact2');
 
   const missingMandatoryHeaders: string[] = [];
   const requiredColumnsForMode =
     importMode === 'update'
       ? MANDATORY_IMPORT_COLUMNS.filter(col => col.key === 'workOrderNumber')
-      : MANDATORY_IMPORT_COLUMNS;
+      : MANDATORY_IMPORT_COLUMNS.filter(col => {
+          if (isMyRepublicProfile && col.key === 'contractorName' && !hasContractorHeader) {
+            return false;
+          }
+          return true;
+        });
 
   requiredColumnsForMode.forEach(col => {
-    const directMatch =
+    let directMatch =
       matchedCanonicalKeys.has(col.key) ||
       (col.key === 'appointmentDate' && matchedCanonicalKeys.has('date'));
+    if (!directMatch && isMyRepublicProfile && col.key === 'customerContact1' && hasPhone2Header) {
+      directMatch = true;
+    }
     if (!directMatch) {
       const aliasMatch = detectedHeaders.some(rawH => {
+        if (isOrderMyRepSeparateCustomerIdHeader(rawH, detectedHeaders)) return false;
         const cleanHeader = normalizeImportHeaderName(rawH);
         return Boolean(cleanHeader) && col.aliases.some(a => normalizeImportHeaderName(a) === cleanHeader);
       });
@@ -1145,6 +1260,13 @@ export function processRawImportWithEngine(
 
   const parsedRows: ParsedRowData[] = [];
   const seenWosInBatch = new Set<string>();
+  const invalidCanonicalKeysByHeader = new Map<string, string>();
+  const markInvalidCanonicalKey = (canonicalKey: string, note: string) => {
+    if (!invalidCanonicalKeysByHeader.has(canonicalKey)) {
+      invalidCanonicalKeysByHeader.set(canonicalKey, note);
+    }
+  };
+
   let validCount = 0;
   let problematicCount = 0;
   let duplicateCount = 0;
@@ -1161,135 +1283,106 @@ export function processRawImportWithEngine(
     let rowAppointmentDateMeta: DateParseResult | undefined = undefined;
     let rawAppointmentDateValue = '';
 
-    // Map whitelisted cells; handle Installer Name explicitly by mode
-    Object.entries(row).forEach(([rawHeader, val]) => {
-      const rawVal = val !== undefined && val !== null ? String(val).trim() : '';
-      const matchedConfig = headerToCanonicalMap[rawHeader];
-      const isUnnamed = !rawHeader || rawHeader.trim() === '' || rawHeader.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawHeader.trim());
-
-      if (importMode === 'update' && isInstallerNameHeader(rawHeader)) {
-        if (!isEmptyImportValue(rawVal) && !mapped.installerName) {
-          mapped.installerName = rawVal;
-        }
-        return;
-      }
-
-      if (!matchedConfig) {
-        if (!isUnnamed) {
-          ignoredColumns.push(rawHeader);
-        }
-        return;
-      }
-
-      if (isEmptyImportValue(rawVal)) {
-        return;
-      }
-
-      switch (matchedConfig.canonicalField) {
-        case 'workOrderNumber':
-          if (!mapped.woNumber) {
-            mapped.woNumber = rawVal.toUpperCase();
-            mapped.workOrderNumber = rawVal.toUpperCase();
-          }
-          break;
-        case 'ticketDate':
-          if (!mapped.ticketDate) {
-            mapped.ticketDate = normalizeDate(rawVal) || rawVal;
-          }
-          break;
-        case 'initialTicketCategory':
-          if (!mapped.ticketCategory) {
-            mapped.ticketCategory = rawVal;
-            mapped.initialTicketCategory = rawVal;
-          }
-          break;
-        case 'date':
-        case 'appointmentDate': {
-          if (!rawAppointmentDateValue) {
-            rawAppointmentDateValue = rawVal;
-            rowAppointmentDateMeta = parseAppointmentDate(rawVal);
-            if (rowAppointmentDateMeta.isValid && rowAppointmentDateMeta.date) {
-              mapped.appointmentDate = rowAppointmentDateMeta.date;
-              mapped.date = rowAppointmentDateMeta.date;
-            }
-          }
-          break;
-        }
-        case 'slotTime':
-          if (!mapped.slotTime) {
-            mapped.slotTime = normalizeSlotTime(rawVal);
-          }
-          break;
-        case 'customerId':
-          if (!mapped.idCustomer) {
-            mapped.idCustomer = rawVal;
-            mapped.customerId = rawVal;
-          }
-          break;
-        case 'endUserName':
-          if (!mapped.customerName) {
-            mapped.customerName = rawVal;
-            mapped.endUserName = rawVal;
-          }
-          break;
-        case 'customerContact1': {
-          if (!mapped.customerPhone) {
-            const { normalized } = normalizePhone(rawVal);
-            mapped.customerPhone = rawVal;
-            mapped.customerContact1 = rawVal;
-            mapped.customerPhoneNormalized = normalized;
-          }
-          break;
-        }
-        case 'customerContact2':
-          if (!mapped.customerContact2) mapped.customerContact2 = rawVal;
-          break;
-        case 'customerContact3':
-          if (!mapped.customerContact3) mapped.customerContact3 = rawVal;
-          break;
-        case 'area':
-          if (!mapped.area) mapped.area = rawVal;
-          break;
-        case 'clusterName':
-          if (!mapped.clusterName) mapped.clusterName = rawVal;
-          break;
-        case 'streetName':
-          if (!mapped.streetName) mapped.streetName = rawVal;
-          break;
-        case 'streetAlternatif':
-          if (!mapped.streetAlternatif) mapped.streetAlternatif = rawVal;
-          break;
-        case 'statusWOAgent':
-          if (!mapped.statusWOAgent) mapped.statusWOAgent = rawVal;
-          break;
-        case 'installationType':
-          if (!mapped.installationType) mapped.installationType = rawVal;
-          break;
-        case 'homepassType':
-          if (!mapped.homepassType) mapped.homepassType = rawVal;
-          break;
-        case 'homepassDetailId':
-          if (!mapped.homepassDetailId) mapped.homepassDetailId = rawVal;
-          break;
-        case 'oltCode':
-          if (!mapped.oltCode) mapped.oltCode = rawVal.toUpperCase();
-          break;
-        case 'fdtCode':
-          if (!mapped.fdtCode) mapped.fdtCode = rawVal.toUpperCase();
-          break;
-        case 'fatCode':
-          if (!mapped.fatCode) mapped.fatCode = rawVal.toUpperCase();
-          break;
-        case 'contractorName':
-          if (!mapped.contactorName) {
-            mapped.contactorName = rawVal;
-            mapped.contractorName = rawVal;
-          }
-          break;
-        default:
-          break;
-      }
+    // Centralized whitelist + priority + conflict extraction (single source of truth)
+    const { payload: whitelistPayload, conflicts: rowConflicts } = extractWhitelistPayloadWithConflicts(row, {
+      sourceHeaders: detectedHeaders
     });
+
+    const orderedCells = getOrderedRowCells(row);
+    const cellEntries: Array<{ rawHeader: string; rawVal: string }> = orderedCells
+      ? orderedCells.map(c => ({ rawHeader: c.header, rawVal: String(c.value ?? '').trim() }))
+      : Object.entries(row).map(([k, v]) => ({
+          rawHeader: k,
+          rawVal: v !== undefined && v !== null ? String(v).trim() : ''
+        }));
+
+    for (const { rawHeader } of cellEntries) {
+      const isUnnamed =
+        !rawHeader || rawHeader.trim() === '' || rawHeader.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawHeader.trim());
+      if (isUnnamed) continue;
+      if (isInstallerNameHeader(rawHeader)) {
+        if (importMode === 'new') {
+          // Installer Name ignored completely in 'new' mode
+        }
+        continue;
+      }
+      if (!headerToCanonicalMap[rawHeader] && !matchWhitelistHeader(rawHeader, { sourceHeaders: detectedHeaders })) {
+        ignoredColumns.push(rawHeader);
+      }
+    }
+
+    if (whitelistPayload.woNumber) {
+      const upperWo = String(whitelistPayload.woNumber).trim().toUpperCase();
+      mapped.woNumber = upperWo;
+      mapped.workOrderNumber = upperWo;
+    }
+    if (whitelistPayload.ticketDate) {
+      const rawTd = String(whitelistPayload.ticketDate).trim();
+      mapped.ticketDate = normalizeDate(rawTd) || rawTd;
+    }
+    if (whitelistPayload.ticketCategory || whitelistPayload.initialTicketCategory) {
+      const cat = String(whitelistPayload.ticketCategory || whitelistPayload.initialTicketCategory).trim();
+      mapped.ticketCategory = cat;
+      mapped.initialTicketCategory = cat;
+    }
+    if (whitelistPayload.appointmentDate || whitelistPayload.date) {
+      rawAppointmentDateValue = String(whitelistPayload.appointmentDate || whitelistPayload.date).trim();
+      rowAppointmentDateMeta = parseAppointmentDate(rawAppointmentDateValue);
+      if (rowAppointmentDateMeta.isValid && rowAppointmentDateMeta.date) {
+        mapped.appointmentDate = rowAppointmentDateMeta.date;
+        mapped.date = rowAppointmentDateMeta.date;
+      }
+    }
+    if (whitelistPayload.slotTime) {
+      mapped.slotTime = normalizeSlotTime(String(whitelistPayload.slotTime));
+    }
+    if (whitelistPayload.idCustomer || whitelistPayload.customerId) {
+      const cidStr = String(whitelistPayload.idCustomer || whitelistPayload.customerId).trim();
+      mapped.idCustomer = cidStr;
+      mapped.customerId = cidStr;
+    }
+    if (whitelistPayload.customerName || whitelistPayload.endUserName) {
+      const nameStr = String(whitelistPayload.customerName || whitelistPayload.endUserName).trim();
+      mapped.customerName = nameStr;
+      mapped.endUserName = nameStr;
+    }
+    if (whitelistPayload.customerPhone || whitelistPayload.customerContact1) {
+      const p1 = String(whitelistPayload.customerPhone || whitelistPayload.customerContact1).trim();
+      const { normalized } = normalizePhone(p1);
+      mapped.customerPhone = p1;
+      mapped.customerContact1 = p1;
+      mapped.customerPhoneNormalized = normalized;
+    }
+    if (whitelistPayload.customerContact2) {
+      mapped.customerContact2 = String(whitelistPayload.customerContact2).trim();
+    }
+    if (whitelistPayload.customerContact3) {
+      mapped.customerContact3 = String(whitelistPayload.customerContact3).trim();
+    }
+    if (whitelistPayload.area) mapped.area = String(whitelistPayload.area).trim();
+    if (whitelistPayload.clusterName) mapped.clusterName = String(whitelistPayload.clusterName).trim();
+    if (whitelistPayload.streetName) mapped.streetName = String(whitelistPayload.streetName).trim();
+    if (whitelistPayload.streetAlternatif) mapped.streetAlternatif = String(whitelistPayload.streetAlternatif).trim();
+    if (whitelistPayload.statusWOAgent) mapped.statusWOAgent = String(whitelistPayload.statusWOAgent).trim();
+    if (whitelistPayload.installationType) mapped.installationType = String(whitelistPayload.installationType).trim();
+    if (whitelistPayload.homepassType) mapped.homepassType = String(whitelistPayload.homepassType).trim();
+    if (whitelistPayload.homepassDetailId) mapped.homepassDetailId = String(whitelistPayload.homepassDetailId).trim();
+    if (whitelistPayload.oltCode) mapped.oltCode = String(whitelistPayload.oltCode).trim().toUpperCase();
+    if (whitelistPayload.fdtCode) mapped.fdtCode = String(whitelistPayload.fdtCode).trim().toUpperCase();
+    if (whitelistPayload.fatCode) mapped.fatCode = String(whitelistPayload.fatCode).trim().toUpperCase();
+    if (whitelistPayload.contactorName || whitelistPayload.contractorName) {
+      const cName = String(whitelistPayload.contactorName || whitelistPayload.contractorName).trim();
+      mapped.contactorName = cName;
+      mapped.contractorName = cName;
+    }
+
+    // Preserve explicit update-mode installerName
+    if (importMode === 'update') {
+      const instFromRow = extractInstallerNameFromInput(row);
+      if (instFromRow) {
+        mapped.installerName = instFromRow;
+      }
+    }
 
     if (importMode === 'new') {
       // Run WODistributionEngine and STRICTLY strip all installer assignment fields in 'new' mode
@@ -1323,6 +1416,10 @@ export function processRawImportWithEngine(
     const emptyFields: string[] = [];
     const formatErrors: string[] = [];
     const problematicColumns: string[] = [];
+    const mappingConflictErrors: string[] = rowConflicts.map(c => c.reason);
+    for (const c of rowConflicts) {
+      problematicColumns.push(c.targetFieldLabel);
+    }
 
     const woNumVal = (mapped.woNumber || mapped.workOrderNumber || '').trim().toUpperCase();
     const canonWo = normalizeWoKeyForCompare(woNumVal);
@@ -1338,9 +1435,11 @@ export function processRawImportWithEngine(
       if (!woNumVal) {
         emptyFields.push('WO Number');
         problematicColumns.push('WO Number');
+        markInvalidCanonicalKey('woNumber', 'WO Number kosong pada sebagian baris');
       } else if (!isValidWoNumber(woNumVal)) {
         formatErrors.push(`Format nomor WO '${woNumVal}' tidak valid (contoh: WO20267399330)`);
         problematicColumns.push('WO Number');
+        markInvalidCanonicalKey('woNumber', `Format WO "${woNumVal}" tidak valid`);
       } else if (seenWosInBatch.has(canonWo)) {
         isDuplicate = true;
         dupReason = `Nomor WO ${woNumVal} duplikat dalam file update yang sama`;
@@ -1359,6 +1458,7 @@ export function processRawImportWithEngine(
       if (custIdVal && !isValidCustomerId(custIdVal)) {
         formatErrors.push(`Customer ID '${custIdVal}' tidak valid (harus 7 digit angka)`);
         problematicColumns.push('Customer ID');
+        markInvalidCanonicalKey('idCustomer', `Customer ID "${custIdVal}" bukan 7 digit angka`);
       }
 
       const phoneVal = (mapped.customerPhone || mapped.customerContact1 || '').trim();
@@ -1367,6 +1467,17 @@ export function processRawImportWithEngine(
         if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
           formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
           problematicColumns.push('Customer Phone');
+          markInvalidCanonicalKey('customerPhone', `Nomor telepon "${phoneVal}" tidak valid`);
+        }
+      }
+
+      const phone2Val = (mapped.customerContact2 || '').trim();
+      if (phone2Val) {
+        const { valid: phone2Valid } = normalizePhone(phone2Val);
+        if (!phone2Valid && phone2Val.replace(/\D/g, '').length < 8) {
+          formatErrors.push(`Nomor telepon 2 pelanggan '${phone2Val}' tidak valid`);
+          problematicColumns.push('Customer Phone2');
+          markInvalidCanonicalKey('customerContact2', `Nomor telepon 2 "${phone2Val}" tidak valid`);
         }
       }
 
@@ -1375,6 +1486,7 @@ export function processRawImportWithEngine(
         if (!parsedCheck.isValid || !parsedCheck.date) {
           formatErrors.push(parsedCheck.error || `Format tanggal Appointment Date '${rawAppointmentDateValue}' tidak valid`);
           problematicColumns.push('Appointment Date');
+          markInvalidCanonicalKey('date', `Tanggal "${rawAppointmentDateValue}" tidak valid`);
         } else {
           mapped.appointmentDate = parsedCheck.date;
           mapped.date = parsedCheck.date;
@@ -1402,28 +1514,33 @@ export function processRawImportWithEngine(
             installerStatus = instRes.status;
             installerErrorReason = instRes.reason || `Installer '${incomingInstaller}' tidak valid`;
             problematicColumns.push('Installer Name');
+            markInvalidCanonicalKey('installerName', installerErrorReason);
           }
         } else {
           mapped.installerName = incomingInstaller;
         }
       }
     } else {
-      // STRICT 'new' (Import WO Baru) ROW VALIDATION: 9 Mandatory Columns + Appointment Date
+      // STRICT 'new' (Import WO Baru) ROW VALIDATION
       const custIdVal = (mapped.idCustomer || mapped.customerId || '').trim();
       if (!custIdVal) {
         emptyFields.push('Customer ID');
         problematicColumns.push('Customer ID');
+        markInvalidCanonicalKey('idCustomer', 'Customer ID (Customer No) kosong');
       } else if (!isValidCustomerId(custIdVal)) {
         formatErrors.push(`Customer ID '${custIdVal}' tidak valid (harus 7 digit angka)`);
         problematicColumns.push('Customer ID');
+        markInvalidCanonicalKey('idCustomer', `Customer ID "${custIdVal}" bukan 7 digit angka`);
       }
 
       if (!woNumVal) {
         emptyFields.push('WO Number');
         problematicColumns.push('WO Number');
+        markInvalidCanonicalKey('woNumber', 'WO Number kosong');
       } else if (!isValidWoNumber(woNumVal)) {
         formatErrors.push(`Format nomor WO '${woNumVal}' tidak valid (contoh: WO20267399330)`);
         problematicColumns.push('WO Number');
+        markInvalidCanonicalKey('woNumber', `Format WO "${woNumVal}" tidak valid`);
       } else if (seenWosInBatch.has(canonWo)) {
         isDuplicate = true;
         dupReason = `Nomor WO ${woNumVal} duplikat dalam file impor`;
@@ -1461,19 +1578,31 @@ export function processRawImportWithEngine(
       }
 
       const phoneVal = (mapped.customerPhone || mapped.customerContact1 || '').trim();
-      if (!phoneVal) {
+      const phone2Val = (mapped.customerContact2 || '').trim();
+      if (!phoneVal && !(isMyRepublicProfile && phone2Val)) {
         emptyFields.push('Customer Phone');
         problematicColumns.push('Customer Phone');
       } else {
-        const { valid: phoneValid } = normalizePhone(phoneVal);
-        if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
-          formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
-          problematicColumns.push('Customer Phone');
+        if (phoneVal) {
+          const { valid: phoneValid } = normalizePhone(phoneVal);
+          if (!phoneValid && phoneVal.replace(/\D/g, '').length < 8) {
+            formatErrors.push(`Nomor telepon pelanggan '${phoneVal}' tidak valid`);
+            problematicColumns.push('Customer Phone');
+            markInvalidCanonicalKey('customerPhone', `Nomor telepon "${phoneVal}" tidak valid`);
+          }
+        }
+        if (phone2Val) {
+          const { valid: phone2Valid } = normalizePhone(phone2Val);
+          if (!phone2Valid && phone2Val.replace(/\D/g, '').length < 8) {
+            formatErrors.push(`Nomor telepon 2 pelanggan '${phone2Val}' tidak valid`);
+            problematicColumns.push('Customer Phone2');
+            markInvalidCanonicalKey('customerContact2', `Nomor telepon 2 "${phone2Val}" tidak valid`);
+          }
         }
       }
 
       const contractorVal = (mapped.contractorName || mapped.contactorName || '').trim();
-      if (!contractorVal) {
+      if (!contractorVal && !(isMyRepublicProfile && !hasContractorHeader)) {
         emptyFields.push('Contractor Name');
         problematicColumns.push('Contractor Name');
       }
@@ -1488,11 +1617,13 @@ export function processRawImportWithEngine(
       if (!rawApptInput) {
         emptyFields.push('Appointment Date');
         problematicColumns.push('Appointment Date');
+        markInvalidCanonicalKey('date', 'Appointment Date kosong pada sebagian baris');
       } else {
         const parsedCheck: DateParseResult = rowAppointmentDateMeta || parseAppointmentDate(rawApptInput);
         if (!parsedCheck.isValid || !parsedCheck.date) {
           formatErrors.push(parsedCheck.error || `Format tanggal Appointment Date '${rawApptInput}' tidak valid`);
           problematicColumns.push('Appointment Date');
+          markInvalidCanonicalKey('date', `Tanggal "${rawApptInput}" tidak valid`);
         } else {
           mapped.appointmentDate = parsedCheck.date;
           mapped.date = parsedCheck.date;
@@ -1500,10 +1631,13 @@ export function processRawImportWithEngine(
       }
     }
 
-    // Determine Status Type
+    // Determine Status Type (mapping conflicts always block validity)
     let statusType: ImportRowStatusType;
 
-    if (isDuplicate) {
+    if (mappingConflictErrors.length > 0) {
+      statusType = 'FORMAT TIDAK VALID';
+      validationErrors.push(...mappingConflictErrors);
+    } else if (isDuplicate) {
       statusType = 'WO DUPLIKAT';
       validationErrors.push(dupReason);
     } else if (!headerCheckPassed) {
@@ -1525,7 +1659,7 @@ export function processRawImportWithEngine(
       statusType = 'VALID';
     }
 
-    const isValid = statusType === 'VALID' && !isDuplicate;
+    const isValid = statusType === 'VALID' && !isDuplicate && mappingConflictErrors.length === 0;
 
     if (isDuplicate) duplicateCount++;
     if (isWoNotFound) notFoundCount++;
@@ -1540,6 +1674,7 @@ export function processRawImportWithEngine(
       statusType,
       problematicColumns: Array.from(new Set(problematicColumns)),
       validationErrors,
+      ...(mappingConflictErrors.length > 0 ? { mappingConflictErrors } : {}),
       isDuplicate,
       unrecognizedColumns: [],
       ignoredColumns: Array.from(new Set(ignoredColumns)),
@@ -1549,10 +1684,18 @@ export function processRawImportWithEngine(
     });
   });
 
+  const inspectionResult = buildImportHeaderInspection({
+    rawHeaders: detectedHeaders,
+    rows: rawRows,
+    importMode,
+    invalidCanonicalKeysByHeader
+  });
+
   const readyToImportCount = parsedRows.filter(r => r.isValid && !r.isDuplicate).length;
 
   return {
     importMode,
+    sourceProfile: inspectionResult.sourceProfile,
     parsedRows,
     validCount,
     problematicCount,
@@ -1566,6 +1709,9 @@ export function processRawImportWithEngine(
     detectedHeaders,
     missingMandatoryHeaders,
     headerCheckPassed,
+    headerMappingInspection: inspectionResult.headerMappingInspection,
+    mappingConflicts: inspectionResult.mappingConflicts,
+    hasMappingConflicts: inspectionResult.hasMappingConflicts,
     detectedContractors,
     newCoverageAreas: newCoverageAreaNames
   };

@@ -14,7 +14,11 @@ import {
 import { parseExcelWorkbook } from './excelWorkbookParser.ts';
 import {
   analyzeImportHeaders,
-  isEmptyImportValue
+  attachOrderedRowCells,
+  detectImportSourceProfile,
+  getOrderedRowCells,
+  isEmptyImportValue,
+  type OrderedImportCell
 } from './importWhitelistCore.ts';
 
 export interface ParseOptions {
@@ -39,7 +43,14 @@ export type DetectedSourceFormat = 'xlsx' | 'csv' | 'tsv' | 'markdown' | 'key_va
 export function detectTemplateSignature(detectedHeaders: string[]): ImportTemplateType {
   const count = detectedHeaders.length;
   const lowerSet = new Set(detectedHeaders.map(h => h.toLowerCase().trim()));
-  const hasWo = lowerSet.has('wo number') || lowerSet.has('no wo') || lowerSet.has('wonumber');
+  const sourceProfile = detectImportSourceProfile(detectedHeaders);
+  if (sourceProfile === 'myrepublic') return 'ORDER_MYREP';
+
+  const hasWo =
+    lowerSet.has('wo number') ||
+    lowerSet.has('wo no') ||
+    lowerSet.has('no wo') ||
+    lowerSet.has('wonumber');
   const hasInstaller = lowerSet.has('installer name') || lowerSet.has('teknisi') || lowerSet.has('nama teknisi');
   const hasLeader = lowerSet.has('corlap name') || lowerSet.has('leader name');
 
@@ -89,11 +100,14 @@ function parseJsonInputRecords(rawText: string): { rawRows: Record<string, strin
       .filter(r => r && typeof r === 'object' && !Array.isArray(r))
       .map(r => {
         const rec: Record<string, string> = {};
-        for (const h of headerOrder) {
+        const orderedCells: OrderedImportCell[] = [];
+        headerOrder.forEach((h, colIndex) => {
           const val = r[h];
-          rec[h] = val === undefined || val === null ? '' : (typeof val === 'object' ? JSON.stringify(val) : String(val).trim());
-        }
-        return rec;
+          const str = val === undefined || val === null ? '' : (typeof val === 'object' ? JSON.stringify(val) : String(val).trim());
+          rec[h] = str;
+          orderedCells.push({ columnIndex: colIndex, header: h, value: str });
+        });
+        return attachOrderedRowCells(rec, orderedCells);
       });
 
     return { rawRows, detectedHeaders: headerOrder };
@@ -142,6 +156,7 @@ export function parseWorkOrderFile(fileBuffer: ArrayBuffer, options: ParseOption
 
   return {
     importMode,
+    sourceProfile: engineResult.sourceProfile,
     totalDetected: engineResult.parsedRows.length,
     validCount: engineResult.validCount,
     problematicCount: engineResult.problematicCount,
@@ -152,9 +167,14 @@ export function parseWorkOrderFile(fileBuffer: ArrayBuffer, options: ParseOption
     unrecognizedHeaders: engineResult.unrecognizedHeaders,
     ignoredHeaders: engineResult.ignoredHeaders,
     duplicateHeaders: engineResult.duplicateHeaders,
-    detectedHeaders: engineResult.detectedHeaders,
+    detectedHeaders:
+      (rawRows[0] && getOrderedRowCells(rawRows[0])?.map(c => c.header)) ||
+      engineResult.detectedHeaders,
     missingMandatoryHeaders: engineResult.missingMandatoryHeaders,
     headerCheckPassed: engineResult.headerCheckPassed,
+    headerMappingInspection: engineResult.headerMappingInspection,
+    mappingConflicts: engineResult.mappingConflicts,
+    hasMappingConflicts: engineResult.hasMappingConflicts,
     parsedRows: engineResult.parsedRows,
     detectedContractors: engineResult.detectedContractors,
     newCoverageAreas: engineResult.newCoverageAreas
@@ -255,16 +275,16 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
     rawRows = jsonParsed.rawRows;
     detectedHeaders = jsonParsed.detectedHeaders;
   } else {
-    // Split lines, normalize line endings
+    // Split lines without stripping leading tabs (which denote blank leading cells in Excel TSV copy-paste)
     const lines = rawText
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n')
       .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.length > 0);
+      .filter(line => line.trim().length > 0);
 
     if (lines.length === 0) {
       return {
+        importMode,
         totalDetected: 0,
         validCount: 0,
         problematicCount: 0,
@@ -273,12 +293,17 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
         ignoredHeaders: [],
         duplicateHeaders: [],
         detectedHeaders: [],
+        headerMappingInspection: [],
+        mappingConflicts: [],
+        hasMappingConflicts: false,
         parsedRows: []
       };
     }
 
+    const trimmedLines = lines.map(l => l.trim());
+
     // 1. Auto-detect Key: Value format (WebCC)
-    if (isKeyValueFormat(lines)) {
+    if (isKeyValueFormat(trimmedLines)) {
       rawRows = parseKeyValueText(rawText);
       const headerSet = new Set<string>();
       rawRows.forEach(r => Object.keys(r).forEach(k => headerSet.add(k)));
@@ -286,41 +311,54 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
       // Normalize missing keys across records so blank cells remain explicit blanks
       rawRows = rawRows.map(r => {
         const normalized: Record<string, string> = {};
-        detectedHeaders.forEach(h => {
-          normalized[h] = r[h] ?? '';
+        const orderedCells: OrderedImportCell[] = [];
+        detectedHeaders.forEach((h, colIndex) => {
+          const v = r[h] ?? '';
+          normalized[h] = v;
+          orderedCells.push({ columnIndex: colIndex, header: h, value: v });
         });
-        return normalized;
+        return attachOrderedRowCells(normalized, orderedCells);
       });
     } else {
-      // 2. Tabular format (Markdown pipe, Tab, Semicolon, Comma)
-      const firstLine = lines[0];
-      const isMarkdownTable = firstLine.includes('|');
-      const delimiter = isMarkdownTable ? '|' : (firstLine.includes('\t') ? '\t' : (firstLine.includes(';') ? ';' : ','));
+      // 2. Tabular format (Markdown/pipe table, Tab/Excel copy-paste, Semicolon, Comma)
+      const firstLineRaw = lines[0];
+      const firstLineTrimmed = firstLineRaw.trim();
+      const isMarkdownTable =
+        firstLineTrimmed.includes('|') &&
+        (firstLineTrimmed.startsWith('|') || !firstLineRaw.includes('\t'));
+      const delimiter = isMarkdownTable
+        ? '|'
+        : firstLineRaw.includes('\t')
+        ? '\t'
+        : firstLineTrimmed.includes(';')
+        ? ';'
+        : ',';
 
       let rawHeaders: string[] = [];
       let dataLinesStartIndex = 1;
 
       if (isMarkdownTable) {
-        rawHeaders = splitMarkdownRow(firstLine);
-        if (lines.length > 1 && isMarkdownSeparator(lines[1])) {
+        rawHeaders = splitMarkdownRow(firstLineTrimmed);
+        if (trimmedLines.length > 1 && isMarkdownSeparator(trimmedLines[1])) {
           dataLinesStartIndex = 2;
         }
       } else {
-        rawHeaders = splitDelimitedRow(firstLine, delimiter);
+        rawHeaders = splitDelimitedRow(delimiter === '\t' ? firstLineRaw : firstLineTrimmed, delimiter);
       }
 
       // Clean and trim headers, handling blank headers without shifting
       detectedHeaders = rawHeaders.map((h, i) => h.trim() || `Unnamed_Column_${i + 1}`);
 
       for (let i = dataLinesStartIndex; i < lines.length; i++) {
-        const line = lines[i];
-        if (isMarkdownTable && isMarkdownSeparator(line)) {
+        const lineRaw = lines[i];
+        const lineTrimmed = lineRaw.trim();
+        if (isMarkdownTable && isMarkdownSeparator(lineTrimmed)) {
           continue;
         }
 
         const cellValues = isMarkdownTable
-          ? splitMarkdownRow(line)
-          : splitDelimitedRow(line, delimiter);
+          ? splitMarkdownRow(lineTrimmed)
+          : splitDelimitedRow(delimiter === '\t' ? lineRaw : lineTrimmed, delimiter);
 
         // Ensure cell count matches header count without shifting
         const targetLength = detectedHeaders.length;
@@ -329,8 +367,14 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
         }
 
         const rowObj: Record<string, string> = {};
+        const orderedCells: OrderedImportCell[] = [];
         detectedHeaders.forEach((header, colIndex) => {
           const cellVal = (cellValues[colIndex] ?? '').trim();
+          orderedCells.push({
+            columnIndex: colIndex,
+            header,
+            value: cellVal
+          });
           if (!(header in rowObj)) {
             rowObj[header] = cellVal;
           } else if (isEmptyImportValue(rowObj[header]) && !isEmptyImportValue(cellVal)) {
@@ -339,7 +383,7 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
           }
         });
 
-        rawRows.push(rowObj);
+        rawRows.push(attachOrderedRowCells(rowObj, orderedCells));
       }
     }
   }
@@ -364,6 +408,7 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
 
   return {
     importMode,
+    sourceProfile: engineResult.sourceProfile,
     totalDetected: engineResult.parsedRows.length,
     validCount: engineResult.validCount,
     problematicCount: engineResult.problematicCount,
@@ -377,6 +422,9 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
     detectedHeaders: detectedHeaders.length > 0 ? detectedHeaders : engineResult.detectedHeaders,
     missingMandatoryHeaders: engineResult.missingMandatoryHeaders,
     headerCheckPassed: engineResult.headerCheckPassed,
+    headerMappingInspection: engineResult.headerMappingInspection,
+    mappingConflicts: engineResult.mappingConflicts,
+    hasMappingConflicts: engineResult.hasMappingConflicts,
     parsedRows: engineResult.parsedRows,
     detectedContractors: engineResult.detectedContractors,
     newCoverageAreas: engineResult.newCoverageAreas

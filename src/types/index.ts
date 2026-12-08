@@ -1066,6 +1066,32 @@ export type ImportRowStatusType =
   | 'WO TIDAK DITEMUKAN'
   | 'INSTALLER TIDAK VALID';
 
+export type ImportHeaderMappingStatus = 'mapped' | 'unmapped' | 'invalid' | 'conflict';
+
+export type ImportSourceProfile = 'morajaws' | 'myrepublic' | 'mixed' | 'custom';
+
+export interface ImportHeaderInspectionItem {
+  columnIndex: number;
+  sourceHeader: string;
+  normalizedHeader: string;
+  targetCanonicalKey: string | null;
+  targetFieldLabel: string;
+  sampleValue: string;
+  mappingStatus: ImportHeaderMappingStatus;
+  validationStatus: string;
+  isIgnoredInMode?: boolean;
+  isSeparateSourceField?: boolean;
+}
+
+export interface ImportMappingConflictInfo {
+  canonicalKey: string;
+  targetFieldLabel: string;
+  sourceHeaders: string[];
+  conflictingRowNumbers: number[];
+  sampleValues: string[];
+  reason: string;
+}
+
 export interface ParsedRowData {
   rowIndex: number;
   raw: Record<string, string>;
@@ -1074,6 +1100,7 @@ export interface ParsedRowData {
   statusType?: ImportRowStatusType;
   problematicColumns?: string[];
   validationErrors: string[];
+  mappingConflictErrors?: string[];
   isDuplicate: boolean;
   unrecognizedColumns: string[];
   ignoredColumns?: string[];
@@ -1104,6 +1131,7 @@ export interface DetectedImportContractor {
 
 export interface ImportMergePreviewSummary {
   importMode?: ImportMode;
+  sourceProfile?: ImportSourceProfile;
   totalSourceRows: number;
   validRows: number;
   invalidRows: number;
@@ -1120,6 +1148,10 @@ export interface ImportMergePreviewSummary {
   willCreateCount?: number;
   willUpdateCount?: number;
   invalidInstallerCount?: number;
+  conflictCount?: number;
+  hasMappingConflicts?: boolean;
+  mappingConflicts?: ImportMappingConflictInfo[];
+  headerMappingInspection?: ImportHeaderInspectionItem[];
   rowDetails?: Array<{
     rowNumber: number;
     woNumber: string;
@@ -1133,11 +1165,13 @@ export interface ImportMergePreviewSummary {
     woNotFound?: boolean;
     installerName?: string;
     installerValid?: boolean;
+    hasConflict?: boolean;
   }>;
 }
 
 export interface TextToTableResult {
   importMode?: ImportMode;
+  sourceProfile?: ImportSourceProfile;
   totalDetected: number;
   validCount: number;
   problematicCount: number;
@@ -1151,6 +1185,9 @@ export interface TextToTableResult {
   detectedHeaders: string[];
   missingMandatoryHeaders?: string[];
   headerCheckPassed?: boolean;
+  headerMappingInspection?: ImportHeaderInspectionItem[];
+  mappingConflicts?: ImportMappingConflictInfo[];
+  hasMappingConflicts?: boolean;
   parsedRows: ParsedRowData[];
   detectedContractors?: DetectedImportContractor[];
   newCoverageAreas?: string[];
@@ -1738,6 +1775,7 @@ export type ImportTemplateType =
   | 'WO_KORLAP'
   | 'INSTALLER_WO'
   | 'ASSIGNED_TEKNISI'
+  | 'ORDER_MYREP'
   | 'CUSTOM';
 
 export interface ImportBatchSummary {

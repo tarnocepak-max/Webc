@@ -16,9 +16,12 @@ import {
   canonicalCustomerKey,
   computeNonDestructiveCustomerMerge,
   computeUpdateWoPatch,
+  detectImportSourceProfile,
   extractInstallerNameFromInput,
-  extractWhitelistPayloadFromObject,
+  extractWhitelistPayloadWithConflicts,
   isEmptyImportValue,
+  isMyRepublicSeparateCustomerIdContext,
+  normalizeImportHeaderName,
   resolveInstallerForUpdateImport,
   stripAssignmentFieldsFromPayload,
   type CustomerMergePreviewSummary
@@ -46,6 +49,7 @@ export const ALLOWED_IMPORT_TEMPLATE_TYPES = new Set([
   'WO_KORLAP',
   'INSTALLER_WO',
   'ASSIGNED_TEKNISI',
+  'ORDER_MYREP',
   'CUSTOM',
   'TEXT_TO_TABLE',
   'XLSX',
@@ -2533,7 +2537,11 @@ export class EnterpriseImportEngine {
 
     for (const r of rows) {
       const m = r?.mapped && typeof r.mapped === 'object' ? r.mapped : r;
-      const rawWoVal = m?.woNumber ?? m?.workOrderNumber ?? m?.wo_number ?? '';
+      const rawObj = r?.raw && typeof r.raw === 'object' ? r.raw : undefined;
+      const rawExtracted = rawObj
+        ? extractWhitelistPayloadWithConflicts(rawObj, { sourceHeaders: Object.keys(rawObj) }).payload
+        : {};
+      const rawWoVal = m?.woNumber ?? m?.workOrderNumber ?? m?.wo_number ?? rawExtracted.woNumber ?? '';
       const rawTrimmed = typeof rawWoVal === 'string' || typeof rawWoVal === 'number' ? String(rawWoVal).trim() : '';
       const normWo = normalizeWoNumber(rawWoVal);
       if (normWo) {
@@ -2621,7 +2629,44 @@ export class EnterpriseImportEngine {
 
       const batchNumber = Math.min(job.totalBatches, Math.max(1, Math.ceil(rowNum / job.batchSize)));
       const rawPayload = input.raw && typeof input.raw === 'object' ? { ...input.raw } : { ...input };
-      const rawMappedSrc = input.mapped && typeof input.mapped === 'object' ? { ...input.mapped } : { ...input };
+      const rawHeaders = Object.keys(rawPayload);
+      const isMyRepRow =
+        job.templateType === 'ORDER_MYREP' ||
+        isMyRepublicSeparateCustomerIdContext(rawHeaders) ||
+        detectImportSourceProfile(rawHeaders) === 'myrepublic';
+
+      const rawWhitelistRes = extractWhitelistPayloadWithConflicts(rawPayload, {
+        sourceHeaders: rawHeaders
+      });
+      const mappedWhitelistRes =
+        input.mapped && typeof input.mapped === 'object'
+          ? extractWhitelistPayloadWithConflicts(input.mapped)
+          : { payload: {}, conflicts: [] };
+
+      // Combine sanitized raw + sanitized mapped; in Order_MYREP context, Customer ID must come from Customer No only
+      const combinedSanitizedBase: Record<string, any> = {
+        ...rawWhitelistRes.payload,
+        ...mappedWhitelistRes.payload
+      };
+      if (
+        isMyRepublicSeparateCustomerIdContext(rawHeaders) &&
+        !rawWhitelistRes.payload.idCustomer &&
+        !(input.mapped && typeof input.mapped === 'object' && input.mapped.idCustomer)
+      ) {
+        delete combinedSanitizedBase.idCustomer;
+        delete combinedSanitizedBase.customerId;
+      }
+
+      // Preserve raw scalar validation fields before whitelist coercion when present
+      const rawMappedSrc: Record<string, any> = {
+        ...combinedSanitizedBase,
+        ...(input.mapped && typeof input.mapped === 'object' ? input.mapped : {})
+      };
+      if (isMyRepublicSeparateCustomerIdContext(rawHeaders) && rawWhitelistRes.payload.idCustomer) {
+        rawMappedSrc.idCustomer = rawWhitelistRes.payload.idCustomer;
+        rawMappedSrc.customerId = rawWhitelistRes.payload.idCustomer;
+      }
+
       // In 'new' mode, NEVER honor any installer/assignment field even if passed in raw or mapped
       const mappedSrc =
         importMode === 'new'
@@ -2638,30 +2683,40 @@ export class EnterpriseImportEngine {
       let validationStatus: InternalStagingRow['validationStatus'] = 'valid';
       let processingStatus: InternalStagingRow['processingStatus'] = 'pending';
 
+      // -1. Reject conflicting mapped columns (e.g., WO NO vs WO Number with differing non-empty values)
+      if (rawWhitelistRes.conflicts.length > 0) {
+        validationStatus = 'invalid';
+        processingStatus = 'failed';
+        errCode = 'MAPPING_CONFLICT';
+        errMsg = rawWhitelistRes.conflicts.map(c => c.reason).join(' | ');
+      }
+
       // 0. Scalar type & length sanity check on core text/date fields
-      const scalarFieldsToCheck: Array<[string, unknown, number]> = [
-        ['woNumber', rawWoVal, 120],
-        ['customerName', mappedSrc.customerName, 300],
-        ['customerPhone', mappedSrc.customerPhone, 100],
-        ['contractorName', mappedSrc.contractorName ?? mappedSrc.contactorName, 250],
-        ['area', mappedSrc.area, 250],
-        ['slotTime', mappedSrc.slotTime, 120],
-        ['appointmentDate', mappedSrc.appointmentDate, 100]
-      ];
-      for (const [fieldName, fieldVal, maxLen] of scalarFieldsToCheck) {
-        if (isInvalidScalarType(fieldVal)) {
-          validationStatus = 'invalid';
-          processingStatus = 'failed';
-          errCode = 'INVALID_FIELD_TYPE';
-          errMsg = `Field "${fieldName}" harus berupa teks/angka, bukan objek atau boolean.`;
-          break;
-        }
-        if (fieldVal !== undefined && fieldVal !== null && String(fieldVal).length > maxLen) {
-          validationStatus = 'invalid';
-          processingStatus = 'failed';
-          errCode = 'FIELD_TOO_LONG';
-          errMsg = `Field "${fieldName}" melebihi batas panjang ${maxLen} karakter.`;
-          break;
+      if (!errCode) {
+        const scalarFieldsToCheck: Array<[string, unknown, number]> = [
+          ['woNumber', rawWoVal, 120],
+          ['customerName', mappedSrc.customerName, 300],
+          ['customerPhone', mappedSrc.customerPhone, 100],
+          ['contractorName', mappedSrc.contractorName ?? mappedSrc.contactorName, 250],
+          ['area', mappedSrc.area, 250],
+          ['slotTime', mappedSrc.slotTime, 120],
+          ['appointmentDate', mappedSrc.appointmentDate, 100]
+        ];
+        for (const [fieldName, fieldVal, maxLen] of scalarFieldsToCheck) {
+          if (isInvalidScalarType(fieldVal)) {
+            validationStatus = 'invalid';
+            processingStatus = 'failed';
+            errCode = 'INVALID_FIELD_TYPE';
+            errMsg = `Field "${fieldName}" harus berupa teks/angka, bukan objek atau boolean.`;
+            break;
+          }
+          if (fieldVal !== undefined && fieldVal !== null && String(fieldVal).length > maxLen) {
+            validationStatus = 'invalid';
+            processingStatus = 'failed';
+            errCode = 'FIELD_TOO_LONG';
+            errMsg = `Field "${fieldName}" melebihi batas panjang ${maxLen} karakter.`;
+            break;
+          }
         }
       }
 
@@ -2722,7 +2777,11 @@ export class EnterpriseImportEngine {
         }
       }
 
-      // 4. Contractor & Area check in strict 'new' mode
+      // 4. Contractor & Area check in strict 'new' mode (Order_MYREP does not supply Contractor Name)
+      const hasContractorHeaderInRaw = rawHeaders.some(h => {
+        const nh = normalizeImportHeaderName(h);
+        return nh === 'contactor name' || nh === 'contractor name' || nh === 'contractor' || nh === 'vendor' || nh === 'mitra';
+      });
       const contractorVal = isInvalidScalarType(mappedSrc.contractorName ?? mappedSrc.contactorName)
         ? ''
         : String(mappedSrc.contractorName || mappedSrc.contactorName || '').trim();
@@ -2730,7 +2789,7 @@ export class EnterpriseImportEngine {
         ? ''
         : String(mappedSrc.area || '').trim();
       if (!errCode && strictMode) {
-        if (!contractorVal) {
+        if (!contractorVal && (!isMyRepRow || hasContractorHeaderInRaw)) {
           validationStatus = 'invalid';
           processingStatus = 'failed';
           errCode = 'MISSING_CONTRACTOR';
@@ -2803,11 +2862,20 @@ export class EnterpriseImportEngine {
         }
       }
 
-      // Strict 22-header whitelist sanitization + mode-specific assignment rules
-      const sanitizedWhitelistBase = extractWhitelistPayloadFromObject({
-        ...rawPayload,
-        ...mappedSrc
-      });
+      // Strict whitelist sanitization + Order_MYREP Customer ID guard + mode-specific assignment rules
+      const sanitizedWhitelistBase: Record<string, any> = {
+        ...rawWhitelistRes.payload,
+        ...mappedWhitelistRes.payload
+      };
+      if (isMyRepublicSeparateCustomerIdContext(rawHeaders)) {
+        if (rawWhitelistRes.payload.idCustomer) {
+          sanitizedWhitelistBase.idCustomer = rawWhitelistRes.payload.idCustomer;
+          sanitizedWhitelistBase.customerId = rawWhitelistRes.payload.idCustomer;
+        } else if (!(input.mapped && typeof input.mapped === 'object' && input.mapped.idCustomer)) {
+          delete sanitizedWhitelistBase.idCustomer;
+          delete sanitizedWhitelistBase.customerId;
+        }
+      }
       const sanitizedWhitelist =
         importMode === 'new'
           ? stripAssignmentFieldsFromPayload(sanitizedWhitelistBase, { resetStatusToUnassigned: true })
@@ -3370,8 +3438,17 @@ export class EnterpriseImportEngine {
     const customerIds: string[] = [];
     for (const r of rows || []) {
       const m = r?.mapped && typeof r.mapped === 'object' ? r.mapped : r;
-      const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? '').trim();
-      const cid = canonicalCustomerKey(r?.idCustomer ?? r?.customerId ?? m?.idCustomer ?? m?.customerId);
+      const rawObj = r?.raw && typeof r.raw === 'object' ? r.raw : undefined;
+      const rawRes = rawObj
+        ? extractWhitelistPayloadWithConflicts(rawObj, { sourceHeaders: Object.keys(rawObj) }).payload
+        : {};
+      const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? rawRes.woNumber ?? '').trim();
+      const cid = canonicalCustomerKey(
+        r?.idCustomer ??
+          (rawRes.idCustomer || (isMyRepublicSeparateCustomerIdContext(rawObj ? Object.keys(rawObj) : []) ? '' : r?.customerId)) ??
+          m?.idCustomer ??
+          m?.customerId
+      );
       if (wo) woNumbers.push(wo);
       if (cid && importMode !== 'update') customerIds.push(cid);
     }

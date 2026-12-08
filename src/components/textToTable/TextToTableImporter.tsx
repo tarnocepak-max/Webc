@@ -18,6 +18,7 @@ import {
 import { MASTER_CANONICAL_FIELDS, isValidWoNumber } from '../../services/woFieldMappingEngine';
 import {
   ALLOWED_IMPORT_WHITELIST,
+  buildImportHeaderInspection,
   normalizeWoKeyForCompare,
   resolveInstallerForUpdateImport,
   stripAssignmentFieldsFromPayload
@@ -154,6 +155,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const [mergePreview, setMergePreview] = useState<ImportMergePreviewSummary | null>(null);
   const [isLoadingMergePreview, setIsLoadingMergePreview] = useState<boolean>(false);
   const [showIgnoredHeadersDetail, setShowIgnoredHeadersDetail] = useState<boolean>(false);
+  const [showHeaderInspectionPanel, setShowHeaderInspectionPanel] = useState<boolean>(true);
   const jobAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInFlightRef = useRef(false);
@@ -283,6 +285,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           rowNumber: r.rowIndex + 1,
           woNumber: r.mapped.woNumber || '',
           idCustomer: r.mapped.idCustomer || r.mapped.customerId || '',
+          raw: r.raw,
           mapped:
             effectiveMode === 'new'
               ? stripAssignmentFieldsFromPayload(r.mapped)
@@ -1014,6 +1017,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     const validCount = updatedRows.filter(r => r.isValid && !r.isDuplicate).length;
     const duplicateCount = updatedRows.filter(r => r.isDuplicate).length;
     const problematicCount = updatedRows.filter(r => !r.isValid && !r.isDuplicate).length;
+    const inspection = buildImportHeaderInspection({
+      rawHeaders: parseResult.detectedHeaders || [],
+      rows: updatedRows,
+      importMode: parseResult.importMode || importMode
+    });
     setParseResult({
       ...parseResult,
       totalDetected: updatedRows.length,
@@ -1023,6 +1031,10 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       notFoundCount: updatedRows.filter(r => r.statusType === 'WO TIDAK DITEMUKAN').length,
       invalidInstallerCount: updatedRows.filter(r => r.statusType === 'INSTALLER TIDAK VALID').length,
       readyToImportCount: validCount,
+      sourceProfile: inspection.sourceProfile,
+      headerMappingInspection: inspection.headerMappingInspection,
+      mappingConflicts: inspection.mappingConflicts,
+      hasMappingConflicts: inspection.hasMappingConflicts,
       parsedRows: updatedRows
     });
   };
@@ -1175,7 +1187,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           probCols.push('FDT');
         }
 
-        const phone = String(updatedMapped.customerPhone || updatedMapped.customerContact1 || '')
+        const phone = String(
+          updatedMapped.customerPhone || updatedMapped.customerContact1 || updatedMapped.customerContact2 || ''
+        )
           .trim()
           .replace(/\D/g, '');
         if (!phone) {
@@ -1186,7 +1200,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           probCols.push('Customer Phone');
         }
 
-        if (!String(updatedMapped.contactorName || updatedMapped.contractorName || '').trim()) {
+        const isMyRepSource = parseResult.sourceProfile === 'myrepublic' || parseResult.sourceProfile === 'mixed';
+        const hasContractorHdr = (parseResult.detectedHeaders || []).some(h => {
+          const lh = h.trim().toLowerCase();
+          return lh === 'contactor name' || lh === 'contractor name' || lh === 'contractor' || lh === 'vendor' || lh === 'mitra';
+        });
+        if ((!isMyRepSource || hasContractorHdr) && !String(updatedMapped.contactorName || updatedMapped.contractorName || '').trim()) {
           emptyCols.push('Contractor Name');
           probCols.push('Contractor Name');
         }
@@ -1215,7 +1234,10 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       let statusType: ParsedRowData['statusType'];
       const validationErrors: string[] = [];
 
-      if (isDup) {
+      if (r.mappingConflictErrors && r.mappingConflictErrors.length > 0) {
+        statusType = 'FORMAT TIDAK VALID';
+        validationErrors.push(...r.mappingConflictErrors);
+      } else if (isDup) {
         statusType = 'WO DUPLIKAT';
         validationErrors.push(dupReason || `Nomor WO ${woVal} duplikat`);
       } else if (emptyCols.length > 0) {
@@ -1341,6 +1363,23 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         `Proses import dihentikan: Header wajib tidak ditemukan (${parseResult.missingMandatoryHeaders?.join(', ')}).`,
         'error',
         'Header Wajib Tidak Ditemukan'
+      );
+      return;
+    }
+
+    const activeConflicts =
+      parseResult.mappingConflicts && parseResult.mappingConflicts.length > 0
+        ? parseResult.mappingConflicts
+        : mergePreview?.mappingConflicts || [];
+    if (parseResult.hasMappingConflicts || mergePreview?.hasMappingConflicts || activeConflicts.length > 0) {
+      const conflictSummary = activeConflicts
+        .slice(0, 3)
+        .map(c => `${c.targetFieldLabel} (${c.sourceHeaders.join(' vs ')})`)
+        .join('; ');
+      showToast(
+        `Proses import diblokir karena konflik nilai pada mapping header: ${conflictSummary || 'Periksa inspeksi header pada Modal Preview'}.`,
+        'error',
+        'Konflik Mapping Header Terdeteksi'
       );
       return;
     }
@@ -2392,6 +2431,29 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       </div>
                     </div>
                   )
+              },
+              {
+                key: 'scheduleNetwork',
+                label: 'JADWAL & JARINGAN',
+                priority: 'secondary',
+                render: row => (
+                  <div className="space-y-0.5 text-[11px]">
+                    <div className="font-mono text-[var(--theme-text-primary)] dark:text-white">
+                      {row.mapped.appointmentDate || <span className="text-[var(--theme-text-muted)]">-</span>}
+                      {row.mapped.slotTime ? ` · ${row.mapped.slotTime}` : ''}
+                    </div>
+                    <div className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                      {[row.mapped.fdtCode ? `FDT: ${row.mapped.fdtCode}` : '', row.mapped.fatCode ? `FAT: ${row.mapped.fatCode}` : '']
+                        .filter(Boolean)
+                        .join(' · ') || '-'}
+                    </div>
+                    {row.mapped.streetName && (
+                      <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate max-w-[200px]" title={row.mapped.streetName}>
+                        {row.mapped.streetName}
+                      </div>
+                    )}
+                  </div>
+                )
               }
             ];
 
@@ -2585,6 +2647,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                           isJobRunnerActive ||
                           parseResult.headerCheckPassed === false ||
                           (parseResult.missingMandatoryHeaders && parseResult.missingMandatoryHeaders.length > 0) ||
+                          Boolean(parseResult.hasMappingConflicts || mergePreview?.hasMappingConflicts) ||
                           validationSummary.valid === 0
                         }
                         onClick={async () => {
@@ -2684,6 +2747,45 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     </div>
                   )}
 
+                  {/* Mapping Conflict Alert (Blocking Execution) */}
+                  {(parseResult.hasMappingConflicts || mergePreview?.hasMappingConflicts) && (() => {
+                    const conflictsToRender =
+                      parseResult.mappingConflicts && parseResult.mappingConflicts.length > 0
+                        ? parseResult.mappingConflicts
+                        : mergePreview?.mappingConflicts || [];
+                    return (
+                      <div
+                        data-testid="mapping-conflict-banner"
+                        className="p-3.5 bg-rose-50 dark:bg-rose-950/70 border-2 border-rose-500 dark:border-rose-700 rounded-xl text-rose-950 dark:text-rose-100 flex items-start gap-2.5"
+                      >
+                        <ShieldAlert className="w-5 h-5 text-[#BA1A1A] dark:text-rose-300 shrink-0 mt-0.5" />
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="font-bold text-[#BA1A1A] dark:text-rose-300">
+                            Konflik Mapping Header Terdeteksi — Proses Import Diblokir
+                          </div>
+                          <p className="text-[11px] text-rose-900 dark:text-rose-200">
+                            Ditemukan kolom berbeda yang memetakan ke target field yang sama dengan nilai bertentangan. Perbaiki sumber data sebelum memproses import.
+                          </p>
+                          <div className="space-y-1">
+                            {conflictsToRender.map((c, idx) => (
+                              <div
+                                key={`${c.canonicalKey}-${idx}`}
+                                className="p-2 rounded-lg bg-white/80 dark:bg-[#1e1238] border border-rose-200 dark:border-rose-800 text-[11px] font-mono"
+                              >
+                                <span className="font-bold text-[#BA1A1A] dark:text-rose-300">{c.targetFieldLabel}</span>
+                                {' · Kolom: '}
+                                <span className="font-semibold">{c.sourceHeaders.join(' vs ')}</span>
+                                {' · Nilai: '}
+                                <span>{c.sampleValues.join(' vs ')}</span>
+                                {c.conflictingRowNumbers?.length > 0 && ` (${c.conflictingRowNumbers.length} baris)`}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* Mode rule note & batch options */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
@@ -2696,6 +2798,20 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         <span>
                           Mode <strong>Update WO</strong>: Matching berdasarkan <strong>WO Number</strong>; kolom Installer Name kosong tidak menghapus teknisi lama.
                         </span>
+                      )}
+                      {parseResult.sourceProfile && parseResult.sourceProfile !== 'custom' && (
+                        <span className="px-2 py-0.5 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold text-[10px]">
+                          Format: {parseResult.sourceProfile === 'myrepublic' ? 'Order_MYREP' : parseResult.sourceProfile === 'morajaws' ? 'MoraJaws Standard' : 'Hybrid'}
+                        </span>
+                      )}
+                      {parseResult.headerMappingInspection && parseResult.headerMappingInspection.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowHeaderInspectionPanel(prev => !prev)}
+                          className="px-2 py-0.5 rounded-lg bg-sky-100 dark:bg-sky-900/50 text-sky-900 dark:text-sky-200 font-bold text-[10px] cursor-pointer"
+                        >
+                          {showHeaderInspectionPanel ? 'Sembunyikan' : 'Lihat'} Inspeksi Mapping ({parseResult.headerMappingInspection.length} kolom)
+                        </button>
                       )}
                       {((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || parseResult.unrecognizedHeaders.length > 0) && (
                         <button
@@ -2763,6 +2879,127 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       ))}
                     </div>
                   )}
+
+                  {/* Header Mapping Inspection Panel (Terpusat) */}
+                  {showHeaderInspectionPanel &&
+                    parseResult.headerMappingInspection &&
+                    parseResult.headerMappingInspection.length > 0 && (() => {
+                      const items = parseResult.headerMappingInspection || [];
+                      const mappedCount = items.filter(i => i.mappingStatus === 'mapped').length;
+                      const unmappedCount = items.filter(i => i.mappingStatus === 'unmapped').length;
+                      const invalidHeaderCount = items.filter(i => i.mappingStatus === 'invalid').length;
+                      const conflictHeaderCount = items.filter(i => i.mappingStatus === 'conflict').length;
+                      const processedTargets = Array.from(
+                        new Set(
+                          items
+                            .filter(i => (i.mappingStatus === 'mapped' || i.mappingStatus === 'invalid') && !i.isIgnoredInMode)
+                            .map(i => i.targetFieldLabel)
+                        )
+                      );
+                      return (
+                        <div
+                          data-testid="header-mapping-inspection-panel"
+                          className="rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-white/80 dark:bg-[#180f2e] overflow-hidden"
+                        >
+                          <div className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#1f133b] border-b border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white">
+                              <Sliders className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                              <span>Inspeksi Mapping Header ({items.length} Kolom)</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                                Mapped: {mappedCount}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                Unmapped: {unmappedCount}
+                              </span>
+                              {invalidHeaderCount > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                                  Invalid: {invalidHeaderCount}
+                                </span>
+                              )}
+                              {conflictHeaderCount > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-[#BA1A1A] dark:text-rose-300">
+                                  Conflict: {conflictHeaderCount}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {processedTargets.length > 0 && (
+                            <div className="px-3 py-1.5 border-b border-[var(--theme-border)]/60 dark:border-[#3b1d78]/60 text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] flex flex-wrap items-center gap-1">
+                              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white mr-1">
+                                Field Diproses ({activePreviewMode === 'new' ? 'Import WO Baru' : 'Update WO'}):
+                              </span>
+                              {processedTargets.map(label => (
+                                <span
+                                  key={label}
+                                  className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)]/70 dark:bg-[#2a154b] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[10px]"
+                                >
+                                  {label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="max-h-44 overflow-auto">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead className="sticky top-0 bg-[var(--theme-bg)] dark:bg-[#1f133b] text-[10px] uppercase text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                                <tr>
+                                  <th className="py-1.5 px-2.5 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">Header Sumber</th>
+                                  <th className="py-1.5 px-2.5 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">Target Field MoraJaws</th>
+                                  <th className="py-1.5 px-2.5 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">Sample Value</th>
+                                  <th className="py-1.5 px-2.5 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">Status Mapping</th>
+                                  <th className="py-1.5 px-2.5 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">Status Validasi</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {items.map((item, idx) => (
+                                  <tr
+                                    key={`${item.sourceHeader}-${idx}`}
+                                    className="border-b border-[var(--theme-border)]/50 dark:border-[#3b1d78]/40 last:border-b-0"
+                                  >
+                                    <td className="py-1.5 px-2.5 font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white">
+                                      {item.sourceHeader}
+                                    </td>
+                                    <td className="py-1.5 px-2.5 font-medium text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                                      {item.targetFieldLabel}
+                                    </td>
+                                    <td className="py-1.5 px-2.5 font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] max-w-[160px] truncate" title={item.sampleValue}>
+                                      {item.sampleValue || '-'}
+                                    </td>
+                                    <td className="py-1.5 px-2.5">
+                                      <span
+                                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                          item.mappingStatus === 'mapped'
+                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                            : item.mappingStatus === 'conflict'
+                                            ? 'bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300'
+                                            : item.mappingStatus === 'invalid'
+                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        {item.mappingStatus === 'mapped'
+                                          ? 'Mapped'
+                                          : item.mappingStatus === 'conflict'
+                                          ? 'Conflict'
+                                          : item.mappingStatus === 'invalid'
+                                          ? 'Invalid'
+                                          : 'Unmapped'}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-2.5 text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                                      {item.validationStatus}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                   {/* Filter Tabs + Row Count */}
                   <div className="flex flex-wrap items-center justify-between gap-2">

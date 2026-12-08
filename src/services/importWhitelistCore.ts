@@ -1,4 +1,15 @@
-import type { ImportMode, Ticket } from '../types/index.ts';
+import type {
+  ImportHeaderInspectionItem,
+  ImportHeaderMappingStatus,
+  ImportMappingConflictInfo,
+  ImportMergePreviewSummary,
+  ImportMode,
+  ImportSourceProfile,
+  Ticket
+} from '../types/index.ts';
+import { parseAppointmentDate } from './appointmentDateParser.ts';
+
+export type CustomerMergePreviewSummary = ImportMergePreviewSummary;
 
 export type WhitelistCanonicalKey =
   | 'date'
@@ -27,6 +38,7 @@ export type WhitelistCanonicalKey =
 export interface WhitelistHeaderSpec {
   order: number;
   header: string;
+  targetFieldLabel?: string;
   canonicalKey: WhitelistCanonicalKey;
   ticketKeys: readonly string[];
   dbColumns: readonly string[];
@@ -38,26 +50,54 @@ export interface WhitelistHeaderSpec {
 
 /**
  * STRICT 22-HEADER WHITELIST — ALLOWED IMPORT FIELDS
+ * Supports both existing MoraJaws data_wo headers and Order_MYREP headers via centralized aliases.
  * Note: FDT Code and FAT Code appear exactly once each (zero duplicates).
  */
 export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 1,
     header: 'Date',
+    targetFieldLabel: 'Appointment Date',
     canonicalKey: 'date',
     ticketKeys: ['date', 'appointmentDate'],
     dbColumns: ['date', 'appointment_date'],
-    aliases: ['date', 'appointment date', 'appointment_date', 'tanggal', 'tgl appointment', 'visit date', 'schedule date'],
+    aliases: [
+      'date',
+      'appointment date',
+      'appointment_date',
+      'ikr date',
+      'ikr_date',
+      'ikrdate',
+      'tanggal',
+      'tgl appointment',
+      'visit date',
+      'schedule date'
+    ],
     section: 'wo',
     mono: true
   },
   {
     order: 2,
     header: 'ID Customer',
+    targetFieldLabel: 'Customer ID',
     canonicalKey: 'idCustomer',
     ticketKeys: ['idCustomer', 'customerId'],
     dbColumns: ['id_customer', 'customer_id'],
-    aliases: ['id customer', 'customer id', 'id_customer', 'customer_id', 'customerid', 'idcustomer', 'cust id', 'no pelanggan', 'id pelanggan'],
+    aliases: [
+      'id customer',
+      'customer no',
+      'customer_no',
+      'customerno',
+      'cust no',
+      'customer id',
+      'id_customer',
+      'customer_id',
+      'customerid',
+      'idcustomer',
+      'cust id',
+      'no pelanggan',
+      'id pelanggan'
+    ],
     section: 'pelanggan',
     mono: true,
     preserveLeadingZeros: true
@@ -65,10 +105,26 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 3,
     header: 'WO Number',
+    targetFieldLabel: 'WO Number',
     canonicalKey: 'woNumber',
     ticketKeys: ['woNumber', 'workOrderNumber'],
     dbColumns: ['wo_number', 'work_order_number'],
-    aliases: ['wo number', 'work order number', 'wo_number', 'work_order_number', 'wonumber', 'no wo', 'nomor wo', 'no. wo', 'wo id'],
+    aliases: [
+      'wo number',
+      'wo no',
+      'wo. no',
+      'wo no.',
+      'wo_no',
+      'wono',
+      'work order number',
+      'wo_number',
+      'work_order_number',
+      'wonumber',
+      'no wo',
+      'nomor wo',
+      'no. wo',
+      'wo id'
+    ],
     section: 'wo',
     mono: true,
     preserveLeadingZeros: true
@@ -76,6 +132,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 4,
     header: 'Customer Name',
+    targetFieldLabel: 'Customer Name',
     canonicalKey: 'customerName',
     ticketKeys: ['customerName', 'endUserName'],
     dbColumns: ['customer_name', 'end_user_name'],
@@ -85,10 +142,29 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 5,
     header: 'Customer Phone',
+    targetFieldLabel: 'Customer Phone',
     canonicalKey: 'customerPhone',
     ticketKeys: ['customerPhone', 'customerContact1'],
     dbColumns: ['customer_phone', 'customer_contact1'],
-    aliases: ['customer phone', 'customer phone 1', 'customer phone1', 'customer contact 1', 'customer_phone', 'customer_contact1', 'customerphone', 'no hp', 'no telp', 'nomor telepon', 'telepon', 'phone', 'mobile'],
+    aliases: [
+      'customer phone',
+      'customer telephone',
+      'customer_telephone',
+      'customertelephone',
+      'telephone',
+      'customer phone 1',
+      'customer phone1',
+      'customer contact 1',
+      'customer_phone',
+      'customer_contact1',
+      'customerphone',
+      'no hp',
+      'no telp',
+      'nomor telepon',
+      'telepon',
+      'phone',
+      'mobile'
+    ],
     section: 'pelanggan',
     mono: true,
     preserveLeadingZeros: true
@@ -96,10 +172,27 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 6,
     header: 'Customer Phone2',
+    targetFieldLabel: 'Customer Phone2',
     canonicalKey: 'customerContact2',
     ticketKeys: ['customerContact2'],
     dbColumns: ['customer_contact2'],
-    aliases: ['customer phone2', 'customer phone 2', 'customer contact 2', 'customer_phone2', 'customer_phone_2', 'customer_contact2', 'customerphone2', 'no hp 2', 'no telp 2', 'phone 2', 'phone2'],
+    aliases: [
+      'customer phone2',
+      'customer phone 2',
+      'customer mobile',
+      'customer_mobile',
+      'customermobile',
+      'mobile phone',
+      'customer contact 2',
+      'customer_phone2',
+      'customer_phone_2',
+      'customer_contact2',
+      'customerphone2',
+      'no hp 2',
+      'no telp 2',
+      'phone 2',
+      'phone2'
+    ],
     section: 'pelanggan',
     mono: true,
     preserveLeadingZeros: true
@@ -107,6 +200,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 7,
     header: 'Customer Phone3',
+    targetFieldLabel: 'Customer Phone3',
     canonicalKey: 'customerContact3',
     ticketKeys: ['customerContact3'],
     dbColumns: ['customer_contact3'],
@@ -118,6 +212,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 8,
     header: 'Contactor Name',
+    targetFieldLabel: 'Contractor Name',
     canonicalKey: 'contactorName',
     ticketKeys: ['contactorName', 'contractorName'],
     dbColumns: ['contactor_name', 'contractor_name'],
@@ -127,15 +222,17 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 9,
     header: 'Area',
+    targetFieldLabel: 'Area',
     canonicalKey: 'area',
     ticketKeys: ['area'],
     dbColumns: ['area'],
-    aliases: ['area', 'wilayah', 'regional', 'region', 'kota', 'city', 'zone'],
+    aliases: ['area', 'area name', 'area_name', 'areaname', 'wilayah', 'regional', 'region', 'kota', 'city', 'zone'],
     section: 'lokasi'
   },
   {
     order: 10,
     header: 'Slot Time',
+    targetFieldLabel: 'Slot Time',
     canonicalKey: 'slotTime',
     ticketKeys: ['slotTime'],
     dbColumns: ['slot_time'],
@@ -147,15 +244,17 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 11,
     header: 'Street Name',
+    targetFieldLabel: 'Street Name',
     canonicalKey: 'streetName',
     ticketKeys: ['streetName'],
     dbColumns: ['street_name'],
-    aliases: ['street name', 'street_name', 'streetname', 'street', 'alamat', 'alamat pelanggan', 'jalan', 'nama jalan'],
+    aliases: ['street name', 'customer address', 'customer_address', 'customeraddress', 'street_name', 'streetname', 'street', 'alamat', 'alamat pelanggan', 'jalan', 'nama jalan'],
     section: 'lokasi'
   },
   {
     order: 12,
     header: 'Street Alternatif',
+    targetFieldLabel: 'Street Alternatif',
     canonicalKey: 'streetAlternatif',
     ticketKeys: ['streetAlternatif'],
     dbColumns: ['street_alternatif'],
@@ -165,6 +264,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 13,
     header: 'Cluster Name',
+    targetFieldLabel: 'Cluster Name',
     canonicalKey: 'clusterName',
     ticketKeys: ['clusterName'],
     dbColumns: ['cluster_name'],
@@ -174,10 +274,11 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 14,
     header: 'FDT Code',
+    targetFieldLabel: 'FDT Code',
     canonicalKey: 'fdtCode',
     ticketKeys: ['fdtCode'],
     dbColumns: ['fdt_code'],
-    aliases: ['fdt code', 'fdt_code', 'fdtcode', 'fdt', 'kode fdt', 'id fdt'],
+    aliases: ['fdt code', 'cluster id', 'cluster_id', 'clusterid', 'fdt_code', 'fdtcode', 'fdt', 'kode fdt', 'id fdt'],
     section: 'jaringan',
     mono: true,
     preserveLeadingZeros: true
@@ -185,6 +286,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 15,
     header: 'FAT Code',
+    targetFieldLabel: 'FAT Code',
     canonicalKey: 'fatCode',
     ticketKeys: ['fatCode'],
     dbColumns: ['fat_code'],
@@ -196,6 +298,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 16,
     header: 'Ticket Category',
+    targetFieldLabel: 'Ticket Category',
     canonicalKey: 'ticketCategory',
     ticketKeys: ['ticketCategory', 'initialTicketCategory'],
     dbColumns: ['ticket_category', 'initial_ticket_category'],
@@ -205,6 +308,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 17,
     header: 'Date Report Agent',
+    targetFieldLabel: 'Date Report Agent',
     canonicalKey: 'ticketDate',
     ticketKeys: ['ticketDate'],
     dbColumns: ['ticket_date'],
@@ -215,6 +319,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 18,
     header: 'Status WO Agent',
+    targetFieldLabel: 'Status WO Agent',
     canonicalKey: 'statusWOAgent',
     ticketKeys: ['statusWOAgent'],
     dbColumns: ['status_wo_agent'],
@@ -224,6 +329,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 19,
     header: 'Instalation Type',
+    targetFieldLabel: 'Instalation Type',
     canonicalKey: 'installationType',
     ticketKeys: ['installationType'],
     dbColumns: ['installation_type'],
@@ -233,6 +339,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 20,
     header: 'Homepass Type',
+    targetFieldLabel: 'Homepass Type',
     canonicalKey: 'homepassType',
     ticketKeys: ['homepassType'],
     dbColumns: ['homepass_type'],
@@ -242,6 +349,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 21,
     header: 'Homepass ID',
+    targetFieldLabel: 'Homepass ID',
     canonicalKey: 'homepassDetailId',
     ticketKeys: ['homepassDetailId'],
     dbColumns: ['homepass_detail_id'],
@@ -253,6 +361,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
   {
     order: 22,
     header: 'OLT Code',
+    targetFieldLabel: 'OLT Code',
     canonicalKey: 'oltCode',
     ticketKeys: ['oltCode'],
     dbColumns: ['olt_code'],
@@ -273,10 +382,10 @@ const ALIAS_TO_SPEC = new Map<string, WhitelistHeaderSpec>();
 
 export function normalizeImportHeaderName(rawHeader: string): string {
   return String(rawHeader || '')
-    .trim()
     .toLowerCase()
     .replace(/[._-]+/g, ' ')
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 for (const spec of ALLOWED_IMPORT_WHITELIST) {
@@ -296,15 +405,195 @@ for (const spec of ALLOWED_IMPORT_WHITELIST) {
   }
 }
 
-export function matchWhitelistHeader(rawHeader: string): WhitelistHeaderSpec | null {
+export const MYREPUBLIC_SIGNATURE_NORMALIZED_HEADERS = new Set<string>([
+  'wo no',
+  'ikr date',
+  'customer no',
+  'customer address',
+  'cluster id',
+  'customer telephone',
+  'customer mobile',
+  'area name'
+]);
+
+const MORAJAWs_EXCLUSIVE_NORMALIZED_HEADERS = new Set<string>([
+  'id customer',
+  'wo number',
+  'street name',
+  'fdt code',
+  'contactor name',
+  'contractor name',
+  'customer phone',
+  'date report agent',
+  'status wo agent',
+  'olt code',
+  'homepass type',
+  'homepass detail id',
+  'instalation type',
+  'installation type',
+  'street alternatif',
+  'ticket category'
+]);
+
+/**
+ * Detects whether the incoming header set uses MyRepublic Order_MYREP conventions
+ * (either explicitly contains `Customer No`, or carries MyRepublic-specific headers without MoraJaws `ID Customer`).
+ * Under this context, `Order_MYREP`'s `Customer ID` column MUST stay unmapped/separate and NEVER replace `Customer No`.
+ */
+export function isMyRepublicSeparateCustomerIdContext(sourceHeaders?: Iterable<string>): boolean {
+  if (!sourceHeaders) return false;
+  let hasCustomerNo = false;
+  let hasIdCustomer = false;
+  let myRepSignals = 0;
+
+  for (const rawH of sourceHeaders) {
+    const norm = normalizeImportHeaderName(rawH);
+    if (!norm) continue;
+    if (norm === 'customer no' || norm === 'customerno' || norm === 'cust no') {
+      hasCustomerNo = true;
+    }
+    if (norm === 'id customer' || norm === 'idcustomer') {
+      hasIdCustomer = true;
+    }
+    if (MYREPUBLIC_SIGNATURE_NORMALIZED_HEADERS.has(norm)) {
+      myRepSignals++;
+    }
+  }
+
+  if (hasCustomerNo) return true;
+  return myRepSignals >= 1 && !hasIdCustomer;
+}
+
+export function isOrderMyRepSeparateCustomerIdHeader(
+  rawHeader: string,
+  sourceHeaders?: Iterable<string>
+): boolean {
+  const trimmed = String(rawHeader || '').trim();
+  // Preserve JS internal camelCase key `customerId` on already-mapped objects
+  if (trimmed === 'customerId' || trimmed === 'idCustomer') return false;
+  const norm = normalizeImportHeaderName(trimmed);
+  if (norm !== 'customer id') return false;
+  return isMyRepublicSeparateCustomerIdContext(sourceHeaders);
+}
+
+export function detectImportSourceProfile(sourceHeaders?: Iterable<string>): ImportSourceProfile {
+  if (!sourceHeaders) return 'custom';
+  let myRepCount = 0;
+  let moraCount = 0;
+  for (const rawH of sourceHeaders) {
+    const norm = normalizeImportHeaderName(rawH);
+    if (!norm) continue;
+    if (MYREPUBLIC_SIGNATURE_NORMALIZED_HEADERS.has(norm)) myRepCount++;
+    if (MORAJAWs_EXCLUSIVE_NORMALIZED_HEADERS.has(norm)) moraCount++;
+  }
+  if (myRepCount > 0 && moraCount === 0) return 'myrepublic';
+  if (myRepCount > 0 && moraCount > 0) return 'mixed';
+  if (moraCount > 0) return 'morajaws';
+  return 'custom';
+}
+
+export function getTargetFieldDisplayLabel(spec: WhitelistHeaderSpec): string {
+  return spec.targetFieldLabel || spec.header;
+}
+
+export function matchWhitelistHeader(
+  rawHeader: string,
+  options?: { sourceHeaders?: Iterable<string> }
+): WhitelistHeaderSpec | null {
   if (!rawHeader) return null;
   const trimmed = String(rawHeader).trim();
   if (!trimmed || trimmed.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(trimmed)) {
     return null;
   }
+  if (options?.sourceHeaders && isOrderMyRepSeparateCustomerIdHeader(trimmed, options.sourceHeaders)) {
+    return null;
+  }
   const normalized = normalizeImportHeaderName(trimmed);
   if (!normalized) return null;
   return ALIAS_TO_SPEC.get(normalized) || null;
+}
+
+export interface OrderedImportCell {
+  columnIndex: number;
+  header: string;
+  value: string;
+}
+
+const ORDERED_CELLS_SYMBOL = Symbol('morajawsOrderedImportCells');
+
+export function attachOrderedRowCells<T extends Record<string, any>>(
+  row: T,
+  cells: OrderedImportCell[]
+): T {
+  Object.defineProperty(row, ORDERED_CELLS_SYMBOL, {
+    value: cells,
+    enumerable: false,
+    configurable: true,
+    writable: true
+  });
+  return row;
+}
+
+export function getOrderedRowCells(row: Record<string, any> | null | undefined): OrderedImportCell[] | null {
+  if (!row || typeof row !== 'object') return null;
+  const meta = (row as any)[ORDERED_CELLS_SYMBOL];
+  return Array.isArray(meta) ? (meta as OrderedImportCell[]) : null;
+}
+
+const MYREP_PREFERRED_ALIASES = new Set<string>([
+  'customer no',
+  'wo no',
+  'ikr date',
+  'customer address',
+  'cluster id',
+  'customer telephone',
+  'customer mobile',
+  'area name'
+]);
+
+/**
+ * Deterministic explicit alias priority for conflict/multi-column resolution.
+ * Higher score wins when multiple headers target the same canonical field.
+ */
+export function getWhitelistHeaderPriority(
+  rawHeader: string,
+  spec: WhitelistHeaderSpec,
+  options?: { isMyRepublicContext?: boolean }
+): number {
+  const trimmed = String(rawHeader || '').trim();
+  const norm = normalizeImportHeaderName(trimmed);
+  const isMyRep = Boolean(options?.isMyRepublicContext);
+
+  // Special Customer ID rule in MyRepublic context: Customer No is authoritative
+  if (spec.canonicalKey === 'idCustomer') {
+    if (norm === 'customer no' || norm === 'customerno') return isMyRep ? 120 : 95;
+    if (norm === 'id customer') return 110;
+    if (trimmed === 'idCustomer' || trimmed === 'customerId') return 140;
+  }
+
+  // Date priority: Appointment Date > IKR Date > Date
+  if (spec.canonicalKey === 'date') {
+    if (norm === 'appointment date') return 115;
+    if (norm === 'ikr date') return 110;
+    if (norm === 'date') return 95;
+  }
+
+  // Canonical exact display header
+  if (norm === normalizeImportHeaderName(spec.header)) return 105;
+
+  // MyRepublic primary mapped headers
+  if (MYREP_PREFERRED_ALIASES.has(norm)) return 90;
+
+  // Internal JS property keys (camelCase / snake_case)
+  if (
+    trimmed === spec.canonicalKey ||
+    spec.ticketKeys.includes(trimmed) ||
+    spec.dbColumns.includes(trimmed)
+  ) {
+    return 130;
+  }
+
+  return 60;
 }
 
 export const INSTALLER_NAME_HEADER_ALIASES: readonly string[] = [
@@ -618,7 +907,7 @@ export function analyzeImportHeaders(
       // Installer Name is explicitly permitted in Update WO mode (kept outside IGNORED headers)
       continue;
     }
-    const spec = matchWhitelistHeader(trimmed);
+    const spec = matchWhitelistHeader(trimmed, { sourceHeaders: rawHeaders });
     if (!spec) {
       ignoredHeaders.push(trimmed);
       continue;
@@ -675,37 +964,131 @@ export function isValidIncomingImportValue(val: unknown): boolean {
 }
 
 /**
- * Extracts ONLY the 22 whitelisted fields from any incoming import object
- * (camelCase, snake_case, or raw display header keys).
- * Extra keys outside the 22-field whitelist are strictly ignored.
+ * Normalizes a cell value specifically for conflict comparison across duplicate/aliased columns.
  */
-export function extractWhitelistPayloadFromObject(
+export function normalizeValueForConflictCompare(
+  canonicalKey: WhitelistCanonicalKey,
+  rawVal: string
+): string {
+  const trimmed = String(rawVal || '').trim();
+  if (!trimmed) return '';
+  if (canonicalKey === 'date' || canonicalKey === 'ticketDate') {
+    const parsed = parseAppointmentDate(trimmed);
+    return parsed.isValid && parsed.date ? parsed.date : trimmed.toLowerCase();
+  }
+  if (canonicalKey === 'woNumber') {
+    return trimmed.toUpperCase().replace(/\s+/g, '');
+  }
+  if (canonicalKey === 'fdtCode' || canonicalKey === 'fatCode' || canonicalKey === 'oltCode') {
+    return trimmed.toUpperCase();
+  }
+  if (
+    canonicalKey === 'customerPhone' ||
+    canonicalKey === 'customerContact2' ||
+    canonicalKey === 'customerContact3'
+  ) {
+    let digits = trimmed.replace(/\D/g, '');
+    if (digits.startsWith('0')) digits = '62' + digits.substring(1);
+    else if (digits.startsWith('8')) digits = '62' + digits;
+    return digits || trimmed.toLowerCase();
+  }
+  return trimmed.replace(/\s+/g, ' ');
+}
+
+export interface WhitelistConflictDetail {
+  canonicalKey: WhitelistCanonicalKey;
+  targetFieldLabel: string;
+  headers: string[];
+  rawValues: string[];
+  reason: string;
+}
+
+export function extractWhitelistPayloadWithConflicts(
   input: Record<string, any> | null | undefined,
   options?: {
     preserveInternalDistributionFields?: boolean;
     preserveExplicitTestOperationalFields?: boolean;
+    sourceHeaders?: Iterable<string>;
   }
-): Record<string, any> {
+): {
+  payload: Record<string, any>;
+  conflicts: WhitelistConflictDetail[];
+} {
   const out: Record<string, any> = {
     additionalFields: {},
     unmappedHeaders: []
   };
-  if (!input || typeof input !== 'object') return out;
+  const conflicts: WhitelistConflictDetail[] = [];
+  if (!input || typeof input !== 'object') return { payload: out, conflicts };
 
-  // Map raw keys in insertion order; first non-empty value for a canonical spec wins.
-  for (const [rawKey, rawVal] of Object.entries(input)) {
+  const orderedCells = getOrderedRowCells(input);
+  const rawEntries: Array<{ key: string; val: unknown; columnIndex: number }> = orderedCells
+    ? orderedCells.map(c => ({ key: c.header, val: c.value, columnIndex: c.columnIndex }))
+    : Object.entries(input).map(([k, v], idx) => ({ key: k, val: v, columnIndex: idx }));
+
+  const effectiveHeaders = options?.sourceHeaders
+    ? Array.from(options.sourceHeaders)
+    : rawEntries.map(e => e.key);
+  const isMyRepCtx = isMyRepublicSeparateCustomerIdContext(effectiveHeaders);
+
+  const groupedBySpec = new Map<
+    WhitelistCanonicalKey,
+    {
+      spec: WhitelistHeaderSpec;
+      candidates: Array<{
+        key: string;
+        strVal: string;
+        normVal: string;
+        priority: number;
+        columnIndex: number;
+      }>;
+    }
+  >();
+
+  for (const entry of rawEntries) {
+    const rawKey = entry.key;
     if (rawKey === 'additionalFields' || rawKey === 'unmappedHeaders' || rawKey === 'raw' || rawKey === 'payload') {
       continue;
     }
-    const spec = matchWhitelistHeader(rawKey);
+    const spec = matchWhitelistHeader(rawKey, { sourceHeaders: effectiveHeaders });
     if (!spec) continue;
-    const strVal = normalizeStringPreserveZeros(rawVal);
+    const strVal = normalizeStringPreserveZeros(entry.val);
     if (isEmptyImportValue(strVal)) continue;
 
+    const priority = getWhitelistHeaderPriority(rawKey, spec, { isMyRepublicContext: isMyRepCtx });
+    const normVal = normalizeValueForConflictCompare(spec.canonicalKey, strVal);
+
+    if (!groupedBySpec.has(spec.canonicalKey)) {
+      groupedBySpec.set(spec.canonicalKey, { spec, candidates: [] });
+    }
+    groupedBySpec.get(spec.canonicalKey)!.candidates.push({
+      key: rawKey,
+      strVal,
+      normVal,
+      priority,
+      columnIndex: entry.columnIndex
+    });
+  }
+
+  for (const { spec, candidates } of groupedBySpec.values()) {
+    candidates.sort((a, b) => b.priority - a.priority || a.columnIndex - b.columnIndex);
+    const chosen = candidates[0];
     for (const tk of spec.ticketKeys) {
-      if (isEmptyImportValue(out[tk])) {
-        out[tk] = strVal;
-      }
+      out[tk] = chosen.strVal;
+    }
+
+    const distinctNormValues = new Set(candidates.map(c => c.normVal).filter(Boolean));
+    if (distinctNormValues.size > 1) {
+      const headers = Array.from(new Set(candidates.map(c => c.key)));
+      const rawValues = Array.from(new Set(candidates.map(c => c.strVal)));
+      const targetLabel = getTargetFieldDisplayLabel(spec);
+      conflicts.push({
+        canonicalKey: spec.canonicalKey,
+        targetFieldLabel: targetLabel,
+        headers,
+        rawValues,
+        reason: `Konflik mapping pada field "${targetLabel}" dari kolom (${headers.join(' vs ')}) dengan nilai berbeda: ${rawValues.join(' vs ')}`
+      });
     }
   }
 
@@ -722,8 +1105,12 @@ export function extractWhitelistPayloadFromObject(
   if (out.contractorName && !out.contactorName) out.contactorName = out.contractorName;
   if (out.ticketCategory && !out.initialTicketCategory) out.initialTicketCategory = out.ticketCategory;
   if (out.initialTicketCategory && !out.ticketCategory) out.ticketCategory = out.initialTicketCategory;
-  if (out.date && !out.appointmentDate && /^\d{4}-\d{2}-\d{2}$/.test(String(out.date).trim())) {
-    out.appointmentDate = String(out.date).trim();
+  if (out.date && !out.appointmentDate) {
+    const parsed = parseAppointmentDate(out.date);
+    if (parsed.isValid && parsed.date) {
+      out.date = parsed.date;
+      out.appointmentDate = parsed.date;
+    }
   }
   if (out.appointmentDate && !out.date) {
     out.date = out.appointmentDate;
@@ -783,7 +1170,23 @@ export function extractWhitelistPayloadFromObject(
     }
   }
 
-  return out;
+  return { payload: out, conflicts };
+}
+
+/**
+ * Extracts ONLY the 22 whitelisted fields from any incoming import object
+ * (camelCase, snake_case, or raw display header keys).
+ * Extra keys outside the 22-field whitelist are strictly ignored.
+ */
+export function extractWhitelistPayloadFromObject(
+  input: Record<string, any> | null | undefined,
+  options?: {
+    preserveInternalDistributionFields?: boolean;
+    preserveExplicitTestOperationalFields?: boolean;
+    sourceHeaders?: Iterable<string>;
+  }
+): Record<string, any> {
+  return extractWhitelistPayloadWithConflicts(input, options).payload;
 }
 
 /**
@@ -1093,48 +1496,264 @@ export function computeNonDestructiveCustomerMerge(
   };
 }
 
-export interface CustomerMergePreviewSummary {
+export function canonicalCustomerKey(val: unknown): string {
+  if (isEmptyImportValue(val)) return '';
+  return normalizeStringPreserveZeros(val).trim();
+}
+
+export function normalizeWoKeyForCompare(val: unknown): string {
+  if (isEmptyImportValue(val)) return '';
+  return normalizeStringPreserveZeros(val).trim().toUpperCase().replace(/\s+/g, '');
+}
+
+export interface ImportInspectionBuildResult {
+  sourceProfile: ImportSourceProfile;
+  headerMappingInspection: ImportHeaderInspectionItem[];
+  mappingConflicts: ImportMappingConflictInfo[];
+  hasMappingConflicts: boolean;
+  rowConflictsByRowIndex: Map<
+    number,
+    {
+      errors: string[];
+      conflictingCanonicalKeys: string[];
+      problematicColumns: string[];
+    }
+  >;
+}
+
+/**
+ * Single centralized Header Mapping & Conflict Analyzer used by Excel, Text-to-Table,
+ * Preview Modal, and Backend validation.
+ */
+export function buildImportHeaderInspection(params: {
+  rawHeaders: string[];
+  rows: Array<Record<string, any>>;
   importMode?: ImportMode;
-  totalSourceRows: number;
-  validRows: number;
-  invalidRows: number;
-  matchedCustomerIdCount: number;
-  matchedWoCount: number;
-  fieldsToFillCount: number;
-  unchangedPopulatedFieldsCount: number;
-  ignoredHeadersCount: number;
-  ignoredHeaders: string[];
-  duplicateWoCount: number;
-  missingCustomerIdCount: number;
-  missingWoNumberCount: number;
-  notFoundWoCount?: number;
-  willCreateCount?: number;
-  willUpdateCount?: number;
-  invalidInstallerCount?: number;
-  rowDetails?: Array<{
-    rowNumber: number;
-    woNumber: string;
-    idCustomer: string;
-    matchedExistingWo: boolean;
-    matchedExistingCustomerCount: number;
-    fieldsToFill: string[];
-    unchangedFieldsCount: number;
-    willCreate?: boolean;
-    willUpdate?: boolean;
-    woNotFound?: boolean;
-    installerName?: string;
-    installerValid?: boolean;
-  }>;
-}
+  invalidCanonicalKeysByHeader?: Map<string, string>;
+}): ImportInspectionBuildResult {
+  const { rawHeaders, rows, importMode = 'new', invalidCanonicalKeysByHeader } = params;
+  const sourceProfile = detectImportSourceProfile(rawHeaders);
+  const isMyRepCustomerCtx = isMyRepublicSeparateCustomerIdContext(rawHeaders);
 
-export function canonicalCustomerKey(rawId: unknown): string {
-  if (isEmptyImportValue(rawId)) return '';
-  return String(rawId).trim();
-}
+  const conflictAggregator = new Map<
+    string,
+    {
+      targetFieldLabel: string;
+      headers: Set<string>;
+      rowNumbers: number[];
+      sampleValues: Set<string>;
+      reasons: string[];
+    }
+  >();
 
-export function normalizeWoKeyForCompare(rawWo: unknown): string {
-  if (rawWo === undefined || rawWo === null) return '';
-  return String(rawWo).trim().toUpperCase().replace(/\s+/g, '');
+  const rowConflictsByRowIndex = new Map<
+    number,
+    {
+      errors: string[];
+      conflictingCanonicalKeys: string[];
+      problematicColumns: string[];
+    }
+  >();
+
+  rows.forEach((row, rIdx) => {
+    const sourceRow = row && typeof row.raw === 'object' && !Array.isArray(row.raw) ? row.raw : row;
+    const { conflicts } = extractWhitelistPayloadWithConflicts(sourceRow, {
+      sourceHeaders: rawHeaders
+    });
+    if (conflicts.length > 0) {
+      const errors: string[] = [];
+      const conflictingCanonicalKeys: string[] = [];
+      const problematicColumns: string[] = [];
+      for (const c of conflicts) {
+        errors.push(c.reason);
+        conflictingCanonicalKeys.push(c.canonicalKey);
+        problematicColumns.push(c.targetFieldLabel);
+
+        const existingAgg = conflictAggregator.get(c.canonicalKey) || {
+          targetFieldLabel: c.targetFieldLabel,
+          headers: new Set<string>(),
+          rowNumbers: [],
+          sampleValues: new Set<string>(),
+          reasons: []
+        };
+        c.headers.forEach(h => existingAgg.headers.add(h));
+        existingAgg.rowNumbers.push(rIdx + 1);
+        c.rawValues.forEach(v => existingAgg.sampleValues.add(v));
+        if (existingAgg.reasons.length < 3) existingAgg.reasons.push(c.reason);
+        conflictAggregator.set(c.canonicalKey, existingAgg);
+      }
+      rowConflictsByRowIndex.set(rIdx, {
+        errors,
+        conflictingCanonicalKeys,
+        problematicColumns
+      });
+    }
+  });
+
+  const mappingConflicts: ImportMappingConflictInfo[] = Array.from(conflictAggregator.entries()).map(
+    ([canonicalKey, agg]) => ({
+      canonicalKey,
+      targetFieldLabel: agg.targetFieldLabel,
+      sourceHeaders: Array.from(agg.headers),
+      conflictingRowNumbers: agg.rowNumbers,
+      sampleValues: Array.from(agg.sampleValues).slice(0, 4),
+      reason: agg.reasons[0] || `Konflik nilai pada field "${agg.targetFieldLabel}"`
+    })
+  );
+
+  // Also track duplicate headers mapped to the same canonical target even if values matched or were empty
+  const canonicalKeyOccurrences = new Map<string, number>();
+  for (const rawH of rawHeaders) {
+    const spec = matchWhitelistHeader(rawH, { sourceHeaders: rawHeaders });
+    if (spec) {
+      canonicalKeyOccurrences.set(spec.canonicalKey, (canonicalKeyOccurrences.get(spec.canonicalKey) || 0) + 1);
+    }
+  }
+
+  const getSampleValueForColumn = (colIdx: number, headerName: string): string => {
+    for (const row of rows) {
+      const sourceRow = row && typeof row.raw === 'object' && !Array.isArray(row.raw) ? row.raw : row;
+      const ordered = getOrderedRowCells(sourceRow);
+      if (ordered && ordered[colIdx] !== undefined) {
+        const v = ordered[colIdx].value;
+        if (!isEmptyImportValue(v)) return String(v).trim();
+      } else if (sourceRow && headerName in sourceRow) {
+        const v = sourceRow[headerName];
+        if (!isEmptyImportValue(v)) return normalizeStringPreserveZeros(v);
+      }
+    }
+    return '';
+  };
+
+  const headerMappingInspection: ImportHeaderInspectionItem[] = rawHeaders.map((rawH, colIdx) => {
+    const trimmed = String(rawH || '').trim();
+    const norm = normalizeImportHeaderName(trimmed);
+    const sampleValue = getSampleValueForColumn(colIdx, rawH);
+    const isBlank =
+      !trimmed || trimmed.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(trimmed);
+
+    if (isBlank) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed || `Kolom #${colIdx + 1}`,
+        normalizedHeader: '',
+        targetCanonicalKey: null,
+        targetFieldLabel: 'Kolom Tanpa Header (Diabaikan)',
+        sampleValue,
+        mappingStatus: 'unmapped' as ImportHeaderMappingStatus,
+        validationStatus: 'Diabaikan (header kosong)',
+        isIgnoredInMode: true
+      };
+    }
+
+    if (isInstallerNameHeader(trimmed)) {
+      if (importMode === 'new') {
+        return {
+          columnIndex: colIdx,
+          sourceHeader: trimmed,
+          normalizedHeader: norm,
+          targetCanonicalKey: null,
+          targetFieldLabel: 'Diabaikan (Mode Import WO Baru)',
+          sampleValue,
+          mappingStatus: 'unmapped' as ImportHeaderMappingStatus,
+          validationStatus: 'Diabaikan penuh pada Import WO Baru',
+          isIgnoredInMode: true
+        };
+      }
+      const instErr = invalidCanonicalKeysByHeader?.get('installerName');
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm,
+        targetCanonicalKey: 'installerName',
+        targetFieldLabel: 'Installer Name',
+        sampleValue,
+        mappingStatus: (instErr ? 'invalid' : 'mapped') as ImportHeaderMappingStatus,
+        validationStatus: instErr || 'Valid (Update WO — opsional, kosong mempertahankan teknisi lama)'
+      };
+    }
+
+    if (isMyRepCustomerCtx && isOrderMyRepSeparateCustomerIdHeader(trimmed, rawHeaders)) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm,
+        targetCanonicalKey: null,
+        targetFieldLabel: 'Field Sumber Order_MYREP (Terpisah)',
+        sampleValue,
+        mappingStatus: 'unmapped' as ImportHeaderMappingStatus,
+        validationStatus: 'Tidak dipetakan ke Customer ID MoraJaws (menggunakan Customer No)',
+        isSeparateSourceField: true
+      };
+    }
+
+    const spec = matchWhitelistHeader(trimmed, { sourceHeaders: rawHeaders });
+    if (!spec) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm,
+        targetCanonicalKey: null,
+        targetFieldLabel: 'Tidak Dikenal / Diabaikan',
+        sampleValue,
+        mappingStatus: 'unmapped' as ImportHeaderMappingStatus,
+        validationStatus: 'Header tidak dikenal — tidak dipetakan & tidak disimpan',
+        isIgnoredInMode: true
+      };
+    }
+
+    const targetFieldLabel = getTargetFieldDisplayLabel(spec);
+    const conflictInfo = conflictAggregator.get(spec.canonicalKey);
+    if (conflictInfo) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm,
+        targetCanonicalKey: spec.canonicalKey,
+        targetFieldLabel,
+        sampleValue,
+        mappingStatus: 'conflict' as ImportHeaderMappingStatus,
+        validationStatus: `Konflik nilai (${conflictInfo.rowNumbers.length} baris)`
+      };
+    }
+
+    const invalidNote = invalidCanonicalKeysByHeader?.get(spec.canonicalKey);
+    if (invalidNote) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm,
+        targetCanonicalKey: spec.canonicalKey,
+        targetFieldLabel,
+        sampleValue,
+        mappingStatus: 'invalid' as ImportHeaderMappingStatus,
+        validationStatus: invalidNote
+      };
+    }
+
+    const occ = canonicalKeyOccurrences.get(spec.canonicalKey) || 1;
+    return {
+      columnIndex: colIdx,
+      sourceHeader: trimmed,
+      normalizedHeader: norm,
+      targetCanonicalKey: spec.canonicalKey,
+      targetFieldLabel,
+      sampleValue,
+      mappingStatus: 'mapped' as ImportHeaderMappingStatus,
+      validationStatus:
+        occ > 1
+          ? `Valid (duplikat header konsisten → ${targetFieldLabel})`
+          : `Valid → ${targetFieldLabel}`
+    };
+  });
+
+  return {
+    sourceProfile,
+    headerMappingInspection,
+    mappingConflicts,
+    hasMappingConflicts: mappingConflicts.length > 0,
+    rowConflictsByRowIndex
+  };
 }
 
 /**
@@ -1180,6 +1799,23 @@ export function buildCustomerMergePreviewStats(params: {
     }
   }
 
+  // Extract ordered raw headers if raw payloads exist
+  const rawHeaderSet = new Set<string>();
+  for (const r of rows) {
+    if (r?.raw && typeof r.raw === 'object') {
+      Object.keys(r.raw).forEach(k => rawHeaderSet.add(k));
+    }
+  }
+  const detectedRawHeaders = Array.from(rawHeaderSet);
+  const headerInspectionRes =
+    detectedRawHeaders.length > 0
+      ? buildImportHeaderInspection({
+          rawHeaders: detectedRawHeaders,
+          rows,
+          importMode
+        })
+      : null;
+
   let validRows = 0;
   let invalidRows = 0;
   let matchedCustomerIdCount = 0;
@@ -1193,16 +1829,24 @@ export function buildCustomerMergePreviewStats(params: {
   let willCreateCount = 0;
   let willUpdateCount = 0;
   let invalidInstallerCount = 0;
+  let conflictCount = 0;
 
   const seenBatchWo = new Set<string>();
   const rowDetails: NonNullable<CustomerMergePreviewSummary['rowDetails']> = [];
 
   rows.forEach((row, idx) => {
     const mapped = row.mapped && typeof row.mapped === 'object' ? row.mapped : (row as Record<string, any>);
-    const baseSanitized = extractWhitelistPayloadFromObject({
-      ...(row.raw || {}),
-      ...mapped
-    });
+    const rawRes = row.raw && typeof row.raw === 'object'
+      ? extractWhitelistPayloadWithConflicts(row.raw, { sourceHeaders: Object.keys(row.raw) })
+      : { payload: {}, conflicts: [] };
+    const mappedRes = extractWhitelistPayloadWithConflicts(mapped);
+    const baseSanitized: Record<string, any> = {
+      ...rawRes.payload,
+      ...mappedRes.payload
+    };
+    const rowHasConflict = rawRes.conflicts.length > 0;
+    if (rowHasConflict) conflictCount++;
+
     const sanitizedIncoming =
       importMode === 'new' ? stripAssignmentFieldsFromPayload(baseSanitized) : baseSanitized;
 
@@ -1246,6 +1890,7 @@ export function buildCustomerMergePreviewStats(params: {
       const rowMatchedValid =
         Boolean(woNorm) &&
         !inBatchDup &&
+        !rowHasConflict &&
         Boolean(existingWo) &&
         installerValid &&
         row.isValid !== false;
@@ -1281,7 +1926,8 @@ export function buildCustomerMergePreviewStats(params: {
         willUpdate: rowMatchedValid,
         woNotFound,
         installerName: rawInstallerName || undefined,
-        installerValid
+        installerValid,
+        hasConflict: rowHasConflict
       });
       return;
     }
@@ -1289,7 +1935,9 @@ export function buildCustomerMergePreviewStats(params: {
     // Mode: 'new' (Import WO Baru)
     if (inBatchDup || inDbWoMatch || row.isDuplicate) duplicateWoCount++;
 
-    const isRowValid = row.isValid !== undefined ? Boolean(row.isValid) : Boolean(woNorm && !inBatchDup && !inDbWoMatch);
+    const isRowValid =
+      !rowHasConflict &&
+      (row.isValid !== undefined ? Boolean(row.isValid) : Boolean(woNorm && !inBatchDup && !inDbWoMatch));
     if (isRowValid) {
       validRows++;
       willCreateCount++;
@@ -1325,7 +1973,8 @@ export function buildCustomerMergePreviewStats(params: {
       unchangedFieldsCount: rowUnchanged,
       willCreate: isRowValid,
       willUpdate: false,
-      woNotFound: false
+      woNotFound: false,
+      hasConflict: rowHasConflict
     });
   });
 
@@ -1333,6 +1982,7 @@ export function buildCustomerMergePreviewStats(params: {
 
   return {
     importMode,
+    sourceProfile: headerInspectionRes?.sourceProfile,
     totalSourceRows: rows.length,
     validRows,
     invalidRows,
@@ -1349,6 +1999,10 @@ export function buildCustomerMergePreviewStats(params: {
     willCreateCount,
     willUpdateCount,
     invalidInstallerCount,
+    conflictCount,
+    hasMappingConflicts: Boolean(headerInspectionRes?.hasMappingConflicts || conflictCount > 0),
+    mappingConflicts: headerInspectionRes?.mappingConflicts || [],
+    headerMappingInspection: headerInspectionRes?.headerMappingInspection || [],
     rowDetails
   };
 }

@@ -12,13 +12,6 @@ import {
   doesContractorScopeMatch,
   isAreaMatch
 } from './appFlowHelpers.ts';
-import {
-  getLeaveSchedulesMapForRange,
-  type LeaveBackendContext,
-  type LeaveType,
-  type StaffNationalHoliday,
-  type StaffWorkSchedule
-} from './staffLeaveService.ts';
 
 // ==============================================================================
 // MORAJAWS STAFF ATTENDANCE & PRESENCE SERVICE
@@ -87,12 +80,6 @@ export interface StaffMonitoringItem {
   lastActiveAt: string | null;
   isExplicitlyOffline: boolean;
   presenceSource: string | null;
-  isOnLeave?: boolean;
-  leaveType?: LeaveType | null;
-  leaveScheduleId?: string | null;
-  leaveNotes?: string | null;
-  nationalHolidayName?: string | null;
-  attendanceExempt?: boolean;
 }
 
 export interface StaffMonitoringSummary {
@@ -101,7 +88,6 @@ export interface StaffMonitoringSummary {
   notCheckedIn: number;
   online: number;
   offline: number;
-  onLeave?: number;
 }
 
 export interface AttendanceBackendContext {
@@ -111,7 +97,6 @@ export interface AttendanceBackendContext {
   localPresenceRows?: StaffPresenceRow[];
   localUsers?: any[];
   saveLocalDb?: () => void;
-  leaveCtx?: LeaveBackendContext;
 }
 
 interface PresenceThrottleEntry {
@@ -489,8 +474,6 @@ export function buildStaffMonitoringSnapshot(params: {
   dateWIB: string;
   nowMs?: number;
   timeoutSeconds?: number;
-  leaveSchedules?: StaffWorkSchedule[];
-  nationalHolidays?: StaffNationalHoliday[];
 }): {
   summary: StaffMonitoringSummary;
   staff: StaffMonitoringItem[];
@@ -511,34 +494,22 @@ export function buildStaffMonitoringSnapshot(params: {
     presenceByUser.set(String(row.userId), row);
   }
 
-  const leaveByUser = new Map<string, StaffWorkSchedule>();
-  for (const s of params.leaveSchedules || []) {
-    if (!s || !s.userId || s.status !== 'APPROVED' || s.scheduleDate !== params.dateWIB) continue;
-    leaveByUser.set(String(s.userId), s);
-  }
-
-  const holidayOnDate =
-    (params.nationalHolidays || []).find(h => h && h.isActive && h.holidayDate === params.dateWIB) || null;
-
   const eligibleUsers = (params.users || []).filter(
     u => u && !u.isDeleted && u.active !== false && isAttendanceEligibleRole(u.role)
   );
 
   let checkedInCount = 0;
   let onlineCount = 0;
-  let onLeaveCount = 0;
 
   const staff: StaffMonitoringItem[] = eligibleUsers.map(u => {
     const uid = String(u.id);
     const att = attendanceByUser.get(uid) || null;
     const pres = presenceByUser.get(uid) || null;
-    const leaveSched = leaveByUser.get(uid) || null;
     const onlineEval = computeStaffOnlineStatus(pres, nowMs, timeoutSeconds);
 
     const hasCheckedIn = Boolean(att);
     if (hasCheckedIn) checkedInCount += 1;
     if (onlineEval.isOnline) onlineCount += 1;
-    if (leaveSched) onLeaveCount += 1;
 
     return {
       userId: uid,
@@ -561,13 +532,7 @@ export function buildStaffMonitoringSnapshot(params: {
       onlineStatus: onlineEval.onlineStatus,
       lastActiveAt: onlineEval.lastActiveAt,
       isExplicitlyOffline: Boolean(pres?.isExplicitlyOffline),
-      presenceSource: pres?.lastSource || null,
-      isOnLeave: Boolean(leaveSched),
-      leaveType: leaveSched?.leaveType || null,
-      leaveScheduleId: leaveSched?.id || null,
-      leaveNotes: leaveSched?.notes || null,
-      nationalHolidayName: holidayOnDate ? holidayOnDate.name : null,
-      attendanceExempt: Boolean(leaveSched || holidayOnDate)
+      presenceSource: pres?.lastSource || null
     };
   });
 
@@ -578,16 +543,13 @@ export function buildStaffMonitoringSnapshot(params: {
   });
 
   const totalStaff = staff.length;
-  const includeLeaveSummary =
-    params.leaveSchedules !== undefined || params.nationalHolidays !== undefined;
   return {
     summary: {
       totalStaff,
       checkedIn: checkedInCount,
       notCheckedIn: Math.max(0, totalStaff - checkedInCount),
       online: onlineCount,
-      offline: Math.max(0, totalStaff - onlineCount),
-      ...(includeLeaveSummary ? { onLeave: onLeaveCount } : {})
+      offline: Math.max(0, totalStaff - onlineCount)
     },
     staff
   };
@@ -1254,39 +1216,13 @@ export async function getSuperadminStaffMonitoringData(params: {
     };
   }
 
-  let leaveSchedules: StaffWorkSchedule[] = [];
-  let nationalHolidays: StaffNationalHoliday[] = [];
-  if (params.ctx.leaveCtx) {
-    const eligibleIds = usersList
-      .filter(u => u && !u.isDeleted && u.active !== false && isAttendanceEligibleRole(u.role))
-      .map(u => String(u.id));
-    if (eligibleIds.length > 0) {
-      try {
-        const leaveRange = await getLeaveSchedulesMapForRange(
-          params.ctx.leaveCtx,
-          eligibleIds,
-          requestedDate,
-          requestedDate
-        );
-        if (!leaveRange.schemaMissing) {
-          leaveSchedules = leaveRange.schedules;
-          nationalHolidays = leaveRange.holidays;
-        }
-      } catch {
-        // Leave tables remain optional until migration 026 is deployed
-      }
-    }
-  }
-
   const snapshot = buildStaffMonitoringSnapshot({
     users: usersList,
     attendanceRows,
     presenceRows,
     dateWIB: requestedDate,
     nowMs: now.getTime(),
-    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-    leaveSchedules: params.ctx.leaveCtx ? leaveSchedules : undefined,
-    nationalHolidays: params.ctx.leaveCtx ? nationalHolidays : undefined
+    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
   });
 
   return {
@@ -1450,12 +1386,6 @@ export interface InstallerAttendanceRecordItem {
   onlineStatus: 'Online' | 'Offline';
   lastActiveAt: string | null;
   notes: string;
-  isOnLeave?: boolean;
-  leaveType?: LeaveType | null;
-  leaveScheduleId?: string | null;
-  leaveNotes?: string | null;
-  nationalHolidayName?: string | null;
-  attendanceExempt?: boolean;
 }
 
 export interface InstallerAttendanceSummary {
@@ -1465,7 +1395,6 @@ export interface InstallerAttendanceSummary {
   belumCheckIn: number;
   selesai: number;
   izinSakit: number | null;
-  onLeave?: number;
   checkInRatePercent: number;
 }
 
@@ -1580,23 +1509,17 @@ function normalizeInstallerStatusFilter(raw?: string | null): 'ALL' | 'HADIR' | 
   return 'ALL';
 }
 
-export function buildInstallerAttendanceCapabilities(
-  actorRole: string,
-  leaveStatusSupported = false
-): InstallerAttendanceCapabilities {
+export function buildInstallerAttendanceCapabilities(actorRole: string): InstallerAttendanceCapabilities {
   return {
     checkInSupported: true,
     checkOutSupported: false,
     workDurationSupported: false,
     scheduleLateRuleSupported: false,
-    leaveStatusSupported,
+    leaveStatusSupported: false,
     selfieViewSupported: String(actorRole || '').trim().toLowerCase() === 'super_admin',
-    unsupportedStatuses: leaveStatusSupported
-      ? ['SELESAI', 'TERLAMBAT', 'ALPHA']
-      : ['SELESAI', 'TERLAMBAT', 'IZIN', 'SAKIT', 'ALPHA'],
-    integrationNote: leaveStatusSupported
-      ? 'Data check-in harian dan lokasi GPS bersumber dari tabel staff_attendance (Asia/Jakarta WIB) serta terintegrasi dengan jadwal Libur/Izin/Cuti/Sakit dan hari libur nasional.'
-      : 'Data check-in harian dan lokasi GPS bersumber langsung dari tabel staff_attendance (Asia/Jakarta WIB). Pencatatan check-out, durasi shift kerja, aturan jam masuk (Terlambat), dan pengajuan Izin/Sakit/Alpha belum tersedia pada skema database saat ini.'
+    unsupportedStatuses: ['SELESAI', 'TERLAMBAT', 'IZIN', 'SAKIT', 'ALPHA'],
+    integrationNote:
+      'Data check-in harian dan lokasi GPS bersumber langsung dari tabel staff_attendance (Asia/Jakarta WIB). Pencatatan check-out, durasi shift kerja, aturan jam masuk (Terlambat), dan pengajuan Izin/Sakit/Alpha belum tersedia pada skema database saat ini.'
   };
 }
 
@@ -1609,9 +1532,6 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
   filters?: InstallerAttendanceFilters;
   nowMs?: number;
   timeoutSeconds?: number;
-  leaveSchedules?: StaffWorkSchedule[];
-  nationalHolidays?: StaffNationalHoliday[];
-  leaveStatusSupported?: boolean;
 }): {
   summary: InstallerAttendanceSummary;
   records: InstallerAttendanceRecordItem[];
@@ -1699,27 +1619,13 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
     return true;
   });
 
-  const leaveMap = new Map<string, StaffWorkSchedule>();
-  for (const s of params.leaveSchedules || []) {
-    if (!s || !s.userId || !s.scheduleDate || s.status !== 'APPROVED') continue;
-    leaveMap.set(`${String(s.userId)}::${String(s.scheduleDate)}`, s);
-  }
-  const holidayMap = new Map<string, StaffNationalHoliday>();
-  for (const h of params.nationalHolidays || []) {
-    if (!h || !h.isActive || !h.holidayDate) continue;
-    holidayMap.set(String(h.holidayDate), h);
-  }
-  const leaveSupported = Boolean(params.leaveStatusSupported);
-
   // 4. Build date-expanded actual rows
   const records: InstallerAttendanceRecordItem[] = [];
   for (const dateStr of params.dates) {
-    const hol = holidayMap.get(dateStr) || null;
     for (const u of candidateUsers) {
       const uid = String(u.id);
       const att = attendanceMap.get(`${uid}::${dateStr}`) || null;
       const pres = presenceMap.get(uid) || null;
-      const leaveSched = leaveMap.get(`${uid}::${dateStr}`) || null;
       const onlineEval = computeStaffOnlineStatus(pres, nowMs, timeoutSeconds);
       const hasCheckedIn = Boolean(att);
       const attendanceStatus: InstallerAttendanceStatus = hasCheckedIn ? 'HADIR' : 'BELUM CHECK-IN';
@@ -1732,14 +1638,6 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
       let notes = '';
       if (!accountActive) {
         notes = 'Akun Installer nonaktif';
-      } else if (leaveSched) {
-        notes = hasCheckedIn
-          ? `Check-in tercatat • Jadwal ${leaveSched.leaveType}`
-          : `Jadwal ${leaveSched.leaveType}${leaveSched.notes ? ` (${leaveSched.notes})` : ''}`;
-      } else if (hol) {
-        notes = hasCheckedIn
-          ? `Check-in tercatat • Hari Libur: ${hol.name}`
-          : `Hari Libur Nasional: ${hol.name}`;
       } else if (hasCheckedIn) {
         notes = onlineEval.isOnline ? 'Check-in tercatat • Sesi online aktif' : 'Check-in harian tercatat';
       } else {
@@ -1771,13 +1669,7 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
         isOnline: onlineEval.isOnline,
         onlineStatus: onlineEval.onlineStatus,
         lastActiveAt: onlineEval.lastActiveAt,
-        notes,
-        isOnLeave: Boolean(leaveSched),
-        leaveType: leaveSched?.leaveType || null,
-        leaveScheduleId: leaveSched?.id || null,
-        leaveNotes: leaveSched?.notes || null,
-        nationalHolidayName: hol ? hol.name : null,
-        attendanceExempt: Boolean(leaveSched || hol)
+        notes
       });
     }
   }
@@ -1797,10 +1689,6 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
   const hadir = records.filter(r => r.hasCheckedIn).length;
   const totalRecords = records.length;
   const belumCheckIn = Math.max(0, totalRecords - hadir);
-  const onLeaveCount = records.filter(r => r.isOnLeave).length;
-  const izinSakitCount = leaveSupported
-    ? records.filter(r => r.leaveType === 'IZIN' || r.leaveType === 'SAKIT').length
-    : null;
 
   return {
     summary: {
@@ -1809,8 +1697,7 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
       hadir,
       belumCheckIn,
       selesai: 0,
-      izinSakit: izinSakitCount,
-      onLeave: leaveSupported ? onLeaveCount : undefined,
+      izinSakit: null,
       checkInRatePercent: totalRecords > 0 ? Math.round((hadir / totalRecords) * 100) : 0
     },
     records,
@@ -1819,7 +1706,7 @@ export function buildInstallerAttendanceMonitoringSnapshot(params: {
       contractors: Array.from(contractorSet).sort((a, b) => a.localeCompare(b, 'id-ID')),
       areas: Array.from(areaSet).sort((a, b) => a.localeCompare(b, 'id-ID'))
     },
-    capabilities: buildInstallerAttendanceCapabilities(actorRole, leaveSupported)
+    capabilities: buildInstallerAttendanceCapabilities(actorRole)
   };
 }
 
@@ -1973,33 +1860,6 @@ export async function getInstallerAttendanceMonitoringData(params: {
     };
   }
 
-  let leaveSchedules: StaffWorkSchedule[] = [];
-  let nationalHolidays: StaffNationalHoliday[] = [];
-  let leaveStatusSupported = false;
-
-  if (params.ctx.leaveCtx) {
-    const scopedInstallerIds = usersList
-      .filter(u => isInstallerWithinActorScope(params.actor, u))
-      .map(u => String(u.id));
-    if (scopedInstallerIds.length > 0) {
-      try {
-        const leaveRange = await getLeaveSchedulesMapForRange(
-          params.ctx.leaveCtx,
-          scopedInstallerIds,
-          rangeCheck.dateFrom,
-          rangeCheck.dateTo
-        );
-        if (!leaveRange.schemaMissing) {
-          leaveSchedules = leaveRange.schedules;
-          nationalHolidays = leaveRange.holidays;
-          leaveStatusSupported = true;
-        }
-      } catch {
-        leaveStatusSupported = false;
-      }
-    }
-  }
-
   const snapshot = buildInstallerAttendanceMonitoringSnapshot({
     actor: params.actor,
     users: usersList,
@@ -2008,10 +1868,7 @@ export async function getInstallerAttendanceMonitoringData(params: {
     dates: rangeCheck.dates,
     filters: params.filters,
     nowMs: now.getTime(),
-    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-    leaveSchedules,
-    nationalHolidays,
-    leaveStatusSupported
+    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
   });
 
   return {
@@ -2198,27 +2055,6 @@ export async function getInstallerAttendanceHistoryData(params: {
     );
   }
 
-  let leaveSchedules: StaffWorkSchedule[] = [];
-  let nationalHolidays: StaffNationalHoliday[] = [];
-  let leaveStatusSupported = false;
-  if (params.ctx.leaveCtx) {
-    try {
-      const leaveRange = await getLeaveSchedulesMapForRange(
-        params.ctx.leaveCtx,
-        [String(targetUser.id)],
-        rangeCheck.dateFrom,
-        rangeCheck.dateTo
-      );
-      if (!leaveRange.schemaMissing) {
-        leaveSchedules = leaveRange.schedules;
-        nationalHolidays = leaveRange.holidays;
-        leaveStatusSupported = true;
-      }
-    } catch {
-      leaveStatusSupported = false;
-    }
-  }
-
   const snapshot = buildInstallerAttendanceMonitoringSnapshot({
     actor: params.actor,
     users: [targetUser],
@@ -2226,10 +2062,7 @@ export async function getInstallerAttendanceHistoryData(params: {
     presenceRows,
     dates: rangeCheck.dates,
     nowMs: now.getTime(),
-    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-    leaveSchedules,
-    nationalHolidays,
-    leaveStatusSupported
+    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
   });
 
   return {

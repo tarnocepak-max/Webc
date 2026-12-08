@@ -217,42 +217,6 @@ import {
   submitStaffAttendanceCheckIn,
   type AttendanceBackendContext
 } from './server/staffAttendanceService.ts';
-import {
-  getJakartaYearWib,
-  listLeaveRolePolicies,
-  getLeaveRolePolicyForRole,
-  updateLeaveRolePolicy,
-  listNationalHolidays,
-  upsertNationalHoliday,
-  deleteNationalHoliday,
-  listScheduleRules,
-  upsertScheduleRule,
-  deleteScheduleRule,
-  listStaffQuotas,
-  upsertStaffQuota,
-  listStaffNotifications,
-  getStaffNotificationsDelta,
-  markStaffNotificationRead,
-  markAllStaffNotificationsRead,
-  dismissStaffNotification,
-  getAttendanceLeaveExemptionForDate,
-  checkInstallerLeaveConflictForWo,
-  canRoleOverrideWoLeaveBlock,
-  getStaffAvailabilityList,
-  listLeaveRequests,
-  listStaffSchedules,
-  submitLeaveRequest,
-  approveLeaveRequest,
-  createDirectStaffSchedule,
-  rejectLeaveRequest,
-  cancelLeaveRequest,
-  previewAutoGenerateSchedules,
-  publishAutoGenerateSchedules,
-  getLeaveStatistics,
-  validateSelfProfileUpdatePayload,
-  type LeaveActor,
-  type LeaveBackendContext
-} from './server/staffLeaveService.ts';
 import { sandboxReplayEngine } from './server/sandbox/sandboxReplay.ts';
 import { sandboxAccessController } from './server/sandbox/sandboxAccessControl.ts';
 import { sandboxRealtimeCoordinator } from './server/sandbox/sandboxRealtime.ts';
@@ -1091,8 +1055,6 @@ export interface ServerUser {
   deletedAt?: string;
   deletedBy?: string;
   deletionReason?: string;
-  profileUpdatedAt?: string;
-  usernameChangedAt?: string;
   createdAt: string;
 }
 
@@ -1174,13 +1136,6 @@ interface DatabaseSchema {
   importStagingRows?: any[];
   staffAttendance?: any[];
   staffPresence?: any[];
-  staffLeavePolicies?: any[];
-  staffLeaveQuotas?: any[];
-  staffLeaveScheduleRules?: any[];
-  staffNationalHolidays?: any[];
-  staffLeaveRequests?: any[];
-  staffWorkSchedules?: any[];
-  staffNotifications?: any[];
 }
 
 // Initial seed data so that a fresh deployment is immediately operational and non-empty
@@ -1661,14 +1616,7 @@ export let db: DatabaseSchema = {
   importJobs: [],
   importStagingRows: [],
   staffAttendance: [],
-  staffPresence: [],
-  staffLeavePolicies: [],
-  staffLeaveQuotas: [],
-  staffLeaveScheduleRules: [],
-  staffNationalHolidays: [],
-  staffLeaveRequests: [],
-  staffWorkSchedules: [],
-  staffNotifications: []
+  staffPresence: []
 };
 
 // Load database from disk or create if not existing (strictly skipped in production or Supabase mode)
@@ -1690,13 +1638,6 @@ function loadDatabaseFromDisk() {
           coverageAreas: Array.isArray(parsed.coverageAreas) && parsed.coverageAreas.length > 0 ? parsed.coverageAreas : INITIAL_SEED_AREAS,
           attachments: Array.isArray(parsed.attachments) ? parsed.attachments : [],
           storageMetadata: Array.isArray(parsed.storageMetadata) ? parsed.storageMetadata : [],
-          staffLeavePolicies: Array.isArray(parsed.staffLeavePolicies) ? parsed.staffLeavePolicies : [],
-          staffLeaveQuotas: Array.isArray(parsed.staffLeaveQuotas) ? parsed.staffLeaveQuotas : [],
-          staffLeaveScheduleRules: Array.isArray(parsed.staffLeaveScheduleRules) ? parsed.staffLeaveScheduleRules : [],
-          staffNationalHolidays: Array.isArray(parsed.staffNationalHolidays) ? parsed.staffNationalHolidays : [],
-          staffLeaveRequests: Array.isArray(parsed.staffLeaveRequests) ? parsed.staffLeaveRequests : [],
-          staffWorkSchedules: Array.isArray(parsed.staffWorkSchedules) ? parsed.staffWorkSchedules : [],
-          staffNotifications: Array.isArray(parsed.staffNotifications) ? parsed.staffNotifications : [],
           // Auto Reset 00:00 WIB: Never keep a stale persisted date override across server startups
           operationalDateOverride: null
         });
@@ -2850,11 +2791,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
     'application_configuration',
     'ui_configuration',
     'setting_droplist',
-    'manage_whatsapp_templates',
-    'request_staff_leave',
-    'manage_staff_leave',
-    'approve_staff_leave',
-    'manage_leave_policies'
+    'manage_whatsapp_templates'
   ],
   dispatch: [
     'login',
@@ -2866,25 +2803,20 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
     'edit_wo_data',
     'application_configuration',
     'setting_droplist',
-    'manage_whatsapp_templates',
-    'request_staff_leave'
+    'manage_whatsapp_templates'
   ],
   leader: [
     'login',
     'view_contractor_wo',
     'access_live_chat',
     'assign_technician',
-    'create_installer',
-    'request_staff_leave',
-    'manage_staff_leave',
-    'approve_staff_leave'
+    'create_installer'
   ],
   installer: [
     'login',
     'view_assigned_wo',
     'edit_technical_report',
-    'access_live_chat',
-    'request_staff_leave'
+    'access_live_chat'
   ]
 };
 
@@ -3643,11 +3575,8 @@ function requireLeaderOrAdminForAssignment(req: AuthenticatedRequest, res: Respo
     return res.status(401).json({ error: 'Tidak terautentikasi', code: 'UNAUTHENTICATED' });
   }
 
-  // App Flow 2: Strictly Leader role ONLY, except Superadmin explicit leave-block override
+  // App Flow 2: Strictly Leader role ONLY (super_admin & dispatch forbidden)
   if (req.user.role === 'leader') {
-    return next();
-  }
-  if (req.user.role === 'super_admin' && req.body?.overrideLeaveBlock === true) {
     return next();
   }
 
@@ -4100,162 +4029,6 @@ export async function createExpressApp(options?: {
   const app = express();
   app.set('trust proxy', 1);
   const PORT = resolveServerPort();
-
-  const getLeaveCtx = (): LeaveBackendContext => ({
-    isSupabaseMode: isSupabaseMode(),
-    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-    localUsers: db.users,
-    localPolicies: (db.staffLeavePolicies ||= []),
-    localQuotas: (db.staffLeaveQuotas ||= []),
-    localScheduleRules: (db.staffLeaveScheduleRules ||= []),
-    localHolidays: (db.staffNationalHolidays ||= []),
-    localLeaveRequests: (db.staffLeaveRequests ||= []),
-    localWorkSchedules: (db.staffWorkSchedules ||= []),
-    localNotifications: (db.staffNotifications ||= []),
-    saveLocalDb: saveDatabaseToDisk
-  });
-
-  const getAttendanceCtx = (): AttendanceBackendContext => ({
-    isSupabaseMode: isSupabaseMode(),
-    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-    localAttendanceRows: (db.staffAttendance ||= []),
-    localPresenceRows: (db.staffPresence ||= []),
-    localUsers: db.users,
-    saveLocalDb: saveDatabaseToDisk,
-    leaveCtx: getLeaveCtx()
-  });
-
-  const toLeaveActor = (u: ServerUser): LeaveActor => ({
-    id: u.id,
-    role: u.role,
-    name: u.name,
-    username: u.username,
-    contractorId: resolveUserContractorId(u) || u.contractorId || null,
-    contractor: u.contractor || null,
-    area: u.area || null
-  });
-
-  const evaluateLocalWoLeaveBlock = async (params: {
-    actor: ServerUser;
-    targetInstaller: any;
-    tickets: any[];
-    overrideLeaveBlock?: boolean;
-    leaveOverrideReason?: string;
-  }): Promise<
-    | {
-        allowed: true;
-        leaveOverride?: {
-          scheduleId: string;
-          scheduleDate: string;
-          leaveType: string;
-          reason: string;
-        };
-      }
-    | {
-        allowed: false;
-        statusCode: number;
-        code: string;
-        error: string;
-        details?: any;
-      }
-  > => {
-    const cleanActorRole = String(params.actor.role || '').trim().toLowerCase();
-    const overrideRequested = params.overrideLeaveBlock === true;
-    const cleanOverrideReason = String(params.leaveOverrideReason || '').trim();
-    const toDateOnly = (raw: unknown): string => {
-      const m = String(raw || '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
-      return m ? m[1] : '';
-    };
-    const todayWib = getJakartaDateWib(getNow());
-    const leaveCtx = getLeaveCtx();
-
-    let firstConflict: {
-      dateWib: string;
-      scheduleId: string;
-      leaveType: string;
-      notes?: string | null;
-      ticket: any;
-    } | null = null;
-
-    for (const t of params.tickets) {
-      const targetWoDate = toDateOnly(t?.appointmentDate) || toDateOnly(t?.date) || todayWib;
-      const conflict = await checkInstallerLeaveConflictForWo(
-        leaveCtx,
-        params.targetInstaller.id,
-        targetWoDate
-      );
-      if (conflict.hasConflict && conflict.schedule) {
-        firstConflict = {
-          dateWib: targetWoDate,
-          scheduleId: conflict.schedule.id,
-          leaveType: conflict.schedule.leaveType,
-          notes: conflict.schedule.notes,
-          ticket: t
-        };
-        break;
-      }
-    }
-
-    if (firstConflict) {
-      const canOverrideByPolicy =
-        cleanActorRole === 'super_admin' &&
-        (await canRoleOverrideWoLeaveBlock(leaveCtx, cleanActorRole));
-      if (!overrideRequested) {
-        return {
-          allowed: false,
-          statusCode: 409,
-          code: 'INSTALLER_ON_LEAVE',
-          error: `Teknisi "${params.targetInstaller.name}" sedang berstatus ${firstConflict.leaveType} pada tanggal ${firstConflict.dateWib} dan tidak dapat menerima penugasan WO tanpa override Super Admin.`,
-          details: {
-            installerId: params.targetInstaller.id,
-            installerName: params.targetInstaller.name,
-            scheduleId: firstConflict.scheduleId,
-            scheduleDate: firstConflict.dateWib,
-            leaveType: firstConflict.leaveType,
-            notes: firstConflict.notes || null,
-            canOverride: canOverrideByPolicy,
-            requireOverrideReason: true
-          }
-        };
-      }
-      if (!canOverrideByPolicy) {
-        return {
-          allowed: false,
-          statusCode: 403,
-          code: 'LEAVE_OVERRIDE_FORBIDDEN',
-          error: 'Akses Ditolak: Hanya Super Admin dengan kebijakan override aktif yang dapat menugaskan WO saat teknisi sedang libur/cuti/izin/sakit.'
-        };
-      }
-      if (cleanOverrideReason.length < 5) {
-        return {
-          allowed: false,
-          statusCode: 400,
-          code: 'INVALID_OVERRIDE_REASON',
-          error: 'Alasan override penugasan teknisi libur wajib diisi minimal 5 karakter.'
-        };
-      }
-      return {
-        allowed: true,
-        leaveOverride: {
-          scheduleId: firstConflict.scheduleId,
-          scheduleDate: firstConflict.dateWib,
-          leaveType: firstConflict.leaveType,
-          reason: cleanOverrideReason
-        }
-      };
-    }
-
-    if (overrideRequested) {
-      return {
-        allowed: false,
-        statusCode: 409,
-        code: 'NO_LEAVE_CONFLICT_TO_OVERRIDE',
-        error: 'Teknisi tujuan tidak sedang berstatus libur/cuti/izin/sakit pada tanggal WO ini. Penugasan WO normal hanya dilakukan oleh Leader.'
-      };
-    }
-
-    return { allowed: true };
-  };
 
   const deletionStoreBridge: LocalStoreBridge = {
     db,
@@ -6264,242 +6037,6 @@ export async function createExpressApp(options?: {
     });
   });
 
-  // ---------------------------------------------------------------------------
-  // SELF-SERVICE PROFILE MANAGEMENT (ALL AUTHENTICATED ROLES)
-  // ---------------------------------------------------------------------------
-  app.get('/api/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    let freshUser: any = user;
-    if (isSupabaseMode()) {
-      const sbUser = await getUserByIdFromSupabase(user.id).catch(() => null);
-      if (sbUser?.success && sbUser.data) {
-        freshUser = sbUser.data;
-      }
-    }
-    const yearWib = getJakartaYearWib(getNow());
-    let quota: any = null;
-    let policy: any = null;
-    try {
-      const [quotaRes, policyRes] = await Promise.all([
-        listStaffQuotas(getLeaveCtx(), toLeaveActor(user), { userId: user.id, year: yearWib }),
-        getLeaveRolePolicyForRole(getLeaveCtx(), user.role)
-      ]);
-      if (quotaRes.success && Array.isArray(quotaRes.data) && quotaRes.data.length > 0) {
-        quota = quotaRes.data[0];
-      }
-      if (policyRes.success && policyRes.data) {
-        policy = policyRes.data;
-      }
-    } catch {
-      // Optional pre-migration fallback
-    }
-    return res.json({
-      success: true,
-      user: sanitizeServerUserForClient(freshUser),
-      quota,
-      policy
-    });
-  });
-
-  const handleSelfProfileUpdate = async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const clientIp = (req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
-    const userAgent = req.headers['user-agent'] || 'Web Browser';
-
-    const parsed = validateSelfProfileUpdatePayload(req.body);
-    if (!parsed.valid) {
-      const parsedErr = parsed as { valid: false; code: string; error: string };
-      return res.status(parsedErr.code === 'FORBIDDEN_PROFILE_FIELDS' ? 403 : 400).json({
-        success: false,
-        code: parsedErr.code,
-        error: parsedErr.error
-      });
-    }
-
-    // Load all users when email or username changes for case-insensitive uniqueness check
-    let directoryUsers: any[] = db.users || [];
-    if (isSupabaseMode()) {
-      const usersRes = await getUsersFromSupabase(true);
-      if (!usersRes.success && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({
-          success: false,
-          code: 'DATABASE_UNAVAILABLE',
-          error: 'Database Supabase tidak tersedia untuk memvalidasi perubahan profil.'
-        });
-      }
-      if (usersRes.success && Array.isArray(usersRes.data)) {
-        directoryUsers = usersRes.data;
-        const freshSelf = directoryUsers.find(u => String(u.id) === String(user.id));
-        if (freshSelf && !user.passwordHash && freshSelf.passwordHash) {
-          user.passwordHash = freshSelf.passwordHash;
-        }
-      }
-    }
-
-    if (parsed.email !== undefined) {
-      const nextEmail = parsed.email.trim().toLowerCase();
-      const prevEmail = String(user.email || '').trim().toLowerCase();
-      if (nextEmail && nextEmail !== prevEmail) {
-        const dupEmail = directoryUsers.find(
-          u => String(u.id) !== String(user.id) && String(u.email || '').trim().toLowerCase() === nextEmail
-        );
-        if (dupEmail) {
-          return res.status(409).json({
-            success: false,
-            code: 'EMAIL_TAKEN',
-            error: 'Alamat email sudah digunakan oleh akun lain.'
-          });
-        }
-      }
-    }
-
-    const isUsernameChanged =
-      parsed.username !== undefined && parsed.username !== String(user.username || '');
-
-    if (isUsernameChanged) {
-      const rateRes = checkPasswordEndpointRateLimit(`self_username:${user.id}:${clientIp}`, 10, 15 * 60 * 1000);
-      if (!rateRes.allowed) {
-        return res.status(429).json({
-          success: false,
-          code: 'RATE_LIMITED',
-          error: `Terlalu banyak percobaan ubah username. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`
-        });
-      }
-
-      if (!parsed.currentPassword) {
-        return res.status(400).json({
-          success: false,
-          code: 'CURRENT_PASSWORD_REQUIRED',
-          error: 'Kata sandi saat ini wajib dimasukkan untuk mengubah username.'
-        });
-      }
-
-      const pwCheck = await verifyUserPasswordEx(parsed.currentPassword, user.passwordHash);
-      if (!pwCheck.valid) {
-        return res.status(401).json({
-          success: false,
-          code: 'INVALID_CURRENT_PASSWORD',
-          error: 'Kata sandi saat ini yang Anda masukkan salah.'
-        });
-      }
-
-      const nextUsernameLower = parsed.username!.toLowerCase();
-      const dupUsername = directoryUsers.find(
-        u =>
-          String(u.id) !== String(user.id) &&
-          String(u.username || '').trim().toLowerCase() === nextUsernameLower
-      );
-      if (dupUsername) {
-        return res.status(409).json({
-          success: false,
-          code: 'USERNAME_TAKEN',
-          error: 'Username sudah digunakan oleh pengguna lain.'
-        });
-      }
-    }
-
-    const nowIso = getNow().toISOString();
-    const newVersion = isUsernameChanged ? (user.sessionVersion || 1) + 1 : (user.sessionVersion || 1);
-
-    const nextUpdates: Record<string, any> = {
-      profileUpdatedAt: nowIso
-    };
-    if (parsed.name !== undefined) nextUpdates.name = parsed.name;
-    if (parsed.phone !== undefined) nextUpdates.phone = parsed.phone;
-    if (parsed.email !== undefined) nextUpdates.email = parsed.email;
-    if (isUsernameChanged) {
-      nextUpdates.username = parsed.username;
-      nextUpdates.sessionVersion = newVersion;
-      nextUpdates.usernameChangedAt = nowIso;
-    }
-
-    if (isSupabaseMode()) {
-      const updRes = await updateUserInSupabase(user.id, nextUpdates as any);
-      if (!updRes.success && !isLocalJsonModeAllowed()) {
-        return res.status(500).json({
-          success: false,
-          code: 'PROFILE_UPDATE_FAILED',
-          error: 'Gagal memperbarui profil pengguna di database Supabase.'
-        });
-      }
-    }
-
-    if (parsed.name !== undefined) user.name = parsed.name;
-    if (parsed.phone !== undefined) user.phone = parsed.phone;
-    if (parsed.email !== undefined) user.email = parsed.email;
-    user.profileUpdatedAt = nowIso;
-    if (isUsernameChanged && parsed.username !== undefined) {
-      user.username = parsed.username;
-      user.sessionVersion = newVersion;
-      user.usernameChangedAt = nowIso;
-    }
-
-    if (isLocalJsonModeAllowed()) {
-      const localUser = db.users.find(u => u.id === user.id);
-      if (localUser) {
-        Object.assign(localUser, nextUpdates);
-      }
-      saveDatabaseToDisk();
-    }
-
-    if (isUsernameChanged) {
-      const { tokens, sessionId } = await createSessionForUserAfterPasswordChange({
-        user,
-        ipAddress: clientIp,
-        userAgent
-      });
-      res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
-      res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
-
-      await logServerAuditAsync(
-        'SELF_PROFILE_UPDATED',
-        'profile',
-        user.id,
-        `Pengguna ${user.name} (@${user.username}) memperbarui profil dan mengubah username dengan rotasi sesi.`,
-        user,
-        { ipAddress: clientIp, userAgent, level: 'critical' }
-      );
-
-      const safeUser = sanitizeServerUserForClient(user as any);
-      const cookieOnly = isCookieOnlyAuthMode();
-      return res.json({
-        success: true,
-        cookieAuth: true,
-        sessionRotated: true,
-        message: 'Profil dan username berhasil diperbarui. Sesi login telah diperbarui.',
-        user: safeUser,
-        ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
-        sessionId,
-        sessionVersion: newVersion
-      });
-    }
-
-    SERVER_SESSIONS.forEach(s => {
-      if (s.userId === user.id && s.status === 'active') {
-        s.name = user.name;
-      }
-    });
-
-    await logServerAuditAsync(
-      'SELF_PROFILE_UPDATED',
-      'profile',
-      user.id,
-      `Pengguna ${user.name} (@${user.username}) memperbarui data profil mandiri.`,
-      user,
-      { ipAddress: clientIp, userAgent, level: 'informational' }
-    );
-
-    return res.json({
-      success: true,
-      sessionRotated: false,
-      message: 'Profil berhasil diperbarui.',
-      user: sanitizeServerUserForClient(user as any)
-    });
-  };
-
-  app.put('/api/profile', requireAuth, handleSelfProfileUpdate);
-  app.put('/api/auth/me', requireAuth, handleSelfProfileUpdate);
-
   // --- Work Order Core Endpoints ---
   app.get('/api/tickets', requireAuth, async (req: AuthenticatedRequest, res) => {
     const user = req.user!;
@@ -8232,7 +7769,7 @@ export async function createExpressApp(options?: {
     const requestId = `req_assign_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason, overrideLeaveBlock, leaveOverrideReason, leaveScheduleId } = body;
+    const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason } = body;
     const requireUnassigned = body.requireUnassigned !== false;
     const rawIdemHeader = req.headers['x-idempotency-key'];
     const idempotencyKey =
@@ -8355,10 +7892,7 @@ export async function createExpressApp(options?: {
           userRole: req.user!.role,
           requestId,
           requireUnassigned,
-          idempotencyKey,
-          overrideLeaveBlock: overrideLeaveBlock === true,
-          leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : undefined,
-          leaveScheduleId: typeof leaveScheduleId === 'string' ? leaveScheduleId.trim() : undefined
+          idempotencyKey
         });
 
         if (assignRes.success && assignRes.data) {
@@ -8381,10 +7915,10 @@ export async function createExpressApp(options?: {
         if (!isLocalJsonModeAllowed()) {
           const err = errors[0];
           const status = err.isUnavailable ? 503
-            : (err.code === 'SCOPE_MISMATCH' || err.code === 'REQUIRE_LEADER_ROLE' || err.code === 'LEAVE_OVERRIDE_FORBIDDEN' || err.code === 'PROTECTED_RECORD' || err.code === 'PROTECTED_PRODUCTION_RECORD') ? 403
+            : (err.code === 'SCOPE_MISMATCH' || err.code === 'REQUIRE_LEADER_ROLE' || err.code === 'PROTECTED_RECORD' || err.code === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : err.code === 'NOT_FOUND' ? 404
-            : (err.code === 'WO_DELETED_OR_ARCHIVED' || err.code === 'WO_ALREADY_ASSIGNED' || err.code === 'WO_COMPLETED_OR_CLOSED' || err.code === 'INSTALLER_ON_LEAVE' || err.code === 'NO_LEAVE_CONFLICT_TO_OVERRIDE') ? 409
-            : (err.code === 'INVALID_INPUT' || err.code === 'INVALID_ID' || err.code === 'INVALID_WO_NUMBER' || err.code === 'INVALID_OVERRIDE_REASON') ? 400
+            : (err.code === 'WO_DELETED_OR_ARCHIVED' || err.code === 'WO_ALREADY_ASSIGNED' || err.code === 'WO_COMPLETED_OR_CLOSED') ? 409
+            : (err.code === 'INVALID_INPUT' || err.code === 'INVALID_ID' || err.code === 'INVALID_WO_NUMBER') ? 400
             : (err.code === 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT') ? 500
             : 500;
           console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${err.code} wo=${err.woNumber || err.id} stage=${err.stage || '-'}`);
@@ -8402,22 +7936,20 @@ export async function createExpressApp(options?: {
 
       if (results.length === 0 && errors.length > 0 && !isLocalJsonModeAllowed()) {
         const hasUnavailable = errors.some(e => e.isUnavailable);
-        const hasScope = errors.some(e => e.code === 'SCOPE_MISMATCH' || e.code === 'LEAVE_OVERRIDE_FORBIDDEN');
+        const hasScope = errors.some(e => e.code === 'SCOPE_MISMATCH');
         const hasConflict = errors.some(
           e =>
             e.code === 'WO_DELETED_OR_ARCHIVED' ||
             e.code === 'WO_ALREADY_ASSIGNED' ||
-            e.code === 'WO_COMPLETED_OR_CLOSED' ||
-            e.code === 'INSTALLER_ON_LEAVE' ||
-            e.code === 'NO_LEAVE_CONFLICT_TO_OVERRIDE'
+            e.code === 'WO_COMPLETED_OR_CLOSED'
         );
-        const hasInvalid = errors.some(e => e.code === 'INVALID_INPUT' || e.code === 'INVALID_ID' || e.code === 'INVALID_WO_NUMBER' || e.code === 'INVALID_OVERRIDE_REASON');
+        const hasInvalid = errors.some(e => e.code === 'INVALID_INPUT' || e.code === 'INVALID_ID' || e.code === 'INVALID_WO_NUMBER');
         const hasPartialFailure = errors.some(e => e.code === 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT');
         const status = hasUnavailable ? 503 : hasScope ? 403 : hasConflict ? 409 : hasInvalid ? 400 : 500;
         const topErr = hasPartialFailure
           ? 'Penugasan Work Order mengalami kegagalan sebagian (partial failure) dan rollback gagal.'
           : errors[0]?.error || 'Seluruh penugasan Work Order gagal diproses di Supabase.';
-        const topCode = hasUnavailable ? 'DATABASE_UNAVAILABLE' : (errors.some(e => e.code === 'SCOPE_MISMATCH') ? 'SCOPE_MISMATCH' : (hasPartialFailure ? 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT' : (errors[0]?.code || 'ASSIGNMENT_BATCH_FAILED')));
+        const topCode = hasUnavailable ? 'DATABASE_UNAVAILABLE' : (hasScope ? 'SCOPE_MISMATCH' : (hasPartialFailure ? 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT' : (errors[0]?.code || 'ASSIGNMENT_BATCH_FAILED')));
         console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${topCode} failedCount=${errors.length}`);
         return res.status(status).json({
           success: false,
@@ -8425,8 +7957,7 @@ export async function createExpressApp(options?: {
           code: topCode,
           stage: errors[0]?.stage,
           requestId,
-          failed: errors,
-          details: errors[0]?.details
+          failed: errors
         });
       }
 
@@ -8452,16 +7983,12 @@ export async function createExpressApp(options?: {
         }
         const resolvedLabel = results[0]?.workOrder?.installerName || effInstallerInput;
         const successWoNumbers = results.map(r => r.workOrder?.woNumber || r.workOrder?.id).join(',');
-        const usedLeaveOverride = results.some(r => Boolean(r.leaveOverride));
         await logServerAuditAsync(
-          usedLeaveOverride ? 'WO_ASSIGN_LEAVE_OVERRIDE' : 'WO Assigned by Leader',
+          'WO Assigned by Leader',
           'assignment',
           successWoNumbers,
-          usedLeaveOverride
-            ? `Superadmin ${req.user?.name} melakukan OVERRIDE blokir libur untuk menugaskan ${results.length} WO ke teknisi ${resolvedLabel}. Alasan override: ${String(leaveOverrideReason || '').trim()}`
-            : `Leader ${req.user?.name} menugaskan ${results.length} WO ke teknisi ${resolvedLabel}`,
-          req.user,
-          usedLeaveOverride ? { level: 'critical' } : undefined
+          `Leader ${req.user?.name} menugaskan ${results.length} WO ke teknisi ${resolvedLabel}`,
+          req.user
         );
       }
 
@@ -8518,7 +8045,7 @@ export async function createExpressApp(options?: {
           code: 'INVALID_INPUT'
         });
       }
-      if (req.user!.role === 'leader' && !isLeaderAllowedToManageInstaller(req.user!, targetInstaller)) {
+      if (!isLeaderAllowedToManageInstaller(req.user!, targetInstaller)) {
         return res.status(403).json({
           success: false,
           error: `Akses Ditolak: Teknisi "${targetInstaller.name}" berada di luar cakupan Contractor Anda.`,
@@ -8532,7 +8059,7 @@ export async function createExpressApp(options?: {
         return res.status(404).json({ success: false, error: 'Work Order tidak ditemukan.', code: 'NOT_FOUND' });
       }
       for (const t of targets) {
-        if (req.user!.role === 'leader' && !checkTicketAccess(t, req.user!)) {
+        if (!checkTicketAccess(t, req.user!)) {
           return res.status(403).json({
             success: false,
             error: `Akses Ditolak: WO ${t.woNumber || t.id} berada di luar cakupan Contractor/Area Anda.`,
@@ -8578,24 +8105,6 @@ export async function createExpressApp(options?: {
         }
       }
 
-      const leaveGuard = await evaluateLocalWoLeaveBlock({
-        actor: req.user!,
-        targetInstaller,
-        tickets: targets,
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason : undefined
-      });
-      if (!leaveGuard.allowed) {
-        const deny = leaveGuard as { allowed: false; statusCode: number; code: string; error: string; details?: any };
-        return res.status(deny.statusCode).json({
-          success: false,
-          error: deny.error,
-          code: deny.code,
-          details: deny.details,
-          requestId
-        });
-      }
-
       const prevSnapshotMap = new Map<string, any>();
       targets.forEach(t => prevSnapshotMap.set(String(t.id), { ...t }));
 
@@ -8637,10 +8146,7 @@ export async function createExpressApp(options?: {
           reason: reason || (hadPrev ? 'Pengalihan teknisi oleh Leader' : 'Penugasan awal oleh Leader'),
           previousStatus: t.statusWOInstaller || 'Unassigned',
           newStatus: 'Assigned',
-          sourceAction: hadPrev ? 'reassign' : 'initial_assignment',
-          leaveOverride: Boolean(leaveGuard.leaveOverride),
-          leaveOverrideReason: leaveGuard.leaveOverride?.reason || null,
-          leaveScheduleId: leaveGuard.leaveOverride?.scheduleId || null
+          sourceAction: hadPrev ? 'reassign' : 'initial_assignment'
         };
         db.assignmentHistory.unshift(histEntry);
         createdHistoryByTicketId.set(String(t.id), histEntry);
@@ -8671,14 +8177,11 @@ export async function createExpressApp(options?: {
       }
 
       await logServerAuditAsync(
-        leaveGuard.leaveOverride ? 'WO_ASSIGN_LEAVE_OVERRIDE' : 'WO Assigned by Leader',
+        'WO Assigned by Leader',
         'assignment',
         assignedIds.join(','),
-        leaveGuard.leaveOverride
-          ? `Superadmin ${req.user?.name} melakukan OVERRIDE blokir libur (${leaveGuard.leaveOverride.leaveType} ${leaveGuard.leaveOverride.scheduleDate}) untuk menugaskan ${targets.length} WO ke teknisi ${targetInstaller.name}. Alasan: ${leaveGuard.leaveOverride.reason}`
-          : `Leader ${req.user?.name} menugaskan ${targets.length} WO ke teknisi ${targetInstaller.name}`,
-        req.user,
-        leaveGuard.leaveOverride ? { level: 'critical' } : undefined
+        `Leader ${req.user?.name} menugaskan ${targets.length} WO ke teknisi ${targetInstaller.name}`,
+        req.user
       );
 
       const updatedWorkOrders = targets
@@ -8719,7 +8222,7 @@ export async function createExpressApp(options?: {
     const requestId = `req_reassign_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const { ticketId, woNumber, previousInstallerName, newInstallerId, installerId, newInstallerName, reason, contractorName, overrideLeaveBlock, leaveOverrideReason, leaveScheduleId } = body;
+    const { ticketId, woNumber, previousInstallerName, newInstallerId, installerId, newInstallerName, reason, contractorName } = body;
     if (
       (newInstallerId !== undefined && newInstallerId !== null && typeof newInstallerId !== 'string') ||
       (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
@@ -8769,20 +8272,17 @@ export async function createExpressApp(options?: {
         userContractorId: req.user!.contractorId,
         userArea: req.user!.area,
         userRole: req.user!.role,
-        requestId,
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : undefined,
-        leaveScheduleId: typeof leaveScheduleId === 'string' ? leaveScheduleId.trim() : undefined
+        requestId
       });
 
       if (!reassignRes.success) {
         if (!isLocalJsonModeAllowed()) {
           const errCode = reassignRes.error?.code;
           const status = reassignRes.error?.isUnavailable ? 503
-            : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'LEAVE_OVERRIDE_FORBIDDEN' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
+            : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : errCode === 'NOT_FOUND' ? 404
-            : (errCode === 'WO_DELETED_OR_ARCHIVED' || errCode === 'WO_COMPLETED_OR_CLOSED' || errCode === 'INSTALLER_ON_LEAVE' || errCode === 'NO_LEAVE_CONFLICT_TO_OVERRIDE') ? 409
-            : (errCode === 'INVALID_INPUT' || errCode === 'INVALID_REASON' || errCode === 'INVALID_OVERRIDE_REASON') ? 400
+            : (errCode === 'WO_DELETED_OR_ARCHIVED' || errCode === 'WO_COMPLETED_OR_CLOSED') ? 409
+            : (errCode === 'INVALID_INPUT' || errCode === 'INVALID_REASON') ? 400
             : (errCode === 'REASSIGN_PARTIAL_FAILURE_INCONSISTENT') ? 500
             : 500;
           return res.status(status).json({
@@ -8816,16 +8316,12 @@ export async function createExpressApp(options?: {
           );
         }
         const assignedWoNumber = reassignRes.data?.workOrder?.woNumber || woNumber || ticketId;
-        const usedLeaveOverride = Boolean(reassignRes.data?.leaveOverride);
         await logServerAuditAsync(
-          usedLeaveOverride ? 'WO_REASSIGN_LEAVE_OVERRIDE' : 'WO Reassigned by Leader',
+          'WO Reassigned by Leader',
           'assignment',
           assignedWoNumber,
-          usedLeaveOverride
-            ? `Superadmin ${req.user!.name} melakukan OVERRIDE blokir libur saat reassign WO ${assignedWoNumber} dari "${previousInstallerName || prevWorkOrderSnapshot?.installerName || '-'}" ke "${resolvedNewLabel}". Alasan: ${reason.trim()} | Override: ${String(leaveOverrideReason || '').trim()}`
-            : `Leader ${req.user!.name} mereassign WO ${assignedWoNumber} dari "${previousInstallerName || prevWorkOrderSnapshot?.installerName || '-'}" ke "${resolvedNewLabel}". Alasan: ${reason.trim()}`,
-          req.user,
-          usedLeaveOverride ? { level: 'critical' } : undefined
+          `Leader ${req.user!.name} mereassign WO ${assignedWoNumber} dari "${previousInstallerName || prevWorkOrderSnapshot?.installerName || '-'}" ke "${resolvedNewLabel}". Alasan: ${reason.trim()}`,
+          req.user
         );
 
         if (!isLocalJsonModeAllowed()) {
@@ -8848,7 +8344,7 @@ export async function createExpressApp(options?: {
         return res.status(404).json({ success: false, error: 'Work Order tidak ditemukan.', code: 'NOT_FOUND' });
       }
 
-      if (req.user!.role === 'leader' && !checkTicketAccess(targetTicket, req.user!)) {
+      if (!checkTicketAccess(targetTicket, req.user!)) {
         return res.status(403).json({
           success: false,
           error: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan Contractor dan Area Anda.`,
@@ -8875,29 +8371,11 @@ export async function createExpressApp(options?: {
           code: 'INVALID_INPUT'
         });
       }
-      if (req.user!.role === 'leader' && !isLeaderAllowedToManageInstaller(req.user!, targetInstaller)) {
+      if (!isLeaderAllowedToManageInstaller(req.user!, targetInstaller)) {
         return res.status(403).json({
           success: false,
           error: `Akses Ditolak: Teknisi "${targetInstaller.name}" berada di luar cakupan Contractor Anda.`,
           code: 'SCOPE_MISMATCH'
-        });
-      }
-
-      const leaveGuard = await evaluateLocalWoLeaveBlock({
-        actor: req.user!,
-        targetInstaller,
-        tickets: [targetTicket],
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason : undefined
-      });
-      if (!leaveGuard.allowed) {
-        const deny = leaveGuard as { allowed: false; statusCode: number; code: string; error: string; details?: any };
-        return res.status(deny.statusCode).json({
-          success: false,
-          error: deny.error,
-          code: deny.code,
-          details: deny.details,
-          requestId
         });
       }
 
@@ -8933,10 +8411,7 @@ export async function createExpressApp(options?: {
         reason: reason.trim(),
         previousStatus: prevStatusSnapshot,
         newStatus: preservedStatus,
-        sourceAction: (prevTicketSnapshot.installerId || prevTicketSnapshot.installerName) ? 'reassign' : 'initial_assignment',
-        leaveOverride: Boolean(leaveGuard.leaveOverride),
-        leaveOverrideReason: leaveGuard.leaveOverride?.reason || null,
-        leaveScheduleId: leaveGuard.leaveOverride?.scheduleId || null
+        sourceAction: (prevTicketSnapshot.installerId || prevTicketSnapshot.installerName) ? 'reassign' : 'initial_assignment'
       };
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
@@ -8960,14 +8435,11 @@ export async function createExpressApp(options?: {
       );
 
       await logServerAuditAsync(
-        leaveGuard.leaveOverride ? 'WO_REASSIGN_LEAVE_OVERRIDE' : 'WO Reassigned by Leader',
+        'WO Reassigned by Leader',
         'assignment',
         targetTicket.woNumber || woNumber || ticketId,
-        leaveGuard.leaveOverride
-          ? `Superadmin ${req.user!.name} melakukan OVERRIDE blokir libur (${leaveGuard.leaveOverride.leaveType} ${leaveGuard.leaveOverride.scheduleDate}) saat reassign WO ${targetTicket.woNumber || woNumber || ticketId} ke "${targetInstaller.name}". Alasan: ${reason} | Override: ${leaveGuard.leaveOverride.reason}`
-          : `Leader ${req.user!.name} mereassign WO ${targetTicket.woNumber || woNumber || ticketId} dari "${prevInstallerSnapshot}" ke "${targetInstaller.name}". Alasan: ${reason}`,
-        req.user,
-        leaveGuard.leaveOverride ? { level: 'critical' } : undefined
+        `Leader ${req.user!.name} mereassign WO ${targetTicket.woNumber || woNumber || ticketId} dari "${prevInstallerSnapshot}" ke "${targetInstaller.name}". Alasan: ${reason}`,
+        req.user
       );
 
       return res.json({
@@ -21467,32 +20939,6 @@ export async function createExpressApp(options?: {
             }
           }
 
-          if (event.table === 'staff_notifications' && event.record) {
-            if (String(event.record.userId || '') !== String(user.id)) {
-              return;
-            }
-          }
-
-          if ((event.table === 'staff_leave_requests' || event.table === 'staff_work_schedules') && event.record) {
-            const recUid = String(event.record.userId || '');
-            if (user.role !== 'super_admin' && recUid !== String(user.id)) {
-              if (user.role === 'leader') {
-                const actorContractorOk = doesContractorScopeMatch({
-                  userContractorId: user.contractorId,
-                  userContractorName: user.contractor,
-                  targetContractorId: event.record.contractorIdSnapshot,
-                  targetContractorName: event.record.contractorSnapshot
-                });
-                const actorAreaOk = doesAreaScopeMatch(user.area || '', event.record.areaSnapshot || '');
-                if (!actorContractorOk || !actorAreaOk) {
-                  return;
-                }
-              } else {
-                return;
-              }
-            }
-          }
-
           writeSseEvent(evtId, {
             table: event.table,
             eventType: event.eventType,
@@ -22379,7 +21825,7 @@ export async function createExpressApp(options?: {
 
   app.post(['/api/work-orders/:id/assign', '/api/tickets/:id/assign'], requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const id = req.params.id;
-    const { installerId, installerName, slotTime, remarks, reason, overrideLeaveBlock, leaveOverrideReason, leaveScheduleId } = req.body;
+    const { installerId, installerName, slotTime, remarks, reason } = req.body;
     const requireUnassigned = req.body?.requireUnassigned !== false;
     const rawIdemHeader = req.headers['x-idempotency-key'];
     const idempotencyKey =
@@ -22418,23 +21864,19 @@ export async function createExpressApp(options?: {
         userArea: req.user!.area,
         userRole: req.user!.role,
         requireUnassigned,
-        idempotencyKey,
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : undefined,
-        leaveScheduleId: typeof leaveScheduleId === 'string' ? leaveScheduleId.trim() : undefined
+        idempotencyKey
       });
 
       if (!assignRes.success) {
         if (!isLocalJsonModeAllowed()) {
           const errCode = assignRes.error?.code;
           const status = assignRes.error?.isUnavailable ? 503
-            : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'LEAVE_OVERRIDE_FORBIDDEN' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
+            : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : errCode === 'NOT_FOUND' ? 404
-            : (errCode === 'WO_DELETED_OR_ARCHIVED' || errCode === 'WO_ALREADY_ASSIGNED' || errCode === 'WO_COMPLETED_OR_CLOSED' || errCode === 'INSTALLER_ON_LEAVE' || errCode === 'NO_LEAVE_CONFLICT_TO_OVERRIDE') ? 409
-            : (errCode === 'INVALID_INPUT' || errCode === 'INVALID_OVERRIDE_REASON') ? 400
+            : (errCode === 'WO_DELETED_OR_ARCHIVED' || errCode === 'WO_ALREADY_ASSIGNED' || errCode === 'WO_COMPLETED_OR_CLOSED') ? 409
+            : errCode === 'INVALID_INPUT' ? 400
             : 500;
           return res.status(status).json({
-            success: false,
             error: assignRes.error?.message || 'Gagal memperbarui Work Order di Supabase.',
             code: errCode || 'ASSIGNMENT_ERROR',
             details: assignRes.error?.details
@@ -22460,17 +21902,7 @@ export async function createExpressApp(options?: {
             'WoAssignDirectNotification'
           );
         }
-        const usedLeaveOverride = Boolean(assignRes.data?.leaveOverride);
-        await logServerAuditAsync(
-          usedLeaveOverride ? 'WO_ASSIGN_LEAVE_OVERRIDE' : 'Work Order Assigned',
-          'work_order',
-          woNumber,
-          usedLeaveOverride
-            ? `Superadmin ${req.user!.name} melakukan OVERRIDE blokir libur pada WO ${woNumber} ke teknisi ${resolvedLabel}. Alasan override: ${String(leaveOverrideReason || '').trim()}`
-            : `WO ${woNumber} ditugaskan ke teknisi ${resolvedLabel}`,
-          req.user,
-          usedLeaveOverride ? { level: 'critical' } : undefined
-        );
+        await logServerAuditAsync('Work Order Assigned', 'work_order', woNumber, `WO ${woNumber} ditugaskan ke teknisi ${resolvedLabel}`, req.user);
         if (!isLocalJsonModeAllowed()) {
           return res.json({
             success: true,
@@ -22485,7 +21917,7 @@ export async function createExpressApp(options?: {
     if (isLocalJsonModeAllowed()) {
       const target = db.tickets.find(t => t.id === id || t.woNumber === id);
       if (!target) return res.status(404).json({ error: 'Work Order tidak ditemukan.' });
-      if (req.user!.role === 'leader' && !checkTicketAccess(target, req.user!)) {
+      if (!checkTicketAccess(target, req.user!)) {
         return res.status(403).json({ error: 'Akses Ditolak: WO berada di luar cakupan Contractor/Area Anda.', code: 'SCOPE_MISMATCH' });
       }
       const targetInstaller = db.users.find(
@@ -22497,25 +21929,8 @@ export async function createExpressApp(options?: {
             (installerName && u.name.trim().toLowerCase() === String(installerName).trim().toLowerCase()) ||
             (installerName && u.username.trim().toLowerCase() === String(installerName).trim().toLowerCase()))
       );
-      if (!targetInstaller || (req.user!.role === 'leader' && !isLeaderAllowedToManageInstaller(req.user!, targetInstaller))) {
+      if (!targetInstaller || !isLeaderAllowedToManageInstaller(req.user!, targetInstaller)) {
         return res.status(403).json({ error: `Akses Ditolak: Teknisi "${effInstallerInput}" tidak aktif atau berada di luar cakupan Anda.`, code: 'SCOPE_MISMATCH' });
-      }
-
-      const leaveGuard = await evaluateLocalWoLeaveBlock({
-        actor: req.user!,
-        targetInstaller,
-        tickets: [target],
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason : undefined
-      });
-      if (!leaveGuard.allowed) {
-        const deny = leaveGuard as { allowed: false; statusCode: number; code: string; error: string; details?: any };
-        return res.status(deny.statusCode).json({
-          success: false,
-          error: deny.error,
-          code: deny.code,
-          details: deny.details
-        });
       }
 
       const prevSnapshot = { ...target };
@@ -22553,10 +21968,7 @@ export async function createExpressApp(options?: {
         newStatus: updates.statusWOInstaller || 'Assigned',
         sourceAction: hadPrev ? 'reassign' : 'initial_assignment',
         slotTime: updates.slotTime || '',
-        notes: remarks || '',
-        leaveOverride: Boolean(leaveGuard.leaveOverride),
-        leaveOverrideReason: leaveGuard.leaveOverride?.reason || null,
-        leaveScheduleId: leaveGuard.leaveOverride?.scheduleId || null
+        notes: remarks || ''
       };
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
@@ -22574,16 +21986,7 @@ export async function createExpressApp(options?: {
         }),
         'WoAssignDirectLocalNotification'
       );
-      await logServerAuditAsync(
-        leaveGuard.leaveOverride ? 'WO_ASSIGN_LEAVE_OVERRIDE' : 'Work Order Assigned',
-        'work_order',
-        target.woNumber,
-        leaveGuard.leaveOverride
-          ? `Superadmin ${req.user!.name} melakukan OVERRIDE blokir libur (${leaveGuard.leaveOverride.leaveType} ${leaveGuard.leaveOverride.scheduleDate}) pada WO ${target.woNumber} ke ${targetInstaller.name}. Alasan: ${leaveGuard.leaveOverride.reason}`
-          : `WO ${target.woNumber} ditugaskan ke teknisi ${targetInstaller.name}`,
-        req.user,
-        leaveGuard.leaveOverride ? { level: 'critical' } : undefined
-      );
+      await logServerAuditAsync('Work Order Assigned', 'work_order', target.woNumber, `WO ${target.woNumber} ditugaskan ke teknisi ${targetInstaller.name}`, req.user);
       return res.json({ success: true, message: `Work Order berhasil ditugaskan ke teknisi ${targetInstaller.name}`, workOrder: target, history: localHist });
     }
 
@@ -22592,7 +21995,7 @@ export async function createExpressApp(options?: {
 
   app.post(['/api/work-orders/:id/reassign', '/api/tickets/:id/reassign'], requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const id = req.params.id;
-    const { newInstallerId, installerId, newInstallerName, reason, overrideLeaveBlock, leaveOverrideReason, leaveScheduleId } = req.body;
+    const { newInstallerId, installerId, newInstallerName, reason } = req.body;
     const effNewInstId = (newInstallerId || installerId || '').trim() || undefined;
     const effNewInstName = (newInstallerName || '').trim() || undefined;
     if (!effNewInstId && !effNewInstName) {
@@ -22623,23 +22026,19 @@ export async function createExpressApp(options?: {
         userContractor: req.user!.contractor,
         userContractorId: req.user!.contractorId,
         userArea: req.user!.area,
-        userRole: req.user!.role,
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : undefined,
-        leaveScheduleId: typeof leaveScheduleId === 'string' ? leaveScheduleId.trim() : undefined
+        userRole: req.user!.role
       });
 
       if (!reassignRes.success) {
         if (!isLocalJsonModeAllowed()) {
           const errCode = reassignRes.error?.code;
           const status = reassignRes.error?.isUnavailable ? 503
-            : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'LEAVE_OVERRIDE_FORBIDDEN' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
+            : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : errCode === 'NOT_FOUND' ? 404
-            : (errCode === 'WO_DELETED_OR_ARCHIVED' || errCode === 'WO_COMPLETED_OR_CLOSED' || errCode === 'INSTALLER_ON_LEAVE' || errCode === 'NO_LEAVE_CONFLICT_TO_OVERRIDE') ? 409
-            : (errCode === 'INVALID_INPUT' || errCode === 'INVALID_REASON' || errCode === 'INVALID_OVERRIDE_REASON') ? 400
+            : errCode === 'WO_DELETED_OR_ARCHIVED' ? 409
+            : (errCode === 'INVALID_INPUT' || errCode === 'INVALID_REASON') ? 400
             : 500;
           return res.status(status).json({
-            success: false,
             error: reassignRes.error?.message || 'Gagal mereassign Work Order di Supabase.',
             code: errCode || 'REASSIGN_ERROR',
             details: reassignRes.error?.details
@@ -22667,17 +22066,7 @@ export async function createExpressApp(options?: {
             'WoReassignDirectNotification'
           );
         }
-        const usedLeaveOverride = Boolean(reassignRes.data?.leaveOverride);
-        await logServerAuditAsync(
-          usedLeaveOverride ? 'WO_REASSIGN_LEAVE_OVERRIDE' : 'Work Order Reassigned',
-          'work_order',
-          woNumber,
-          usedLeaveOverride
-            ? `Superadmin ${req.user!.name} melakukan OVERRIDE blokir libur saat reassign WO ${woNumber} ke ${resolvedLabel}. Alasan: ${reason.trim()} | Override: ${String(leaveOverrideReason || '').trim()}`
-            : `WO ${woNumber} dialihkan ke ${resolvedLabel}. Alasan: ${reason.trim()}`,
-          req.user,
-          usedLeaveOverride ? { level: 'critical' } : undefined
-        );
+        await logServerAuditAsync('Work Order Reassigned', 'work_order', woNumber, `WO ${woNumber} dialihkan ke ${resolvedLabel}. Alasan: ${reason.trim()}`, req.user);
         if (!isLocalJsonModeAllowed()) {
           return res.json({
             success: true,
@@ -22692,7 +22081,7 @@ export async function createExpressApp(options?: {
     if (isLocalJsonModeAllowed()) {
       const target = db.tickets.find(t => t.id === id || t.woNumber === id);
       if (!target) return res.status(404).json({ error: 'Work Order tidak ditemukan.' });
-      if (req.user!.role === 'leader' && !checkTicketAccess(target, req.user!)) {
+      if (!checkTicketAccess(target, req.user!)) {
         return res.status(403).json({ error: 'Akses Ditolak: WO berada di luar cakupan Contractor/Area Anda.', code: 'SCOPE_MISMATCH' });
       }
       const targetInstaller = db.users.find(
@@ -22704,25 +22093,8 @@ export async function createExpressApp(options?: {
             (effNewInstName && u.name.trim().toLowerCase() === effNewInstName.toLowerCase()) ||
             (effNewInstName && u.username.trim().toLowerCase() === effNewInstName.toLowerCase()))
       );
-      if (!targetInstaller || (req.user!.role === 'leader' && !isLeaderAllowedToManageInstaller(req.user!, targetInstaller))) {
+      if (!targetInstaller || !isLeaderAllowedToManageInstaller(req.user!, targetInstaller)) {
         return res.status(403).json({ error: `Akses Ditolak: Teknisi "${effNewInstName || effNewInstId}" tidak aktif atau berada di luar cakupan Anda.`, code: 'SCOPE_MISMATCH' });
-      }
-
-      const leaveGuard = await evaluateLocalWoLeaveBlock({
-        actor: req.user!,
-        targetInstaller,
-        tickets: [target],
-        overrideLeaveBlock: overrideLeaveBlock === true,
-        leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason : undefined
-      });
-      if (!leaveGuard.allowed) {
-        const deny = leaveGuard as { allowed: false; statusCode: number; code: string; error: string; details?: any };
-        return res.status(deny.statusCode).json({
-          success: false,
-          error: deny.error,
-          code: deny.code,
-          details: deny.details
-        });
       }
 
       const prevSnapshot = { ...target };
@@ -22757,10 +22129,7 @@ export async function createExpressApp(options?: {
         reason: reason.trim(),
         previousStatus: prevSnapshot.statusWOInstaller || 'Assigned',
         newStatus: updates.statusWOInstaller || 'Assigned',
-        sourceAction: (prevSnapshot.installerId || prevSnapshot.installerName) ? 'reassign' : 'initial_assignment',
-        leaveOverride: Boolean(leaveGuard.leaveOverride),
-        leaveOverrideReason: leaveGuard.leaveOverride?.reason || null,
-        leaveScheduleId: leaveGuard.leaveOverride?.scheduleId || null
+        sourceAction: (prevSnapshot.installerId || prevSnapshot.installerName) ? 'reassign' : 'initial_assignment'
       };
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
@@ -22780,16 +22149,7 @@ export async function createExpressApp(options?: {
         }),
         'WoReassignDirectLocalNotification'
       );
-      await logServerAuditAsync(
-        leaveGuard.leaveOverride ? 'WO_REASSIGN_LEAVE_OVERRIDE' : 'Work Order Reassigned',
-        'work_order',
-        target.woNumber,
-        leaveGuard.leaveOverride
-          ? `Superadmin ${req.user!.name} melakukan OVERRIDE blokir libur (${leaveGuard.leaveOverride.leaveType} ${leaveGuard.leaveOverride.scheduleDate}) saat reassign WO ${target.woNumber} ke ${targetInstaller.name}. Alasan: ${reason} | Override: ${leaveGuard.leaveOverride.reason}`
-          : `WO ${target.woNumber} dialihkan dari ${prevName} ke ${targetInstaller.name}. Alasan: ${reason}`,
-        req.user,
-        leaveGuard.leaveOverride ? { level: 'critical' } : undefined
-      );
+      await logServerAuditAsync('Work Order Reassigned', 'work_order', target.woNumber, `WO ${target.woNumber} dialihkan dari ${prevName} ke ${targetInstaller.name}. Alasan: ${reason}`, req.user);
       return res.json({ success: true, message: `Work Order berhasil dialihkan dari ${prevName} ke ${targetInstaller.name}`, workOrder: target, history: localHist });
     }
 
@@ -23832,7 +23192,7 @@ export async function createExpressApp(options?: {
     try {
     const user = req.user!;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const { ticketIds, newInstallerName, newInstallerId, reason, overrideLeaveBlock, leaveOverrideReason, leaveScheduleId } = body;
+    const { ticketIds, newInstallerName, newInstallerId, reason } = body;
 
     if (!Array.isArray(ticketIds) || ticketIds.length === 0 || ticketIds.some(x => x !== null && x !== undefined && typeof x !== 'string')) {
       return res.status(400).json({ success: false, error: 'Daftar ID Work Order wajib dipilih minimal 1 tiket yang valid.', code: 'INVALID_ID', requestId });
@@ -23863,7 +23223,7 @@ export async function createExpressApp(options?: {
     const cleanReason = String(reason).trim();
     const now = new Date().toISOString();
     const reassigned: any[] = [];
-    const failed: Array<{ id: string; error: string; code?: string; details?: any }> = [];
+    const failed: Array<{ id: string; error: string; code?: string }> = [];
     const prevSnapshotMap = new Map<string, any>();
 
     if (isSupabaseMode()) {
@@ -23904,23 +23264,18 @@ export async function createExpressApp(options?: {
           userContractor: user.contractor,
           userContractorId: user.contractorId,
           userArea: user.area,
-          userRole: user.role,
-          overrideLeaveBlock: overrideLeaveBlock === true,
-          leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : undefined,
-          leaveScheduleId: typeof leaveScheduleId === 'string' ? leaveScheduleId.trim() : undefined
+          userRole: user.role
         });
         if (r.success && r.data) {
           reassigned.push({
             workOrder: r.data.workOrder,
-            historyEntry: r.data.history,
-            leaveOverride: r.data.leaveOverride
+            historyEntry: r.data.history
           });
         } else {
           failed.push({
             id: key,
             error: r.error?.message || 'Gagal mereassign Work Order.',
-            code: r.error?.code,
-            details: r.error?.details
+            code: r.error?.code
           });
         }
       }
@@ -23935,7 +23290,7 @@ export async function createExpressApp(options?: {
             (cleanTargetName && normStr(u.name) === normStr(cleanTargetName)) ||
             (cleanTargetName && normStr(u.username) === normStr(cleanTargetName)))
       );
-      if (!targetInstaller || (user.role === 'leader' && !isLeaderAllowedToManageInstaller(user, targetInstaller))) {
+      if (!targetInstaller || !isLeaderAllowedToManageInstaller(user, targetInstaller)) {
         return res.status(403).json({
           success: false,
           error: `Teknisi "${cleanTargetName || cleanTargetId}" tidak aktif atau di luar cakupan Contractor Anda.`,
@@ -23949,25 +23304,8 @@ export async function createExpressApp(options?: {
           failed.push({ id: key, error: 'Work Order tidak ditemukan.', code: 'NOT_FOUND' });
           continue;
         }
-        if (user.role === 'leader' && !checkTicketAccess(ticket, user)) {
+        if (!checkTicketAccess(ticket, user)) {
           failed.push({ id: key, error: 'Di luar cakupan Contractor/Area Leader.', code: 'SCOPE_MISMATCH' });
-          continue;
-        }
-        const leaveGuard = await evaluateLocalWoLeaveBlock({
-          actor: user,
-          targetInstaller,
-          tickets: [ticket],
-          overrideLeaveBlock: overrideLeaveBlock === true,
-          leaveOverrideReason: typeof leaveOverrideReason === 'string' ? leaveOverrideReason : undefined
-        });
-        if (!leaveGuard.allowed) {
-          const deny = leaveGuard as { allowed: false; statusCode: number; code: string; error: string; details?: any };
-          failed.push({
-            id: key,
-            error: deny.error,
-            code: deny.code,
-            details: deny.details
-          });
           continue;
         }
         prevSnapshotMap.set(String(ticket.id), { ...ticket });
@@ -24002,13 +23340,10 @@ export async function createExpressApp(options?: {
           reason: cleanReason,
           previousStatus: prevStatusSnapshot,
           newStatus: preservedStatus,
-          sourceAction: prevInstallerSnapshot ? 'reassign' : 'initial_assignment',
-          leaveOverride: Boolean(leaveGuard.leaveOverride),
-          leaveOverrideReason: leaveGuard.leaveOverride?.reason || null,
-          leaveScheduleId: leaveGuard.leaveOverride?.scheduleId || null
+          sourceAction: prevInstallerSnapshot ? 'reassign' : 'initial_assignment'
         };
         db.assignmentHistory.unshift(histEntry);
-        reassigned.push({ workOrder: ticket, historyEntry: histEntry, leaveOverride: leaveGuard.leaveOverride });
+        reassigned.push({ workOrder: ticket, historyEntry: histEntry });
       }
       saveDatabaseToDisk();
     }
@@ -24016,16 +23351,12 @@ export async function createExpressApp(options?: {
     const resolvedBulkLabel = reassigned[0]?.workOrder?.installerName || cleanTargetName || cleanTargetId;
     if (reassigned.length > 0) {
       const woLabels = reassigned.map(item => item.workOrder?.woNumber || item.workOrder?.id).join(', ');
-      const usedLeaveOverride = reassigned.some(item => Boolean(item.leaveOverride));
       await logServerAuditAsync(
-        usedLeaveOverride ? 'WO_BULK_REASSIGN_LEAVE_OVERRIDE' : 'Bulk WO Reassigned by Leader',
+        'Bulk WO Reassigned by Leader',
         'assignment',
         woLabels.slice(0, 120),
-        usedLeaveOverride
-          ? `Superadmin ${user.name} melakukan OVERRIDE blokir libur pada Bulk Reassign ${reassigned.length} WO ke teknisi ${resolvedBulkLabel}. Alasan: ${cleanReason} | Override: ${String(leaveOverrideReason || '').trim()}`
-          : `Leader ${user.name} melakukan Bulk Reassign ${reassigned.length} WO ke teknisi ${resolvedBulkLabel}. Alasan: ${cleanReason}`,
-        user,
-        usedLeaveOverride ? { level: 'critical' } : undefined
+        `Leader ${user.name} melakukan Bulk Reassign ${reassigned.length} WO ke teknisi ${resolvedBulkLabel}. Alasan: ${cleanReason}`,
+        user
       );
       for (const item of reassigned) {
         if (item.workOrder) {
@@ -24051,10 +23382,8 @@ export async function createExpressApp(options?: {
     }
 
     if (reassigned.length === 0 && failed.length > 0) {
-      const hasScope = failed.some(f => f.code === 'SCOPE_MISMATCH' || f.code === 'LEAVE_OVERRIDE_FORBIDDEN');
-      const hasConflict = failed.some(f => f.code === 'INSTALLER_ON_LEAVE' || f.code === 'NO_LEAVE_CONFLICT_TO_OVERRIDE' || f.code === 'WO_DELETED_OR_ARCHIVED' || f.code === 'WO_COMPLETED_OR_CLOSED');
-      const status = hasScope ? 403 : hasConflict ? 409 : 400;
-      return res.status(status).json({
+      const hasScope = failed.some(f => f.code === 'SCOPE_MISMATCH');
+      return res.status(hasScope ? 403 : 400).json({
         success: false,
         partialSuccess: false,
         count: 0,
@@ -24062,8 +23391,7 @@ export async function createExpressApp(options?: {
         error: failed[0].error || 'Seluruh proses Bulk Reassign gagal.',
         code: failed[0].code || 'BULK_REASSIGN_FAILED',
         reassigned,
-        failed,
-        details: failed[0].details
+        failed
       });
     }
 
@@ -25052,17 +24380,6 @@ export async function createExpressApp(options?: {
         ? db.globalConfigVersions[0]?.versionNumber || null
         : null;
 
-      let staffNotificationsDelta: any[] = [];
-      let staffNotificationsUnreadCount = 0;
-      try {
-        const notifRes = await getStaffNotificationsDelta(getLeaveCtx(), user.id, sinceIso);
-        staffNotificationsDelta = notifRes.notifications || [];
-        staffNotificationsUnreadCount = notifRes.unreadCount || 0;
-      } catch {
-        staffNotificationsDelta = [];
-        staffNotificationsUnreadCount = 0;
-      }
-
       return res.json({
         success: true,
         since: sinceIso,
@@ -25072,8 +24389,6 @@ export async function createExpressApp(options?: {
         tickets: scopedUpdated,
         ticketMessages: deltaMessages,
         deletedIds,
-        staffNotifications: staffNotificationsDelta,
-        staffNotificationsUnreadCount,
         ...(user.role === 'installer' ? { scopedActiveIds: activeScopedIds } : {}),
         rolePermissionsVersion: rolePermBundle?.version || 1,
         rolePermissions: rolePermBundle?.permissions,
@@ -26300,6 +25615,15 @@ export async function createExpressApp(options?: {
   // ---------------------------------------------------------------------------
   // STAFF ATTENDANCE & MONITORING ENDPOINTS (Asia/Jakarta WIB + Private Storage)
   // ---------------------------------------------------------------------------
+  const getAttendanceCtx = (): AttendanceBackendContext => ({
+    isSupabaseMode: isSupabaseMode(),
+    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+    localAttendanceRows: (db.staffAttendance ||= []),
+    localPresenceRows: (db.staffPresence ||= []),
+    localUsers: db.users,
+    saveLocalDb: saveDatabaseToDisk
+  });
+
   app.get('/api/attendance/today', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const startedAtMs = Date.now();
     const user = req.user!;
@@ -26311,30 +25635,16 @@ export async function createExpressApp(options?: {
         attendanceDateWIB: todayWIB,
         requireAttendance: false,
         hasCheckedInToday: true,
-        attendance: null,
-        attendanceExempt: false,
-        attendanceExemptReason: null,
-        leaveType: null,
-        leaveSchedule: null,
-        nationalHoliday: null
+        attendance: null
       });
     }
 
     try {
-      const [result, exemptRes] = await Promise.all([
-        getStaffAttendanceForDate({
-          ctx: getAttendanceCtx(),
-          userId: user.id,
-          dateWIB: todayWIB
-        }),
-        getAttendanceLeaveExemptionForDate(getLeaveCtx(), user.id, todayWIB, user.role).catch(() => ({
-          isExempt: false,
-          reason: null,
-          leaveType: null,
-          schedule: null,
-          nationalHoliday: null
-        }))
-      ]);
+      const result = await getStaffAttendanceForDate({
+        ctx: getAttendanceCtx(),
+        userId: user.id,
+        dateWIB: todayWIB
+      });
       const durationMs = Date.now() - startedAtMs;
       if (durationMs > 2500) {
         console.warn('[Attendance][/api/attendance/today] Slow attendance lookup:', {
@@ -26352,17 +25662,11 @@ export async function createExpressApp(options?: {
       }
 
       const att = result.attendance;
-      const isExempt = Boolean(!att && exemptRes?.isExempt);
       return res.json({
         success: true,
         attendanceDateWIB: todayWIB,
-        requireAttendance: !att && !isExempt,
+        requireAttendance: !att,
         hasCheckedInToday: Boolean(att),
-        attendanceExempt: Boolean(exemptRes?.isExempt),
-        attendanceExemptReason: exemptRes?.reason || null,
-        leaveType: exemptRes?.leaveType || null,
-        leaveSchedule: exemptRes?.schedule || null,
-        nationalHoliday: exemptRes?.nationalHoliday || null,
         attendance: att
           ? {
               ...att,
@@ -26594,479 +25898,6 @@ export async function createExpressApp(options?: {
       });
     }
   });
-
-  // ---------------------------------------------------------------------------
-  // STAFF LEAVE, SCHEDULE, QUOTA, HOLIDAY, POLICY & NOTIFICATION ENDPOINTS
-  // ---------------------------------------------------------------------------
-  app.get('/api/leave/policies', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
-    const result = await listLeaveRolePolicies(getLeaveCtx());
-    if (!result.success) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, policies: result.data });
-  });
-
-  app.put('/api/leave/policies/:roleCode', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await updateLeaveRolePolicy(getLeaveCtx(), toLeaveActor(actor), req.params.roleCode, req.body || {});
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'LEAVE_ROLE_POLICY_UPDATED',
-      'staff_leave_policy',
-      req.params.roleCode,
-      `Superadmin ${actor.name} memperbarui kebijakan cuti/libur role ${req.params.roleCode}.`,
-      actor,
-      { level: 'critical' }
-    );
-    broadcastSupabaseChange('staff_leave_role_policies', 'UPDATE', result.data);
-    return res.json({ success: true, policy: result.data });
-  });
-
-  app.get('/api/leave/holidays', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const year = req.query.year ? Number(req.query.year) : undefined;
-    const result = await listNationalHolidays(getLeaveCtx(), {
-      year: Number.isFinite(year) ? year : undefined,
-      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      includeInactive: req.query.includeInactive === 'true'
-    });
-    if (!result.success) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, holidays: result.data });
-  });
-
-  app.post('/api/leave/holidays', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await upsertNationalHoliday(getLeaveCtx(), toLeaveActor(actor), req.body || {});
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'NATIONAL_HOLIDAY_SAVED',
-      'staff_national_holiday',
-      result.data?.id || '',
-      `Superadmin ${actor.name} menyimpan hari libur nasional ${result.data?.holidayDate} (${result.data?.name}).`,
-      actor
-    );
-    broadcastSupabaseChange('staff_national_holidays', 'INSERT', result.data);
-    return res.status(201).json({ success: true, holiday: result.data });
-  });
-
-  app.put('/api/leave/holidays/:id', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await upsertNationalHoliday(getLeaveCtx(), toLeaveActor(actor), { ...(req.body || {}), id: req.params.id });
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'NATIONAL_HOLIDAY_UPDATED',
-      'staff_national_holiday',
-      req.params.id,
-      `Superadmin ${actor.name} memperbarui hari libur nasional ${result.data?.holidayDate} (${result.data?.name}).`,
-      actor
-    );
-    broadcastSupabaseChange('staff_national_holidays', 'UPDATE', result.data);
-    return res.json({ success: true, holiday: result.data });
-  });
-
-  app.delete('/api/leave/holidays/:id', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await deleteNationalHoliday(getLeaveCtx(), toLeaveActor(actor), req.params.id);
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'NATIONAL_HOLIDAY_DELETED',
-      'staff_national_holiday',
-      req.params.id,
-      `Superadmin ${actor.name} menghapus hari libur nasional ${req.params.id}.`,
-      actor
-    );
-    broadcastSupabaseChange('staff_national_holidays', 'DELETE', { id: req.params.id });
-    return res.json({ success: true });
-  });
-
-  app.get('/api/leave/schedule-rules', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
-    const result = await listScheduleRules(getLeaveCtx());
-    if (!result.success) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, rules: result.data });
-  });
-
-  app.post('/api/leave/schedule-rules', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await upsertScheduleRule(getLeaveCtx(), toLeaveActor(actor), req.body || {});
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'LEAVE_SCHEDULE_RULE_SAVED',
-      'staff_leave_schedule_rule',
-      result.data?.id || '',
-      `Superadmin ${actor.name} menyimpan aturan penjadwalan ${result.data?.ruleName}.`,
-      actor
-    );
-    return res.status(201).json({ success: true, rule: result.data });
-  });
-
-  app.put('/api/leave/schedule-rules/:id', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await upsertScheduleRule(getLeaveCtx(), toLeaveActor(actor), { ...(req.body || {}), id: req.params.id });
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'LEAVE_SCHEDULE_RULE_UPDATED',
-      'staff_leave_schedule_rule',
-      req.params.id,
-      `Superadmin ${actor.name} memperbarui aturan penjadwalan ${result.data?.ruleName}.`,
-      actor
-    );
-    return res.json({ success: true, rule: result.data });
-  });
-
-  app.delete('/api/leave/schedule-rules/:id', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await deleteScheduleRule(getLeaveCtx(), toLeaveActor(actor), req.params.id);
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'LEAVE_SCHEDULE_RULE_DELETED',
-      'staff_leave_schedule_rule',
-      req.params.id,
-      `Superadmin ${actor.name} menghapus aturan penjadwalan ${req.params.id}.`,
-      actor
-    );
-    return res.json({ success: true });
-  });
-
-  app.get('/api/leave/quotas', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const year = req.query.year ? Number(req.query.year) : undefined;
-    const result = await listStaffQuotas(getLeaveCtx(), toLeaveActor(actor), {
-      year: Number.isFinite(year) ? year : undefined,
-      userId: typeof req.query.userId === 'string' ? req.query.userId : undefined,
-      role: typeof req.query.role === 'string' ? req.query.role : undefined,
-      contractor: typeof req.query.contractor === 'string' ? req.query.contractor : undefined,
-      area: typeof req.query.area === 'string' ? req.query.area : undefined
-    });
-    if (!result.success) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, quotas: result.data });
-  });
-
-  app.put('/api/leave/quotas/:userId', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await upsertStaffQuota(getLeaveCtx(), toLeaveActor(actor), req.params.userId, req.body || {});
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    await logServerAuditAsync(
-      'STAFF_LEAVE_QUOTA_UPDATED',
-      'staff_leave_quota',
-      req.params.userId,
-      `Superadmin ${actor.name} memperbarui kuota CUTI tahunan user ${req.params.userId} tahun ${result.data?.quotaYear}.`,
-      actor,
-      { level: 'critical' }
-    );
-    return res.json({ success: true, quota: result.data });
-  });
-
-  app.get('/api/leave/requests', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await listLeaveRequests(getLeaveCtx(), toLeaveActor(actor), {
-      status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      leaveType: typeof req.query.leaveType === 'string' ? req.query.leaveType : undefined,
-      userId: typeof req.query.userId === 'string' ? req.query.userId : undefined,
-      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      contractor: typeof req.query.contractor === 'string' ? req.query.contractor : undefined,
-      area: typeof req.query.area === 'string' ? req.query.area : undefined
-    });
-    if (!result.success) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, requests: result.data });
-  });
-
-  app.post('/api/leave/requests', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await submitLeaveRequest(getLeaveCtx(), toLeaveActor(actor), req.body || {});
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'LEAVE_REQUEST_FAILED',
-        error: result.error || 'Gagal mengajukan libur/izin/cuti/sakit.',
-        details: result.details
-      });
-    }
-    broadcastSupabaseChange('staff_leave_requests', 'INSERT', result.data.request);
-    if (result.data.schedules && result.data.schedules.length > 0) {
-      for (const s of result.data.schedules) {
-        broadcastSupabaseChange('staff_work_schedules', 'INSERT', s);
-      }
-    }
-    await logServerAuditAsync(
-      result.data.autoApproved ? 'LEAVE_REQUEST_AUTO_APPROVED' : 'LEAVE_REQUEST_SUBMITTED',
-      'staff_leave_request',
-      result.data.request.id,
-      `${actor.name} (${actor.role}) mengajukan ${result.data.request.leaveType} (${result.data.request.startDate} s.d. ${result.data.request.endDate}). Status: ${result.data.request.status}`,
-      actor
-    );
-    return res.status(201).json({
-      success: true,
-      request: result.data.request,
-      schedules: result.data.schedules || [],
-      autoApproved: Boolean(result.data.autoApproved),
-      deductionBreakdown: result.data.deductionBreakdown
-    });
-  });
-
-  app.post('/api/leave/requests/:id/approve', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await approveLeaveRequest(getLeaveCtx(), toLeaveActor(actor), req.params.id);
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'LEAVE_APPROVE_FAILED',
-        error: result.error || 'Gagal menyetujui pengajuan.'
-      });
-    }
-    broadcastSupabaseChange('staff_leave_requests', 'UPDATE', result.data.request);
-    for (const s of result.data.schedules || []) {
-      broadcastSupabaseChange('staff_work_schedules', 'INSERT', s);
-    }
-    await logServerAuditAsync(
-      'LEAVE_REQUEST_APPROVED',
-      'staff_leave_request',
-      req.params.id,
-      `${actor.name} (${actor.role}) menyetujui pengajuan ${result.data.request.leaveType} untuk ${result.data.request.userNameSnapshot} (${result.data.request.startDate}..${result.data.request.endDate}).`,
-      actor
-    );
-    return res.json({
-      success: true,
-      request: result.data.request,
-      schedules: result.data.schedules
-    });
-  });
-
-  app.post('/api/leave/requests/:id/reject', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const reason = req.body?.rejectionReason ?? req.body?.reason;
-    const result = await rejectLeaveRequest(getLeaveCtx(), toLeaveActor(actor), req.params.id, reason);
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'LEAVE_REJECT_FAILED',
-        error: result.error || 'Gagal menolak pengajuan.'
-      });
-    }
-    broadcastSupabaseChange('staff_leave_requests', 'UPDATE', result.data);
-    await logServerAuditAsync(
-      'LEAVE_REQUEST_REJECTED',
-      'staff_leave_request',
-      req.params.id,
-      `${actor.name} (${actor.role}) menolak pengajuan ${result.data.leaveType} milik ${result.data.userNameSnapshot}. Alasan: ${result.data.rejectionReason}`,
-      actor
-    );
-    return res.json({ success: true, request: result.data });
-  });
-
-  app.post('/api/leave/requests/:id/cancel', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const reason = req.body?.cancellationReason ?? req.body?.reason;
-    const result = await cancelLeaveRequest(getLeaveCtx(), toLeaveActor(actor), req.params.id, reason);
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'LEAVE_CANCEL_FAILED',
-        error: result.error || 'Gagal membatalkan pengajuan/jadwal.'
-      });
-    }
-    broadcastSupabaseChange('staff_leave_requests', 'UPDATE', result.data.request);
-    await logServerAuditAsync(
-      'LEAVE_REQUEST_CANCELLED',
-      'staff_leave_request',
-      req.params.id,
-      `${actor.name} (${actor.role}) membatalkan ${result.data.request.leaveType} milik ${result.data.request.userNameSnapshot} (refund kuota CUTI: ${result.data.quotaRefundedDays} hari).`,
-      actor
-    );
-    return res.json({
-      success: true,
-      request: result.data.request,
-      quotaRefundedDays: result.data.quotaRefundedDays,
-      refundedCutiDays: result.data.quotaRefundedDays
-    });
-  });
-
-  app.get('/api/leave/schedules', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await listStaffSchedules(getLeaveCtx(), toLeaveActor(actor), {
-      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      userId: typeof req.query.userId === 'string' ? req.query.userId : undefined,
-      role: typeof req.query.role === 'string' ? req.query.role : undefined,
-      leaveType: typeof req.query.leaveType === 'string' ? req.query.leaveType : undefined,
-      contractor: typeof req.query.contractor === 'string' ? req.query.contractor : undefined,
-      area: typeof req.query.area === 'string' ? req.query.area : undefined
-    });
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({
-      success: true,
-      schedules: result.data.schedules,
-      holidays: result.data.holidays
-    });
-  });
-
-  app.post('/api/leave/schedules/direct', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await createDirectStaffSchedule(getLeaveCtx(), toLeaveActor(actor), req.body || {});
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'DIRECT_SCHEDULE_FAILED',
-        error: result.error || 'Gagal membuat jadwal langsung.',
-        details: result.details
-      });
-    }
-    broadcastSupabaseChange('staff_leave_requests', 'INSERT', result.data.request);
-    for (const s of result.data.schedules || []) {
-      broadcastSupabaseChange('staff_work_schedules', 'INSERT', s);
-    }
-    await logServerAuditAsync(
-      'DIRECT_LEAVE_SCHEDULE_CREATED',
-      'staff_work_schedule',
-      result.data.request.id,
-      `${actor.name} (${actor.role}) membuat jadwal langsung ${result.data.request.leaveType} untuk ${result.data.request.userNameSnapshot} (${result.data.request.startDate}..${result.data.request.endDate}).`,
-      actor
-    );
-    return res.status(201).json({
-      success: true,
-      request: result.data.request,
-      schedules: result.data.schedules,
-      deductionBreakdown: result.data.deductionBreakdown
-    });
-  });
-
-  app.get('/api/leave/availability', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await getStaffAvailabilityList(getLeaveCtx(), toLeaveActor(actor), {
-      date: typeof req.query.date === 'string' ? req.query.date : undefined,
-      role: typeof req.query.role === 'string' ? req.query.role : undefined,
-      contractor: typeof req.query.contractor === 'string' ? req.query.contractor : undefined,
-      area: typeof req.query.area === 'string' ? req.query.area : undefined
-    });
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, ...result.data });
-  });
-
-  app.post('/api/leave/schedules/auto-generate/preview', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await previewAutoGenerateSchedules(getLeaveCtx(), toLeaveActor(actor), req.body || {});
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'AUTO_SCHEDULE_PREVIEW_FAILED',
-        error: result.error || 'Gagal menyusun pratinjau jadwal otomatis.'
-      });
-    }
-    return res.json({ success: true, ...result.data });
-  });
-
-  app.post('/api/leave/schedules/auto-generate/publish', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const result = await publishAutoGenerateSchedules(getLeaveCtx(), toLeaveActor(actor), req.body || {});
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({
-        success: false,
-        code: result.code || 'AUTO_SCHEDULE_PUBLISH_FAILED',
-        error: result.error || 'Gagal mempublikasikan jadwal otomatis.'
-      });
-    }
-    await logServerAuditAsync(
-      'AUTO_LEAVE_SCHEDULE_PUBLISHED',
-      'staff_work_schedule',
-      result.data.batchId,
-      `${actor.name} (${actor.role}) mempublikasikan ${result.data.publishedCount} jadwal libur otomatis (batch ${result.data.batchId}, dilewati: ${result.data.skippedCount}).`,
-      actor
-    );
-    return res.status(201).json({ success: true, ...result.data });
-  });
-
-  app.get('/api/leave/statistics', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const actor = req.user!;
-    const year = req.query.year ? Number(req.query.year) : undefined;
-    const result = await getLeaveStatistics(getLeaveCtx(), toLeaveActor(actor), {
-      year: Number.isFinite(year) ? year : undefined,
-      dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-      dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-      contractor: typeof req.query.contractor === 'string' ? req.query.contractor : undefined,
-      area: typeof req.query.area === 'string' ? req.query.area : undefined
-    });
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, ...result.data });
-  });
-
-  app.get('/api/notifications', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const limit = req.query.limit ? Number(req.query.limit) : undefined;
-    const result = await listStaffNotifications(getLeaveCtx(), user.id, {
-      unreadOnly: req.query.unreadOnly === 'true',
-      limit: Number.isFinite(limit) ? limit : undefined
-    });
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 500).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({
-      success: true,
-      notifications: result.data.notifications,
-      unreadCount: result.data.unreadCount
-    });
-  });
-
-  app.post('/api/notifications/:id/read', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const result = await markStaffNotificationRead(getLeaveCtx(), user.id, req.params.id);
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    broadcastSupabaseChange('staff_notifications', 'UPDATE', result.data);
-    return res.json({ success: true, notification: result.data });
-  });
-
-  app.post('/api/notifications/read-all', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const result = await markAllStaffNotificationsRead(getLeaveCtx(), user.id);
-    if (!result.success || !result.data) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    return res.json({ success: true, updatedCount: result.data.updatedCount });
-  });
-
-  const handleDismissNotification = async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    const result = await dismissStaffNotification(getLeaveCtx(), user.id, req.params.id);
-    if (!result.success) {
-      return res.status(result.statusCode || 400).json({ success: false, code: result.code, error: result.error });
-    }
-    broadcastSupabaseChange('staff_notifications', 'UPDATE', result.data);
-    return res.json({ success: true, notification: result.data });
-  };
-
-  app.post('/api/notifications/:id/dismiss', requireAuth, handleDismissNotification);
-  app.delete('/api/notifications/:id', requireAuth, handleDismissNotification);
 
   // ---------------------------------------------------------------------------
   // PHASE 9L-6 Security: Block direct public access to backup files

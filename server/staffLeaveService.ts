@@ -16,7 +16,7 @@ import {
 
 export type LeaveType = 'LIBUR' | 'IZIN' | 'CUTI' | 'SAKIT';
 export type LeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
-export type LeaveEntrySource = 'self_request' | 'leader_schedule' | 'admin_schedule' | 'auto';
+export type LeaveEntrySource = 'self_request' | 'leader_schedule' | 'admin_schedule';
 export type LeaveApproverScope = 'none' | 'contractor_area' | 'global';
 export type ScheduleRuleScopeType = 'global' | 'role' | 'contractor' | 'contractor_area';
 export type RotationMode = 'fixed' | 'rotating';
@@ -161,9 +161,8 @@ export interface StaffWorkSchedule {
   scheduleDate: string;
   leaveType: LeaveType;
   deductsQuota: boolean;
-  status: 'APPROVED' | 'CANCELLED' | 'SUPERSEDED';
-  source: 'leave_request' | 'leader_schedule' | 'admin_schedule' | 'auto';
-  supersededByRequestId?: string | null;
+  status: 'APPROVED' | 'CANCELLED';
+  source: 'leave_request' | 'leader_schedule' | 'admin_schedule';
   contractorIdSnapshot?: string | null;
   contractorSnapshot?: string | null;
   areaSnapshot?: string | null;
@@ -477,28 +476,13 @@ export function ensureLocalLeaveContainers(ctx: LeaveBackendContext): void {
   }
 }
 
-function isUserActiveAndUnlockedRaw(u: any, nowMs = Date.now()): boolean {
-  if (!u) return false;
-  if (Boolean(u.isDeleted ?? u.is_deleted)) return false;
-  if (u.active === false) return false;
-  const acctStatus = String(u.accountStatus ?? u.account_status ?? 'active').trim().toLowerCase() || 'active';
-  if (acctStatus !== 'active') return false;
-  const lockedUntil = u.lockedUntil ?? u.locked_until ?? null;
-  if (lockedUntil) {
-    const lockedMs = Date.parse(String(lockedUntil));
-    if (!Number.isNaN(lockedMs) && lockedMs > nowMs) return false;
-  }
-  return true;
-}
-
 async function fetchActiveUsers(ctx: LeaveBackendContext): Promise<ServiceResult<any[]>> {
-  const nowMs = Date.now();
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult('Supabase client belum aktif.');
     const { data, error } = await client
       .from('users')
-      .select('id, name, username, email, phone, role, contractor_id, contractor, area, active, is_deleted, account_status, locked_until')
+      .select('id, name, username, email, phone, role, contractor_id, contractor, area, active, is_deleted, account_status')
       .eq('is_deleted', false);
     if (error) {
       return { success: false, statusCode: 503, code: 'USERS_QUERY_FAILED', error: error.message };
@@ -515,9 +499,7 @@ async function fetchActiveUsers(ctx: LeaveBackendContext): Promise<ServiceResult
         contractorId: r.contractor_id || null,
         contractor: r.contractor || null,
         area: r.area || null,
-        accountStatus: String(r.account_status || 'active').trim().toLowerCase() || 'active',
-        lockedUntil: r.locked_until || null,
-        active: isUserActiveAndUnlockedRaw(r, nowMs),
+        active: r.active !== false && (r.account_status || 'active') === 'active',
         isDeleted: Boolean(r.is_deleted)
       }))
     };
@@ -525,17 +507,7 @@ async function fetchActiveUsers(ctx: LeaveBackendContext): Promise<ServiceResult
   if (ctx.isLocalJsonModeAllowed) {
     return {
       success: true,
-      data: (ctx.localUsers || [])
-        .filter(u => u && !Boolean(u.isDeleted ?? u.is_deleted))
-        .map(u => ({
-          ...u,
-          name: String(u.name || u.username || u.id),
-          username: String(u.username || ''),
-          accountStatus: String(u.accountStatus ?? u.account_status ?? 'active').trim().toLowerCase() || 'active',
-          lockedUntil: u.lockedUntil ?? u.locked_until ?? null,
-          active: isUserActiveAndUnlockedRaw(u, nowMs),
-          isDeleted: Boolean(u.isDeleted ?? u.is_deleted)
-        }))
+      data: (ctx.localUsers || []).filter(u => u && !u.isDeleted)
     };
   }
   return dbUnavailableResult();
@@ -692,9 +664,8 @@ function mapWorkScheduleRow(r: any): StaffWorkSchedule {
     scheduleDate: String(r.schedule_date || r.scheduleDate),
     leaveType: (r.leave_type || r.leaveType) as LeaveType,
     deductsQuota: Boolean(r.deducts_quota ?? r.deductsQuota ?? false),
-    status: (r.status || 'APPROVED') as 'APPROVED' | 'CANCELLED' | 'SUPERSEDED',
-    source: (r.source || 'leave_request') as 'leave_request' | 'leader_schedule' | 'admin_schedule' | 'auto',
-    supersededByRequestId: r.superseded_by_request_id ?? r.supersededByRequestId ?? null,
+    status: (r.status || 'APPROVED') as 'APPROVED' | 'CANCELLED',
+    source: (r.source || 'leave_request') as 'leave_request' | 'leader_schedule' | 'admin_schedule',
     contractorIdSnapshot: r.contractor_id_snapshot ?? r.contractorIdSnapshot ?? null,
     contractorSnapshot: r.contractor_snapshot ?? r.contractorSnapshot ?? null,
     areaSnapshot: r.area_snapshot ?? r.areaSnapshot ?? null,
@@ -1455,114 +1426,11 @@ export function isFixedWeeklyOffDay(rule: StaffLeaveScheduleRule, dateStr: strin
   return rule.fixedWeekdays.includes(dow);
 }
 
-export function isRotatingWeeklyOffDay(
-  rule: StaffLeaveScheduleRule,
-  dateStr: string,
-  rotatingPool?: { memberIndex: number; poolSize: number }
-): boolean {
-  if (!rule || rule.weeklyOffDays <= 0) return false;
-  if (rule.rotationMode !== 'rotating') return false;
-  const cycle = Math.max(1, Math.min(7, rule.rotationCycleDays || 7));
-  const poolSize = Math.max(1, rotatingPool?.poolSize ?? 1);
-  const memberIdx = Math.max(0, rotatingPool?.memberIndex ?? 0);
-  const mod = Math.max(poolSize, cycle);
-  const dayIdx = getWibDayIndex(dateStr);
-  const slot = (memberIdx + dayIdx) % mod;
-  return slot < rule.weeklyOffDays;
-}
-
-function getPoolKeyForStaff(u: { contractorId?: string | null; contractor?: string | null; area?: string | null }): string {
-  return `${normStr(u.contractorId || u.contractor || 'no-contractor')}::${normStr(u.area || 'no-area')}`;
-}
-
-function buildRotatingPoolContextForUser(
-  user: { id: string; contractorId?: string | null; contractor?: string | null; area?: string | null },
-  allUsers?: any[],
-  policies?: StaffLeaveRolePolicy[]
-): { memberIndex: number; poolSize: number } {
-  if (!Array.isArray(allUsers) || allUsers.length === 0) {
-    return { memberIndex: 0, poolSize: 1 };
-  }
-  const schedulableRoles = new Set<string>(
-    (policies && policies.length > 0 ? policies : DEFAULT_STAFF_LEAVE_ROLE_POLICIES)
-      .filter(p => p.isLeaveEnabled && p.canBeScheduled)
-      .map(p => normStr(p.roleCode))
-  );
-  const targetPoolKey = getPoolKeyForStaff(user);
-  const poolMembers = allUsers
-    .filter(
-      u =>
-        u &&
-        u.active !== false &&
-        !u.isDeleted &&
-        schedulableRoles.has(normStr(u.role)) &&
-        getPoolKeyForStaff(u) === targetPoolKey
-    )
-    .sort((a, b) => {
-      const cmp = String(a.name || a.username || a.id).localeCompare(String(b.name || b.username || b.id), 'id-ID');
-      return cmp !== 0 ? cmp : String(a.id).localeCompare(String(b.id));
-    });
-  if (poolMembers.length === 0) {
-    return { memberIndex: 0, poolSize: 1 };
-  }
-  const idx = poolMembers.findIndex(m => m.id === user.id);
-  return {
-    memberIndex: idx >= 0 ? idx : 0,
-    poolSize: poolMembers.length
-  };
-}
-
-async function getAutoOffDatesForUserRange(
-  ctx: LeaveBackendContext,
-  userId: string,
-  startDate: string,
-  endDate: string
-): Promise<Set<string>> {
-  const result = new Set<string>();
-  if (!userId || !isValidWibDate(startDate) || !isValidWibDate(endDate)) return result;
-  if (ctx.isSupabaseMode) {
-    const client = getSupabaseBackendClient();
-    if (!client) return result;
-    const { data, error } = await client
-      .from('staff_work_schedules')
-      .select('schedule_date')
-      .eq('user_id', userId)
-      .eq('status', 'APPROVED')
-      .eq('source', 'auto')
-      .eq('leave_type', 'LIBUR')
-      .gte('schedule_date', startDate)
-      .lte('schedule_date', endDate);
-    if (!error && Array.isArray(data)) {
-      for (const r of data) {
-        if (r.schedule_date) result.add(String(r.schedule_date));
-      }
-    }
-    return result;
-  }
-  if (ctx.isLocalJsonModeAllowed) {
-    ensureLocalLeaveContainers(ctx);
-    for (const s of ctx.localWorkSchedules!) {
-      if (
-        s.userId === userId &&
-        s.status === 'APPROVED' &&
-        s.source === 'auto' &&
-        s.leaveType === 'LIBUR' &&
-        s.scheduleDate >= startDate &&
-        s.scheduleDate <= endDate
-      ) {
-        result.add(s.scheduleDate);
-      }
-    }
-  }
-  return result;
-}
-
 /**
  * STRICT QUOTA RULE:
  * - ONLY `leaveType === 'CUTI'` deducts `staff_leave_quotas`.
  * - `SAKIT`, `IZIN`, `LIBUR` NEVER deduct quota (0 days).
- * - Active national holidays (`deductAnnualQuota === false`), published `'auto'` `'LIBUR'`
- *   weekly off-days, and rule-based weekly off-days (both `'fixed'` and `'rotating'`)
+ * - Active national holidays (`deductAnnualQuota === false`) and weekly off-days
  *   are NOT counted as deductible CUTI days.
  */
 export function calculateCutiDeductionBreakdown(params: {
@@ -1572,9 +1440,6 @@ export function calculateCutiDeductionBreakdown(params: {
   user: { id: string; role?: string | null; contractorId?: string | null; contractor?: string | null; area?: string | null };
   rules: StaffLeaveScheduleRule[];
   holidays: StaffNationalHoliday[];
-  poolUsers?: any[];
-  policies?: StaffLeaveRolePolicy[];
-  existingAutoOffDates?: Set<string> | string[];
 }): CutiDeductionBreakdown {
   const allDates = enumerateWibDates(params.startDate, params.endDate);
   if (params.leaveType !== 'CUTI') {
@@ -1589,15 +1454,6 @@ export function calculateCutiDeductionBreakdown(params: {
   }
 
   const rule = resolveRuleForUser(params.rules, params.user);
-  const rotatingPool =
-    rule.rotationMode === 'rotating'
-      ? buildRotatingPoolContextForUser(params.user, params.poolUsers, params.policies)
-      : undefined;
-  const autoOffSet =
-    params.existingAutoOffDates instanceof Set
-      ? params.existingAutoOffDates
-      : new Set<string>(Array.isArray(params.existingAutoOffDates) ? params.existingAutoOffDates : []);
-
   const holidayByDate = new Map<string, StaffNationalHoliday>();
   for (const h of params.holidays || []) {
     if (isNationalHolidayApplicableToRole(h, params.user.role) && !h.deductAnnualQuota) {
@@ -1615,11 +1471,7 @@ export function calculateCutiDeductionBreakdown(params: {
       excludedHolidayDates.push(dateStr);
       continue;
     }
-    if (
-      autoOffSet.has(dateStr) ||
-      isFixedWeeklyOffDay(rule, dateStr) ||
-      isRotatingWeeklyOffDay(rule, dateStr, rotatingPool)
-    ) {
+    if (isFixedWeeklyOffDay(rule, dateStr)) {
       excludedWeeklyOffDates.push(dateStr);
       continue;
     }
@@ -1641,7 +1493,7 @@ export function calculateCutiDeductionBreakdown(params: {
 export async function listStaffQuotas(
   ctx: LeaveBackendContext,
   actor: LeaveActor,
-  filters?: { year?: number; userId?: string; role?: string; contractor?: string; area?: string }
+  filters?: { year?: number; userId?: string; contractor?: string; area?: string }
 ): Promise<ServiceResult<Array<StaffLeaveQuota & {
   userName: string;
   userRole: string;
@@ -1690,7 +1542,6 @@ export async function listStaffQuotas(
   const scopedUsers = (usersRes.data || []).filter(u => {
     if (!u || !u.active) return false;
     if (filters?.userId && u.id !== filters.userId) return false;
-    if (filters?.role && normStr(u.role) !== normStr(filters.role)) return false;
     if (actorRole === 'super_admin') {
       if (filters?.contractor && normStr(u.contractor) !== normStr(filters.contractor)) return false;
       if (filters?.area && normStr(u.area) !== normStr(filters.area)) return false;
@@ -2391,209 +2242,6 @@ export async function getLeaveSchedulesMapForRange(
   return { schedules: [], holidays: [] };
 }
 
-export interface AttendanceLeaveExemptionResult {
-  schemaMissing?: boolean;
-  isExempt: boolean;
-  reason: 'LEAVE_SCHEDULE' | 'NATIONAL_HOLIDAY' | null;
-  leaveType: LeaveType | null;
-  schedule: StaffWorkSchedule | null;
-  nationalHoliday: StaffNationalHoliday | null;
-}
-
-export async function getAttendanceLeaveExemptionForDate(
-  ctx: LeaveBackendContext,
-  userId: string,
-  dateWIB: string,
-  userRole?: string | null
-): Promise<AttendanceLeaveExemptionResult> {
-  if (!userId || !isValidWibDate(dateWIB)) {
-    return { isExempt: false, reason: null, leaveType: null, schedule: null, nationalHoliday: null };
-  }
-
-  const [activeRes, policyRes] = await Promise.all([
-    getUserActiveLeaveForDate(ctx, userId, dateWIB, userRole),
-    userRole ? getLeaveRolePolicyForRole(ctx, userRole) : Promise.resolve({ success: true, data: null } as ServiceResult<StaffLeaveRolePolicy | null>)
-  ]);
-
-  if (activeRes.schemaMissing) {
-    return {
-      schemaMissing: true,
-      isExempt: false,
-      reason: null,
-      leaveType: null,
-      schedule: null,
-      nationalHoliday: null
-    };
-  }
-
-  const exemptPolicyEnabled =
-    policyRes.success && policyRes.data
-      ? Boolean(policyRes.data.isLeaveEnabled && policyRes.data.exemptAttendanceWhenApproved)
-      : true;
-
-  if (activeRes.schedule && exemptPolicyEnabled) {
-    return {
-      isExempt: true,
-      reason: 'LEAVE_SCHEDULE',
-      leaveType: activeRes.schedule.leaveType,
-      schedule: activeRes.schedule,
-      nationalHoliday: activeRes.nationalHoliday
-    };
-  }
-
-  if (activeRes.nationalHoliday) {
-    return {
-      isExempt: true,
-      reason: 'NATIONAL_HOLIDAY',
-      leaveType: null,
-      schedule: null,
-      nationalHoliday: activeRes.nationalHoliday
-    };
-  }
-
-  return {
-    isExempt: false,
-    reason: null,
-    leaveType: null,
-    schedule: null,
-    nationalHoliday: null
-  };
-}
-
-export async function checkInstallerLeaveConflictForWo(
-  ctx: LeaveBackendContext,
-  installerId: string,
-  targetDateWIB: string
-): Promise<{
-  hasConflict: boolean;
-  schemaMissing?: boolean;
-  schedule: StaffWorkSchedule | null;
-}> {
-  if (!installerId || !isValidWibDate(targetDateWIB)) {
-    return { hasConflict: false, schedule: null };
-  }
-  const activeRes = await getUserActiveLeaveForDate(ctx, installerId, targetDateWIB, 'installer');
-  if (activeRes.schemaMissing) {
-    return { hasConflict: false, schemaMissing: true, schedule: null };
-  }
-  if (activeRes.schedule && activeRes.schedule.status === 'APPROVED') {
-    return { hasConflict: true, schedule: activeRes.schedule };
-  }
-  return { hasConflict: false, schedule: null };
-}
-
-export async function canRoleOverrideWoLeaveBlock(
-  ctx: LeaveBackendContext,
-  roleCode?: string | null
-): Promise<boolean> {
-  const cleanRole = normStr(roleCode);
-  if (cleanRole !== 'super_admin') {
-    // Only super_admin is permitted to override WO leave block; additionally check dynamic policy if present
-    return false;
-  }
-  const policyRes = await getLeaveRolePolicyForRole(ctx, cleanRole);
-  if (!policyRes.success || !policyRes.data) {
-    // Pre-migration fallback: super_admin default allows override
-    return true;
-  }
-  return Boolean(policyRes.data.isLeaveEnabled && policyRes.data.canOverrideWoLeaveBlock);
-}
-
-export async function getStaffAvailabilityList(
-  ctx: LeaveBackendContext,
-  actor: LeaveActor,
-  filters: {
-    date?: string;
-    role?: string;
-    contractor?: string;
-    area?: string;
-  }
-): Promise<ServiceResult<{
-  dateWIB: string;
-  nationalHoliday: StaffNationalHoliday | null;
-  staff: Array<{
-    userId: string;
-    name: string;
-    username: string;
-    role: string;
-    contractorId: string | null;
-    contractor: string;
-    area: string;
-    isAvailable: boolean;
-    leaveType: LeaveType | null;
-    leaveScheduleId: string | null;
-    leaveNotes: string | null;
-  }>;
-}>> {
-  const dateWIB = filters.date && isValidWibDate(filters.date) ? filters.date : getJakartaDateWib();
-  const actorRole = normStr(actor.role);
-  const usersRes = await fetchActiveUsers(ctx);
-  if (!usersRes.success) return usersRes as any;
-
-  const scopedUsers = (usersRes.data || []).filter(u => {
-    if (!u.active) return false;
-    if (filters.role && normStr(u.role) !== normStr(filters.role)) return false;
-    if (actorRole === 'super_admin') {
-      if (filters.contractor && normStr(u.contractor) !== normStr(filters.contractor)) return false;
-      if (filters.area && normStr(u.area) !== normStr(filters.area)) return false;
-      return true;
-    }
-    if (actorRole === 'leader') {
-      if (u.id === actor.id) return true;
-      return normStr(u.role) === 'installer' && doesStaffScopeMatch(actor, u);
-    }
-    if (actorRole === 'dispatch') {
-      if (filters.contractor && normStr(u.contractor) !== normStr(filters.contractor)) return false;
-      if (filters.area && normStr(u.area) !== normStr(filters.area)) return false;
-      return true;
-    }
-    return u.id === actor.id;
-  });
-
-  const rangeData = await getLeaveSchedulesMapForRange(
-    ctx,
-    scopedUsers.map(u => u.id),
-    dateWIB,
-    dateWIB
-  );
-  const schedByUser = new Map<string, StaffWorkSchedule>();
-  for (const s of rangeData.schedules) {
-    schedByUser.set(s.userId, s);
-  }
-
-  const holiday = rangeData.holidays.find(h => h.isActive && h.holidayDate === dateWIB) || null;
-  const staff = scopedUsers
-    .map(u => {
-      const sched = schedByUser.get(u.id) || null;
-      return {
-        userId: u.id,
-        name: u.name,
-        username: u.username,
-        role: u.role,
-        contractorId: u.contractorId || null,
-        contractor: String(u.contractor || ''),
-        area: String(u.area || ''),
-        isAvailable: !sched,
-        leaveType: sched ? sched.leaveType : null,
-        leaveScheduleId: sched ? sched.id : null,
-        leaveNotes: sched?.notes ?? null
-      };
-    })
-    .sort((a, b) => {
-      if (a.isAvailable !== b.isAvailable) return a.isAvailable ? -1 : 1;
-      return a.name.localeCompare(b.name, 'id-ID');
-    });
-
-  return {
-    success: true,
-    data: {
-      dateWIB,
-      nationalHoliday: holiday,
-      staff
-    }
-  };
-}
-
 // ------------------------------------------------------------------------------
 // 7. LEAVE REQUESTS, APPROVALS, REJECTION, CANCELLATION & DIRECT SCHEDULES
 // ------------------------------------------------------------------------------
@@ -2602,7 +2250,6 @@ function mapRpcErrorStatus(code?: string): number {
   switch (code) {
     case 'NOT_FOUND':
     case 'ACTOR_NOT_FOUND_OR_INACTIVE':
-    case 'TARGET_USER_NOT_FOUND':
     case 'TARGET_USER_NOT_FOUND_OR_INACTIVE':
       return 404;
     case 'SELF_APPROVAL_FORBIDDEN':
@@ -2622,7 +2269,6 @@ function mapRpcErrorStatus(code?: string): number {
     case 'CONCURRENT_LEAVE_LOCKED':
     case 'DUPLICATE_RECORD':
     case 'TARGET_USER_DELETED':
-    case 'TARGET_USER_INACTIVE_OR_LOCKED':
       return 409;
     default:
       return 400;
@@ -2704,7 +2350,6 @@ export async function listStaffSchedules(
   actor: LeaveActor,
   filters?: {
     userId?: string;
-    role?: string;
     dateFrom?: string;
     dateTo?: string;
     leaveType?: string;
@@ -2754,8 +2399,6 @@ export async function listStaffSchedules(
   for (const u of usersRes.data || []) userRoleMap.set(u.id, normStr(u.role));
 
   const scopedSchedules = schedules.filter(s => {
-    const targetRole = userRoleMap.get(s.userId) || 'installer';
-    if (filters?.role && targetRole !== normStr(filters.role)) return false;
     if (actorRole === 'super_admin') {
       if (filters?.contractor && normStr(s.contractorSnapshot) !== normStr(filters.contractor)) return false;
       if (filters?.area && normStr(s.areaSnapshot) !== normStr(filters.area)) return false;
@@ -2763,6 +2406,7 @@ export async function listStaffSchedules(
     }
     if (actorRole === 'leader') {
       if (s.userId === actor.id) return true;
+      const targetRole = userRoleMap.get(s.userId) || 'installer';
       return targetRole === 'installer' && doesStaffScopeMatch(actor, {
         contractorId: s.contractorIdSnapshot,
         contractor: s.contractorSnapshot,
@@ -2792,13 +2436,7 @@ export async function submitLeaveRequest(
     reason: string;
     metadata?: Record<string, any>;
   }
-): Promise<ServiceResult<{
-  request: StaffLeaveRequest;
-  quotaBreakdown: CutiDeductionBreakdown;
-  deductionBreakdown: CutiDeductionBreakdown;
-  schedules: StaffWorkSchedule[];
-  autoApproved: boolean;
-}>> {
+): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaBreakdown: CutiDeductionBreakdown }>> {
   const leaveType = String(input.leaveType || '').trim().toUpperCase() as LeaveType;
   const startDate = String(input.startDate || '').trim();
   const endDate = String(input.endDate || startDate).trim();
@@ -2835,7 +2473,7 @@ export async function submitLeaveRequest(
     return { success: false, statusCode: 403, code: 'LEAVE_REQUEST_FORBIDDEN', error: `Role ${actorUser.role} tidak diizinkan mengajukan cuti/izin.` };
   }
 
-  // Check conflicts against existing APPROVED manual schedules (auto off-days will be superseded) or PENDING requests
+  // Check conflicts against existing APPROVED schedules or PENDING requests
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
@@ -2845,7 +2483,6 @@ export async function submitLeaveRequest(
         .select('*')
         .eq('user_id', actorUser.id)
         .eq('status', 'APPROVED')
-        .neq('source', 'auto')
         .gte('schedule_date', startDate)
         .lte('schedule_date', endDate)
         .limit(1),
@@ -2880,7 +2517,7 @@ export async function submitLeaveRequest(
   } else if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
     const schedConflict = ctx.localWorkSchedules!.find(
-      s => s.userId === actorUser.id && s.status === 'APPROVED' && s.source !== 'auto' && s.scheduleDate >= startDate && s.scheduleDate <= endDate
+      s => s.userId === actorUser.id && s.status === 'APPROVED' && s.scheduleDate >= startDate && s.scheduleDate <= endDate
     );
     if (schedConflict) {
       return {
@@ -2905,12 +2542,10 @@ export async function submitLeaveRequest(
     return dbUnavailableResult();
   }
 
-  // Compute CUTI-only quota breakdown (SAKIT/IZIN/LIBUR = 0; holidays, 'auto' off-days & fixed/rotating weekly off-days excluded)
-  const [rulesRes, holRes, policiesRes, existingAutoOffDates] = await Promise.all([
+  // Compute CUTI-only quota breakdown (SAKIT/IZIN/LIBUR = 0; holidays & weekly off-days excluded)
+  const [rulesRes, holRes] = await Promise.all([
     listScheduleRules(ctx),
-    listNationalHolidays(ctx, { dateFrom: startDate, dateTo: endDate }),
-    leaveType === 'CUTI' ? listLeaveRolePolicies(ctx) : Promise.resolve({ success: true, data: [] } as ServiceResult<StaffLeaveRolePolicy[]>),
-    leaveType === 'CUTI' ? getAutoOffDatesForUserRange(ctx, actorUser.id, startDate, endDate) : Promise.resolve(new Set<string>())
+    listNationalHolidays(ctx, { dateFrom: startDate, dateTo: endDate })
   ]);
   const rules = rulesRes.success ? (rulesRes.data || []) : [];
   const holidays = holRes.success ? (holRes.data || []) : [];
@@ -2920,10 +2555,7 @@ export async function submitLeaveRequest(
     endDate,
     user: actorUser,
     rules,
-    holidays,
-    poolUsers: usersRes.data || [],
-    policies: policiesRes.success ? (policiesRes.data || []) : [],
-    existingAutoOffDates
+    holidays
   });
 
   if (leaveType === 'CUTI') {
@@ -2991,7 +2623,6 @@ export async function submitLeaveRequest(
     }
 
     let finalRequest = mapLeaveRequestRow(data);
-    let expandedSchedules: StaffWorkSchedule[] = [];
     if (shouldAutoApprove) {
       const approveRes = await approveLeaveRequest(ctx, {
         id: actorUser.id,
@@ -3007,7 +2638,6 @@ export async function submitLeaveRequest(
         return approveRes as any;
       }
       finalRequest = approveRes.data.request;
-      expandedSchedules = approveRes.data.schedules || [];
     } else {
       await notifyScopedApproversOnPendingRequest(ctx, finalRequest, actor);
     }
@@ -3015,10 +2645,7 @@ export async function submitLeaveRequest(
       success: true,
       data: {
         request: finalRequest,
-        quotaBreakdown: breakdown,
-        deductionBreakdown: breakdown,
-        schedules: expandedSchedules,
-        autoApproved: Boolean(finalRequest.autoApproved)
+        quotaBreakdown: breakdown
       }
     };
   }
@@ -3074,10 +2701,7 @@ export async function submitLeaveRequest(
       success: true,
       data: {
         request: approveRes.data.request,
-        quotaBreakdown: breakdown,
-        deductionBreakdown: breakdown,
-        schedules: approveRes.data.schedules || [],
-        autoApproved: Boolean(approveRes.data.request.autoApproved)
+        quotaBreakdown: breakdown
       }
     };
   }
@@ -3088,10 +2712,7 @@ export async function submitLeaveRequest(
     success: true,
     data: {
       request: newReq,
-      quotaBreakdown: breakdown,
-      deductionBreakdown: breakdown,
-      schedules: [],
-      autoApproved: false
+      quotaBreakdown: breakdown
     }
   };
 }
@@ -3100,7 +2721,7 @@ export async function approveLeaveRequest(
   ctx: LeaveBackendContext,
   actor: LeaveActor,
   requestId: string
-): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaDeductedDays: number; schedules: StaffWorkSchedule[] }>> {
+): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaDeductedDays: number }>> {
   const cleanId = String(requestId || '').trim();
   if (!cleanId) return { success: false, statusCode: 400, code: 'INVALID_ID', error: 'ID pengajuan wajib diisi.' };
 
@@ -3128,11 +2749,6 @@ export async function approveLeaveRequest(
       };
     }
     const approvedReq = mapLeaveRequestRow(payload.request);
-    const { data: schedRows } = await client
-      .from('staff_work_schedules')
-      .select('*')
-      .eq('request_id', approvedReq.id)
-      .order('schedule_date', { ascending: true });
     if (!approvedReq.autoApproved && approvedReq.userId !== actor.id) {
       await createStaffNotification(ctx, {
         userId: approvedReq.userId,
@@ -3151,8 +2767,7 @@ export async function approveLeaveRequest(
       success: true,
       data: {
         request: approvedReq,
-        quotaDeductedDays: Number(payload.quotaDeductedDays ?? approvedReq.quotaDeductedDays ?? 0),
-        schedules: (schedRows || []).map(mapWorkScheduleRow)
+        quotaDeductedDays: Number(payload.quotaDeductedDays ?? approvedReq.quotaDeductedDays ?? 0)
       }
     };
   }
@@ -3182,22 +2797,13 @@ export async function approveLeaveRequest(
     return { success: false, statusCode: 409, code: 'INVALID_STATUS_TRANSITION', error: `Pengajuan sudah berstatus ${reqRow.status}.` };
   }
 
-  const rawTarget = (ctx.localUsers || []).find(u => u && u.id === reqRow.userId);
-  if (!rawTarget) {
-    return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND', error: 'Akun staff target tidak ditemukan.' };
-  }
-  if (Boolean(rawTarget.isDeleted ?? rawTarget.is_deleted)) {
-    return { success: false, statusCode: 409, code: 'TARGET_USER_DELETED', error: 'Akun staff target sudah dihapus (soft-deleted).' };
-  }
-  if (!isUserActiveAndUnlockedRaw(rawTarget)) {
-    return {
-      success: false,
-      statusCode: 409,
-      code: 'TARGET_USER_INACTIVE_OR_LOCKED',
-      error: 'Pengajuan tidak dapat disetujui karena akun staff target nonaktif atau sedang terkunci.'
-    };
-  }
-  const targetUser = (usersRes.data || []).find(u => u.id === reqRow.userId) || rawTarget;
+  const targetUser = (usersRes.data || []).find(u => u.id === reqRow.userId) || {
+    id: reqRow.userId,
+    role: reqRow.userRoleSnapshot,
+    contractorId: reqRow.contractorIdSnapshot,
+    contractor: reqRow.contractorSnapshot,
+    area: reqRow.areaSnapshot
+  };
 
   const isSelf = reqRow.userId === actorUser.id;
   if (isSelf) {
@@ -3216,14 +2822,8 @@ export async function approveLeaveRequest(
     }
   }
 
-  // Manual requests supersede 'auto' weekly off schedules; only manual APPROVED schedules reject 409.
   const conflict = ctx.localWorkSchedules!.find(
-    s =>
-      s.userId === reqRow.userId &&
-      s.status === 'APPROVED' &&
-      s.scheduleDate >= reqRow.startDate &&
-      s.scheduleDate <= reqRow.endDate &&
-      (reqRow.entrySource === 'auto' || s.source !== 'auto')
+    s => s.userId === reqRow.userId && s.status === 'APPROVED' && s.scheduleDate >= reqRow.startDate && s.scheduleDate <= reqRow.endDate
   );
   if (conflict) {
     return {
@@ -3234,55 +2834,25 @@ export async function approveLeaveRequest(
     };
   }
 
-  const [rulesRes, holidaysRes, policiesRes, existingAutoOffDates] = await Promise.all([
-    listScheduleRules(ctx),
-    listNationalHolidays(ctx, { dateFrom: reqRow.startDate, dateTo: reqRow.endDate }),
-    reqRow.leaveType === 'CUTI' ? listLeaveRolePolicies(ctx) : Promise.resolve({ success: true, data: [] } as ServiceResult<StaffLeaveRolePolicy[]>),
-    reqRow.leaveType === 'CUTI' ? getAutoOffDatesForUserRange(ctx, reqRow.userId, reqRow.startDate, reqRow.endDate) : Promise.resolve(new Set<string>())
-  ]);
-  const rules = rulesRes.data || [];
-  const holidays = holidaysRes.data || [];
+  const rules = (await listScheduleRules(ctx)).data || [];
+  const holidays = (await listNationalHolidays(ctx, { dateFrom: reqRow.startDate, dateTo: reqRow.endDate })).data || [];
   const breakdown = calculateCutiDeductionBreakdown({
     leaveType: reqRow.leaveType,
     startDate: reqRow.startDate,
     endDate: reqRow.endDate,
     user: targetUser,
     rules,
-    holidays,
-    poolUsers: usersRes.data || [],
-    policies: policiesRes.success ? (policiesRes.data || []) : [],
-    existingAutoOffDates
+    holidays
   });
 
   const nowIso = new Date().toISOString();
   const targetPol = (await getLeaveRolePolicyForRole(ctx, targetUser.role)).data;
   const targetDefaultQuota = targetPol?.annualLeaveQuotaDays ?? DEFAULT_ANNUAL_CUTI_QUOTA;
 
-  if (reqRow.leaveType === 'CUTI' && breakdown.deductibleDays > 0) {
-    // PASS 1: Validate quota across ALL affected years before mutating anything (zero partial deduction).
-    const yearEntries = Object.entries(breakdown.perYearCounts)
-      .map(([yrStr, needed]) => [Number(yrStr), Number(needed)] as const)
-      .filter(([, needed]) => needed > 0)
-      .sort((a, b) => a[0] - b[0]);
-
-    for (const [qYear, needed] of yearEntries) {
-      const existingQ = ctx.localQuotas!.find(q => q.userId === reqRow.userId && q.quotaYear === qYear);
-      const available = existingQ
-        ? existingQ.annualQuotaDays + existingQ.carryOverDays + existingQ.adjustmentDays - existingQ.usedDays
-        : targetDefaultQuota;
-      if (available < needed) {
-        return {
-          success: false,
-          statusCode: 409,
-          code: 'INSUFFICIENT_LEAVE_QUOTA',
-          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`,
-          details: { quotaYear: qYear, remainingDays: Math.max(0, available), requiredDays: needed }
-        };
-      }
-    }
-
-    // PASS 2: All years validated; commit deductions across every affected year.
-    for (const [qYear, needed] of yearEntries) {
+  if (reqRow.leaveType === 'CUTI') {
+    for (const [yrStr, needed] of Object.entries(breakdown.perYearCounts)) {
+      const qYear = Number(yrStr);
+      if (needed <= 0) continue;
       let qRow = ctx.localQuotas!.find(q => q.userId === reqRow.userId && q.quotaYear === qYear);
       if (!qRow) {
         qRow = {
@@ -3298,43 +2868,17 @@ export async function approveLeaveRequest(
         };
         ctx.localQuotas!.push(qRow);
       }
+      const available = qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays;
+      if (available < needed) {
+        return {
+          success: false,
+          statusCode: 409,
+          code: 'INSUFFICIENT_LEAVE_QUOTA',
+          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
+        };
+      }
       qRow.usedDays += needed;
       qRow.updatedAt = nowIso;
-    }
-  }
-
-  // Supersede overlapping auto-generated off-days after Pass 1 validation succeeds.
-  if (reqRow.entrySource !== 'auto') {
-    const supersededParentReqIds = new Set<string>();
-    for (const s of ctx.localWorkSchedules!) {
-      if (
-        s.userId === reqRow.userId &&
-        s.status === 'APPROVED' &&
-        s.source === 'auto' &&
-        s.scheduleDate >= reqRow.startDate &&
-        s.scheduleDate <= reqRow.endDate
-      ) {
-        s.status = 'SUPERSEDED';
-        s.deductsQuota = false;
-        s.supersededByRequestId = reqRow.id;
-        s.updatedAt = nowIso;
-        supersededParentReqIds.add(s.requestId);
-      }
-    }
-    for (const autoReqId of supersededParentReqIds) {
-      const parentReq = ctx.localLeaveRequests!.find(r => r.id === autoReqId && r.entrySource === 'auto' && r.status === 'APPROVED');
-      if (parentReq) {
-        const hasRemainingApproved = ctx.localWorkSchedules!.some(s => s.requestId === autoReqId && s.status === 'APPROVED');
-        if (!hasRemainingApproved) {
-          parentReq.status = 'CANCELLED';
-          parentReq.cancellationReason = `Digantikan oleh jadwal/pengajuan manual (${reqRow.id}).`;
-          parentReq.cancelledById = actorUser.id;
-          parentReq.cancelledByName = actorUser.name;
-          parentReq.cancelledByRole = actorUser.role;
-          parentReq.cancelledAt = nowIso;
-          parentReq.updatedAt = nowIso;
-        }
-      }
     }
   }
 
@@ -3348,15 +2892,14 @@ export async function approveLeaveRequest(
   reqRow.updatedAt = nowIso;
 
   const deductibleSet = new Set(breakdown.deductibleDates);
-  const src: 'leave_request' | 'leader_schedule' | 'admin_schedule' | 'auto' =
-    reqRow.entrySource === 'leader_schedule' || reqRow.entrySource === 'admin_schedule' || reqRow.entrySource === 'auto'
+  const src: 'leave_request' | 'leader_schedule' | 'admin_schedule' =
+    reqRow.entrySource === 'leader_schedule' || reqRow.entrySource === 'admin_schedule'
       ? reqRow.entrySource
       : 'leave_request';
 
-  const createdSchedules: StaffWorkSchedule[] = [];
   for (const day of enumerateWibDates(reqRow.startDate, reqRow.endDate)) {
     const schedId = `sws_${crypto.createHash('md5').update(`${reqRow.id}:${day}`).digest('hex').slice(0, 20)}`;
-    const schedRow: StaffWorkSchedule = {
+    ctx.localWorkSchedules!.push({
       id: schedId,
       requestId: reqRow.id,
       userId: reqRow.userId,
@@ -3365,7 +2908,6 @@ export async function approveLeaveRequest(
       deductsQuota: reqRow.leaveType === 'CUTI' && deductibleSet.has(day),
       status: 'APPROVED',
       source: src,
-      supersededByRequestId: null,
       contractorIdSnapshot: reqRow.contractorIdSnapshot,
       contractorSnapshot: reqRow.contractorSnapshot,
       areaSnapshot: reqRow.areaSnapshot,
@@ -3375,9 +2917,7 @@ export async function approveLeaveRequest(
       approvedAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso
-    };
-    ctx.localWorkSchedules!.push(schedRow);
-    createdSchedules.push(schedRow);
+    });
   }
   ctx.saveLocalDb?.();
 
@@ -3396,7 +2936,7 @@ export async function approveLeaveRequest(
     });
   }
 
-  return { success: true, data: { request: reqRow, quotaDeductedDays: breakdown.deductibleDays, schedules: createdSchedules } };
+  return { success: true, data: { request: reqRow, quotaDeductedDays: breakdown.deductibleDays } };
 }
 
 export async function createDirectStaffSchedule(
@@ -3409,14 +2949,8 @@ export async function createDirectStaffSchedule(
     endDate: string;
     reason: string;
     metadata?: Record<string, any>;
-  },
-  options?: { internalAutoSource?: boolean }
-): Promise<ServiceResult<{
-  request: StaffLeaveRequest;
-  quotaDeductedDays: number;
-  schedules: StaffWorkSchedule[];
-  deductionBreakdown?: CutiDeductionBreakdown;
-}>> {
+  }
+): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaDeductedDays: number }>> {
   const targetUserId = String(input.targetUserId || '').trim();
   const leaveType = String(input.leaveType || '').trim().toUpperCase() as LeaveType;
   const startDate = String(input.startDate || '').trim();
@@ -3425,9 +2959,6 @@ export async function createDirectStaffSchedule(
 
   if (!targetUserId) return { success: false, statusCode: 400, code: 'INVALID_TARGET_USER', error: 'Target staff wajib dipilih.' };
   if (!VALID_LEAVE_TYPES.has(leaveType)) return { success: false, statusCode: 400, code: 'INVALID_LEAVE_TYPE', error: 'Tipe jadwal tidak valid.' };
-  if (options?.internalAutoSource && leaveType !== 'LIBUR') {
-    return { success: false, statusCode: 400, code: 'AUTO_GENERATE_LIBUR_ONLY', error: 'Penjadwalan otomatis hanya menerbitkan tipe LIBUR.' };
-  }
   if (!isValidWibDate(startDate) || !isValidWibDate(endDate) || endDate < startDate) {
     return { success: false, statusCode: 400, code: 'INVALID_DATE_RANGE', error: 'Rentang tanggal tidak valid (YYYY-MM-DD).' };
   }
@@ -3438,18 +2969,15 @@ export async function createDirectStaffSchedule(
   if (!reason) return { success: false, statusCode: 400, code: 'INVALID_REASON', error: 'Alasan jadwal wajib diisi.' };
 
   const actorRole = normStr(actor.role);
-  const entrySource: 'leader_schedule' | 'admin_schedule' | 'auto' = options?.internalAutoSource
-    ? 'auto'
-    : actorRole === 'super_admin'
-    ? 'admin_schedule'
-    : 'leader_schedule';
+  const entrySource: 'leader_schedule' | 'admin_schedule' =
+    actorRole === 'super_admin' ? 'admin_schedule' : 'leader_schedule';
   const reqId = `slr_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
 
   const usersRes = await fetchActiveUsers(ctx);
   if (!usersRes.success) return usersRes as any;
   const targetUser = (usersRes.data || []).find(u => u.id === targetUserId && u.active);
   if (!targetUser) {
-    return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Target staff tidak ditemukan, nonaktif, atau sedang terkunci.' };
+    return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Target staff tidak ditemukan atau tidak aktif.' };
   }
 
   if (ctx.isSupabaseMode) {
@@ -3488,11 +3016,6 @@ export async function createDirectStaffSchedule(
       };
     }
     const savedReq = mapLeaveRequestRow(payload.request);
-    const { data: schedRows } = await client
-      .from('staff_work_schedules')
-      .select('*')
-      .eq('request_id', savedReq.id)
-      .order('schedule_date', { ascending: true });
     if (savedReq.userId !== actor.id) {
       await createStaffNotification(ctx, {
         userId: savedReq.userId,
@@ -3511,8 +3034,7 @@ export async function createDirectStaffSchedule(
       success: true,
       data: {
         request: savedReq,
-        quotaDeductedDays: Number(payload.quotaDeductedDays ?? savedReq.quotaDeductedDays ?? 0),
-        schedules: (schedRows || []).map(mapWorkScheduleRow)
+        quotaDeductedDays: Number(payload.quotaDeductedDays ?? savedReq.quotaDeductedDays ?? 0)
       }
     };
   }
@@ -3523,7 +3045,7 @@ export async function createDirectStaffSchedule(
 
   const actorUser = (usersRes.data || []).find(u => u.id === actor.id && u.active);
   if (!actorUser) {
-    return { success: false, statusCode: 404, code: 'ACTOR_NOT_FOUND_OR_INACTIVE', error: 'Akun operator tidak aktif atau sedang terkunci.' };
+    return { success: false, statusCode: 404, code: 'ACTOR_NOT_FOUND_OR_INACTIVE', error: 'Akun operator tidak aktif.' };
   }
   const actorPolicy = (await getLeaveRolePolicyForRole(ctx, actorUser.role)).data;
   const targetPolicy = (await getLeaveRolePolicyForRole(ctx, targetUser.role)).data;
@@ -3550,15 +3072,8 @@ export async function createDirectStaffSchedule(
     }
   }
 
-  // 'auto' generator NEVER overwrites ANY existing APPROVED schedule (manual or auto).
-  // Manual direct schedules supersede 'auto' rows, while manual APPROVED schedules reject 409.
   const conflict = ctx.localWorkSchedules!.find(
-    s =>
-      s.userId === targetUser.id &&
-      s.status === 'APPROVED' &&
-      s.scheduleDate >= startDate &&
-      s.scheduleDate <= endDate &&
-      (entrySource === 'auto' || s.source !== 'auto')
+    s => s.userId === targetUser.id && s.status === 'APPROVED' && s.scheduleDate >= startDate && s.scheduleDate <= endDate
   );
   if (conflict) {
     return {
@@ -3569,53 +3084,23 @@ export async function createDirectStaffSchedule(
     };
   }
 
-  const [rulesRes, holidaysRes, policiesRes, existingAutoOffDates] = await Promise.all([
-    listScheduleRules(ctx),
-    listNationalHolidays(ctx, { dateFrom: startDate, dateTo: endDate }),
-    leaveType === 'CUTI' ? listLeaveRolePolicies(ctx) : Promise.resolve({ success: true, data: [] } as ServiceResult<StaffLeaveRolePolicy[]>),
-    leaveType === 'CUTI' ? getAutoOffDatesForUserRange(ctx, targetUser.id, startDate, endDate) : Promise.resolve(new Set<string>())
-  ]);
-  const rules = rulesRes.data || [];
-  const holidays = holidaysRes.data || [];
+  const rules = (await listScheduleRules(ctx)).data || [];
+  const holidays = (await listNationalHolidays(ctx, { dateFrom: startDate, dateTo: endDate })).data || [];
   const breakdown = calculateCutiDeductionBreakdown({
     leaveType,
     startDate,
     endDate,
     user: targetUser,
     rules,
-    holidays,
-    poolUsers: usersRes.data || [],
-    policies: policiesRes.success ? (policiesRes.data || []) : [],
-    existingAutoOffDates
+    holidays
   });
 
   const nowIso = new Date().toISOString();
-  if (leaveType === 'CUTI' && breakdown.deductibleDays > 0) {
+  if (leaveType === 'CUTI') {
     const defaultQ = targetPolicy.annualLeaveQuotaDays ?? DEFAULT_ANNUAL_CUTI_QUOTA;
-    const yearEntries = Object.entries(breakdown.perYearCounts)
-      .map(([yrStr, needed]) => [Number(yrStr), Number(needed)] as const)
-      .filter(([, needed]) => needed > 0)
-      .sort((a, b) => a[0] - b[0]);
-
-    // PASS 1: Validate ALL affected years before mutating any quota row.
-    for (const [qYear, needed] of yearEntries) {
-      const existingQ = ctx.localQuotas!.find(q => q.userId === targetUser.id && q.quotaYear === qYear);
-      const available = existingQ
-        ? existingQ.annualQuotaDays + existingQ.carryOverDays + existingQ.adjustmentDays - existingQ.usedDays
-        : defaultQ;
-      if (available < needed) {
-        return {
-          success: false,
-          statusCode: 409,
-          code: 'INSUFFICIENT_LEAVE_QUOTA',
-          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`,
-          details: { quotaYear: qYear, remainingDays: Math.max(0, available), requiredDays: needed }
-        };
-      }
-    }
-
-    // PASS 2: All years validated; commit deductions across every affected year.
-    for (const [qYear, needed] of yearEntries) {
+    for (const [yrStr, needed] of Object.entries(breakdown.perYearCounts)) {
+      const qYear = Number(yrStr);
+      if (needed <= 0) continue;
       let qRow = ctx.localQuotas!.find(q => q.userId === targetUser.id && q.quotaYear === qYear);
       if (!qRow) {
         qRow = {
@@ -3630,6 +3115,15 @@ export async function createDirectStaffSchedule(
           updatedAt: nowIso
         };
         ctx.localQuotas!.push(qRow);
+      }
+      const available = qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays;
+      if (available < needed) {
+        return {
+          success: false,
+          statusCode: 409,
+          code: 'INSUFFICIENT_LEAVE_QUOTA',
+          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
+        };
       }
       qRow.usedDays += needed;
       qRow.updatedAt = nowIso;
@@ -3666,45 +3160,9 @@ export async function createDirectStaffSchedule(
   };
   ctx.localLeaveRequests!.unshift(newReq);
 
-  // Manual direct schedules supersede overlapping auto-generated off-days after quota validation passes.
-  if (entrySource !== 'auto') {
-    const supersededParentReqIds = new Set<string>();
-    for (const s of ctx.localWorkSchedules!) {
-      if (
-        s.userId === targetUser.id &&
-        s.status === 'APPROVED' &&
-        s.source === 'auto' &&
-        s.scheduleDate >= startDate &&
-        s.scheduleDate <= endDate
-      ) {
-        s.status = 'SUPERSEDED';
-        s.deductsQuota = false;
-        s.supersededByRequestId = reqId;
-        s.updatedAt = nowIso;
-        supersededParentReqIds.add(s.requestId);
-      }
-    }
-    for (const autoReqId of supersededParentReqIds) {
-      const parentReq = ctx.localLeaveRequests!.find(r => r.id === autoReqId && r.entrySource === 'auto' && r.status === 'APPROVED');
-      if (parentReq) {
-        const hasRemainingApproved = ctx.localWorkSchedules!.some(s => s.requestId === autoReqId && s.status === 'APPROVED');
-        if (!hasRemainingApproved) {
-          parentReq.status = 'CANCELLED';
-          parentReq.cancellationReason = `Digantikan oleh jadwal langsung (${reqId}).`;
-          parentReq.cancelledById = actorUser.id;
-          parentReq.cancelledByName = actorUser.name;
-          parentReq.cancelledByRole = actorUser.role;
-          parentReq.cancelledAt = nowIso;
-          parentReq.updatedAt = nowIso;
-        }
-      }
-    }
-  }
-
   const deductSet = new Set(breakdown.deductibleDates);
-  const createdSchedules: StaffWorkSchedule[] = [];
   for (const day of dates) {
-    const schedRow: StaffWorkSchedule = {
+    ctx.localWorkSchedules!.push({
       id: `sws_${crypto.createHash('md5').update(`${reqId}:${day}`).digest('hex').slice(0, 20)}`,
       requestId: reqId,
       userId: targetUser.id,
@@ -3713,7 +3171,6 @@ export async function createDirectStaffSchedule(
       deductsQuota: leaveType === 'CUTI' && deductSet.has(day),
       status: 'APPROVED',
       source: entrySource,
-      supersededByRequestId: null,
       contractorIdSnapshot: targetUser.contractorId || null,
       contractorSnapshot: targetUser.contractor || null,
       areaSnapshot: targetUser.area || null,
@@ -3723,9 +3180,7 @@ export async function createDirectStaffSchedule(
       approvedAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso
-    };
-    ctx.localWorkSchedules!.push(schedRow);
-    createdSchedules.push(schedRow);
+    });
   }
   ctx.saveLocalDb?.();
 
@@ -3744,15 +3199,7 @@ export async function createDirectStaffSchedule(
     });
   }
 
-  return {
-    success: true,
-    data: {
-      request: newReq,
-      quotaDeductedDays: breakdown.deductibleDays,
-      schedules: createdSchedules,
-      deductionBreakdown: breakdown
-    }
-  };
+  return { success: true, data: { request: newReq, quotaDeductedDays: breakdown.deductibleDays } };
 }
 
 export async function rejectLeaveRequest(
@@ -4004,21 +3451,6 @@ export async function cancelLeaveRequest(
   reqRow.updatedAt = nowIso;
   ctx.saveLocalDb?.();
 
-  if (reqRow.userId !== actorUser.id) {
-    await createStaffNotification(ctx, {
-      userId: reqRow.userId,
-      notificationType: 'leave_request_cancelled',
-      severity: 'warning',
-      title: `Jadwal ${reqRow.leaveType} Dibatalkan`,
-      message: `Jadwal ${reqRow.leaveType} tanggal ${reqRow.startDate} s.d. ${reqRow.endDate} dibatalkan oleh ${actorUser.name}.${reason ? ` Alasan: ${reason}` : ''}`,
-      targetTab: 'leave_management',
-      entityType: 'staff_leave_request',
-      entityId: reqRow.id,
-      actor,
-      dedupeKey: `leave_cancelled:${reqRow.id}:${reqRow.userId}`
-    });
-  }
-
   return { success: true, data: { request: reqRow, quotaRefundedDays: refunded } };
 }
 
@@ -4066,10 +3498,8 @@ export async function previewAutoGenerateSchedules(
   ctx: LeaveBackendContext,
   actor: LeaveActor,
   input: {
-    startDate?: string;
-    endDate?: string;
-    dateFrom?: string;
-    dateTo?: string;
+    startDate: string;
+    endDate: string;
     contractorId?: string | null;
     contractor?: string | null;
     area?: string | null;
@@ -4089,8 +3519,8 @@ export async function previewAutoGenerateSchedules(
     return { success: false, statusCode: 403, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin dan Leader yang dapat menjalankan penjadwalan otomatis.' };
   }
 
-  const startDate = String(input.startDate || input.dateFrom || '').trim();
-  const endDate = String(input.endDate || input.dateTo || startDate).trim();
+  const startDate = String(input.startDate || '').trim();
+  const endDate = String(input.endDate || '').trim();
   if (!isValidWibDate(startDate) || !isValidWibDate(endDate) || endDate < startDate) {
     return { success: false, statusCode: 400, code: 'INVALID_DATE_RANGE', error: 'Rentang tanggal tidak valid (YYYY-MM-DD).' };
   }
@@ -4144,10 +3574,7 @@ export async function previewAutoGenerateSchedules(
       }
       return true;
     })
-    .sort((a, b) => {
-      const cmp = a.name.localeCompare(b.name, 'id-ID');
-      return cmp !== 0 ? cmp : String(a.id).localeCompare(String(b.id));
-    });
+    .sort((a, b) => a.name.localeCompare(b.name, 'id-ID'));
 
   if (candidateStaff.length === 0) {
     return {
@@ -4385,19 +3812,14 @@ export async function publishAutoGenerateSchedules(
       continue;
     }
     const reason = (item.notes && String(item.notes).trim()) || input.batchNote || `Jadwal libur otomatis (${batchId})`;
-    const res = await createDirectStaffSchedule(
-      ctx,
-      actor,
-      {
-        targetUserId: uid,
-        leaveType: 'LIBUR',
-        startDate: dt,
-        endDate: dt,
-        reason,
-        metadata: { autoGenerated: true, batchId }
-      },
-      { internalAutoSource: true }
-    );
+    const res = await createDirectStaffSchedule(ctx, actor, {
+      targetUserId: uid,
+      leaveType: 'LIBUR',
+      startDate: dt,
+      endDate: dt,
+      reason,
+      metadata: { autoGenerated: true, batchId }
+    });
     if (res.success && res.data) {
       published.push(res.data.request);
     } else {

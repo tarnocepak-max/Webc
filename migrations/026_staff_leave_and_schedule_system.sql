@@ -317,7 +317,7 @@ CREATE TABLE IF NOT EXISTS public.staff_leave_requests (
   contractor_snapshot TEXT,
   area_snapshot TEXT,
   entry_source TEXT NOT NULL DEFAULT 'self_request'
-    CHECK (entry_source IN ('self_request', 'leader_schedule', 'admin_schedule', 'auto')),
+    CHECK (entry_source IN ('self_request', 'leader_schedule', 'admin_schedule')),
   leave_type TEXT NOT NULL
     CHECK (leave_type IN ('LIBUR', 'IZIN', 'CUTI', 'SAKIT')),
   start_date DATE NOT NULL,
@@ -392,10 +392,9 @@ CREATE TABLE IF NOT EXISTS public.staff_work_schedules (
     CHECK (leave_type IN ('LIBUR', 'IZIN', 'CUTI', 'SAKIT')),
   deducts_quota BOOLEAN NOT NULL DEFAULT FALSE,
   status TEXT NOT NULL DEFAULT 'APPROVED'
-    CHECK (status IN ('APPROVED', 'CANCELLED', 'SUPERSEDED')),
+    CHECK (status IN ('APPROVED', 'CANCELLED')),
   source TEXT NOT NULL DEFAULT 'leave_request'
-    CHECK (source IN ('leave_request', 'leader_schedule', 'admin_schedule', 'auto')),
-  superseded_by_request_id TEXT REFERENCES public.staff_leave_requests(id) ON DELETE SET NULL,
+    CHECK (source IN ('leave_request', 'leader_schedule', 'admin_schedule')),
   contractor_id_snapshot TEXT,
   contractor_snapshot TEXT,
   area_snapshot TEXT,
@@ -410,9 +409,6 @@ CREATE TABLE IF NOT EXISTS public.staff_work_schedules (
     leave_type = 'CUTI' OR deducts_quota = FALSE
   )
 );
-
-ALTER TABLE public.staff_work_schedules
-  ADD COLUMN IF NOT EXISTS superseded_by_request_id TEXT REFERENCES public.staff_leave_requests(id) ON DELETE SET NULL;
 
 -- Guarantees strictly zero overlapping APPROVED leave/off-day entries per user & WIB date
 CREATE UNIQUE INDEX IF NOT EXISTS uq_staff_work_schedules_active_user_date
@@ -758,9 +754,7 @@ $$;
 --            - Only leave_type = 'CUTI' can ever deduct staff_leave_quotas
 --              (enforced by CHECK constraints + RPCs; SAKIT/IZIN/LIBUR = 0).
 --            - Active national holidays (deduct_annual_quota = FALSE) are NOT counted as CUTI days.
---            - Existing APPROVED auto-generated LIBUR off-days for (user_id, date) are NOT counted as CUTI days.
---            - Weekly off-days (both rotation_mode = 'fixed' and rotation_mode = 'rotating')
---              are NOT counted as CUTI days.
+--            - Weekly off-days (from active schedule rules / fixed_weekdays) are NOT counted as CUTI days.
 DROP FUNCTION IF EXISTS public.morajaws_is_cuti_day_deductible(TEXT, TEXT, TEXT, TEXT, TEXT, DATE);
 CREATE OR REPLACE FUNCTION public.morajaws_is_cuti_day_deductible(
   p_user_id TEXT,
@@ -779,16 +773,8 @@ AS $$
 DECLARE
   v_dow INTEGER := EXTRACT(DOW FROM p_date)::INTEGER; -- 0=Sun..6=Sat
   v_is_holiday BOOLEAN := FALSE;
-  v_has_auto_off BOOLEAN := FALSE;
   v_rule public.staff_leave_schedule_rules%ROWTYPE;
   v_has_rule BOOLEAN := FALSE;
-  v_pool_cid TEXT := lower(regexp_replace(btrim(COALESCE(NULLIF(btrim(COALESCE(p_contractor_id, '')), ''), NULLIF(btrim(COALESCE(p_contractor, '')), ''), 'no-contractor')), '\s+', ' ', 'g'));
-  v_pool_area TEXT := lower(regexp_replace(btrim(COALESCE(NULLIF(btrim(COALESCE(p_area, '')), ''), 'no-area')), '\s+', ' ', 'g'));
-  v_member_idx INTEGER := 0;
-  v_pool_count INTEGER := 1;
-  v_cycle INTEGER := 7;
-  v_mod INTEGER := 7;
-  v_day_idx INTEGER := 0;
 BEGIN
   IF p_date IS NULL THEN
     RETURN FALSE;
@@ -811,24 +797,7 @@ BEGIN
     RETURN FALSE;
   END IF;
 
-  -- 2. Exclude already-published auto weekly off-days (source = 'auto', leave_type = 'LIBUR')
-  IF NULLIF(btrim(COALESCE(p_user_id, '')), '') IS NOT NULL THEN
-    SELECT EXISTS (
-      SELECT 1
-      FROM public.staff_work_schedules sws
-      WHERE sws.user_id = p_user_id
-        AND sws.schedule_date = p_date
-        AND sws.status = 'APPROVED'
-        AND sws.source = 'auto'
-        AND sws.leave_type = 'LIBUR'
-    ) INTO v_has_auto_off;
-
-    IF v_has_auto_off THEN
-      RETURN FALSE;
-    END IF;
-  END IF;
-
-  -- 3. Exclude user's weekly off-day from the highest-specificity active rule (fixed or rotating)
+  -- 2. Exclude user's weekly off-day from the highest-specificity active rule
   SELECT * INTO v_rule
   FROM public.staff_leave_schedule_rules r
   WHERE r.is_active = TRUE
@@ -859,36 +828,6 @@ BEGIN
         FROM jsonb_array_elements_text(v_rule.fixed_weekdays) AS wd(val)
         WHERE wd.val ~ '^[0-6]$' AND wd.val::INTEGER = v_dow
       ) THEN
-        RETURN FALSE;
-      END IF;
-    ELSIF v_rule.rotation_mode = 'rotating' THEN
-      WITH pool_members AS (
-        SELECT
-          u.id,
-          (ROW_NUMBER() OVER (
-            ORDER BY COALESCE(NULLIF(btrim(u.name), ''), u.username, u.id) ASC, u.id ASC
-          ) - 1)::INTEGER AS idx
-        FROM public.users u
-        JOIN public.staff_leave_role_policies p
-          ON p.role_code = u.role
-         AND p.is_leave_enabled = TRUE
-         AND p.can_be_scheduled = TRUE
-        WHERE COALESCE(u.is_deleted, FALSE) = FALSE
-          AND COALESCE(u.active, TRUE) = TRUE
-          AND COALESCE(NULLIF(btrim(u.account_status), ''), 'active') = 'active'
-          AND (u.locked_until IS NULL OR u.locked_until <= now())
-          AND lower(regexp_replace(btrim(COALESCE(NULLIF(btrim(COALESCE(u.contractor_id, '')), ''), NULLIF(btrim(COALESCE(u.contractor, '')), ''), 'no-contractor')), '\s+', ' ', 'g')) = v_pool_cid
-          AND lower(regexp_replace(btrim(COALESCE(NULLIF(btrim(COALESCE(u.area, '')), ''), 'no-area')), '\s+', ' ', 'g')) = v_pool_area
-      )
-      SELECT
-        COALESCE((SELECT pm.idx FROM pool_members pm WHERE pm.id = p_user_id LIMIT 1), 0),
-        GREATEST(1, (SELECT COUNT(*)::INTEGER FROM pool_members))
-      INTO v_member_idx, v_pool_count;
-
-      v_cycle := GREATEST(1, LEAST(7, COALESCE(v_rule.rotation_cycle_days, 7)));
-      v_mod := GREATEST(v_pool_count, v_cycle);
-      v_day_idx := (p_date - DATE '1970-01-01')::INTEGER;
-      IF ((v_member_idx + v_day_idx) % v_mod) < v_rule.weekly_off_days THEN
         RETURN FALSE;
       END IF;
     END IF;
@@ -931,13 +870,12 @@ DECLARE
   v_source TEXT;
   v_constraint TEXT;
   v_day_deducts BOOLEAN := FALSE;
-  v_deductible_dates DATE[] := ARRAY[]::DATE[];
   v_total_deducted INTEGER := 0;
+  v_day_year INTEGER;
   v_year_rec RECORD;
   v_policy_default_quota INTEGER := 12;
   v_quota_row public.staff_leave_quotas%ROWTYPE;
   v_available_days INTEGER := 0;
-  v_superseded_req_ids TEXT[];
 BEGIN
   IF v_clean_actor_id = '' THEN
     RETURN jsonb_build_object(
@@ -952,15 +890,14 @@ BEGIN
   WHERE id = v_clean_actor_id
     AND COALESCE(is_deleted, FALSE) = FALSE
     AND COALESCE(active, TRUE) = TRUE
-    AND COALESCE(NULLIF(btrim(account_status), ''), 'active') = 'active'
-    AND (locked_until IS NULL OR locked_until <= v_now)
+    AND COALESCE(account_status, 'active') = 'active'
   LIMIT 1;
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object(
       'success', FALSE,
       'code', 'ACTOR_NOT_FOUND_OR_INACTIVE',
-      'message', 'Akun operator tidak ditemukan, nonaktif, atau sedang terkunci.'
+      'message', 'Akun operator tidak ditemukan atau tidak aktif.'
     );
   END IF;
 
@@ -1014,29 +951,11 @@ BEGIN
   WHERE id = v_req.user_id
   LIMIT 1;
 
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object(
-      'success', FALSE,
-      'code', 'TARGET_USER_NOT_FOUND',
-      'message', 'Akun staff target tidak ditemukan.'
-    );
-  END IF;
-
-  IF COALESCE(v_target_user.is_deleted, FALSE) = TRUE THEN
+  IF FOUND AND COALESCE(v_target_user.is_deleted, FALSE) = TRUE THEN
     RETURN jsonb_build_object(
       'success', FALSE,
       'code', 'TARGET_USER_DELETED',
       'message', 'Akun staff target sudah dihapus (soft-deleted).'
-    );
-  END IF;
-
-  IF COALESCE(v_target_user.active, TRUE) = FALSE
-     OR COALESCE(NULLIF(btrim(v_target_user.account_status), ''), 'active') <> 'active'
-     OR (v_target_user.locked_until IS NOT NULL AND v_target_user.locked_until > v_now) THEN
-    RETURN jsonb_build_object(
-      'success', FALSE,
-      'code', 'TARGET_USER_INACTIVE_OR_LOCKED',
-      'message', 'Pengajuan tidak dapat disetujui karena akun staff target nonaktif atau sedang terkunci.'
     );
   END IF;
 
@@ -1089,14 +1008,12 @@ BEGIN
 
   PERFORM pg_advisory_xact_lock(hashtext('staff_leave:' || v_req.user_id));
 
-  -- Manual/direct requests supersede source='auto' schedules, while manual APPROVED schedules reject 409.
-  SELECT schedule_date, leave_type, request_id, source
+  SELECT schedule_date, leave_type, request_id
   INTO v_conflict
   FROM public.staff_work_schedules
   WHERE user_id = v_req.user_id
     AND status = 'APPROVED'
     AND schedule_date BETWEEN v_req.start_date AND v_req.end_date
-    AND (v_req.entry_source = 'auto' OR source <> 'auto')
   ORDER BY schedule_date ASC
   LIMIT 1;
 
@@ -1107,7 +1024,6 @@ BEGIN
       'conflictDate', v_conflict.schedule_date,
       'conflictLeaveType', v_conflict.leave_type,
       'conflictRequestId', v_conflict.request_id,
-      'conflictSource', v_conflict.source,
       'message', format(
         'Staff sudah memiliki jadwal %s yang disetujui pada tanggal %s.',
         v_conflict.leave_type,
@@ -1116,46 +1032,43 @@ BEGIN
     );
   END IF;
 
-  -- Pre-compute deductible CUTI dates BEFORE superseding 'auto' rows or touching quotas.
   -- Only leave_type = 'CUTI' deducts staff_leave_quotas (SAKIT/IZIN/LIBUR = 0).
+  -- National holidays (deduct_annual_quota = FALSE) and weekly off-days do not count as CUTI days.
   IF v_req.leave_type = 'CUTI' THEN
-    v_deductible_dates := ARRAY(
-      SELECT d::date
+    SELECT COALESCE(annual_leave_quota_days, 12) INTO v_policy_default_quota
+    FROM public.staff_leave_role_policies
+    WHERE role_code = v_target_role
+    LIMIT 1;
+    v_policy_default_quota := COALESCE(v_policy_default_quota, 12);
+
+    FOR v_year_rec IN
+      SELECT
+        EXTRACT(YEAR FROM d::date)::INTEGER AS q_year,
+        COUNT(*) FILTER (
+          WHERE public.morajaws_is_cuti_day_deductible(
+            v_req.user_id, v_target_role, v_target_contractor_id, v_target_contractor, v_target_area, d::date
+          )
+        )::INTEGER AS deduct_cnt
       FROM generate_series(v_req.start_date, v_req.end_date, interval '1 day') AS d
-      WHERE public.morajaws_is_cuti_day_deductible(
-        v_req.user_id, v_target_role, v_target_contractor_id, v_target_contractor, v_target_area, d::date
-      )
-      ORDER BY d::date ASC
-    );
-    v_total_deducted := COALESCE(array_length(v_deductible_dates, 1), 0);
+      GROUP BY 1
+      ORDER BY 1
+    LOOP
+      IF COALESCE(v_year_rec.deduct_cnt, 0) > 0 THEN
+        INSERT INTO public.staff_leave_quotas (
+          id, user_id, quota_year, annual_quota_days, carry_over_days, adjustment_days, used_days, created_at, updated_at
+        )
+        VALUES (
+          'slq_' || substr(md5(v_req.user_id || ':' || v_year_rec.q_year::text), 1, 18),
+          v_req.user_id, v_year_rec.q_year, v_policy_default_quota, 0, 0, 0, v_now, v_now
+        )
+        ON CONFLICT (user_id, quota_year) DO NOTHING;
 
-    IF v_total_deducted > 0 THEN
-      SELECT COALESCE(annual_leave_quota_days, 12) INTO v_policy_default_quota
-      FROM public.staff_leave_role_policies
-      WHERE role_code = v_target_role
-      LIMIT 1;
-      v_policy_default_quota := COALESCE(v_policy_default_quota, 12);
-
-      -- PASS 1: Validate quota sufficiency across ALL affected years with ZERO quota mutations.
-      FOR v_year_rec IN
-        SELECT
-          EXTRACT(YEAR FROM d)::INTEGER AS q_year,
-          COUNT(*)::INTEGER AS deduct_cnt
-        FROM unnest(v_deductible_dates) AS d
-        GROUP BY 1
-        ORDER BY 1
-      LOOP
         SELECT * INTO v_quota_row
         FROM public.staff_leave_quotas
         WHERE user_id = v_req.user_id AND quota_year = v_year_rec.q_year
         FOR UPDATE;
 
-        IF FOUND THEN
-          v_available_days := (v_quota_row.annual_quota_days + v_quota_row.carry_over_days + v_quota_row.adjustment_days) - v_quota_row.used_days;
-        ELSE
-          v_available_days := v_policy_default_quota;
-        END IF;
-
+        v_available_days := (v_quota_row.annual_quota_days + v_quota_row.carry_over_days + v_quota_row.adjustment_days) - v_quota_row.used_days;
         IF v_available_days < v_year_rec.deduct_cnt THEN
           RETURN jsonb_build_object(
             'success', FALSE,
@@ -1169,68 +1082,14 @@ BEGIN
             )
           );
         END IF;
-      END LOOP;
 
-      -- PASS 2: All years validated; commit atomic deductions across every affected year.
-      FOR v_year_rec IN
-        SELECT
-          EXTRACT(YEAR FROM d)::INTEGER AS q_year,
-          COUNT(*)::INTEGER AS deduct_cnt
-        FROM unnest(v_deductible_dates) AS d
-        GROUP BY 1
-        ORDER BY 1
-      LOOP
-        INSERT INTO public.staff_leave_quotas (
-          id, user_id, quota_year, annual_quota_days, carry_over_days, adjustment_days, used_days, created_at, updated_at
-        )
-        VALUES (
-          'slq_' || substr(md5(v_req.user_id || ':' || v_year_rec.q_year::text), 1, 18),
-          v_req.user_id, v_year_rec.q_year, v_policy_default_quota, 0, 0, v_year_rec.deduct_cnt, v_now, v_now
-        )
-        ON CONFLICT (user_id, quota_year) DO UPDATE
-        SET
-          used_days = public.staff_leave_quotas.used_days + EXCLUDED.used_days,
-          updated_at = v_now;
-      END LOOP;
-    END IF;
-  END IF;
+        UPDATE public.staff_leave_quotas
+        SET used_days = used_days + v_year_rec.deduct_cnt, updated_at = v_now
+        WHERE id = v_quota_row.id;
 
-  -- Supersede any overlapping auto-generated weekly off-days ONLY AFTER quota validation passes.
-  IF v_req.entry_source <> 'auto' THEN
-    WITH superseded AS (
-      UPDATE public.staff_work_schedules
-      SET
-        status = 'SUPERSEDED',
-        deducts_quota = FALSE,
-        superseded_by_request_id = v_req.id,
-        updated_at = v_now
-      WHERE user_id = v_req.user_id
-        AND status = 'APPROVED'
-        AND source = 'auto'
-        AND schedule_date BETWEEN v_req.start_date AND v_req.end_date
-      RETURNING request_id
-    )
-    SELECT ARRAY_AGG(DISTINCT request_id) INTO v_superseded_req_ids
-    FROM superseded;
-
-    IF COALESCE(array_length(v_superseded_req_ids, 1), 0) > 0 THEN
-      UPDATE public.staff_leave_requests r
-      SET
-        status = 'CANCELLED',
-        cancellation_reason = format('Digantikan oleh jadwal/pengajuan manual (%s).', v_req.id),
-        cancelled_by_id = v_actor.id,
-        cancelled_by_name = v_actor_name,
-        cancelled_by_role = v_actor.role,
-        cancelled_at = v_now,
-        updated_at = v_now
-      WHERE r.id = ANY(v_superseded_req_ids)
-        AND r.entry_source = 'auto'
-        AND r.status = 'APPROVED'
-        AND NOT EXISTS (
-          SELECT 1 FROM public.staff_work_schedules s
-          WHERE s.request_id = r.id AND s.status = 'APPROVED'
-        );
-    END IF;
+        v_total_deducted := v_total_deducted + v_year_rec.deduct_cnt;
+      END IF;
+    END LOOP;
   END IF;
 
   UPDATE public.staff_leave_requests
@@ -1247,7 +1106,7 @@ BEGIN
   RETURNING * INTO v_req;
 
   v_source := CASE
-    WHEN v_req.entry_source IN ('leader_schedule', 'admin_schedule', 'auto') THEN v_req.entry_source
+    WHEN v_req.entry_source IN ('leader_schedule', 'admin_schedule') THEN v_req.entry_source
     ELSE 'leave_request'
   END;
 
@@ -1255,7 +1114,10 @@ BEGIN
     SELECT d::date
     FROM generate_series(v_req.start_date, v_req.end_date, interval '1 day') AS d
   LOOP
-    v_day_deducts := (v_req.leave_type = 'CUTI') AND (v_day = ANY(v_deductible_dates));
+    v_day_deducts := (v_req.leave_type = 'CUTI')
+      AND public.morajaws_is_cuti_day_deductible(
+        v_req.user_id, v_target_role, v_target_contractor_id, v_target_contractor, v_target_area, v_day
+      );
     v_sched_id := 'sws_' || substr(md5(v_req.id || ':' || to_char(v_day, 'YYYY-MM-DD')), 1, 20);
     INSERT INTO public.staff_work_schedules (
       id, request_id, user_id, schedule_date, leave_type, deducts_quota, status, source,
@@ -1272,7 +1134,6 @@ BEGIN
       leave_type = EXCLUDED.leave_type,
       deducts_quota = EXCLUDED.deducts_quota,
       status = 'APPROVED',
-      superseded_by_request_id = NULL,
       approved_by_id = EXCLUDED.approved_by_id,
       approved_by_name = EXCLUDED.approved_by_name,
       approved_at = EXCLUDED.approved_at,
@@ -1308,7 +1169,7 @@ EXCEPTION
 END;
 $$;
 
--- 12c. Direct auto-APPROVED schedule entry by authorized Leader or Superadmin (and 'auto' generator)
+-- 12c. Direct auto-APPROVED schedule entry by authorized Leader or Superadmin
 DROP FUNCTION IF EXISTS public.morajaws_create_direct_staff_schedule_tx(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, DATE, DATE, TEXT, TEXT, TEXT, TEXT, JSONB);
 CREATE OR REPLACE FUNCTION public.morajaws_create_direct_staff_schedule_tx(
   p_request_id TEXT,
@@ -1355,7 +1216,6 @@ DECLARE
   );
   v_constraint TEXT;
   v_day_deducts BOOLEAN := FALSE;
-  v_deductible_dates DATE[] := ARRAY[]::DATE[];
   v_total_deducted INTEGER := 0;
   v_year_rec RECORD;
   v_policy_default_quota INTEGER := 12;
@@ -1364,7 +1224,6 @@ DECLARE
   v_eff_cid TEXT;
   v_eff_cname TEXT;
   v_eff_area TEXT;
-  v_superseded_req_ids TEXT[];
 BEGIN
   IF v_clean_target_id = '' THEN
     RETURN jsonb_build_object('success', FALSE, 'code', 'INVALID_TARGET_USER', 'message', 'Target staff wajib diisi.');
@@ -1372,14 +1231,11 @@ BEGIN
   IF v_clean_actor_id = '' THEN
     RETURN jsonb_build_object('success', FALSE, 'code', 'INVALID_ACTOR', 'message', 'actor_id wajib diisi.');
   END IF;
-  IF p_entry_source NOT IN ('leader_schedule', 'admin_schedule', 'auto') THEN
+  IF p_entry_source NOT IN ('leader_schedule', 'admin_schedule') THEN
     RETURN jsonb_build_object('success', FALSE, 'code', 'INVALID_ENTRY_SOURCE', 'message', 'Sumber jadwal langsung tidak valid.');
   END IF;
   IF p_leave_type NOT IN ('LIBUR', 'IZIN', 'CUTI', 'SAKIT') THEN
     RETURN jsonb_build_object('success', FALSE, 'code', 'INVALID_LEAVE_TYPE', 'message', 'Tipe jadwal/izin tidak valid.');
-  END IF;
-  IF p_entry_source = 'auto' AND p_leave_type <> 'LIBUR' THEN
-    RETURN jsonb_build_object('success', FALSE, 'code', 'AUTO_GENERATE_LIBUR_ONLY', 'message', 'Penjadwalan otomatis hanya dapat menerbitkan tipe LIBUR.');
   END IF;
   IF p_start_date IS NULL OR p_end_date IS NULL OR p_end_date < p_start_date THEN
     RETURN jsonb_build_object('success', FALSE, 'code', 'INVALID_DATE_RANGE', 'message', 'Rentang tanggal tidak valid.');
@@ -1396,12 +1252,11 @@ BEGIN
   WHERE id = v_clean_actor_id
     AND COALESCE(is_deleted, FALSE) = FALSE
     AND COALESCE(active, TRUE) = TRUE
-    AND COALESCE(NULLIF(btrim(account_status), ''), 'active') = 'active'
-    AND (locked_until IS NULL OR locked_until <= v_now)
+    AND COALESCE(account_status, 'active') = 'active'
   LIMIT 1;
 
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', FALSE, 'code', 'ACTOR_NOT_FOUND_OR_INACTIVE', 'message', 'Akun operator tidak ditemukan, nonaktif, atau sedang terkunci.');
+    RETURN jsonb_build_object('success', FALSE, 'code', 'ACTOR_NOT_FOUND_OR_INACTIVE', 'message', 'Akun operator tidak ditemukan atau tidak aktif.');
   END IF;
 
   IF v_clean_actor_role IS NOT NULL AND v_clean_actor_role <> v_actor.role THEN
@@ -1415,12 +1270,11 @@ BEGIN
   WHERE id = v_clean_target_id
     AND COALESCE(is_deleted, FALSE) = FALSE
     AND COALESCE(active, TRUE) = TRUE
-    AND COALESCE(NULLIF(btrim(account_status), ''), 'active') = 'active'
-    AND (locked_until IS NULL OR locked_until <= v_now)
+    AND COALESCE(account_status, 'active') = 'active'
   LIMIT 1;
 
   IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', FALSE, 'code', 'TARGET_USER_NOT_FOUND_OR_INACTIVE', 'message', 'Target staff tidak ditemukan, nonaktif, atau sedang terkunci.');
+    RETURN jsonb_build_object('success', FALSE, 'code', 'TARGET_USER_NOT_FOUND_OR_INACTIVE', 'message', 'Target staff tidak ditemukan atau tidak aktif.');
   END IF;
 
   v_target_name := COALESCE(NULLIF(btrim(v_target.name), ''), NULLIF(btrim(p_target_user_name), ''), v_target.username, v_target.id);
@@ -1493,16 +1347,12 @@ BEGIN
 
   PERFORM pg_advisory_xact_lock(hashtext('staff_leave:' || v_target.id));
 
-  -- 'auto' generator NEVER overwrites ANY existing APPROVED schedule (manual or auto).
-  -- Manual direct schedules ('leader_schedule', 'admin_schedule') supersede 'auto' rows,
-  -- while manual APPROVED schedules reject 409 SCHEDULE_DATE_CONFLICT.
-  SELECT schedule_date, leave_type, request_id, source
+  SELECT schedule_date, leave_type, request_id
   INTO v_conflict
   FROM public.staff_work_schedules
   WHERE user_id = v_target.id
     AND status = 'APPROVED'
     AND schedule_date BETWEEN p_start_date AND p_end_date
-    AND (p_entry_source = 'auto' OR source <> 'auto')
   ORDER BY schedule_date ASC
   LIMIT 1;
 
@@ -1513,7 +1363,6 @@ BEGIN
       'conflictDate', v_conflict.schedule_date,
       'conflictLeaveType', v_conflict.leave_type,
       'conflictRequestId', v_conflict.request_id,
-      'conflictSource', v_conflict.source,
       'message', format(
         'Staff sudah memiliki jadwal %s yang disetujui pada tanggal %s.',
         v_conflict.leave_type,
@@ -1527,39 +1376,36 @@ BEGIN
   v_eff_area := COALESCE(NULLIF(btrim(v_target.area), ''), NULLIF(btrim(COALESCE(p_area, '')), ''));
 
   IF p_leave_type = 'CUTI' THEN
-    v_deductible_dates := ARRAY(
-      SELECT d::date
+    v_policy_default_quota := COALESCE(v_target_policy.annual_leave_quota_days, 12);
+
+    FOR v_year_rec IN
+      SELECT
+        EXTRACT(YEAR FROM d::date)::INTEGER AS q_year,
+        COUNT(*) FILTER (
+          WHERE public.morajaws_is_cuti_day_deductible(
+            v_target.id, v_target.role, v_eff_cid, v_eff_cname, v_eff_area, d::date
+          )
+        )::INTEGER AS deduct_cnt
       FROM generate_series(p_start_date, p_end_date, interval '1 day') AS d
-      WHERE public.morajaws_is_cuti_day_deductible(
-        v_target.id, v_target.role, v_eff_cid, v_eff_cname, v_eff_area, d::date
-      )
-      ORDER BY d::date ASC
-    );
-    v_total_deducted := COALESCE(array_length(v_deductible_dates, 1), 0);
+      GROUP BY 1
+      ORDER BY 1
+    LOOP
+      IF COALESCE(v_year_rec.deduct_cnt, 0) > 0 THEN
+        INSERT INTO public.staff_leave_quotas (
+          id, user_id, quota_year, annual_quota_days, carry_over_days, adjustment_days, used_days, created_at, updated_at
+        )
+        VALUES (
+          'slq_' || substr(md5(v_target.id || ':' || v_year_rec.q_year::text), 1, 18),
+          v_target.id, v_year_rec.q_year, v_policy_default_quota, 0, 0, 0, v_now, v_now
+        )
+        ON CONFLICT (user_id, quota_year) DO NOTHING;
 
-    IF v_total_deducted > 0 THEN
-      v_policy_default_quota := COALESCE(v_target_policy.annual_leave_quota_days, 12);
-
-      -- PASS 1: Validate quota across ALL affected years before mutating anything.
-      FOR v_year_rec IN
-        SELECT
-          EXTRACT(YEAR FROM d)::INTEGER AS q_year,
-          COUNT(*)::INTEGER AS deduct_cnt
-        FROM unnest(v_deductible_dates) AS d
-        GROUP BY 1
-        ORDER BY 1
-      LOOP
         SELECT * INTO v_quota_row
         FROM public.staff_leave_quotas
         WHERE user_id = v_target.id AND quota_year = v_year_rec.q_year
         FOR UPDATE;
 
-        IF FOUND THEN
-          v_available_days := (v_quota_row.annual_quota_days + v_quota_row.carry_over_days + v_quota_row.adjustment_days) - v_quota_row.used_days;
-        ELSE
-          v_available_days := v_policy_default_quota;
-        END IF;
-
+        v_available_days := (v_quota_row.annual_quota_days + v_quota_row.carry_over_days + v_quota_row.adjustment_days) - v_quota_row.used_days;
         IF v_available_days < v_year_rec.deduct_cnt THEN
           RETURN jsonb_build_object(
             'success', FALSE,
@@ -1573,30 +1419,14 @@ BEGIN
             )
           );
         END IF;
-      END LOOP;
 
-      -- PASS 2: All years validated; apply quota deductions atomically.
-      FOR v_year_rec IN
-        SELECT
-          EXTRACT(YEAR FROM d)::INTEGER AS q_year,
-          COUNT(*)::INTEGER AS deduct_cnt
-        FROM unnest(v_deductible_dates) AS d
-        GROUP BY 1
-        ORDER BY 1
-      LOOP
-        INSERT INTO public.staff_leave_quotas (
-          id, user_id, quota_year, annual_quota_days, carry_over_days, adjustment_days, used_days, created_at, updated_at
-        )
-        VALUES (
-          'slq_' || substr(md5(v_target.id || ':' || v_year_rec.q_year::text), 1, 18),
-          v_target.id, v_year_rec.q_year, v_policy_default_quota, 0, 0, v_year_rec.deduct_cnt, v_now, v_now
-        )
-        ON CONFLICT (user_id, quota_year) DO UPDATE
-        SET
-          used_days = public.staff_leave_quotas.used_days + EXCLUDED.used_days,
-          updated_at = v_now;
-      END LOOP;
-    END IF;
+        UPDATE public.staff_leave_quotas
+        SET used_days = used_days + v_year_rec.deduct_cnt, updated_at = v_now
+        WHERE id = v_quota_row.id;
+
+        v_total_deducted := v_total_deducted + v_year_rec.deduct_cnt;
+      END IF;
+    END LOOP;
   END IF;
 
   INSERT INTO public.staff_leave_requests (
@@ -1622,49 +1452,14 @@ BEGIN
   )
   RETURNING * INTO v_req;
 
-  -- Manual direct schedules supersede overlapping auto-generated weekly off-days after quota validation passes.
-  IF p_entry_source <> 'auto' THEN
-    WITH superseded AS (
-      UPDATE public.staff_work_schedules
-      SET
-        status = 'SUPERSEDED',
-        deducts_quota = FALSE,
-        superseded_by_request_id = v_req.id,
-        updated_at = v_now
-      WHERE user_id = v_target.id
-        AND status = 'APPROVED'
-        AND source = 'auto'
-        AND schedule_date BETWEEN p_start_date AND p_end_date
-      RETURNING request_id
-    )
-    SELECT ARRAY_AGG(DISTINCT request_id) INTO v_superseded_req_ids
-    FROM superseded;
-
-    IF COALESCE(array_length(v_superseded_req_ids, 1), 0) > 0 THEN
-      UPDATE public.staff_leave_requests r
-      SET
-        status = 'CANCELLED',
-        cancellation_reason = format('Digantikan oleh jadwal langsung (%s).', v_req.id),
-        cancelled_by_id = v_actor.id,
-        cancelled_by_name = v_actor_name,
-        cancelled_by_role = v_actor.role,
-        cancelled_at = v_now,
-        updated_at = v_now
-      WHERE r.id = ANY(v_superseded_req_ids)
-        AND r.entry_source = 'auto'
-        AND r.status = 'APPROVED'
-        AND NOT EXISTS (
-          SELECT 1 FROM public.staff_work_schedules s
-          WHERE s.request_id = r.id AND s.status = 'APPROVED'
-        );
-    END IF;
-  END IF;
-
   FOR v_day IN
     SELECT d::date
     FROM generate_series(p_start_date, p_end_date, interval '1 day') AS d
   LOOP
-    v_day_deducts := (p_leave_type = 'CUTI') AND (v_day = ANY(v_deductible_dates));
+    v_day_deducts := (p_leave_type = 'CUTI')
+      AND public.morajaws_is_cuti_day_deductible(
+        v_target.id, v_target.role, v_eff_cid, v_eff_cname, v_eff_area, v_day
+      );
     v_sched_id := 'sws_' || substr(md5(v_req.id || ':' || to_char(v_day, 'YYYY-MM-DD')), 1, 20);
     INSERT INTO public.staff_work_schedules (
       id, request_id, user_id, schedule_date, leave_type, deducts_quota, status, source,
@@ -1744,8 +1539,7 @@ BEGIN
   WHERE id = v_clean_actor_id
     AND COALESCE(is_deleted, FALSE) = FALSE
     AND COALESCE(active, TRUE) = TRUE
-    AND COALESCE(NULLIF(btrim(account_status), ''), 'active') = 'active'
-    AND (locked_until IS NULL OR locked_until <= v_now)
+    AND COALESCE(account_status, 'active') = 'active'
   LIMIT 1;
 
   IF NOT FOUND THEN

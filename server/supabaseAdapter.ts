@@ -19,11 +19,6 @@ import {
   computeNonDestructiveCustomerMerge,
   extractWhitelistPayloadFromObject
 } from '../src/services/importWhitelistCore.ts';
-import {
-  canRoleOverrideWoLeaveBlock,
-  checkInstallerLeaveConflictForWo,
-  getJakartaDateWib
-} from './staffLeaveService.ts';
 
 // ==============================================================================
 // MORAJAWS SUPABASE DATA ACCESS LAYER & HARDENED ADAPTER
@@ -566,8 +561,6 @@ export function postgresRowToUser(row: any): ServerUser {
     resetTokenExpiresAt: row.reset_token_expires_at ?? payload.resetTokenExpiresAt ?? undefined,
     resetTokenIssuedAt: row.reset_token_issued_at ?? payload.resetTokenIssuedAt ?? undefined,
     resetTokenUsedAt: row.reset_token_used_at ?? payload.resetTokenUsedAt ?? undefined,
-    profileUpdatedAt: row.profile_updated_at ?? payload.profileUpdatedAt ?? undefined,
-    usernameChangedAt: row.username_changed_at ?? payload.usernameChangedAt ?? undefined,
     passwordHistoryHashes: Array.isArray(row.password_history_hashes)
       ? row.password_history_hashes
       : (Array.isArray(payload.passwordHistoryHashes) ? payload.passwordHistoryHashes : [])
@@ -1384,8 +1377,6 @@ export async function updateUserInSupabase(id: string, updates: Partial<ServerUs
     if ((updates as any).failedLoginCount !== undefined) updateRow.failed_login_count = (updates as any).failedLoginCount;
     if ((updates as any).lockedUntil !== undefined) updateRow.locked_until = (updates as any).lockedUntil;
     if ((updates as any).passwordChangedAt !== undefined) updateRow.password_changed_at = (updates as any).passwordChangedAt;
-    if ((updates as any).profileUpdatedAt !== undefined) updateRow.profile_updated_at = (updates as any).profileUpdatedAt;
-    if ((updates as any).usernameChangedAt !== undefined) updateRow.username_changed_at = (updates as any).usernameChangedAt;
 
     updateRow.payload = {
       ...prevPayload,
@@ -1393,8 +1384,6 @@ export async function updateUserInSupabase(id: string, updates: Partial<ServerUs
       ...(updates.authUserId !== undefined ? { authUserId: updates.authUserId || null } : {}),
       ...((updates as any).accountStatus !== undefined ? { accountStatus: (updates as any).accountStatus } : {}),
       ...((updates as any).passwordChangedAt !== undefined ? { passwordChangedAt: (updates as any).passwordChangedAt } : {}),
-      ...((updates as any).profileUpdatedAt !== undefined ? { profileUpdatedAt: (updates as any).profileUpdatedAt } : {}),
-      ...((updates as any).usernameChangedAt !== undefined ? { usernameChangedAt: (updates as any).usernameChangedAt } : {}),
       ...((updates as any).resetTokenHash !== undefined ? { resetTokenHash: (updates as any).resetTokenHash } : {}),
       ...((updates as any).resetTokenExpiresAt !== undefined ? { resetTokenExpiresAt: (updates as any).resetTokenExpiresAt } : {}),
       ...((updates as any).resetTokenIssuedAt !== undefined ? { resetTokenIssuedAt: (updates as any).resetTokenIssuedAt } : {}),
@@ -1403,27 +1392,12 @@ export async function updateUserInSupabase(id: string, updates: Partial<ServerUs
       sessionVersion: nextSessionVersion
     };
 
-    let { data, error } = await client
+    const { data, error } = await client
       .from('users')
       .update(updateRow)
       .eq('id', id.trim())
       .select('*')
       .single();
-
-    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-      // Pre-Migration 026 fallback: drop additive columns if not yet migrated (already saved in payload JSONB)
-      const fallbackRow = { ...updateRow };
-      delete fallbackRow.profile_updated_at;
-      delete fallbackRow.username_changed_at;
-      const retry = await client
-        .from('users')
-        .update(fallbackRow)
-        .eq('id', id.trim())
-        .select('*')
-        .single();
-      data = retry.data;
-      error = retry.error;
-    }
 
     if (error) {
       const classified = classifySupabaseError(error);
@@ -6327,18 +6301,7 @@ export async function insertAssignmentHistoryToSupabase(entry: any): Promise<Sup
     const performedBy = optionalNormalizedString(entry.performedBy || entry.performed_by || entry.leaderName) || 'System';
     const performedByRole = optionalNormalizedString(entry.performedByRole || entry.performed_by_role) || 'leader';
 
-    const leaveOverrideFlag = Boolean(entry.leaveOverride ?? entry.leave_override ?? false);
-    const leaveOverrideReason = entry.leaveOverrideReason ?? entry.leave_override_reason ?? null;
-    const leaveScheduleId = entry.leaveScheduleId ?? entry.leave_schedule_id ?? null;
-
-    const basePayload = entry.payload && typeof entry.payload === 'object' ? { ...entry.payload } : {};
-    if (leaveOverrideFlag) {
-      basePayload.leaveOverride = true;
-      basePayload.leaveOverrideReason = leaveOverrideReason;
-      basePayload.leaveScheduleId = leaveScheduleId;
-    }
-
-    const row: Record<string, any> = {
+    const row = {
       id: entry.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       work_order_id: entry.workOrderId || entry.work_order_id || entry.ticketId || null,
       wo_number: cleanWo,
@@ -6361,23 +6324,11 @@ export async function insertAssignmentHistoryToSupabase(entry: any): Promise<Sup
       performed_by_id: entry.performedById || entry.performed_by_id || null,
       performed_by: performedBy,
       performed_by_role: performedByRole,
-      leave_override: leaveOverrideFlag,
-      leave_override_reason: leaveOverrideReason,
-      leave_schedule_id: leaveScheduleId,
-      payload: basePayload,
+      payload: entry.payload && typeof entry.payload === 'object' ? entry.payload : {},
       created_at: entry.createdAt || entry.created_at || entry.timestamp || new Date().toISOString()
     };
 
-    let { data, error } = await client.from('assignment_history').insert([row]).select('*').maybeSingle();
-    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
-      const fallbackRow = { ...row };
-      delete fallbackRow.leave_override;
-      delete fallbackRow.leave_override_reason;
-      delete fallbackRow.leave_schedule_id;
-      const retry = await client.from('assignment_history').insert([fallbackRow]).select('*').maybeSingle();
-      data = retry.data;
-      error = retry.error;
-    }
+    const { data, error } = await client.from('assignment_history').insert([row]).select('*').maybeSingle();
     if (error) {
       const classified = classifySupabaseError(error);
       console.error('[Supabase DAL] insertAssignmentHistoryToSupabase error:', classified.message);
@@ -6599,9 +6550,6 @@ export interface AssignTicketOptions {
   requestId?: string;
   requireUnassigned?: boolean;
   idempotencyKey?: string;
-  overrideLeaveBlock?: boolean;
-  leaveOverrideReason?: string | null;
-  leaveScheduleId?: string | null;
 }
 
 export interface ReassignTicketOptions {
@@ -6622,22 +6570,12 @@ export interface ReassignTicketOptions {
   userArea?: string | null;
   userRole?: string;
   requestId?: string;
-  overrideLeaveBlock?: boolean;
-  leaveOverrideReason?: string | null;
-  leaveScheduleId?: string | null;
 }
 
 export interface ConsistentAssignmentResult {
   workOrder: any;
   history: any;
   idempotent?: boolean;
-  leaveOverride?: {
-    applied: boolean;
-    reason: string;
-    scheduleId: string;
-    leaveType: string;
-    scheduleDate: string;
-  };
 }
 
 const inFlightAssignLocks = new Map<string, Promise<SupabaseOpResult<ConsistentAssignmentResult>>>();
@@ -6751,10 +6689,7 @@ async function assignTicketInSupabaseCore(
     userRole,
     requestId,
     requireUnassigned = false,
-    idempotencyKey,
-    overrideLeaveBlock = false,
-    leaveOverrideReason,
-    leaveScheduleId
+    idempotencyKey
   } = options;
 
   const logFail = (stage: string, code: string, message: string, extra?: Record<string, any>) => {
@@ -6765,25 +6700,7 @@ async function assignTicketInSupabaseCore(
   };
 
   try {
-    const cleanUserRole = String(userRole || '').trim().toLowerCase();
-    const isSuperAdminOverrideRequest = cleanUserRole === 'super_admin' && overrideLeaveBlock === true;
-    const cleanOverrideReason = typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : '';
-
-    if (overrideLeaveBlock === true && cleanUserRole !== 'super_admin') {
-      const msg = 'Akses Ditolak: Hanya Superadmin yang berwenang melakukan override penugasan teknisi yang sedang libur/cuti.';
-      logFail('ROLE_CHECK', 'LEAVE_OVERRIDE_FORBIDDEN', msg);
-      return {
-        success: false,
-        error: {
-          code: 'LEAVE_OVERRIDE_FORBIDDEN',
-          httpStatus: 403,
-          message: msg,
-          details: { stage: 'ROLE_CHECK', requestId }
-        }
-      };
-    }
-
-    if (userRole && cleanUserRole !== 'leader' && !isSuperAdminOverrideRequest) {
+    if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
       const msg = 'Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.';
       logFail('ROLE_CHECK', 'REQUIRE_LEADER_ROLE', msg);
       return {
@@ -6795,39 +6712,6 @@ async function assignTicketInSupabaseCore(
           details: { stage: 'ROLE_CHECK', requestId }
         }
       };
-    }
-
-    if (isSuperAdminOverrideRequest) {
-      if (cleanOverrideReason.length < 5) {
-        const msg = 'Alasan override blokir jadwal libur/cuti wajib diisi minimal 5 karakter.';
-        logFail('VALIDATION', 'INVALID_OVERRIDE_REASON', msg);
-        return {
-          success: false,
-          error: {
-            code: 'INVALID_OVERRIDE_REASON',
-            httpStatus: 400,
-            message: msg,
-            details: { stage: 'VALIDATION', requestId }
-          }
-        };
-      }
-      const canOverride = await canRoleOverrideWoLeaveBlock(
-        { isSupabaseMode: true, isLocalJsonModeAllowed: false },
-        cleanUserRole
-      );
-      if (!canOverride) {
-        const msg = 'Kebijakan role saat ini menonaktifkan hak override blokir jadwal WO.';
-        logFail('ROLE_CHECK', 'LEAVE_OVERRIDE_FORBIDDEN', msg);
-        return {
-          success: false,
-          error: {
-            code: 'LEAVE_OVERRIDE_FORBIDDEN',
-            httpStatus: 403,
-            message: msg,
-            details: { stage: 'ROLE_CHECK', requestId }
-          }
-        };
-      }
     }
 
     if (
@@ -7117,7 +7001,7 @@ async function assignTicketInSupabaseCore(
     };
   }
 
-  if (cleanUserRole === 'leader' && (userContractor || userContractorId)) {
+  if (userContractor || userContractorId) {
     const instContrOk = doesContractorScopeMatch({
       userContractorId,
       userContractorName: userContractor,
@@ -7138,7 +7022,7 @@ async function assignTicketInSupabaseCore(
       };
     }
   }
-  if (cleanUserRole === 'leader' && userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
+  if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
     const msg = `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`;
     logFail('INSTALLER_AREA_CHECK', 'SCOPE_MISMATCH', msg);
     return {
@@ -7241,66 +7125,6 @@ async function assignTicketInSupabaseCore(
     };
   }
 
-  // 2d. Staff Leave & Off-Schedule Conflict Check (409 INSTALLER_ON_LEAVE; only super_admin may override)
-  const targetWoDateWib =
-    toDateOnlyString(targetWO.appointmentDate) ||
-    toDateOnlyString(targetWO.date) ||
-    getJakartaDateWib();
-  const leaveCheck = await checkInstallerLeaveConflictForWo(
-    { isSupabaseMode: true, isLocalJsonModeAllowed: false },
-    resolvedInstallerId,
-    targetWoDateWib
-  );
-  let appliedLeaveOverride: ConsistentAssignmentResult['leaveOverride'] | undefined;
-  if (leaveCheck.hasConflict && leaveCheck.schedule) {
-    if (!isSuperAdminOverrideRequest) {
-      const msg = `Teknisi ${resolvedInstallerName} sedang dalam jadwal ${leaveCheck.schedule.leaveType} (${leaveCheck.schedule.status}) pada tanggal ${targetWoDateWib}. Hanya Superadmin yang dapat melakukan override dengan alasan wajib.`;
-      logFail('INSTALLER_LEAVE_CHECK', 'INSTALLER_ON_LEAVE', msg, {
-        scheduleId: leaveCheck.schedule.id,
-        leaveType: leaveCheck.schedule.leaveType,
-        scheduleDate: targetWoDateWib
-      });
-      return {
-        success: false,
-        error: {
-          code: 'INSTALLER_ON_LEAVE',
-          httpStatus: 409,
-          message: msg,
-          details: {
-            stage: 'INSTALLER_LEAVE_CHECK',
-            installerId: resolvedInstallerId,
-            installerName: resolvedInstallerName,
-            scheduleDate: targetWoDateWib,
-            leaveType: leaveCheck.schedule.leaveType,
-            leaveScheduleId: leaveCheck.schedule.id,
-            leaveRequestId: leaveCheck.schedule.requestId,
-            canOverride: cleanUserRole === 'super_admin',
-            requestId
-          }
-        }
-      };
-    }
-    appliedLeaveOverride = {
-      applied: true,
-      reason: cleanOverrideReason,
-      scheduleId: leaveScheduleId || leaveCheck.schedule.id,
-      leaveType: leaveCheck.schedule.leaveType,
-      scheduleDate: targetWoDateWib
-    };
-  } else if (isSuperAdminOverrideRequest) {
-    const msg = `Teknisi ${resolvedInstallerName} tidak sedang memiliki jadwal libur/cuti pada tanggal ${targetWoDateWib}; penugasan normal harus dilakukan oleh Leader.`;
-    logFail('INSTALLER_LEAVE_CHECK', 'NO_LEAVE_CONFLICT_TO_OVERRIDE', msg);
-    return {
-      success: false,
-      error: {
-        code: 'NO_LEAVE_CONFLICT_TO_OVERRIDE',
-        httpStatus: 409,
-        message: msg,
-        details: { stage: 'INSTALLER_LEAVE_CHECK', scheduleDate: targetWoDateWib, requestId }
-      }
-    };
-  }
-
   // 3. Snapshot original state for rollback compensation
   const originalState: Record<string, any> = {
     installerName: targetWO.installerName || null,
@@ -7380,27 +7204,15 @@ async function assignTicketInSupabaseCore(
     sourceAction: 'initial_assignment',
     previousStatus: targetWO.statusWOInstaller || 'Unassigned',
     newStatus: nextStatus,
-    reason: appliedLeaveOverride
-      ? `[OVERRIDE ${appliedLeaveOverride.leaveType}] ${appliedLeaveOverride.reason}`
-      : (reason || 'Penugasan awal oleh Leader'),
+    reason: reason || 'Penugasan awal oleh Leader',
     notes: remarks || null,
     performedById: performedById || null,
     performedBy,
     performedByRole,
-    leaveOverride: Boolean(appliedLeaveOverride?.applied),
-    leaveOverrideReason: appliedLeaveOverride?.reason || null,
-    leaveScheduleId: appliedLeaveOverride?.scheduleId || null,
     payload: {
       installerId: resolvedInstallerId || null,
       installerUsername: matchedInstaller.username || null,
-      previousInstallerId: targetWO.installerId || targetWO.installerUid || null,
-      ...(appliedLeaveOverride ? {
-        leaveOverride: true,
-        leaveOverrideReason: appliedLeaveOverride.reason,
-        leaveScheduleId: appliedLeaveOverride.scheduleId,
-        leaveType: appliedLeaveOverride.leaveType,
-        leaveScheduleDate: appliedLeaveOverride.scheduleDate
-      } : {})
+      previousInstallerId: targetWO.installerId || targetWO.installerUid || null
     }
   };
 
@@ -7455,8 +7267,7 @@ async function assignTicketInSupabaseCore(
     success: true,
     data: {
       workOrder: updateRes.data,
-      history: histRes.data,
-      ...(appliedLeaveOverride ? { leaveOverride: appliedLeaveOverride } : {})
+      history: histRes.data
     }
   };
   writeAssignIdempotencyCache(
@@ -7502,30 +7313,11 @@ export async function reassignTicketInSupabase(
     userContractorId,
     userArea,
     userRole,
-    requestId,
-    overrideLeaveBlock = false,
-    leaveOverrideReason,
-    leaveScheduleId
+    requestId
   } = options;
 
   try {
-  const cleanUserRole = String(userRole || '').trim().toLowerCase();
-  const isSuperAdminOverrideRequest = cleanUserRole === 'super_admin' && overrideLeaveBlock === true;
-  const cleanOverrideReason = typeof leaveOverrideReason === 'string' ? leaveOverrideReason.trim() : '';
-
-  if (overrideLeaveBlock === true && cleanUserRole !== 'super_admin') {
-    return {
-      success: false,
-      error: {
-        code: 'LEAVE_OVERRIDE_FORBIDDEN',
-        httpStatus: 403,
-        message: 'Akses Ditolak: Hanya Superadmin yang berwenang melakukan override penugasan teknisi yang sedang libur/cuti.',
-        details: { stage: 'ROLE_CHECK', requestId }
-      }
-    };
-  }
-
-  if (userRole && cleanUserRole !== 'leader' && !isSuperAdminOverrideRequest) {
+  if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
     return {
       success: false,
       error: {
@@ -7535,35 +7327,6 @@ export async function reassignTicketInSupabase(
         details: { stage: 'ROLE_CHECK', requestId }
       }
     };
-  }
-
-  if (isSuperAdminOverrideRequest) {
-    if (cleanOverrideReason.length < 5) {
-      return {
-        success: false,
-        error: {
-          code: 'INVALID_OVERRIDE_REASON',
-          httpStatus: 400,
-          message: 'Alasan override blokir jadwal libur/cuti wajib diisi minimal 5 karakter.',
-          details: { stage: 'VALIDATION', requestId }
-        }
-      };
-    }
-    const canOverride = await canRoleOverrideWoLeaveBlock(
-      { isSupabaseMode: true, isLocalJsonModeAllowed: false },
-      cleanUserRole
-    );
-    if (!canOverride) {
-      return {
-        success: false,
-        error: {
-          code: 'LEAVE_OVERRIDE_FORBIDDEN',
-          httpStatus: 403,
-          message: 'Kebijakan role saat ini menonaktifkan hak override blokir jadwal WO.',
-          details: { stage: 'ROLE_CHECK', requestId }
-        }
-      };
-    }
   }
 
   if (
@@ -7789,7 +7552,7 @@ export async function reassignTicketInSupabase(
       }
     };
   }
-  if (cleanUserRole === 'leader' && (userContractor || userContractorId)) {
+  if (userContractor || userContractorId) {
     const instContrOk = doesContractorScopeMatch({
       userContractorId,
       userContractorName: userContractor,
@@ -7808,7 +7571,7 @@ export async function reassignTicketInSupabase(
       };
     }
   }
-  if (cleanUserRole === 'leader' && userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
+  if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
     return {
       success: false,
       error: {
@@ -7821,58 +7584,6 @@ export async function reassignTicketInSupabase(
   }
   resolvedNewInstallerId = matchedInstaller.id;
   resolvedNewInstallerName = matchedInstaller.name;
-
-  // 2c. Staff Leave & Off-Schedule Conflict Check (409 INSTALLER_ON_LEAVE; only super_admin may override)
-  const targetTicketDateWib =
-    toDateOnlyString(targetTicket.appointmentDate) ||
-    toDateOnlyString(targetTicket.date) ||
-    getJakartaDateWib();
-  const leaveCheck = await checkInstallerLeaveConflictForWo(
-    { isSupabaseMode: true, isLocalJsonModeAllowed: false },
-    resolvedNewInstallerId,
-    targetTicketDateWib
-  );
-  let appliedLeaveOverride: ConsistentAssignmentResult['leaveOverride'] | undefined;
-  if (leaveCheck.hasConflict && leaveCheck.schedule) {
-    if (!isSuperAdminOverrideRequest) {
-      return {
-        success: false,
-        error: {
-          code: 'INSTALLER_ON_LEAVE',
-          httpStatus: 409,
-          message: `Teknisi ${resolvedNewInstallerName} sedang dalam jadwal ${leaveCheck.schedule.leaveType} (${leaveCheck.schedule.status}) pada tanggal ${targetTicketDateWib}. Hanya Superadmin yang dapat melakukan override dengan alasan wajib.`,
-          details: {
-            stage: 'INSTALLER_LEAVE_CHECK',
-            installerId: resolvedNewInstallerId,
-            installerName: resolvedNewInstallerName,
-            scheduleDate: targetTicketDateWib,
-            leaveType: leaveCheck.schedule.leaveType,
-            leaveScheduleId: leaveCheck.schedule.id,
-            leaveRequestId: leaveCheck.schedule.requestId,
-            canOverride: cleanUserRole === 'super_admin',
-            requestId
-          }
-        }
-      };
-    }
-    appliedLeaveOverride = {
-      applied: true,
-      reason: cleanOverrideReason,
-      scheduleId: leaveScheduleId || leaveCheck.schedule.id,
-      leaveType: leaveCheck.schedule.leaveType,
-      scheduleDate: targetTicketDateWib
-    };
-  } else if (isSuperAdminOverrideRequest) {
-    return {
-      success: false,
-      error: {
-        code: 'NO_LEAVE_CONFLICT_TO_OVERRIDE',
-        httpStatus: 409,
-        message: `Teknisi ${resolvedNewInstallerName} tidak sedang memiliki jadwal libur/cuti pada tanggal ${targetTicketDateWib}; reassign normal harus dilakukan oleh Leader.`,
-        details: { stage: 'INSTALLER_LEAVE_CHECK', scheduleDate: targetTicketDateWib, requestId }
-      }
-    };
-  }
 
   // 3. Snapshot original state for rollback compensation
   const originalState: Record<string, any> = {
@@ -7940,27 +7651,15 @@ export async function reassignTicketInSupabase(
     sourceAction: 'reassign',
     previousStatus: targetTicket.statusWOInstaller || 'Assigned',
     newStatus: preservedStatus,
-    reason: appliedLeaveOverride
-      ? `[OVERRIDE ${appliedLeaveOverride.leaveType}] ${appliedLeaveOverride.reason} (Reassign: ${reason.trim()})`
-      : reason.trim(),
+    reason: reason.trim(),
     notes: reason.trim(),
     performedById: performedById || null,
     performedBy,
     performedByRole,
-    leaveOverride: Boolean(appliedLeaveOverride?.applied),
-    leaveOverrideReason: appliedLeaveOverride?.reason || null,
-    leaveScheduleId: appliedLeaveOverride?.scheduleId || null,
     payload: {
       newInstallerId: resolvedNewInstallerId || null,
       newInstallerUsername: matchedInstaller.username || null,
-      previousInstallerId: targetTicket.installerId || targetTicket.installerUid || null,
-      ...(appliedLeaveOverride ? {
-        leaveOverride: true,
-        leaveOverrideReason: appliedLeaveOverride.reason,
-        leaveScheduleId: appliedLeaveOverride.scheduleId,
-        leaveType: appliedLeaveOverride.leaveType,
-        leaveScheduleDate: appliedLeaveOverride.scheduleDate
-      } : {})
+      previousInstallerId: targetTicket.installerId || targetTicket.installerUid || null
     }
   };
 
@@ -8015,8 +7714,7 @@ export async function reassignTicketInSupabase(
     success: true,
     data: {
       workOrder: updateRes.data,
-      history: histRes.data,
-      ...(appliedLeaveOverride ? { leaveOverride: appliedLeaveOverride } : {})
+      history: histRes.data
     }
   };
   } catch (err: any) {

@@ -630,9 +630,7 @@ test('WO Assigned: 12-column mapping, search, 6 filters, sorting, and server pay
       cluster: 'ALL',
       installer: 'ALL',
       tanggalWoFrom: '',
-      tanggalWoTo: '',
-      appointmentDateFrom: '',
-      appointmentDateTo: ''
+      tanggalWoTo: ''
     },
     'woNumber',
     'asc'
@@ -649,9 +647,7 @@ test('WO Assigned: 12-column mapping, search, 6 filters, sorting, and server pay
       cluster: 'Kemang Timur',
       installer: 'Bambang',
       tanggalWoFrom: '2026-11-28',
-      tanggalWoTo: '2026-11-28',
-      appointmentDateFrom: '2026-11-29',
-      appointmentDateTo: '2026-11-29'
+      tanggalWoTo: '2026-11-28'
     },
     'customerName',
     'asc'
@@ -692,7 +688,7 @@ test('Backend RBAC contract: /api/work-orders/ticket-myrepublic/assigned restric
   assert.ok(routeSlice.includes('getTicketMyRepublicAssignedCandidatesFromSupabase'));
 });
 
-test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets, inclusive date ranges, AND logic, search, and reset', () => {
+test('WO Assigned Multi-Filter (Scenarios 1-9): 5 filters (Area, Contractor, Cluster, Installer, Tanggal WO range), AND logic, search, and reset (Appointment Date filter removed)', () => {
   const dataset: Ticket[] = [
     makeBaseTicket({
       id: 'mf-1',
@@ -758,7 +754,7 @@ test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets
       statusWOInstaller: 'Assigned'
     }),
     makeBaseTicket({
-      id: 'mf-5-invalid-appt',
+      id: 'mf-5-empty-appt',
       woNumber: 'WO-20261212-005',
       idCustomer: 'CUST-105',
       customerName: 'Eka Putri',
@@ -768,7 +764,6 @@ test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets
       clusterName: 'Cluster 01',
       installerId: 'inst-b',
       installerName: 'Teknisi B',
-      // Tanggal WO inside 10-15 Dec, createdAt inside 12-18 Dec, but appointmentDate is EMPTY -> must NOT match Appointment range
       date: '2026-12-12',
       createdAt: '2026-12-14T02:00:00.000Z',
       dateUpload: '2026-12-14',
@@ -834,24 +829,24 @@ test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets
   );
   assert.deepEqual(
     woRangeNarrow.tickets.map(t => t.id).sort(),
-    ['mf-1', 'mf-3', 'mf-5-invalid-appt']
+    ['mf-1', 'mf-3', 'mf-5-empty-appt']
   );
 
-  // 6. Filter Appointment Date range (inclusive boundaries 2026-12-12 .. 2026-12-18; excludes mf-5-invalid-appt even though createdAt/dateUpload/Tanggal WO are in range)
-  const apptRangeRes = buildTicketMyRepublicWoAssignedPayload(
+  // Appointment Date column & sorting remain intact even though Appointment Date filter was removed
+  const sortedByAppt = buildTicketMyRepublicWoAssignedPayload(
     dataset,
     { role: 'dispatch', id: 'd1' },
-    { appointmentDateFrom: '2026-12-12', appointmentDateTo: '2026-12-18', limit: 'ALL' }
+    { sortBy: 'appointmentDate', sortDir: 'desc', limit: 'ALL' }
   );
-  assert.equal(apptRangeRes.total, 4);
-  assert.ok(!apptRangeRes.tickets.some(t => t.id === 'mf-5-invalid-appt'));
+  assert.equal(sortedByAppt.tickets[0].id, 'mf-2');
+  assert.equal(toWoAssignedRow(sortedByAppt.tickets[0]).appointmentDate, '2026-12-18');
 
   // Validation rejects endDate < startDate
   assert.equal(validateWoAssignedDateRange('2026-12-15', '2026-12-10', 'Tanggal WO').valid, false);
   assert.equal(validateWoAssignedDateRange('2026-12-10', '2026-12-15', 'Tanggal WO').valid, true);
 
-  // 7. Combined AND filter across ALL 6 filters simultaneously
-  const combinedAll6 = buildTicketMyRepublicWoAssignedPayload(
+  // 6. Combined AND filter across all 5 remaining filters simultaneously (mf-5-empty-appt is NOT excluded by empty appointmentDate)
+  const combinedAll5 = buildTicketMyRepublicWoAssignedPayload(
     dataset,
     { role: 'super_admin', id: 'sa1' },
     {
@@ -861,15 +856,18 @@ test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets
       installer: 'Teknisi B',
       tanggalWoFrom: '2026-12-10',
       tanggalWoTo: '2026-12-15',
-      appointmentDateFrom: '2026-12-12',
-      appointmentDateTo: '2026-12-18'
+      sortBy: 'woNumber',
+      sortDir: 'asc'
     }
   );
-  assert.equal(combinedAll6.total, 1);
-  assert.equal(combinedAll6.totalAssigned, 5);
-  assert.equal(combinedAll6.tickets[0].id, 'mf-1');
+  assert.equal(combinedAll5.total, 2);
+  assert.equal(combinedAll5.totalAssigned, 5);
+  assert.deepEqual(
+    combinedAll5.tickets.map(t => t.id),
+    ['mf-1', 'mf-5-empty-appt']
+  );
 
-  // 8. Search bar (WO Number / Customer Name / Customer ID) combined with all 6 filters
+  // 7. Search bar (WO Number / Customer Name / Customer ID) combined with all 5 filters
   const searchMatchById = buildTicketMyRepublicWoAssignedPayload(
     dataset,
     { role: 'super_admin', id: 'sa1' },
@@ -880,9 +878,7 @@ test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets
       cluster: 'Cluster 01',
       installer: 'Teknisi B',
       tanggalWoFrom: '2026-12-10',
-      tanggalWoTo: '2026-12-15',
-      appointmentDateFrom: '2026-12-12',
-      appointmentDateTo: '2026-12-18'
+      tanggalWoTo: '2026-12-15'
     }
   );
   assert.equal(searchMatchById.total, 1);
@@ -898,14 +894,12 @@ test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets
       cluster: 'Cluster 01',
       installer: 'Teknisi B',
       tanggalWoFrom: '2026-12-10',
-      tanggalWoTo: '2026-12-15',
-      appointmentDateFrom: '2026-12-12',
-      appointmentDateTo: '2026-12-18'
+      tanggalWoTo: '2026-12-15'
     }
   );
   assert.equal(searchMismatch.total, 0);
 
-  // 9. Reset Filters restores full authorized count (Menampilkan: 5 / 5 WO)
+  // 8. Reset Filters restores full authorized count (Menampilkan: 5 / 5 WO)
   const resetPayload = buildTicketMyRepublicWoAssignedPayload(
     dataset,
     { role: 'super_admin', id: 'sa1' },

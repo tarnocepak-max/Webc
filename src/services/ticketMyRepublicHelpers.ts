@@ -929,11 +929,8 @@ export interface WoAssignedFilterState {
   installer: string;
   tanggalWoFrom: string;
   tanggalWoTo: string;
-  appointmentDateFrom: string;
-  appointmentDateTo: string;
-  // Optional legacy single-date fields kept for backward compatibility
+  // Optional legacy single-date field kept for backward compatibility
   tanggalWo?: string;
-  appointmentDate?: string;
 }
 
 export interface WoAssignedDateRangeValidationResult {
@@ -1052,15 +1049,7 @@ export function filterAndSortWoAssignedTickets(
     return [];
   }
 
-  const rawApptFrom = String(filters.appointmentDateFrom || filters.appointmentDate || '').trim();
-  const rawApptTo = String(filters.appointmentDateTo || filters.appointmentDate || '').trim();
-  const apptRange = validateWoAssignedDateRange(rawApptFrom, rawApptTo, 'Appointment Date');
-  if (!apptRange.valid) {
-    return [];
-  }
-
   const hasWoRange = Boolean(woRange.from || woRange.to);
-  const hasApptRange = Boolean(apptRange.from || apptRange.to);
 
   const rows: WoAssignedRowItem[] = [];
   for (const ticket of pool || []) {
@@ -1103,12 +1092,6 @@ export function filterAndSortWoAssignedTickets(
       if (woRange.to && row.tanggalWo > woRange.to) continue;
     }
 
-    if (hasApptRange) {
-      if (!row.appointmentDate) continue;
-      if (apptRange.from && row.appointmentDate < apptRange.from) continue;
-      if (apptRange.to && row.appointmentDate > apptRange.to) continue;
-    }
-
     rows.push(row);
   }
 
@@ -1133,9 +1116,6 @@ export interface TicketMyRepublicWoAssignedQueryParams {
   tanggalWo?: string;
   tanggalWoFrom?: string;
   tanggalWoTo?: string;
-  appointmentDate?: string;
-  appointmentDateFrom?: string;
-  appointmentDateTo?: string;
   sortBy?: WoAssignedSortKey | string;
   sortDir?: WoAssignedSortDirection | string;
   page?: number;
@@ -1245,9 +1225,7 @@ export function buildTicketMyRepublicWoAssignedPayload(
     cluster: selectedCluster || 'ALL',
     installer: String(query.installer || 'ALL'),
     tanggalWoFrom: String(query.tanggalWoFrom || query.tanggalWo || ''),
-    tanggalWoTo: String(query.tanggalWoTo || query.tanggalWo || ''),
-    appointmentDateFrom: String(query.appointmentDateFrom || query.appointmentDate || ''),
-    appointmentDateTo: String(query.appointmentDateTo || query.appointmentDate || '')
+    tanggalWoTo: String(query.tanggalWoTo || query.tanggalWo || '')
   };
 
   const filteredRows = filterAndSortWoAssignedTickets(pool, filters, sortBy, sortDir);

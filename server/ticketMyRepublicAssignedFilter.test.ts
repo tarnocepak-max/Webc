@@ -39,7 +39,7 @@ function makeAssignedTicket(overrides: Partial<Ticket> = {}): Ticket {
   } as Ticket;
 }
 
-test('Ticket MyRepublic WO Assigned HTTP API: 6 combined filters, date ranges, dynamic facets, WIB midnight rollover & RBAC isolation (Scenario 15)', async () => {
+test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO date range, dynamic facets, WIB midnight rollover & RBAC isolation', async () => {
   process.env.ALLOW_LOCAL_JSON_DB = 'true';
   delete process.env.SUPABASE_URL;
   delete process.env.VITE_SUPABASE_URL;
@@ -261,7 +261,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 6 combined filters, date ranges, d
     );
     assert.equal(instRes.status, 403);
 
-    // 3. Invalid date range (end < start) -> 400 INVALID_DATE_RANGE
+    // 3. Invalid Tanggal WO date range (end < start) -> 400 INVALID_DATE_RANGE
     const invalidRangeRes = await fetch(
       `${baseUrl}/api/work-orders/ticket-myrepublic/assigned?tanggalWoFrom=2026-12-15&tanggalWoTo=2026-12-10`,
       { headers: { Authorization: `Bearer ${dispToken}` } }
@@ -270,13 +270,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 6 combined filters, date ranges, d
     const invalidJson = await invalidRangeRes.json() as any;
     assert.equal(invalidJson.code, 'INVALID_DATE_RANGE');
 
-    const invalidApptRangeRes = await fetch(
-      `${baseUrl}/api/work-orders/ticket-myrepublic/assigned?appointmentDateFrom=2026-12-20&appointmentDateTo=2026-12-10`,
-      { headers: { Authorization: `Bearer ${dispToken}` } }
-    );
-    assert.equal(invalidApptRangeRes.status, 400);
-
-    // 4. Combined 6-filter AND query + search + operationalDateWIB check
+    // 4. Combined 5-filter AND query + search + operationalDateWIB check (Appointment Date filter removed)
     const qs = new URLSearchParams({
       search: 'ID-9001',
       area: 'Area A',
@@ -284,9 +278,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 6 combined filters, date ranges, d
       cluster: 'Cluster 01',
       installer: 'Teknisi B',
       tanggalWoFrom: '2026-12-08',
-      tanggalWoTo: '2026-12-15',
-      appointmentDateFrom: '2026-12-12',
-      appointmentDateTo: '2026-12-18'
+      tanggalWoTo: '2026-12-15'
     }).toString();
 
     const dispCombinedRes = await fetch(
@@ -316,6 +308,19 @@ test('Ticket MyRepublic WO Assigned HTTP API: 6 combined filters, date ranges, d
     assert.equal(afterMidnightJson.operationalDateWIB, '2026-12-09');
     assert.equal(afterMidnightJson.total, 4);
     assert.equal(afterMidnightJson.totalAssigned, 4);
+    // 6. Verify WoAssignedTabView UI source keeps Area/Contractor/Cluster/Installer/Tanggal WO filters & Appointment Date column without Appointment Date filter
+    const uiSrc = fs.readFileSync(path.resolve('src/components/tickets/WoAssignedTabView.tsx'), 'utf8');
+    assert.equal(uiSrc.includes('Filter Appointment Date'), false);
+    assert.equal(uiSrc.includes('appointmentDateFrom'), false);
+    assert.equal(uiSrc.includes('appointmentDateTo'), false);
+    assert.ok(uiSrc.includes('Filter Area'));
+    assert.ok(uiSrc.includes('Filter Contractor'));
+    assert.ok(uiSrc.includes('Filter Cluster'));
+    assert.ok(uiSrc.includes('Filter Installer'));
+    assert.ok(uiSrc.includes('Filter Tanggal WO Mulai'));
+    assert.ok(uiSrc.includes('Filter Tanggal WO Akhir'));
+    assert.ok(uiSrc.includes("label: 'Appointment Date'"));
+    assert.ok(uiSrc.includes('TODAY'));
   } finally {
     SERVER_SESSIONS.length = 0;
     (server as any).closeAllConnections?.();

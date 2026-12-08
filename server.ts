@@ -12379,24 +12379,6 @@ export async function createExpressApp(options?: {
         });
       }
 
-      const rawApptDate = typeof req.query.appointmentDate === 'string' ? req.query.appointmentDate : '';
-      const rawApptDateFrom =
-        typeof req.query.appointmentDateFrom === 'string' ? req.query.appointmentDateFrom : rawApptDate;
-      const rawApptDateTo =
-        typeof req.query.appointmentDateTo === 'string' ? req.query.appointmentDateTo : rawApptDate;
-      const apptDateValidation = validateWoAssignedDateRange(
-        rawApptDateFrom,
-        rawApptDateTo,
-        'Appointment Date'
-      );
-      if (!apptDateValidation.valid) {
-        return res.status(400).json({
-          success: false,
-          code: 'INVALID_DATE_RANGE',
-          error: apptDateValidation.error || 'Rentang Appointment Date tidak valid.'
-        });
-      }
-
       let rawTickets: any[] = [];
       if (isSupabaseMode()) {
         const sbResult = await getTicketMyRepublicAssignedCandidatesFromSupabase({
@@ -12440,8 +12422,6 @@ export async function createExpressApp(options?: {
           installer: typeof req.query.installer === 'string' ? req.query.installer : 'ALL',
           tanggalWoFrom: woDateValidation.from,
           tanggalWoTo: woDateValidation.to,
-          appointmentDateFrom: apptDateValidation.from,
-          appointmentDateTo: apptDateValidation.to,
           sortBy: typeof req.query.sortBy === 'string' ? req.query.sortBy : 'appointmentDate',
           sortDir: typeof req.query.sortDir === 'string' ? req.query.sortDir : 'desc',
           page: typeof req.query.page === 'string' ? Number(req.query.page) : 1,

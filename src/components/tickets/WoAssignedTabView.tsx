@@ -6,7 +6,6 @@ import {
   ArrowUpDown,
   Building2,
   Calendar,
-  Clock,
   Filter,
   MapPin,
   RefreshCw,
@@ -53,9 +52,7 @@ const DEFAULT_FILTERS: WoAssignedFilterState = {
   cluster: 'ALL',
   installer: 'ALL',
   tanggalWoFrom: '',
-  tanggalWoTo: '',
-  appointmentDateFrom: '',
-  appointmentDateTo: ''
+  tanggalWoTo: ''
 };
 
 const COLUMNS: { key: WoAssignedSortKey; label: string }[] = [
@@ -151,17 +148,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     [filters.tanggalWoFrom, filters.tanggalWoTo]
   );
 
-  const apptDateValidation = useMemo(
-    () =>
-      validateWoAssignedDateRange(
-        filters.appointmentDateFrom,
-        filters.appointmentDateTo,
-        'Appointment Date'
-      ),
-    [filters.appointmentDateFrom, filters.appointmentDateTo]
-  );
-
-  const hasInvalidDateRange = !woDateValidation.valid || !apptDateValidation.valid;
+  const hasInvalidDateRange = !woDateValidation.valid;
 
   // Debounce search input cleanly to avoid redundant server requests while typing
   useEffect(() => {
@@ -182,8 +169,6 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     filters.installer,
     filters.tanggalWoFrom,
     filters.tanggalWoTo,
-    filters.appointmentDateFrom,
-    filters.appointmentDateTo,
     sortKey,
     sortDir,
     pageSize
@@ -234,8 +219,6 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
         installer: filters.installer,
         tanggalWoFrom: woDateValidation.from,
         tanggalWoTo: woDateValidation.to,
-        appointmentDateFrom: apptDateValidation.from,
-        appointmentDateTo: apptDateValidation.to,
         sortKey,
         sortDir,
         currentPage,
@@ -282,8 +265,6 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               installer: filters.installer,
               tanggalWoFrom: woDateValidation.from,
               tanggalWoTo: woDateValidation.to,
-              appointmentDateFrom: apptDateValidation.from,
-              appointmentDateTo: apptDateValidation.to,
               sortBy: sortKey,
               sortDir,
               page: currentPage,
@@ -367,8 +348,6 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       filters.installer,
       woDateValidation.from,
       woDateValidation.to,
-      apptDateValidation.from,
-      apptDateValidation.to,
       sortKey,
       sortDir,
       currentPage,
@@ -424,7 +403,6 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     if (filters.cluster !== 'ALL') count++;
     if (filters.installer !== 'ALL') count++;
     if (filters.tanggalWoFrom || filters.tanggalWoTo) count++;
-    if (filters.appointmentDateFrom || filters.appointmentDateTo) count++;
     return count;
   }, [filters]);
 
@@ -582,7 +560,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </div>
         </div>
 
-        {/* 6 Combined Filter Controls (AND logic) + Date Ranges + Reset Filters */}
+        {/* 5 Combined Filter Controls (AND logic) + Tanggal WO Date Range + Reset Filters */}
         <div className="pt-3 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <label className="block space-y-1">
@@ -668,7 +646,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
             {/* Tanggal WO — Date Range */}
-            <div className="lg:col-span-5 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
+            <div className="lg:col-span-9 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
                   <Calendar className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
@@ -688,7 +666,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                   Semua Tanggal
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="block space-y-0.5">
                   <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                     From
@@ -701,7 +679,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                       setFilters(prev => ({ ...prev, tanggalWoFrom: e.target.value }))
                     }
                     aria-label="Filter Tanggal WO Mulai"
-                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
+                    className="w-full px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -716,7 +694,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                       setFilters(prev => ({ ...prev, tanggalWoTo: e.target.value }))
                     }
                     aria-label="Filter Tanggal WO Akhir"
-                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
+                    className="w-full px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
                   />
                 </label>
               </div>
@@ -727,71 +705,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               )}
             </div>
 
-            {/* Appointment Date — Date Range */}
-            <div className="lg:col-span-5 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-                  Appointment Date
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFilters(prev => ({
-                      ...prev,
-                      appointmentDateFrom: '',
-                      appointmentDateTo: ''
-                    }))
-                  }
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors cursor-pointer border ${
-                    !filters.appointmentDateFrom && !filters.appointmentDateTo
-                      ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/60'
-                      : 'bg-white text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-softer)] dark:bg-[#1E1238] dark:text-[#CEC0E8] dark:border-[#4B2C8A]'
-                  }`}
-                >
-                  Semua Tanggal
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-0.5">
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
-                    From
-                  </span>
-                  <input
-                    type="date"
-                    value={filters.appointmentDateFrom}
-                    max={filters.appointmentDateTo || undefined}
-                    onChange={e =>
-                      setFilters(prev => ({ ...prev, appointmentDateFrom: e.target.value }))
-                    }
-                    aria-label="Filter Appointment Date Mulai"
-                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
-                  />
-                </label>
-                <label className="block space-y-0.5">
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
-                    To
-                  </span>
-                  <input
-                    type="date"
-                    value={filters.appointmentDateTo}
-                    min={filters.appointmentDateFrom || undefined}
-                    onChange={e =>
-                      setFilters(prev => ({ ...prev, appointmentDateTo: e.target.value }))
-                    }
-                    aria-label="Filter Appointment Date Akhir"
-                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
-                  />
-                </label>
-              </div>
-              {!apptDateValidation.valid && apptDateValidation.error && (
-                <p className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-300">
-                  {apptDateValidation.error}
-                </p>
-              )}
-            </div>
-
-            <div className="lg:col-span-2 flex items-end">
+            <div className="lg:col-span-3 flex items-end">
               <button
                 type="button"
                 onClick={handleResetFilters}

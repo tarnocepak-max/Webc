@@ -1804,9 +1804,6 @@ export class SupabaseRepository {
       tanggalWo?: string;
       tanggalWoFrom?: string;
       tanggalWoTo?: string;
-      appointmentDate?: string;
-      appointmentDateFrom?: string;
-      appointmentDateTo?: string;
       sortBy?: string;
       sortDir?: 'asc' | 'desc';
       page?: number;
@@ -1824,11 +1821,6 @@ export class SupabaseRepository {
     if (params?.tanggalWoTo) search.set('tanggalWoTo', params.tanggalWoTo);
     if (!params?.tanggalWoFrom && !params?.tanggalWoTo && params?.tanggalWo) {
       search.set('tanggalWo', params.tanggalWo);
-    }
-    if (params?.appointmentDateFrom) search.set('appointmentDateFrom', params.appointmentDateFrom);
-    if (params?.appointmentDateTo) search.set('appointmentDateTo', params.appointmentDateTo);
-    if (!params?.appointmentDateFrom && !params?.appointmentDateTo && params?.appointmentDate) {
-      search.set('appointmentDate', params.appointmentDate);
     }
     if (params?.sortBy) search.set('sortBy', params.sortBy);
     if (params?.sortDir) search.set('sortDir', params.sortDir);

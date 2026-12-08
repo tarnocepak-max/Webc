@@ -27,7 +27,9 @@ import {
   WoAssignedSortDirection,
   WoAssignedSortKey,
   computeWoAssignedSyncSignature,
-  toWoAssignedRow
+  isTanggalWoTodayWIB,
+  toWoAssignedRow,
+  validateWoAssignedDateRange
 } from '../../services/ticketMyRepublicHelpers';
 import {
   StatusAgentBadge,
@@ -50,8 +52,10 @@ const DEFAULT_FILTERS: WoAssignedFilterState = {
   contractor: 'ALL',
   cluster: 'ALL',
   installer: 'ALL',
-  tanggalWo: '',
-  appointmentDate: ''
+  tanggalWoFrom: '',
+  tanggalWoTo: '',
+  appointmentDateFrom: '',
+  appointmentDateTo: ''
 };
 
 const COLUMNS: { key: WoAssignedSortKey; label: string }[] = [
@@ -91,8 +95,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 }) => {
   const {
     tickets: contextTickets,
-    contractorsList,
-    areasList,
+    todayWIB,
     isProgressiveHydrating,
     ticketMyRepublicCount,
     isDataLoading,
@@ -112,6 +115,8 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 
   const [serverTickets, setServerTickets] = useState<Ticket[]>([]);
   const [serverTotal, setServerTotal] = useState(0);
+  const [serverTotalAssigned, setServerTotalAssigned] = useState<number | null>(null);
+  const [serverOperationalDateWIB, setServerOperationalDateWIB] = useState<string>('');
   const [totalPages, setTotalPages] = useState(1);
   const [serverFacets, setServerFacets] = useState<{
     areas: string[];
@@ -141,6 +146,23 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   const hasLoadedOnceRef = useRef(false);
   const consecutiveFailureCountRef = useRef(0);
 
+  const woDateValidation = useMemo(
+    () => validateWoAssignedDateRange(filters.tanggalWoFrom, filters.tanggalWoTo, 'Tanggal WO'),
+    [filters.tanggalWoFrom, filters.tanggalWoTo]
+  );
+
+  const apptDateValidation = useMemo(
+    () =>
+      validateWoAssignedDateRange(
+        filters.appointmentDateFrom,
+        filters.appointmentDateTo,
+        'Appointment Date'
+      ),
+    [filters.appointmentDateFrom, filters.appointmentDateTo]
+  );
+
+  const hasInvalidDateRange = !woDateValidation.valid || !apptDateValidation.valid;
+
   // Debounce search input cleanly to avoid redundant server requests while typing
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -158,8 +180,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     filters.contractor,
     filters.cluster,
     filters.installer,
-    filters.tanggalWo,
-    filters.appointmentDate,
+    filters.tanggalWoFrom,
+    filters.tanggalWoTo,
+    filters.appointmentDateFrom,
+    filters.appointmentDateTo,
     sortKey,
     sortDir,
     pageSize
@@ -186,16 +210,32 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [assignmentFingerprint]);
 
+  // Auto-revalidate when Jakarta (WIB) operational date rolls over at midnight
+  const prevTodayWibRef = useRef(todayWIB);
+  useEffect(() => {
+    if (prevTodayWibRef.current === todayWIB) return;
+    prevTodayWibRef.current = todayWIB;
+    if (hasLoadedOnceRef.current) {
+      setReloadNonce(n => n + 1);
+    }
+  }, [todayWIB]);
+
   const fetchAssignedWorkOrders = useCallback(
     async (mode: 'initial' | 'manual' | 'sync' = 'sync') => {
+      if (hasInvalidDateRange) {
+        return;
+      }
+
       const requestKey = JSON.stringify({
         search: debouncedSearch,
         area: filters.area,
         contractor: filters.contractor,
         cluster: filters.cluster,
         installer: filters.installer,
-        tanggalWo: filters.tanggalWo,
-        appointmentDate: filters.appointmentDate,
+        tanggalWoFrom: woDateValidation.from,
+        tanggalWoTo: woDateValidation.to,
+        appointmentDateFrom: apptDateValidation.from,
+        appointmentDateTo: apptDateValidation.to,
         sortKey,
         sortDir,
         currentPage,
@@ -240,8 +280,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               contractor: filters.contractor,
               cluster: filters.cluster,
               installer: filters.installer,
-              tanggalWo: filters.tanggalWo,
-              appointmentDate: filters.appointmentDate,
+              tanggalWoFrom: woDateValidation.from,
+              tanggalWoTo: woDateValidation.to,
+              appointmentDateFrom: apptDateValidation.from,
+              appointmentDateTo: apptDateValidation.to,
               sortBy: sortKey,
               sortDir,
               page: currentPage,
@@ -270,6 +312,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           setServerTickets(res.data.tickets || []);
           setServerTotal(Number(res.data.total || 0));
           const nextTotalAssigned = Number(res.data.totalAssigned || 0);
+          setServerTotalAssigned(nextTotalAssigned);
+          if (res.data.operationalDateWIB) {
+            setServerOperationalDateWIB(res.data.operationalDateWIB);
+          }
           onTotalAssignedChange?.(nextTotalAssigned);
           if (nextTotalAssigned !== ticketMyRepublicCountRef.current) {
             void revalidateWoView('ticket_myrepublic_assigned', { silent: true });
@@ -313,13 +359,16 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       return runPromise;
     },
     [
+      hasInvalidDateRange,
       debouncedSearch,
       filters.area,
       filters.contractor,
       filters.cluster,
       filters.installer,
-      filters.tanggalWo,
-      filters.appointmentDate,
+      woDateValidation.from,
+      woDateValidation.to,
+      apptDateValidation.from,
+      apptDateValidation.to,
       sortKey,
       sortDir,
       currentPage,
@@ -347,28 +396,25 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     [serverTickets]
   );
 
+  // Strictly real data-driven options (Area -> Contractor -> Cluster -> Installer), zero dummy values.
+  // Preserves active selection if user narrows another filter so changing 1 filter never wipes others.
   const filterOptions = useMemo(() => {
-    const areas = new Set<string>(serverFacets.areas || []);
-    const contractors = new Set<string>(serverFacets.contractors || []);
-    const clusters = new Set<string>(serverFacets.clusters || []);
-    const installers = new Set<string>(serverFacets.installers || []);
-
-    for (const a of areasList || []) {
-      const clean = String(a || '').trim();
-      if (clean && clean !== '-') areas.add(clean);
-    }
-    for (const c of contractorsList || []) {
-      const clean = String(c || '').trim();
-      if (clean && clean !== '-') contractors.add(clean);
-    }
+    const mergeActive = (list: string[], activeValue: string) => {
+      const set = new Set<string>(list || []);
+      const cleanActive = String(activeValue || '').trim();
+      if (cleanActive && cleanActive !== 'ALL' && cleanActive !== '-') {
+        set.add(cleanActive);
+      }
+      return Array.from(set).sort((a, b) => a.localeCompare(b));
+    };
 
     return {
-      areas: Array.from(areas).sort((a, b) => a.localeCompare(b)),
-      contractors: Array.from(contractors).sort((a, b) => a.localeCompare(b)),
-      clusters: Array.from(clusters).sort((a, b) => a.localeCompare(b)),
-      installers: Array.from(installers).sort((a, b) => a.localeCompare(b))
+      areas: mergeActive(serverFacets.areas, filters.area),
+      contractors: mergeActive(serverFacets.contractors, filters.contractor),
+      clusters: mergeActive(serverFacets.clusters, filters.cluster),
+      installers: mergeActive(serverFacets.installers, filters.installer)
     };
-  }, [serverFacets, areasList, contractorsList]);
+  }, [serverFacets, filters.area, filters.contractor, filters.cluster, filters.installer]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -377,11 +423,13 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     if (filters.contractor !== 'ALL') count++;
     if (filters.cluster !== 'ALL') count++;
     if (filters.installer !== 'ALL') count++;
-    if (filters.tanggalWo) count++;
-    if (filters.appointmentDate) count++;
+    if (filters.tanggalWoFrom || filters.tanggalWoTo) count++;
+    if (filters.appointmentDateFrom || filters.appointmentDateTo) count++;
     return count;
   }, [filters]);
 
+  const effectiveTodayWIB = todayWIB || serverOperationalDateWIB;
+  const totalAccessibleCount = serverTotalAssigned !== null ? serverTotalAssigned : ticketMyRepublicCount;
   const safePage = Math.min(currentPage, totalPages);
 
   const handleSortToggle = (key: WoAssignedSortKey) => {
@@ -453,11 +501,14 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               <Wrench className="w-3.5 h-3.5" />
               <span>WO Assigned</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border border-[var(--theme-primary-border)] dark:border-[#35105E] tabular-nums">
+            <span
+              data-testid="wo-assigned-count-summary"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border border-[var(--theme-primary-border)] dark:border-[#35105E] tabular-nums"
+            >
               <span>Menampilkan:</span>
               <AnimatedCount value={serverTotal} formatter={v => String(Math.round(v))} isLoading={isLoading} />
               <span className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
-                / <AnimatedCount value={ticketMyRepublicCount} formatter={v => String(Math.round(v))} isLoading={isDataLoading && ticketMyRepublicCount === 0} /> WO
+                / <AnimatedCount value={totalAccessibleCount} formatter={v => String(Math.round(v))} isLoading={isDataLoading && totalAccessibleCount === 0} /> WO
               </span>
             </span>
           </div>
@@ -531,125 +582,227 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </div>
         </div>
 
-        {/* 6 Filter Controls + Reset Filters */}
-        <div className="pt-3 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-2.5 items-end">
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-              Area
-            </span>
-            <select
-              value={filters.area}
-              onChange={e => setFilters(prev => ({ ...prev, area: e.target.value }))}
-              aria-label="Filter Area"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
-            >
-              <option value="ALL">Semua Area</option>
-              {filterOptions.areas.map(area => (
-                <option key={area} value={area}>
-                  {area}
-                </option>
-              ))}
-            </select>
-          </label>
+        {/* 6 Combined Filter Controls (AND logic) + Date Ranges + Reset Filters */}
+        <div className="pt-3 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <label className="block space-y-1">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                Area
+              </span>
+              <select
+                value={filters.area}
+                onChange={e => setFilters(prev => ({ ...prev, area: e.target.value }))}
+                aria-label="Filter Area"
+                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+              >
+                <option value="ALL">Semua Area</option>
+                {filterOptions.areas.map(area => (
+                  <option key={area} value={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-              Contractor
-            </span>
-            <select
-              value={filters.contractor}
-              onChange={e => setFilters(prev => ({ ...prev, contractor: e.target.value }))}
-              aria-label="Filter Contractor"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
-            >
-              <option value="ALL">Semua Contractor</option>
-              {filterOptions.contractors.map(c => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="block space-y-1">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+                <Building2 className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                Contractor
+              </span>
+              <select
+                value={filters.contractor}
+                onChange={e => setFilters(prev => ({ ...prev, contractor: e.target.value }))}
+                aria-label="Filter Contractor"
+                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+              >
+                <option value="ALL">Semua Contractor</option>
+                {filterOptions.contractors.map(c => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Filter className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-              Cluster
-            </span>
-            <select
-              value={filters.cluster}
-              onChange={e => setFilters(prev => ({ ...prev, cluster: e.target.value }))}
-              aria-label="Filter Cluster"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
-            >
-              <option value="ALL">Semua Cluster</option>
-              {filterOptions.clusters.map(cl => (
-                <option key={cl} value={cl}>
-                  {cl}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="block space-y-1">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+                <Filter className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                Cluster
+              </span>
+              <select
+                value={filters.cluster}
+                onChange={e => setFilters(prev => ({ ...prev, cluster: e.target.value }))}
+                aria-label="Filter Cluster"
+                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+              >
+                <option value="ALL">Semua Cluster</option>
+                {filterOptions.clusters.map(cl => (
+                  <option key={cl} value={cl}>
+                    {cl}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-              <UserCheck className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-              Installer
-            </span>
-            <select
-              value={filters.installer}
-              onChange={e => setFilters(prev => ({ ...prev, installer: e.target.value }))}
-              aria-label="Filter Installer"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
-            >
-              <option value="ALL">Semua Installer</option>
-              {filterOptions.installers.map(inst => (
-                <option key={inst} value={inst}>
-                  {inst}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="block space-y-1">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+                <UserCheck className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                Installer
+              </span>
+              <select
+                value={filters.installer}
+                onChange={e => setFilters(prev => ({ ...prev, installer: e.target.value }))}
+                aria-label="Filter Installer"
+                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+              >
+                <option value="ALL">Semua Installer</option>
+                {filterOptions.installers.map(inst => (
+                  <option key={inst} value={inst}>
+                    {inst}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Calendar className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-              Tanggal WO
-            </span>
-            <input
-              type="date"
-              value={filters.tanggalWo}
-              onChange={e => setFilters(prev => ({ ...prev, tanggalWo: e.target.value }))}
-              aria-label="Filter Tanggal WO"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E]"
-            />
-          </label>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+            {/* Tanggal WO — Date Range */}
+            <div className="lg:col-span-5 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+                  <Calendar className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                  Tanggal WO
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilters(prev => ({ ...prev, tanggalWoFrom: '', tanggalWoTo: '' }))
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors cursor-pointer border ${
+                    !filters.tanggalWoFrom && !filters.tanggalWoTo
+                      ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/60'
+                      : 'bg-white text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-softer)] dark:bg-[#1E1238] dark:text-[#CEC0E8] dark:border-[#4B2C8A]'
+                  }`}
+                >
+                  Semua Tanggal
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
+                    From
+                  </span>
+                  <input
+                    type="date"
+                    value={filters.tanggalWoFrom}
+                    max={filters.tanggalWoTo || undefined}
+                    onChange={e =>
+                      setFilters(prev => ({ ...prev, tanggalWoFrom: e.target.value }))
+                    }
+                    aria-label="Filter Tanggal WO Mulai"
+                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
+                    To
+                  </span>
+                  <input
+                    type="date"
+                    value={filters.tanggalWoTo}
+                    min={filters.tanggalWoFrom || undefined}
+                    onChange={e =>
+                      setFilters(prev => ({ ...prev, tanggalWoTo: e.target.value }))
+                    }
+                    aria-label="Filter Tanggal WO Akhir"
+                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
+                  />
+                </label>
+              </div>
+              {!woDateValidation.valid && woDateValidation.error && (
+                <p className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-300">
+                  {woDateValidation.error}
+                </p>
+              )}
+            </div>
 
-          <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Clock className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-              Appointment Date
-            </span>
-            <input
-              type="date"
-              value={filters.appointmentDate}
-              onChange={e => setFilters(prev => ({ ...prev, appointmentDate: e.target.value }))}
-              aria-label="Filter Appointment Date"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E]"
-            />
-          </label>
+            {/* Appointment Date — Date Range */}
+            <div className="lg:col-span-5 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                  Appointment Date
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilters(prev => ({
+                      ...prev,
+                      appointmentDateFrom: '',
+                      appointmentDateTo: ''
+                    }))
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors cursor-pointer border ${
+                    !filters.appointmentDateFrom && !filters.appointmentDateTo
+                      ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/60'
+                      : 'bg-white text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-softer)] dark:bg-[#1E1238] dark:text-[#CEC0E8] dark:border-[#4B2C8A]'
+                  }`}
+                >
+                  Semua Tanggal
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
+                    From
+                  </span>
+                  <input
+                    type="date"
+                    value={filters.appointmentDateFrom}
+                    max={filters.appointmentDateTo || undefined}
+                    onChange={e =>
+                      setFilters(prev => ({ ...prev, appointmentDateFrom: e.target.value }))
+                    }
+                    aria-label="Filter Appointment Date Mulai"
+                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
+                  />
+                </label>
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
+                    To
+                  </span>
+                  <input
+                    type="date"
+                    value={filters.appointmentDateTo}
+                    min={filters.appointmentDateFrom || undefined}
+                    onChange={e =>
+                      setFilters(prev => ({ ...prev, appointmentDateTo: e.target.value }))
+                    }
+                    aria-label="Filter Appointment Date Akhir"
+                    className="w-full px-2 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
+                  />
+                </label>
+              </div>
+              {!apptDateValidation.valid && apptDateValidation.error && (
+                <p className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-300">
+                  {apptDateValidation.error}
+                </p>
+              )}
+            </div>
 
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            disabled={activeFilterCount === 0}
-            className="btn-3d-secondary px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-          </button>
+            <div className="lg:col-span-2 flex items-end">
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                disabled={activeFilterCount === 0}
+                className="w-full btn-3d-secondary px-3 py-2 min-h-[42px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -718,9 +871,18 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                     <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1.5 truncate">
                       {row.customerName}
                     </h3>
-                    <div className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                      ID Customer: {row.idCustomer} · Tanggal WO:{' '}
-                      {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}
+                    <div className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <span>ID Customer: {row.idCustomer}</span>
+                      <span>·</span>
+                      <span>Tanggal WO: {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}</span>
+                      {isTanggalWoTodayWIB(row.tanggalWo, effectiveTodayWIB) && (
+                        <span
+                          data-testid="wo-tanggal-today-badge"
+                          className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-700/70 leading-none"
+                        >
+                          TODAY
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="shrink-0">{renderApprovalCell(row)}</div>
@@ -805,7 +967,17 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
-                      {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}</span>
+                        {isTanggalWoTodayWIB(row.tanggalWo, effectiveTodayWIB) && (
+                          <span
+                            data-testid="wo-tanggal-today-badge"
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-700/70 leading-none"
+                          >
+                            TODAY
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                       {row.idCustomer}

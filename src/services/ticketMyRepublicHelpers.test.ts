@@ -10,13 +10,16 @@ import {
   evaluateTicketMyRepublicStatus,
   filterAndSortWoAssignedTickets,
   getDispatchApprovalHistoryList,
+  getTicketCreatedWoDateWIB,
   getWibDayBoundsIso,
   isEligibleForVerificationQueue,
+  isTanggalWoTodayWIB,
   isTicketAssignedToTechnician,
   isTimestampInWibDate,
   scopeWoAssignedPool,
   toWoAssignedRow,
-  validateReopenReason
+  validateReopenReason,
+  validateWoAssignedDateRange
 } from './ticketMyRepublicHelpers';
 
 function makeBaseTicket(overrides: Partial<Ticket> = {}): Ticket {
@@ -626,8 +629,10 @@ test('WO Assigned: 12-column mapping, search, 6 filters, sorting, and server pay
       contractor: 'ALL',
       cluster: 'ALL',
       installer: 'ALL',
-      tanggalWo: '',
-      appointmentDate: ''
+      tanggalWoFrom: '',
+      tanggalWoTo: '',
+      appointmentDateFrom: '',
+      appointmentDateTo: ''
     },
     'woNumber',
     'asc'
@@ -643,8 +648,10 @@ test('WO Assigned: 12-column mapping, search, 6 filters, sorting, and server pay
       contractor: 'PT Alpha Fiber',
       cluster: 'Kemang Timur',
       installer: 'Bambang',
-      tanggalWo: '2026-11-28',
-      appointmentDate: '2026-11-29'
+      tanggalWoFrom: '2026-11-28',
+      tanggalWoTo: '2026-11-28',
+      appointmentDateFrom: '2026-11-29',
+      appointmentDateTo: '2026-11-29'
     },
     'customerName',
     'asc'
@@ -677,11 +684,320 @@ test('Backend RBAC contract: /api/work-orders/ticket-myrepublic/assigned restric
 
   const routeIdx = serverSrc.indexOf("app.get('/api/work-orders/ticket-myrepublic/assigned'");
   assert.ok(routeIdx !== -1, 'GET /api/work-orders/ticket-myrepublic/assigned route must exist in server.ts');
-  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 2200);
+  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 4500);
   assert.ok(routeSlice.includes("user.role !== 'super_admin' && user.role !== 'dispatch'"));
   assert.ok(routeSlice.includes('res.status(403)'));
+  assert.ok(routeSlice.includes('validateWoAssignedDateRange'));
   assert.ok(routeSlice.includes('buildTicketMyRepublicWoAssignedPayload'));
   assert.ok(routeSlice.includes('getTicketMyRepublicAssignedCandidatesFromSupabase'));
 });
+
+test('WO Assigned Multi-Filter (Scenarios 1-9): single filters, dependent facets, inclusive date ranges, AND logic, search, and reset', () => {
+  const dataset: Ticket[] = [
+    makeBaseTicket({
+      id: 'mf-1',
+      woNumber: 'WO-20261210-001',
+      idCustomer: 'CUST-101',
+      customerName: 'Andi Wijaya',
+      area: 'Area A',
+      contractorName: 'Contractor X',
+      contactorName: 'Contractor X',
+      clusterName: 'Cluster 01',
+      installerId: 'inst-b',
+      installerName: 'Teknisi B',
+      date: '2026-12-10',
+      appointmentDate: '2026-12-12',
+      createdAt: '2026-12-01T01:00:00.000Z',
+      dateUpload: '2026-12-01',
+      statusWOInstaller: 'Assigned'
+    }),
+    makeBaseTicket({
+      id: 'mf-2',
+      woNumber: 'WO-20261215-002',
+      idCustomer: 'CUST-102',
+      customerName: 'Budi Santoso',
+      area: 'Area A',
+      contractorName: 'Contractor X',
+      contactorName: 'Contractor X',
+      clusterName: 'Cluster 02',
+      installerId: 'inst-b',
+      installerName: 'Teknisi B',
+      date: '2026-12-15',
+      appointmentDate: '2026-12-18',
+      createdAt: '2026-12-02T01:00:00.000Z',
+      statusWOInstaller: 'In Progress'
+    }),
+    makeBaseTicket({
+      id: 'mf-3',
+      woNumber: 'WO-20261212-003',
+      idCustomer: 'CUST-103',
+      customerName: 'Citra Lestari',
+      area: 'Area A',
+      contractorName: 'Contractor Y',
+      contactorName: 'Contractor Y',
+      clusterName: 'Cluster 01',
+      installerId: 'inst-c',
+      installerName: 'Teknisi C',
+      date: '2026-12-12',
+      appointmentDate: '2026-12-15',
+      statusWOInstaller: 'Assigned'
+    }),
+    makeBaseTicket({
+      id: 'mf-4',
+      woNumber: 'WO-20261213-004',
+      idCustomer: 'CUST-104',
+      customerName: 'Dedi Kurniawan',
+      area: 'Area B',
+      contractorName: 'Contractor Z',
+      contactorName: 'Contractor Z',
+      clusterName: 'Cluster 03',
+      installerId: 'inst-b',
+      installerName: 'Teknisi B',
+      date: '2026-12-13',
+      appointmentDate: '2026-12-14',
+      statusWOInstaller: 'Assigned'
+    }),
+    makeBaseTicket({
+      id: 'mf-5-invalid-appt',
+      woNumber: 'WO-20261212-005',
+      idCustomer: 'CUST-105',
+      customerName: 'Eka Putri',
+      area: 'Area A',
+      contractorName: 'Contractor X',
+      contactorName: 'Contractor X',
+      clusterName: 'Cluster 01',
+      installerId: 'inst-b',
+      installerName: 'Teknisi B',
+      // Tanggal WO inside 10-15 Dec, createdAt inside 12-18 Dec, but appointmentDate is EMPTY -> must NOT match Appointment range
+      date: '2026-12-12',
+      createdAt: '2026-12-14T02:00:00.000Z',
+      dateUpload: '2026-12-14',
+      appointmentDate: '',
+      statusWOInstaller: 'Assigned'
+    })
+  ];
+
+  // Snapshot original statuses to verify zero mutation during filtering
+  const initialStatuses = dataset.map(t => `${t.id}:${t.statusWOInstaller}:${t.installerName}`);
+
+  // 1. Filter Area saja
+  const areaOnly = buildTicketMyRepublicWoAssignedPayload(dataset, { role: 'dispatch', id: 'd1' }, { area: 'Area A' });
+  assert.equal(areaOnly.total, 4);
+  assert.deepEqual(areaOnly.facets.contractors, ['Contractor X', 'Contractor Y']); // Dynamic: Contractor Z excluded
+  assert.deepEqual(areaOnly.facets.clusters, ['Cluster 01', 'Cluster 02']);
+
+  // 2. Filter Contractor saja
+  const contractorOnly = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { contractor: 'Contractor X' }
+  );
+  assert.equal(contractorOnly.total, 3);
+  assert.deepEqual(contractorOnly.facets.clusters, ['Cluster 01', 'Cluster 02']);
+
+  // Dynamic Area + Contractor -> Cluster narrows further
+  const areaAndContractor = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { area: 'Area A', contractor: 'Contractor Y' }
+  );
+  assert.deepEqual(areaAndContractor.facets.clusters, ['Cluster 01']);
+  assert.deepEqual(areaAndContractor.facets.installers, ['Teknisi C']);
+
+  // 3. Filter Cluster saja
+  const clusterOnly = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { cluster: 'Cluster 01' }
+  );
+  assert.equal(clusterOnly.total, 3);
+
+  // 4. Filter Installer saja
+  const installerOnly = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { installer: 'Teknisi B' }
+  );
+  assert.equal(installerOnly.total, 4);
+
+  // 5. Filter Tanggal WO range (inclusive boundaries 2026-12-10 .. 2026-12-15)
+  const woRangeRes = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { tanggalWoFrom: '2026-12-10', tanggalWoTo: '2026-12-15', limit: 'ALL' }
+  );
+  assert.equal(woRangeRes.total, 5);
+  const woRangeNarrow = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { tanggalWoFrom: '2026-12-10', tanggalWoTo: '2026-12-12', limit: 'ALL' }
+  );
+  assert.deepEqual(
+    woRangeNarrow.tickets.map(t => t.id).sort(),
+    ['mf-1', 'mf-3', 'mf-5-invalid-appt']
+  );
+
+  // 6. Filter Appointment Date range (inclusive boundaries 2026-12-12 .. 2026-12-18; excludes mf-5-invalid-appt even though createdAt/dateUpload/Tanggal WO are in range)
+  const apptRangeRes = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'dispatch', id: 'd1' },
+    { appointmentDateFrom: '2026-12-12', appointmentDateTo: '2026-12-18', limit: 'ALL' }
+  );
+  assert.equal(apptRangeRes.total, 4);
+  assert.ok(!apptRangeRes.tickets.some(t => t.id === 'mf-5-invalid-appt'));
+
+  // Validation rejects endDate < startDate
+  assert.equal(validateWoAssignedDateRange('2026-12-15', '2026-12-10', 'Tanggal WO').valid, false);
+  assert.equal(validateWoAssignedDateRange('2026-12-10', '2026-12-15', 'Tanggal WO').valid, true);
+
+  // 7. Combined AND filter across ALL 6 filters simultaneously
+  const combinedAll6 = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'super_admin', id: 'sa1' },
+    {
+      area: 'Area A',
+      contractor: 'Contractor X',
+      cluster: 'Cluster 01',
+      installer: 'Teknisi B',
+      tanggalWoFrom: '2026-12-10',
+      tanggalWoTo: '2026-12-15',
+      appointmentDateFrom: '2026-12-12',
+      appointmentDateTo: '2026-12-18'
+    }
+  );
+  assert.equal(combinedAll6.total, 1);
+  assert.equal(combinedAll6.totalAssigned, 5);
+  assert.equal(combinedAll6.tickets[0].id, 'mf-1');
+
+  // 8. Search bar (WO Number / Customer Name / Customer ID) combined with all 6 filters
+  const searchMatchById = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'super_admin', id: 'sa1' },
+    {
+      search: 'CUST-101',
+      area: 'Area A',
+      contractor: 'Contractor X',
+      cluster: 'Cluster 01',
+      installer: 'Teknisi B',
+      tanggalWoFrom: '2026-12-10',
+      tanggalWoTo: '2026-12-15',
+      appointmentDateFrom: '2026-12-12',
+      appointmentDateTo: '2026-12-18'
+    }
+  );
+  assert.equal(searchMatchById.total, 1);
+  assert.equal(searchMatchById.tickets[0].id, 'mf-1');
+
+  const searchMismatch = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'super_admin', id: 'sa1' },
+    {
+      search: 'CUST-102', // belongs to Cluster 02, so AND with Cluster 01 yields 0
+      area: 'Area A',
+      contractor: 'Contractor X',
+      cluster: 'Cluster 01',
+      installer: 'Teknisi B',
+      tanggalWoFrom: '2026-12-10',
+      tanggalWoTo: '2026-12-15',
+      appointmentDateFrom: '2026-12-12',
+      appointmentDateTo: '2026-12-18'
+    }
+  );
+  assert.equal(searchMismatch.total, 0);
+
+  // 9. Reset Filters restores full authorized count (Menampilkan: 5 / 5 WO)
+  const resetPayload = buildTicketMyRepublicWoAssignedPayload(
+    dataset,
+    { role: 'super_admin', id: 'sa1' },
+    {}
+  );
+  assert.equal(resetPayload.total, 5);
+  assert.equal(resetPayload.totalAssigned, 5);
+
+  // Verify zero mutation of WO records
+  assert.deepEqual(
+    dataset.map(t => `${t.id}:${t.statusWOInstaller}:${t.installerName}`),
+    initialStatuses
+  );
+});
+
+test('TODAY Indicator (Scenarios 10-14): strict Asia/Jakarta WIB comparison on Tanggal WO only & midnight rollover', () => {
+  const todayWib = '2026-12-08';
+
+  // 10. Tanggal WO = today WIB shows TODAY even if appointmentDate is a different date
+  const woTodayDiffAppt = makeBaseTicket({
+    id: 'today-1',
+    date: '2026-12-08',
+    appointmentDate: '2026-12-12'
+  });
+  assert.equal(isTanggalWoTodayWIB(woTodayDiffAppt, todayWib), true);
+  assert.equal(isTanggalWoTodayWIB(toWoAssignedRow(woTodayDiffAppt).tanggalWo, todayWib), true);
+
+  // Reverse: appointmentDate = today WIB, but Tanggal WO = yesterday -> must NOT show TODAY
+  const apptTodayWoYesterday = makeBaseTicket({
+    id: 'appt-today-wo-yest',
+    date: '2026-12-07',
+    appointmentDate: '2026-12-08'
+  });
+  assert.equal(isTanggalWoTodayWIB(apptTodayWoYesterday, todayWib), false);
+
+  // 11. Tanggal WO yesterday -> NO TODAY
+  const woYesterday = makeBaseTicket({ id: 'yest-1', date: '2026-12-07' });
+  assert.equal(isTanggalWoTodayWIB(woYesterday, todayWib), false);
+
+  // 12. Tanggal WO tomorrow -> NO TODAY
+  const woTomorrow = makeBaseTicket({ id: 'tmr-1', date: '2026-12-09' });
+  assert.equal(isTanggalWoTodayWIB(woTomorrow, todayWib), false);
+
+  // 13. Tanggal WO empty or invalid -> NO TODAY (must NOT coerce 2026-02-30 or invalid text)
+  const woEmpty = makeBaseTicket({
+    id: 'empty-1',
+    date: '',
+    ticketDate: '',
+    dateUpload: '',
+    createdAt: ''
+  });
+  assert.equal(getTicketCreatedWoDateWIB(woEmpty), '');
+  assert.equal(isTanggalWoTodayWIB(woEmpty, todayWib), false);
+  assert.equal(isTanggalWoTodayWIB('', todayWib), false);
+  assert.equal(isTanggalWoTodayWIB('-', todayWib), false);
+  assert.equal(isTanggalWoTodayWIB('invalid-date', todayWib), false);
+  assert.equal(isTanggalWoTodayWIB('2026-02-30', todayWib), false);
+  assert.equal(isTanggalWoTodayWIB('99/99/2026', todayWib), false);
+  const woInvalidFields = makeBaseTicket({
+    id: 'invalid-fields',
+    date: '2026-02-30',
+    ticketDate: 'invalid',
+    dateUpload: '-',
+    createdAt: ''
+  });
+  assert.equal(getTicketCreatedWoDateWIB(woInvalidFields), '');
+  assert.equal(isTanggalWoTodayWIB(woInvalidFields, todayWib), false);
+
+  // 14. Asia/Jakarta UTC midnight rollover boundaries
+  // 2026-12-07T16:59:59.999Z = 2026-12-07 23:59:59.999 WIB -> NOT today (2026-12-08)
+  const utcJustBeforeJakartaMidnight = makeBaseTicket({
+    id: 'utc-before',
+    date: '2026-12-07T16:59:59.999Z',
+    appointmentDate: '2026-12-08'
+  });
+  assert.equal(getTicketCreatedWoDateWIB(utcJustBeforeJakartaMidnight), '2026-12-07');
+  assert.equal(isTanggalWoTodayWIB(utcJustBeforeJakartaMidnight, '2026-12-08'), false);
+
+  // 2026-12-07T17:30:00.000Z = 2026-12-08 00:30:00.000 WIB -> TODAY (2026-12-08)
+  const utcAfterJakartaMidnight = makeBaseTicket({
+    id: 'utc-after',
+    date: '2026-12-07T17:30:00.000Z',
+    appointmentDate: '2026-12-09'
+  });
+  assert.equal(getTicketCreatedWoDateWIB(utcAfterJakartaMidnight), '2026-12-08');
+  assert.equal(isTanggalWoTodayWIB(utcAfterJakartaMidnight, '2026-12-08'), true);
+
+  // Automatic date rollover to next Jakarta day (2026-12-09):
+  // 2026-12-08 WO stops showing TODAY and 2026-12-09 WO automatically shows TODAY
+  assert.equal(isTanggalWoTodayWIB(utcAfterJakartaMidnight, '2026-12-09'), false);
+  assert.equal(isTanggalWoTodayWIB(woTomorrow, '2026-12-09'), true);
+});
+
 
 

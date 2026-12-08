@@ -10,7 +10,7 @@ import {
   normalizeDispatchWoAgentStatus,
   isTicketClosed
 } from './woLifecycleService.ts';
-import { getTicketAppointmentDate, parseAppointmentDate } from './appointmentDateParser.ts';
+import { getOperationalTodayDate, getTicketAppointmentDate, parseAppointmentDate } from './appointmentDateParser.ts';
 
 export const MIN_REOPEN_REASON_LENGTH = 10;
 
@@ -783,7 +783,21 @@ export function getTicketClusterDisplay(ticket: Ticket): string {
   return cleanDisplayText(ticket.clusterName || anyTicket.cluster) || '-';
 }
 
+function normalizeWibDateCandidate(raw: unknown): string {
+  const clean = cleanDisplayText(raw);
+  if (!clean) return '';
+  const parsed = parseAppointmentDate(clean);
+  if (parsed.isValid && parsed.date) return parsed.date;
+  // Never coerce invalid pure calendar strings (e.g. 2026-02-30) via JS Date rollover;
+  // only fall back to toWibDateOnly for genuine timestamp strings with time/timezone markers.
+  if (!parsed.isValid && !clean.includes(':') && !/gmt|utc/i.test(clean)) {
+    return '';
+  }
+  return toWibDateOnly(clean);
+}
+
 export function getTicketCreatedWoDateWIB(ticket: Ticket): string {
+  if (!ticket || typeof ticket !== 'object') return '';
   const anyTicket = ticket as any;
   const candidates = [
     anyTicket.tanggalWo,
@@ -794,15 +808,37 @@ export function getTicketCreatedWoDateWIB(ticket: Ticket): string {
   ];
 
   for (const candidate of candidates) {
-    const clean = cleanDisplayText(candidate);
-    if (!clean) continue;
-    const parsed = parseAppointmentDate(clean);
-    if (parsed.isValid && parsed.date) return parsed.date;
-    const wibDate = toWibDateOnly(clean);
-    if (wibDate) return wibDate;
+    const normalized = normalizeWibDateCandidate(candidate);
+    if (normalized) return normalized;
   }
 
   return '';
+}
+
+/**
+ * Evaluates strictly whether a Ticket's actual Tanggal WO matches today's calendar date
+ * in Asia/Jakarta (WIB). Never falls back to appointmentDate.
+ * Returns false for yesterday, tomorrow, empty, or invalid dates.
+ */
+export function isTanggalWoTodayWIB(
+  tanggalWoOrTicket: unknown,
+  referenceTodayWIB?: string
+): boolean {
+  if (tanggalWoOrTicket === null || tanggalWoOrTicket === undefined || tanggalWoOrTicket === '') {
+    return false;
+  }
+
+  const normalizedTanggalWo =
+    typeof tanggalWoOrTicket === 'object'
+      ? getTicketCreatedWoDateWIB(tanggalWoOrTicket as Ticket)
+      : normalizeWibDateCandidate(tanggalWoOrTicket);
+
+  if (!normalizedTanggalWo || !/^\d{4}-\d{2}-\d{2}$/.test(normalizedTanggalWo)) {
+    return false;
+  }
+
+  const todayWib = getOperationalTodayDate(referenceTodayWIB);
+  return normalizedTanggalWo === todayWib;
 }
 
 export function getTicketStatusWoDisplay(ticket: Ticket): string {
@@ -891,8 +927,76 @@ export interface WoAssignedFilterState {
   contractor: string;
   cluster: string;
   installer: string;
-  tanggalWo: string;
-  appointmentDate: string;
+  tanggalWoFrom: string;
+  tanggalWoTo: string;
+  appointmentDateFrom: string;
+  appointmentDateTo: string;
+  // Optional legacy single-date fields kept for backward compatibility
+  tanggalWo?: string;
+  appointmentDate?: string;
+}
+
+export interface WoAssignedDateRangeValidationResult {
+  valid: boolean;
+  from: string;
+  to: string;
+  error?: string;
+}
+
+/**
+ * Validates and normalizes an optional inclusive date range [from, to].
+ * Empty bounds are valid ("Semua Tanggal"). Rejects malformed dates or when to < from.
+ */
+export function validateWoAssignedDateRange(
+  fromInput?: string | null,
+  toInput?: string | null,
+  fieldLabel = 'Tanggal'
+): WoAssignedDateRangeValidationResult {
+  const rawFrom = String(fromInput || '').trim();
+  const rawTo = String(toInput || '').trim();
+
+  let normalizedFrom = '';
+  if (rawFrom) {
+    const parsedFrom = parseAppointmentDate(rawFrom);
+    if (!parsedFrom.isValid || !parsedFrom.date) {
+      return {
+        valid: false,
+        from: '',
+        to: '',
+        error: `Format ${fieldLabel} mulai "${rawFrom}" tidak valid.`
+      };
+    }
+    normalizedFrom = parsedFrom.date;
+  }
+
+  let normalizedTo = '';
+  if (rawTo) {
+    const parsedTo = parseAppointmentDate(rawTo);
+    if (!parsedTo.isValid || !parsedTo.date) {
+      return {
+        valid: false,
+        from: normalizedFrom,
+        to: '',
+        error: `Format ${fieldLabel} akhir "${rawTo}" tidak valid.`
+      };
+    }
+    normalizedTo = parsedTo.date;
+  }
+
+  if (normalizedFrom && normalizedTo && normalizedTo < normalizedFrom) {
+    return {
+      valid: false,
+      from: normalizedFrom,
+      to: normalizedTo,
+      error: `${fieldLabel} akhir tidak boleh lebih kecil daripada ${fieldLabel} mulai.`
+    };
+  }
+
+  return {
+    valid: true,
+    from: normalizedFrom,
+    to: normalizedTo
+  };
 }
 
 export interface WoAssignedRowItem {
@@ -940,8 +1044,23 @@ export function filterAndSortWoAssignedTickets(
   const contractorFilter = String(filters.contractor || 'ALL').trim().toLowerCase();
   const clusterFilter = String(filters.cluster || 'ALL').trim().toLowerCase();
   const installerFilter = String(filters.installer || 'ALL').trim().toLowerCase();
-  const tanggalWoFilter = String(filters.tanggalWo || '').trim();
-  const apptDateFilter = String(filters.appointmentDate || '').trim();
+
+  const rawWoFrom = String(filters.tanggalWoFrom || filters.tanggalWo || '').trim();
+  const rawWoTo = String(filters.tanggalWoTo || filters.tanggalWo || '').trim();
+  const woRange = validateWoAssignedDateRange(rawWoFrom, rawWoTo, 'Tanggal WO');
+  if (!woRange.valid) {
+    return [];
+  }
+
+  const rawApptFrom = String(filters.appointmentDateFrom || filters.appointmentDate || '').trim();
+  const rawApptTo = String(filters.appointmentDateTo || filters.appointmentDate || '').trim();
+  const apptRange = validateWoAssignedDateRange(rawApptFrom, rawApptTo, 'Appointment Date');
+  if (!apptRange.valid) {
+    return [];
+  }
+
+  const hasWoRange = Boolean(woRange.from || woRange.to);
+  const hasApptRange = Boolean(apptRange.from || apptRange.to);
 
   const rows: WoAssignedRowItem[] = [];
   for (const ticket of pool || []) {
@@ -977,11 +1096,17 @@ export function filterAndSortWoAssignedTickets(
     ) {
       continue;
     }
-    if (tanggalWoFilter && row.tanggalWo !== tanggalWoFilter) {
-      continue;
+
+    if (hasWoRange) {
+      if (!row.tanggalWo) continue;
+      if (woRange.from && row.tanggalWo < woRange.from) continue;
+      if (woRange.to && row.tanggalWo > woRange.to) continue;
     }
-    if (apptDateFilter && row.appointmentDate !== apptDateFilter) {
-      continue;
+
+    if (hasApptRange) {
+      if (!row.appointmentDate) continue;
+      if (apptRange.from && row.appointmentDate < apptRange.from) continue;
+      if (apptRange.to && row.appointmentDate > apptRange.to) continue;
     }
 
     rows.push(row);
@@ -1006,7 +1131,11 @@ export interface TicketMyRepublicWoAssignedQueryParams {
   cluster?: string;
   installer?: string;
   tanggalWo?: string;
+  tanggalWoFrom?: string;
+  tanggalWoTo?: string;
   appointmentDate?: string;
+  appointmentDateFrom?: string;
+  appointmentDateTo?: string;
   sortBy?: WoAssignedSortKey | string;
   sortDir?: WoAssignedSortDirection | string;
   page?: number;
@@ -1047,7 +1176,8 @@ const VALID_WO_ASSIGNED_SORT_KEYS: WoAssignedSortKey[] = [
 /**
  * Authoritative server/client payload builder for Ticket MyRepublic -> WO Assigned tab.
  * Strictly excludes Unassigned/deleted/archived WOs, restricts to Superadmin/Dispatch,
- * builds facet dropdown options, applies 6 filters + search + 12-column sort, and paginates.
+ * builds dynamic dependent facet dropdown options (Area -> Contractor -> Cluster -> Installer),
+ * applies 6 combined filters (including inclusive Tanggal WO & Appointment Date ranges) + search + 12-column sort, and paginates.
  */
 export function buildTicketMyRepublicWoAssignedPayload(
   rawTickets: Ticket[],
@@ -1055,6 +1185,14 @@ export function buildTicketMyRepublicWoAssignedPayload(
   query: TicketMyRepublicWoAssignedQueryParams = {}
 ): TicketMyRepublicWoAssignedResult {
   const pool = scopeWoAssignedPool(rawTickets, rawTickets, actor.role);
+
+  const selectedArea = String(query.area || 'ALL').trim();
+  const selectedContractor = String(query.contractor || 'ALL').trim();
+  const selectedCluster = String(query.cluster || 'ALL').trim();
+
+  const selectedAreaLower = selectedArea.toLowerCase();
+  const selectedContractorLower = selectedContractor.toLowerCase();
+  const selectedClusterLower = selectedCluster.toLowerCase();
 
   const areaSet = new Set<string>();
   const contractorSet = new Set<string>();
@@ -1064,9 +1202,32 @@ export function buildTicketMyRepublicWoAssignedPayload(
   for (const ticket of pool) {
     const row = toWoAssignedRow(ticket);
     if (row.area !== '-') areaSet.add(row.area);
-    if (row.contractorName !== '-') contractorSet.add(row.contractorName);
-    if (row.cluster !== '-') clusterSet.add(row.cluster);
-    if (row.installer !== '-') installerSet.add(row.installer);
+
+    const matchesArea =
+      !selectedAreaLower || selectedAreaLower === 'all' || row.area.toLowerCase() === selectedAreaLower;
+    const matchesContractor =
+      !selectedContractorLower ||
+      selectedContractorLower === 'all' ||
+      row.contractorName.toLowerCase() === selectedContractorLower;
+    const matchesCluster =
+      !selectedClusterLower ||
+      selectedClusterLower === 'all' ||
+      row.cluster.toLowerCase() === selectedClusterLower;
+
+    // Contractor options narrow dynamically when Area is selected
+    if (matchesArea && row.contractorName !== '-') {
+      contractorSet.add(row.contractorName);
+    }
+
+    // Cluster options narrow dynamically when Area or Contractor is selected
+    if (matchesArea && matchesContractor && row.cluster !== '-') {
+      clusterSet.add(row.cluster);
+    }
+
+    // Installer options reflect relevant technicians in active Area/Contractor/Cluster context
+    if (matchesArea && matchesContractor && matchesCluster && row.installer !== '-') {
+      installerSet.add(row.installer);
+    }
   }
 
   const sortBy: WoAssignedSortKey = VALID_WO_ASSIGNED_SORT_KEYS.includes(
@@ -1079,12 +1240,14 @@ export function buildTicketMyRepublicWoAssignedPayload(
 
   const filters: WoAssignedFilterState = {
     searchQuery: String(query.search || ''),
-    area: String(query.area || 'ALL'),
-    contractor: String(query.contractor || 'ALL'),
-    cluster: String(query.cluster || 'ALL'),
+    area: selectedArea || 'ALL',
+    contractor: selectedContractor || 'ALL',
+    cluster: selectedCluster || 'ALL',
     installer: String(query.installer || 'ALL'),
-    tanggalWo: String(query.tanggalWo || ''),
-    appointmentDate: String(query.appointmentDate || '')
+    tanggalWoFrom: String(query.tanggalWoFrom || query.tanggalWo || ''),
+    tanggalWoTo: String(query.tanggalWoTo || query.tanggalWo || ''),
+    appointmentDateFrom: String(query.appointmentDateFrom || query.appointmentDate || ''),
+    appointmentDateTo: String(query.appointmentDateTo || query.appointmentDate || '')
   };
 
   const filteredRows = filterAndSortWoAssignedTickets(pool, filters, sortBy, sortDir);

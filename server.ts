@@ -173,7 +173,8 @@ import {
 import {
   buildTicketMyRepublicDailyMonitoringPayload,
   buildTicketMyRepublicWoAssignedPayload,
-  getWibDayBoundsIso
+  getWibDayBoundsIso,
+  validateWoAssignedDateRange
 } from './src/services/ticketMyRepublicHelpers.ts';
 import {
   normalizeSlaConfig,
@@ -12364,6 +12365,38 @@ export async function createExpressApp(options?: {
 
       const todayWIB = getJakartaDateStringServer(getNow());
 
+      const rawTanggalWo = typeof req.query.tanggalWo === 'string' ? req.query.tanggalWo : '';
+      const rawTanggalWoFrom =
+        typeof req.query.tanggalWoFrom === 'string' ? req.query.tanggalWoFrom : rawTanggalWo;
+      const rawTanggalWoTo =
+        typeof req.query.tanggalWoTo === 'string' ? req.query.tanggalWoTo : rawTanggalWo;
+      const woDateValidation = validateWoAssignedDateRange(rawTanggalWoFrom, rawTanggalWoTo, 'Tanggal WO');
+      if (!woDateValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_DATE_RANGE',
+          error: woDateValidation.error || 'Rentang Tanggal WO tidak valid.'
+        });
+      }
+
+      const rawApptDate = typeof req.query.appointmentDate === 'string' ? req.query.appointmentDate : '';
+      const rawApptDateFrom =
+        typeof req.query.appointmentDateFrom === 'string' ? req.query.appointmentDateFrom : rawApptDate;
+      const rawApptDateTo =
+        typeof req.query.appointmentDateTo === 'string' ? req.query.appointmentDateTo : rawApptDate;
+      const apptDateValidation = validateWoAssignedDateRange(
+        rawApptDateFrom,
+        rawApptDateTo,
+        'Appointment Date'
+      );
+      if (!apptDateValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_DATE_RANGE',
+          error: apptDateValidation.error || 'Rentang Appointment Date tidak valid.'
+        });
+      }
+
       let rawTickets: any[] = [];
       if (isSupabaseMode()) {
         const sbResult = await getTicketMyRepublicAssignedCandidatesFromSupabase({
@@ -12405,8 +12438,10 @@ export async function createExpressApp(options?: {
           contractor: typeof req.query.contractor === 'string' ? req.query.contractor : 'ALL',
           cluster: typeof req.query.cluster === 'string' ? req.query.cluster : 'ALL',
           installer: typeof req.query.installer === 'string' ? req.query.installer : 'ALL',
-          tanggalWo: typeof req.query.tanggalWo === 'string' ? req.query.tanggalWo : '',
-          appointmentDate: typeof req.query.appointmentDate === 'string' ? req.query.appointmentDate : '',
+          tanggalWoFrom: woDateValidation.from,
+          tanggalWoTo: woDateValidation.to,
+          appointmentDateFrom: apptDateValidation.from,
+          appointmentDateTo: apptDateValidation.to,
           sortBy: typeof req.query.sortBy === 'string' ? req.query.sortBy : 'appointmentDate',
           sortDir: typeof req.query.sortDir === 'string' ? req.query.sortDir : 'desc',
           page: typeof req.query.page === 'string' ? Number(req.query.page) : 1,

@@ -85,6 +85,8 @@ import {
   DEFAULT_WHATSAPP_TEMPLATES,
   DEFAULT_WORKFLOW_RULES,
   STANDARD_HEADER_MAPPINGS,
+  sanitizeHeaderMappings,
+  sanitizeCanonicalFields,
   DEFAULT_CONTRACTORS,
   DEFAULT_COVERAGE_AREAS,
   DEFAULT_ROOT_CAUSE_CATEGORIES,
@@ -1899,10 +1901,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (Array.isArray(list)) setWorkflowRules(list);
           } else if (evt.key === 'header_mappings' && val) {
             const list = Array.isArray(val) ? val : val.mappings;
-            if (Array.isArray(list)) setHeaderMappings(list);
+            if (Array.isArray(list)) setHeaderMappings(sanitizeHeaderMappings(list));
           } else if (evt.key === 'canonical_fields' && val) {
             const list = Array.isArray(val) ? val : val.fields;
-            if (Array.isArray(list)) setCanonicalFields(list);
+            if (Array.isArray(list)) setCanonicalFields(sanitizeCanonicalFields(list));
           } else if (evt.key === 'root_cause_categories' && val) {
             const list = Array.isArray(val) ? val : val.categories;
             if (Array.isArray(list)) setRootCauseCategories(list);
@@ -3197,13 +3199,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const list = Array.isArray(cfgs.header_mappings)
               ? cfgs.header_mappings
               : cfgs.header_mappings.mappings;
-            if (Array.isArray(list) && list.length > 0) setHeaderMappings(list);
+            if (Array.isArray(list) && list.length > 0) setHeaderMappings(sanitizeHeaderMappings(list));
           }
           if (cfgs.canonical_fields) {
             const list = Array.isArray(cfgs.canonical_fields)
               ? cfgs.canonical_fields
               : cfgs.canonical_fields.fields;
-            if (Array.isArray(list) && list.length > 0) setCanonicalFields(list);
+            if (Array.isArray(list) && list.length > 0) setCanonicalFields(sanitizeCanonicalFields(list));
           }
           if (cfgs.root_cause_categories) {
             const list = Array.isArray(cfgs.root_cause_categories)
@@ -10922,7 +10924,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     aliases: string[],
     options: { forceOverwrite?: boolean } = {}
   ): Promise<{ success: boolean; error?: string }> => {
-    const nextMappings = headerMappings.map(m => (m.standardField === field ? { ...m, aliases } : m));
+    const nextMappings = sanitizeHeaderMappings(
+      headerMappings.map(m => (m.standardField === field ? { ...m, aliases } : m))
+    );
     const res = await saveAppConfigDbFirst(
       'header_mappings',
       { mappings: nextMappings, updatedAt: new Date().toISOString(), updatedBy: currentUser.name },
@@ -10932,7 +10936,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         forceOverwrite: Boolean(options.forceOverwrite),
         onSuccess: (saved) => {
           const list = Array.isArray(saved) ? saved : (saved as any)?.mappings || nextMappings;
-          setHeaderMappings(list);
+          setHeaderMappings(sanitizeHeaderMappings(list));
           addAuditLog('Header Mapping Updated', 'global_config', field, `Updated alias dictionary for ${field}`);
         },
         retryFactory: () => updateHeaderMapping(field, aliases, { forceOverwrite: true })
@@ -10949,7 +10953,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updates: Partial<CanonicalFieldConfig>,
     options: { forceOverwrite?: boolean } = {}
   ): Promise<{ success: boolean; error?: string }> => {
-    const nextFields = canonicalFields.map(f => (f.canonicalField === field ? { ...f, ...updates } : f));
+    const nextFields = sanitizeCanonicalFields(
+      canonicalFields.map(f => (f.canonicalField === field ? { ...f, ...updates } : f))
+    );
     const res = await saveAppConfigDbFirst(
       'canonical_fields',
       { fields: nextFields, updatedAt: new Date().toISOString(), updatedBy: currentUser.name },
@@ -10959,7 +10965,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         forceOverwrite: Boolean(options.forceOverwrite),
         onSuccess: (saved) => {
           const list = Array.isArray(saved) ? saved : (saved as any)?.fields || nextFields;
-          setCanonicalFields(list);
+          setCanonicalFields(sanitizeCanonicalFields(list));
           addAuditLog('Canonical Field Config Updated', 'global_config', field, `Updated canonical config for ${field}`);
         },
         retryFactory: () => updateCanonicalFieldConfig(field, updates, { forceOverwrite: true })

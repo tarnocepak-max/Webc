@@ -122,8 +122,7 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
       'wonumber',
       'no wo',
       'nomor wo',
-      'no. wo',
-      'wo id'
+      'no. wo'
     ],
     section: 'wo',
     mono: true,
@@ -374,6 +373,11 @@ export const ALLOWED_IMPORT_WHITELIST: readonly WhitelistHeaderSpec[] = [
 
 export const ALLOWED_IMPORT_HEADER_NAMES: readonly string[] = ALLOWED_IMPORT_WHITELIST.map(s => s.header);
 
+export function getWhitelistAliases(canonicalKey: WhitelistCanonicalKey): string[] {
+  const spec = ALLOWED_IMPORT_WHITELIST.find(s => s.canonicalKey === canonicalKey);
+  return spec ? [...spec.aliases] : [];
+}
+
 export const WHITELIST_CANONICAL_SET = new Set<string>(
   ALLOWED_IMPORT_WHITELIST.flatMap(s => [...s.ticketKeys, s.canonicalKey, ...s.dbColumns])
 );
@@ -476,6 +480,13 @@ export function isOrderMyRepSeparateCustomerIdHeader(
   return isMyRepublicSeparateCustomerIdContext(sourceHeaders);
 }
 
+export function isOrderMyRepSeparateWoIdHeader(rawHeader: string): boolean {
+  const trimmed = String(rawHeader || '').trim();
+  if (!trimmed || trimmed === 'id' || trimmed === 'woId') return false;
+  const norm = normalizeImportHeaderName(trimmed);
+  return norm === 'wo id' || norm === 'woid';
+}
+
 export function detectImportSourceProfile(sourceHeaders?: Iterable<string>): ImportSourceProfile {
   if (!sourceHeaders) return 'custom';
   let myRepCount = 0;
@@ -503,6 +514,9 @@ export function matchWhitelistHeader(
   if (!rawHeader) return null;
   const trimmed = String(rawHeader).trim();
   if (!trimmed || trimmed.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(trimmed)) {
+    return null;
+  }
+  if (isOrderMyRepSeparateWoIdHeader(trimmed)) {
     return null;
   }
   if (options?.sourceHeaders && isOrderMyRepSeparateCustomerIdHeader(trimmed, options.sourceHeaders)) {
@@ -1670,6 +1684,23 @@ export function buildImportHeaderInspection(params: {
         sampleValue,
         mappingStatus: (instErr ? 'invalid' : 'mapped') as ImportHeaderMappingStatus,
         validationStatus: instErr || 'Valid (Update WO — opsional, kosong mempertahankan teknisi lama)'
+      };
+    }
+
+    if (isOrderMyRepSeparateWoIdHeader(trimmed)) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm,
+        targetCanonicalKey: null,
+        targetFieldLabel:
+          isMyRepCustomerCtx || sourceProfile === 'myrepublic' || sourceProfile === 'mixed'
+            ? 'Field Sumber Order_MYREP (Terpisah)'
+            : 'Field Sumber Internal (Terpisah)',
+        sampleValue,
+        mappingStatus: 'unmapped' as ImportHeaderMappingStatus,
+        validationStatus: 'ID internal sumber terpisah — tidak dipetakan ke WO Number & tidak dipersistensikan',
+        isSeparateSourceField: true
       };
     }
 

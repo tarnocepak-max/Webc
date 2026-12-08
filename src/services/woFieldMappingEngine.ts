@@ -22,9 +22,11 @@ import {
   extractInstallerNameFromInput,
   extractWhitelistPayloadWithConflicts,
   getOrderedRowCells,
+  getWhitelistAliases,
   isEmptyImportValue,
   isInstallerNameHeader,
   isOrderMyRepSeparateCustomerIdHeader,
+  isOrderMyRepSeparateWoIdHeader,
   matchWhitelistHeader,
   normalizeImportHeaderName,
   normalizeWoKeyForCompare,
@@ -94,22 +96,7 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'workOrderNumber',
     displayLabel: 'WO Number',
-    aliases: [
-      'wo number',
-      'wo no',
-      'wo. no',
-      'wo no.',
-      'wo_no',
-      'wono',
-      'work order number',
-      'wo_number',
-      'work_order_number',
-      'wonumber',
-      'no wo',
-      'nomor wo',
-      'no. wo',
-      'wo id'
-    ],
+    aliases: getWhitelistAliases('woNumber'),
     dataType: 'string',
     category: 'core',
     required: true,
@@ -440,7 +427,7 @@ export const MANDATORY_IMPORT_COLUMNS: MandatoryImportColumnDef[] = [
   {
     key: 'workOrderNumber',
     label: 'WO Number',
-    aliases: ['wo number', 'wo no', 'wo. no', 'wo no.', 'wo_no', 'wono', 'no wo', 'nomor wo', 'work order number', 'wonumber', 'no. wo', 'wo_number', 'wo id']
+    aliases: getWhitelistAliases('woNumber')
   },
   {
     key: 'streetName',
@@ -548,6 +535,9 @@ export function matchHeaderToCanonical(
   options?: { sourceHeaders?: Iterable<string> }
 ): CanonicalFieldConfig | null {
   if (!rawHeader) return null;
+  if (isOrderMyRepSeparateWoIdHeader(rawHeader)) {
+    return null;
+  }
   if (options?.sourceHeaders && isOrderMyRepSeparateCustomerIdHeader(rawHeader, options.sourceHeaders)) {
     return null;
   }
@@ -1238,6 +1228,7 @@ export function processRawImportWithEngine(
     }
     if (!directMatch) {
       const aliasMatch = detectedHeaders.some(rawH => {
+        if (isOrderMyRepSeparateWoIdHeader(rawH)) return false;
         if (isOrderMyRepSeparateCustomerIdHeader(rawH, detectedHeaders)) return false;
         const cleanHeader = normalizeImportHeaderName(rawH);
         return Boolean(cleanHeader) && col.aliases.some(a => normalizeImportHeaderName(a) === cleanHeader);

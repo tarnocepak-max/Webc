@@ -1,6 +1,7 @@
 import {
   UIConfiguration,
   HeaderMapping,
+  CanonicalFieldConfig,
   WhatsAppTemplate,
   ColumnConfig,
   SectionDetailConfig,
@@ -16,6 +17,7 @@ import {
   NavigationConfigDoc
 } from '../types';
 import { DEFAULT_PASSWORD_HASH } from '../services/authService';
+import { getWhitelistAliases, isOrderMyRepSeparateWoIdHeader } from '../services/importWhitelistCore';
 
 export interface CanonicalColumnGroupMeta {
   id: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
@@ -811,7 +813,7 @@ export const STANDARD_HEADER_MAPPINGS: HeaderMapping[] = [
   {
     standardField: 'woNumber',
     label: 'WO Number',
-    aliases: ['wo number', 'no wo', 'nomor wo', 'wo_number', 'wo id', 'work order number', 'wonumber', 'no. wo'],
+    aliases: getWhitelistAliases('woNumber'),
     required: true,
     category: 'core'
   },
@@ -1443,5 +1445,26 @@ export const DEFAULT_USERS: User[] = [
     createdAt: '2026-01-01T00:00:00Z'
   }
 ];
+
+export function sanitizeHeaderMappings(mappings: HeaderMapping[]): HeaderMapping[] {
+  if (!Array.isArray(mappings)) return STANDARD_HEADER_MAPPINGS;
+  return mappings.map(m => {
+    if (m?.standardField !== 'woNumber' && m?.standardField !== 'workOrderNumber') return m;
+    const filtered = Array.isArray(m.aliases) ? m.aliases.filter(a => !isOrderMyRepSeparateWoIdHeader(a)) : [];
+    const merged = Array.from(new Set([...getWhitelistAliases('woNumber'), ...filtered]));
+    return { ...m, aliases: merged };
+  });
+}
+
+export function sanitizeCanonicalFields(fields: CanonicalFieldConfig[]): CanonicalFieldConfig[] {
+  if (!Array.isArray(fields)) return [];
+  return fields.map(f => {
+    if (f?.canonicalField !== 'workOrderNumber' && f?.canonicalField !== 'woNumber') return f;
+    const filtered = Array.isArray(f.aliases) ? f.aliases.filter(a => !isOrderMyRepSeparateWoIdHeader(a)) : [];
+    const merged = Array.from(new Set([...getWhitelistAliases('woNumber'), ...filtered]));
+    return { ...f, aliases: merged };
+  });
+}
+
 
 

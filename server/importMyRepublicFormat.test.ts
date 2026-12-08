@@ -875,3 +875,355 @@ test('15. Preview Modal inspection & pre-execution checks verify status badges, 
   assert.equal(directPreviewConflict.hasMappingConflicts, true);
   assert.equal(directPreviewConflict.willCreateCount, 0);
 });
+
+test('16. HOTFIX WO ID vs WO NO: 34-row Order_MYREP Excel passes zero conflicts, maps WO NO -> WO Number, ignores WO ID on persistence', async () => {
+  const headers = [
+    'WO ID',
+    'WO NO',
+    'IKR Date',
+    'Customer ID',
+    'Customer No',
+    'Customer Name',
+    'Customer Address',
+    'Customer Telephone',
+    'Customer Mobile',
+    'Slot Time',
+    'Cluster ID',
+    'Cluster Name',
+    'FAT Code',
+    'Area Name',
+    'Homepass ID',
+    'Installer Name'
+  ];
+
+  const rows34 = Array.from({ length: 34 }, (_, idx) => {
+    const seq = idx + 1;
+    const woId = String(8274271 + idx);
+    const woNo = `WO202682696${String(seq).padStart(2, '0')}`;
+    const custIdSeparate = String(9900001 + idx);
+    const custNo = String(1593701 + idx);
+    return [
+      woId,
+      woNo,
+      '2026-12-08',
+      custIdSeparate,
+      custNo,
+      `Pelanggan MYREP ${seq}`,
+      `DE CAJUPUTI Block AA${seq}`,
+      `02155510${String(seq).padStart(2, '0')}`,
+      `0812888900${String(seq).padStart(2, '0')}`,
+      '09:00 - 11:00',
+      'PARK1.092',
+      'DE CAJUPUTI',
+      `B${String((seq % 12) + 1).padStart(2, '0')}`,
+      'Tangerang',
+      `HP-MYR-${1000 + seq}`,
+      'Andi Saputra'
+    ];
+  });
+
+  const buf = buildXlsxBufferFromAoA('Order_MYREP', [headers, ...rows34]);
+  const parsed = parseWorkOrderFile(buf, {
+    importMode: 'new',
+    users: TEST_USERS,
+    contractors: TEST_CONTRACTORS as any
+  });
+
+  assert.equal(parsed.sourceProfile, 'myrepublic');
+  assert.equal(parsed.hasMappingConflicts, false, 'WO ID vs WO NO tidak boleh memicu konflik mapping');
+  assert.equal(parsed.mappingConflicts?.length || 0, 0);
+  assert.equal(parsed.headerCheckPassed, true);
+  assert.equal(parsed.parsedRows.length, 34);
+  assert.equal(parsed.validCount, 34);
+  assert.equal(parsed.problematicCount, 0);
+
+  const inspection = parsed.headerMappingInspection || [];
+  const woIdInsp = inspection.find(i => i.sourceHeader === 'WO ID');
+  const woNoInsp = inspection.find(i => i.sourceHeader === 'WO NO');
+  const custNoInsp = inspection.find(i => i.sourceHeader === 'Customer No');
+  const custIdInsp = inspection.find(i => i.sourceHeader === 'Customer ID');
+
+  assert.equal(woIdInsp?.mappingStatus, 'unmapped');
+  assert.equal(woIdInsp?.targetCanonicalKey, null);
+  assert.equal(woIdInsp?.isSeparateSourceField, true);
+  assert.equal(woNoInsp?.mappingStatus, 'mapped');
+  assert.equal(woNoInsp?.targetCanonicalKey, 'woNumber');
+  assert.equal(woNoInsp?.targetFieldLabel, 'WO Number');
+  assert.equal(custNoInsp?.mappingStatus, 'mapped');
+  assert.equal(custNoInsp?.targetCanonicalKey, 'idCustomer');
+  assert.equal(custIdInsp?.mappingStatus, 'unmapped');
+  assert.equal(custIdInsp?.isSeparateSourceField, true);
+
+  for (let i = 0; i < 34; i++) {
+    const r = parsed.parsedRows[i];
+    const expectedWoNo = `WO202682696${String(i + 1).padStart(2, '0')}`;
+    const forbiddenWoId = String(8274271 + i);
+    const expectedCustNo = String(1593701 + i);
+    assert.equal(r.isValid, true);
+    assert.equal(r.mapped.woNumber, expectedWoNo);
+    assert.equal(r.mapped.workOrderNumber, expectedWoNo);
+    assert.notEqual(r.mapped.woNumber, forbiddenWoId);
+    assert.equal(r.mapped.idCustomer, expectedCustNo);
+    assert.equal(r.mapped.installerName, undefined);
+  }
+
+  // Verify backend staging, preview, and persistence (in-memory store, zero production DB changes)
+  const store = createInMemoryImportTestStore({ users: TEST_USERS, contractors: TEST_CONTRACTORS });
+  const engine = new EnterpriseImportEngine(store);
+  const preview = await engine.previewImportMerge(
+    parsed.parsedRows.map((r, i) => ({
+      rowNumber: i + 1,
+      woNumber: r.mapped.woNumber,
+      idCustomer: r.mapped.idCustomer,
+      raw: r.raw,
+      mapped: r.mapped,
+      isValid: r.isValid,
+      isDuplicate: r.isDuplicate
+    })),
+    parsed.ignoredHeaders || [],
+    'new'
+  );
+  assert.equal(preview.hasMappingConflicts, false);
+  assert.equal(preview.conflictCount, 0);
+  assert.equal(preview.willCreateCount, 34);
+
+  const operator = { id: 'sa-myrep', name: 'Superadmin MoraJaws', role: 'super_admin' };
+  const job = await engine.createImportJob(
+    {
+      importMode: 'new',
+      sourceFile: 'Order_MYREP_1796682461175.xlsx',
+      templateType: detectTemplateSignature(parsed.detectedHeaders),
+      totalRows: 34,
+      batchSize: 50
+    },
+    operator
+  );
+  const staged = await engine.stageJobRows(
+    job.id,
+    parsed.parsedRows.map((r, i) => ({ rowNumber: i + 1, raw: r.raw, mapped: r.mapped }))
+  );
+  assert.equal(staged.validCount, 34);
+  assert.equal(staged.invalidCount, 0);
+
+  const batchRes = await engine.processNextBatch(job.id, operator);
+  assert.equal(batchRes.done, true);
+  assert.equal(batchRes.job.successfulRows, 34);
+  assert.equal(store.workOrdersMap.size, 34);
+
+  for (let i = 0; i < 34; i++) {
+    const expectedWoNo = `WO202682696${String(i + 1).padStart(2, '0')}`;
+    const saved = store.workOrdersMap.get(expectedWoNo.toLowerCase());
+    assert.ok(saved, `WO ${expectedWoNo} harus tersimpan`);
+    assert.equal(saved.wo_number, expectedWoNo);
+    assert.equal(saved.id_customer, String(1593701 + i));
+    assert.equal(saved.status_wo_installer, 'Unassigned');
+    assert.equal((saved as any).wo_id, undefined);
+    assert.equal((saved.payload as any)?.['WO ID'], undefined);
+  }
+});
+
+test('17. WO ID NEVER substitutes for empty WO NO and NEVER satisfies mandatory WO Number header check', async () => {
+  // Case A: WO NO is empty while WO ID is populated (8274271) -> MUST fail as empty WO Number
+  const bufEmptyWoNo = buildXlsxBufferFromAoA('Order_MYREP', [
+    ['WO ID', 'WO NO', 'IKR Date', 'Customer No', 'Customer Name', 'Customer Address', 'Customer Mobile', 'Cluster ID', 'Cluster Name', 'FAT Code', 'Area Name'],
+    ['8274271', '', '2026-12-08', '1593708', 'User Tanpa WO NO', 'Jl. Tes 1', '08123456789', 'PARK1.092', 'DE CAJUPUTI', 'B02', 'Tangerang']
+  ]);
+  const parsedEmpty = parseWorkOrderFile(bufEmptyWoNo, { importMode: 'new', users: TEST_USERS });
+  assert.equal(parsedEmpty.hasMappingConflicts, false);
+  assert.equal(parsedEmpty.parsedRows[0].mapped.woNumber, undefined);
+  assert.equal(parsedEmpty.parsedRows[0].isValid, false);
+  assert.equal(parsedEmpty.parsedRows[0].statusType, 'DATA KOSONG');
+
+  const store = createInMemoryImportTestStore({ users: TEST_USERS, contractors: TEST_CONTRACTORS });
+  const engine = new EnterpriseImportEngine(store);
+  const operator = { id: 'sa-myrep', name: 'Superadmin MoraJaws', role: 'super_admin' };
+  const job = await engine.createImportJob(
+    { importMode: 'new', sourceFile: 'empty_wono.xlsx', templateType: 'ORDER_MYREP', totalRows: 1 },
+    operator
+  );
+  const staged = await engine.stageJobRows(job.id, [
+    { rowNumber: 1, raw: parsedEmpty.parsedRows[0].raw, mapped: parsedEmpty.parsedRows[0].mapped }
+  ]);
+  assert.equal(staged.invalidCount, 1);
+
+  // Case B: File has ONLY WO ID and NO WO NO / WO Number column -> mandatory header check MUST fail
+  const bufOnlyWoId = buildXlsxBufferFromAoA('Order_MYREP', [
+    ['WO ID', 'IKR Date', 'Customer No', 'Customer Name', 'Customer Address', 'Customer Mobile', 'Cluster ID', 'Cluster Name', 'FAT Code', 'Area Name'],
+    ['8274271', '2026-12-08', '1593708', 'Tanpa Kolom WO NO', 'Jl. Tes 2', '08123456789', 'PARK1.092', 'DE CAJUPUTI', 'B02', 'Tangerang']
+  ]);
+  const parsedOnlyWoId = parseWorkOrderFile(bufOnlyWoId, { importMode: 'new', users: TEST_USERS });
+  assert.equal(parsedOnlyWoId.headerCheckPassed, false);
+  assert.ok(parsedOnlyWoId.missingMandatoryHeaders.includes('WO Number'));
+  assert.equal(parsedOnlyWoId.parsedRows[0].isValid, false);
+});
+
+test('18. Update WO strictly matches by WO NO, ignores WO ID even if WO ID resembles a WO number, and preserves empty fields', async () => {
+  const store = createInMemoryImportTestStore({
+    users: TEST_USERS,
+    contractors: TEST_CONTRACTORS,
+    initialWorkOrders: [
+      {
+        id: '8274271',
+        woNumber: 'WO20268269601',
+        wo_number: 'WO20268269601',
+        idCustomer: '1593708',
+        id_customer: '1593708',
+        customerName: 'Nama Lama',
+        customer_name: 'Nama Lama',
+        streetName: 'Jl. Lama No. 1',
+        street_name: 'Jl. Lama No. 1',
+        area: 'Tangerang',
+        contractorId: 'ctr-mjs',
+        contractor_id: 'ctr-mjs',
+        contactorName: 'PT Mitra Jaringan Solusi',
+        contactor_name: 'PT Mitra Jaringan Solusi',
+        installerId: 'inst-andi',
+        installer_id: 'inst-andi',
+        installerName: 'Andi Saputra',
+        installer_name: 'Andi Saputra',
+        statusWOInstaller: 'Assigned',
+        status_wo_installer: 'Assigned',
+        isDeleted: false,
+        isArchived: false
+      }
+    ]
+  });
+
+  // Row 1: Valid WO NO + different WO ID -> updates WO20268269601 and assigns Budi Pratama
+  // Row 2: Unknown/empty WO NO while WO ID carries 'WO20268269601' -> MUST NOT match WO20268269601
+  const buf = buildXlsxBufferFromAoA('Order_MYREP', [
+    ['WO ID', 'WO NO', 'Customer Address', 'Cluster Name', 'Installer Name'],
+    ['8274271', 'WO20268269601', 'DE CAJUPUTI Block Baru', '', 'Budi Pratama'],
+    ['WO20268269601', '', 'Jl. Jangan Timpa', 'Cluster Salah', 'Andi Saputra']
+  ]);
+
+  const parsed = parseWorkOrderFile(buf, {
+    importMode: 'update',
+    existingWoNumbers: ['WO20268269601'],
+    users: TEST_USERS,
+    contractors: TEST_CONTRACTORS as any
+  });
+
+  assert.equal(parsed.hasMappingConflicts, false);
+  assert.equal(parsed.parsedRows[0].isValid, true);
+  assert.equal(parsed.parsedRows[0].mapped.woNumber, 'WO20268269601');
+  assert.equal(parsed.parsedRows[0].mapped.installerName, 'Budi Pratama');
+  assert.equal(parsed.parsedRows[1].isValid, false);
+  assert.equal(parsed.parsedRows[1].mapped.woNumber, undefined);
+
+  const engine = new EnterpriseImportEngine(store);
+  const operator = { id: 'sa-myrep', name: 'Superadmin MoraJaws', role: 'super_admin' };
+  const job = await engine.createImportJob(
+    { importMode: 'update', sourceFile: 'Order_MYREP_update_woid.xlsx', templateType: 'ORDER_MYREP', totalRows: 2 },
+    operator
+  );
+  await engine.stageJobRows(
+    job.id,
+    parsed.parsedRows.map((r, i) => ({ rowNumber: i + 1, raw: r.raw, mapped: r.mapped }))
+  );
+  const res = await engine.processNextBatch(job.id, operator);
+  assert.equal(res.job.updatedRows, 1);
+
+  const updated = store.workOrdersMap.get('wo20268269601');
+  assert.equal(updated.street_name, 'DE CAJUPUTI Block Baru');
+  assert.equal(updated.area, 'Tangerang');
+  assert.equal(updated.installer_name, 'Budi Pratama');
+});
+
+test('19. Text-to-Table with "WO ID | WO NO | Customer No | Customer Name" produces zero WO Number conflict and matches Excel normalization', () => {
+  const minimalPipe = [
+    'WO ID | WO NO | Customer No | Customer Name',
+    '8274271 | WO20268269601 | 1593708 | Tjeuw Alvin Felix'
+  ].join('\n');
+
+  const parsedMin = parseWorkOrderText(minimalPipe, {
+    importMode: 'update',
+    existingWoNumbers: ['WO20268269601'],
+    users: TEST_USERS
+  });
+
+  assert.equal(parsedMin.hasMappingConflicts, false);
+  assert.equal(parsedMin.headerCheckPassed, true);
+  assert.equal(parsedMin.validCount, 1);
+  assert.equal(parsedMin.parsedRows[0].mapped.woNumber, 'WO20268269601');
+  assert.equal(parsedMin.parsedRows[0].mapped.idCustomer, '1593708');
+  assert.equal(parsedMin.parsedRows[0].mapped.customerName, 'Tjeuw Alvin Felix');
+
+  const woIdInsp = parsedMin.headerMappingInspection?.find(i => i.sourceHeader === 'WO ID');
+  const woNoInsp = parsedMin.headerMappingInspection?.find(i => i.sourceHeader === 'WO NO');
+  const custNoInsp = parsedMin.headerMappingInspection?.find(i => i.sourceHeader === 'Customer No');
+  assert.equal(woIdInsp?.mappingStatus, 'unmapped');
+  assert.equal(woIdInsp?.isSeparateSourceField, true);
+  assert.equal(woNoInsp?.targetFieldLabel, 'WO Number');
+  assert.equal(custNoInsp?.targetCanonicalKey, 'idCustomer');
+
+  // Verify Excel and Text-to-Table match identically when WO ID + WO NO are present together
+  const fullPipe = [
+    'WO ID | WO NO | IKR Date | Customer ID | Customer No | Customer Name | Customer Address | Cluster ID | Cluster Name | FAT Code | Area Name | Customer Mobile',
+    '8274271 | WO20268269601 | 2026-12-08 | 9998881 | 1593708 | Tjeuw Alvin Felix | DE CAJUPUTI Block AA9 | PARK1.092 | DE CAJUPUTI | B02 | Tangerang | 081288899900'
+  ].join('\n');
+  const textFull = parseWorkOrderText(fullPipe, { importMode: 'new', users: TEST_USERS });
+  const excelFull = parseWorkOrderFile(
+    buildXlsxBufferFromAoA('Order_MYREP', [
+      ['WO ID', 'WO NO', 'IKR Date', 'Customer ID', 'Customer No', 'Customer Name', 'Customer Address', 'Cluster ID', 'Cluster Name', 'FAT Code', 'Area Name', 'Customer Mobile'],
+      ['8274271', 'WO20268269601', '2026-12-08', '9998881', '1593708', 'Tjeuw Alvin Felix', 'DE CAJUPUTI Block AA9', 'PARK1.092', 'DE CAJUPUTI', 'B02', 'Tangerang', '081288899900']
+    ]),
+    { importMode: 'new', users: TEST_USERS }
+  );
+
+  assert.equal(textFull.hasMappingConflicts, false);
+  assert.equal(excelFull.hasMappingConflicts, false);
+  assert.equal(textFull.validCount, 1);
+  assert.equal(excelFull.validCount, 1);
+  assert.equal(textFull.parsedRows[0].mapped.woNumber, excelFull.parsedRows[0].mapped.woNumber);
+  assert.equal(textFull.parsedRows[0].mapped.idCustomer, excelFull.parsedRows[0].mapped.idCustomer);
+
+  // Also ensure WO ID + WO NO + WO Number (where WO NO === WO Number) passes, while differing WO NO vs WO Number still blocks
+  const nonConflictTriple = parseWorkOrderText(
+    'WO ID | WO NO | WO Number | Customer No | Customer Name\n8274271 | WO20268269601 | WO20268269601 | 1593708 | Budi',
+    { importMode: 'update', existingWoNumbers: ['WO20268269601'], users: TEST_USERS }
+  );
+  assert.equal(nonConflictTriple.hasMappingConflicts, false);
+  assert.equal(nonConflictTriple.validCount, 1);
+
+  const realConflictTriple = parseWorkOrderText(
+    'WO ID | WO NO | WO Number | Customer No | Customer Name\n8274271 | WO20268269601 | WO20268269999 | 1593708 | Budi',
+    { importMode: 'update', existingWoNumbers: ['WO20268269601'], users: TEST_USERS }
+  );
+  assert.equal(realConflictTriple.hasMappingConflicts, true);
+  assert.equal(realConflictTriple.validCount, 0);
+});
+
+test('20. Central alias registry & config sanitizers exclude "wo id" across all layers', async () => {
+  const { MASTER_CANONICAL_FIELDS, MANDATORY_IMPORT_COLUMNS } = await import('../src/services/woFieldMappingEngine.ts');
+  const { ALLOWED_IMPORT_WHITELIST } = await import('../src/services/importWhitelistCore.ts');
+  const { STANDARD_HEADER_MAPPINGS, sanitizeHeaderMappings, sanitizeCanonicalFields } = await import('../src/constants/defaultConfig.ts');
+
+  const wlWo = ALLOWED_IMPORT_WHITELIST.find(s => s.canonicalKey === 'woNumber');
+  const cfWo = MASTER_CANONICAL_FIELDS.find(f => f.canonicalField === 'workOrderNumber');
+  const mandWo = MANDATORY_IMPORT_COLUMNS.find(c => c.key === 'workOrderNumber');
+  const stdWo = STANDARD_HEADER_MAPPINGS.find(m => m.standardField === 'woNumber');
+
+  for (const list of [wlWo?.aliases, cfWo?.aliases, mandWo?.aliases, stdWo?.aliases]) {
+    assert.ok(list && list.length > 0);
+    assert.equal(list.some(a => a.toLowerCase().replace(/[._-]+/g, ' ').trim() === 'wo id'), false);
+  }
+
+  // Hydrated DB configs with legacy 'wo id' are automatically sanitized
+  const sanitizedHm = sanitizeHeaderMappings([
+    { standardField: 'woNumber', label: 'WO Number', aliases: ['wo number', 'wo id', 'wo_id', 'WOID'], required: true, category: 'core' }
+  ]);
+  assert.equal(sanitizedHm[0].aliases.some(a => a.toLowerCase().replace(/[._-]+/g, ' ').trim() === 'wo id'), false);
+  assert.equal(sanitizedHm[0].aliases.some(a => a.toLowerCase() === 'woid'), false);
+
+  const sanitizedCf = sanitizeCanonicalFields([
+    { canonicalField: 'workOrderNumber', displayLabel: 'WO Number', aliases: ['wo number', 'wo id'], dataType: 'string', category: 'core', required: true, validationRules: [], displayOrder: 3, visible: true, editableByRoles: ['super_admin'] }
+  ]);
+  assert.equal(sanitizedCf[0].aliases.some(a => a.toLowerCase().replace(/[._-]+/g, ' ').trim() === 'wo id'), false);
+
+  // Match check for all casing/separator variants of WO ID returns null
+  for (const variant of ['WO ID', 'wo id', 'wo_id', 'wo-id', 'WO.ID', 'WOID']) {
+    assert.equal(matchWhitelistHeader(variant), null);
+  }
+});
+

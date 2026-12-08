@@ -1479,25 +1479,238 @@ function isTicketVisibleToInstallerToday(ticket, todayWIB = getJakartaDateString
   return isInstallerActiveCheckedInUnfinished(ticket);
 }
 
+// src/services/appointmentDateParser.ts
+function isLeapYear(year) {
+  return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
+}
+function getDaysInMonth(year, month) {
+  switch (month) {
+    case 2:
+      return isLeapYear(year) ? 29 : 28;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+      return 30;
+    default:
+      return 31;
+  }
+}
+function parseAppointmentDate(input) {
+  if (input === null || input === void 0) {
+    return {
+      date: null,
+      rawValue: "",
+      isValid: true,
+      isEmpty: true
+    };
+  }
+  if (typeof input === "object") {
+    let dateObj = null;
+    if (typeof input.toDate === "function") {
+      try {
+        dateObj = input.toDate();
+      } catch {
+      }
+    } else if (typeof input.seconds === "number") {
+      dateObj = new Date(input.seconds * 1e3);
+    } else if (input instanceof Date) {
+      dateObj = input;
+    }
+    if (dateObj && !isNaN(dateObj.getTime())) {
+      const dtf = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      });
+      const formatted = dtf.format(dateObj);
+      return {
+        date: formatted,
+        rawValue: dateObj.toISOString(),
+        isValid: true,
+        isEmpty: false,
+        formatDetected: "serialized_timestamp_or_date"
+      };
+    }
+  }
+  const rawStr = String(input).trim();
+  if (rawStr === "" || rawStr === "-" || rawStr === "null" || rawStr === "undefined") {
+    return {
+      date: null,
+      rawValue: rawStr,
+      isValid: true,
+      isEmpty: true
+    };
+  }
+  const numericVal = typeof input === "number" ? input : !isNaN(Number(rawStr)) ? Number(rawStr) : NaN;
+  if (!isNaN(numericVal) && numericVal >= 3e4 && numericVal <= 7e4) {
+    try {
+      const serialInt = Math.floor(numericVal);
+      const utcMs = (serialInt - 25569) * 864e5;
+      const d = new Date(utcMs);
+      const year = d.getUTCFullYear();
+      const month = d.getUTCMonth() + 1;
+      const day = d.getUTCDate();
+      if (year >= 2e3 && year <= 2099) {
+        const formatted = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        return {
+          date: formatted,
+          rawValue: rawStr,
+          isValid: true,
+          isEmpty: false,
+          formatDetected: "excel_serial_number"
+        };
+      }
+    } catch {
+    }
+  }
+  if (rawStr.includes("T") && (rawStr.endsWith("Z") || rawStr.includes("+") || rawStr.match(/-\d{2}:\d{2}$/))) {
+    const d = new Date(rawStr);
+    if (!isNaN(d.getTime())) {
+      const dtf = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      });
+      return {
+        date: dtf.format(d),
+        rawValue: rawStr,
+        isValid: true,
+        isEmpty: false,
+        formatDetected: "iso_timestamp_with_tz"
+      };
+    }
+  }
+  const isoMatch = rawStr.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (isoMatch) {
+    const year = parseInt(isoMatch[1], 10);
+    const month = parseInt(isoMatch[2], 10);
+    const day = parseInt(isoMatch[3], 10);
+    if (year >= 2e3 && year <= 2099 && month >= 1 && month <= 12) {
+      const maxDays = getDaysInMonth(year, month);
+      if (day >= 1 && day <= maxDays) {
+        const formatted = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        return {
+          date: formatted,
+          rawValue: rawStr,
+          isValid: true,
+          isEmpty: false,
+          formatDetected: "iso_yyyy_mm_dd"
+        };
+      }
+    }
+  }
+  const delimitedMatch = rawStr.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})/);
+  if (delimitedMatch) {
+    const firstPart = parseInt(delimitedMatch[1], 10);
+    const secondPart = parseInt(delimitedMatch[2], 10);
+    const year = parseInt(delimitedMatch[3], 10);
+    if (year >= 2e3 && year <= 2099) {
+      let day;
+      let month;
+      if (firstPart > 12 && secondPart <= 12) {
+        day = firstPart;
+        month = secondPart;
+      } else if (secondPart > 12 && firstPart <= 12) {
+        month = firstPart;
+        day = secondPart;
+      } else {
+        day = firstPart;
+        month = secondPart;
+      }
+      if (month >= 1 && month <= 12) {
+        const maxDays = getDaysInMonth(year, month);
+        if (day >= 1 && day <= maxDays) {
+          const formatted = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          return {
+            date: formatted,
+            rawValue: rawStr,
+            isValid: true,
+            isEmpty: false,
+            formatDetected: "dd_mm_yyyy_standard"
+          };
+        }
+      }
+    }
+  }
+  return {
+    date: null,
+    rawValue: rawStr,
+    isValid: false,
+    isEmpty: false,
+    error: `Format appointment date "${rawStr}" tidak dikenali.`
+  };
+}
+function getTicketAppointmentDate(ticket) {
+  if (!ticket || typeof ticket !== "object") return null;
+  const candidates = [
+    ticket.appointmentDate,
+    ticket.scheduleAppointment,
+    ticket.scheduleAppointmentDate,
+    ticket.scheduleDate,
+    ticket.scheduledDate,
+    ticket.appointment_date,
+    ticket.schedule_date
+  ];
+  for (const candidate of candidates) {
+    if (candidate !== void 0 && candidate !== null && candidate !== "") {
+      const parsed = parseAppointmentDate(candidate);
+      if (parsed.isValid && parsed.date) {
+        return parsed.date;
+      }
+    }
+  }
+  return null;
+}
+
 // src/services/importWhitelistCore.ts
 var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 1,
     header: "Date",
+    targetFieldLabel: "Appointment Date",
     canonicalKey: "date",
     ticketKeys: ["date", "appointmentDate"],
     dbColumns: ["date", "appointment_date"],
-    aliases: ["date", "appointment date", "appointment_date", "tanggal", "tgl appointment", "visit date", "schedule date"],
+    aliases: [
+      "date",
+      "appointment date",
+      "appointment_date",
+      "ikr date",
+      "ikr_date",
+      "ikrdate",
+      "tanggal",
+      "tgl appointment",
+      "visit date",
+      "schedule date"
+    ],
     section: "wo",
     mono: true
   },
   {
     order: 2,
     header: "ID Customer",
+    targetFieldLabel: "Customer ID",
     canonicalKey: "idCustomer",
     ticketKeys: ["idCustomer", "customerId"],
     dbColumns: ["id_customer", "customer_id"],
-    aliases: ["id customer", "customer id", "id_customer", "customer_id", "customerid", "idcustomer", "cust id", "no pelanggan", "id pelanggan"],
+    aliases: [
+      "id customer",
+      "customer no",
+      "customer_no",
+      "customerno",
+      "cust no",
+      "customer id",
+      "id_customer",
+      "customer_id",
+      "customerid",
+      "idcustomer",
+      "cust id",
+      "no pelanggan",
+      "id pelanggan"
+    ],
     section: "pelanggan",
     mono: true,
     preserveLeadingZeros: true
@@ -1505,10 +1718,25 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 3,
     header: "WO Number",
+    targetFieldLabel: "WO Number",
     canonicalKey: "woNumber",
     ticketKeys: ["woNumber", "workOrderNumber"],
     dbColumns: ["wo_number", "work_order_number"],
-    aliases: ["wo number", "work order number", "wo_number", "work_order_number", "wonumber", "no wo", "nomor wo", "no. wo", "wo id"],
+    aliases: [
+      "wo number",
+      "wo no",
+      "wo. no",
+      "wo no.",
+      "wo_no",
+      "wono",
+      "work order number",
+      "wo_number",
+      "work_order_number",
+      "wonumber",
+      "no wo",
+      "nomor wo",
+      "no. wo"
+    ],
     section: "wo",
     mono: true,
     preserveLeadingZeros: true
@@ -1516,6 +1744,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 4,
     header: "Customer Name",
+    targetFieldLabel: "Customer Name",
     canonicalKey: "customerName",
     ticketKeys: ["customerName", "endUserName"],
     dbColumns: ["customer_name", "end_user_name"],
@@ -1525,10 +1754,29 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 5,
     header: "Customer Phone",
+    targetFieldLabel: "Customer Phone",
     canonicalKey: "customerPhone",
     ticketKeys: ["customerPhone", "customerContact1"],
     dbColumns: ["customer_phone", "customer_contact1"],
-    aliases: ["customer phone", "customer phone 1", "customer phone1", "customer contact 1", "customer_phone", "customer_contact1", "customerphone", "no hp", "no telp", "nomor telepon", "telepon", "phone", "mobile"],
+    aliases: [
+      "customer phone",
+      "customer telephone",
+      "customer_telephone",
+      "customertelephone",
+      "telephone",
+      "customer phone 1",
+      "customer phone1",
+      "customer contact 1",
+      "customer_phone",
+      "customer_contact1",
+      "customerphone",
+      "no hp",
+      "no telp",
+      "nomor telepon",
+      "telepon",
+      "phone",
+      "mobile"
+    ],
     section: "pelanggan",
     mono: true,
     preserveLeadingZeros: true
@@ -1536,10 +1784,27 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 6,
     header: "Customer Phone2",
+    targetFieldLabel: "Customer Phone2",
     canonicalKey: "customerContact2",
     ticketKeys: ["customerContact2"],
     dbColumns: ["customer_contact2"],
-    aliases: ["customer phone2", "customer phone 2", "customer contact 2", "customer_phone2", "customer_phone_2", "customer_contact2", "customerphone2", "no hp 2", "no telp 2", "phone 2", "phone2"],
+    aliases: [
+      "customer phone2",
+      "customer phone 2",
+      "customer mobile",
+      "customer_mobile",
+      "customermobile",
+      "mobile phone",
+      "customer contact 2",
+      "customer_phone2",
+      "customer_phone_2",
+      "customer_contact2",
+      "customerphone2",
+      "no hp 2",
+      "no telp 2",
+      "phone 2",
+      "phone2"
+    ],
     section: "pelanggan",
     mono: true,
     preserveLeadingZeros: true
@@ -1547,6 +1812,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 7,
     header: "Customer Phone3",
+    targetFieldLabel: "Customer Phone3",
     canonicalKey: "customerContact3",
     ticketKeys: ["customerContact3"],
     dbColumns: ["customer_contact3"],
@@ -1558,6 +1824,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 8,
     header: "Contactor Name",
+    targetFieldLabel: "Contractor Name",
     canonicalKey: "contactorName",
     ticketKeys: ["contactorName", "contractorName"],
     dbColumns: ["contactor_name", "contractor_name"],
@@ -1567,15 +1834,17 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 9,
     header: "Area",
+    targetFieldLabel: "Area",
     canonicalKey: "area",
     ticketKeys: ["area"],
     dbColumns: ["area"],
-    aliases: ["area", "wilayah", "regional", "region", "kota", "city", "zone"],
+    aliases: ["area", "area name", "area_name", "areaname", "wilayah", "regional", "region", "kota", "city", "zone"],
     section: "lokasi"
   },
   {
     order: 10,
     header: "Slot Time",
+    targetFieldLabel: "Slot Time",
     canonicalKey: "slotTime",
     ticketKeys: ["slotTime"],
     dbColumns: ["slot_time"],
@@ -1587,15 +1856,17 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 11,
     header: "Street Name",
+    targetFieldLabel: "Street Name",
     canonicalKey: "streetName",
     ticketKeys: ["streetName"],
     dbColumns: ["street_name"],
-    aliases: ["street name", "street_name", "streetname", "street", "alamat", "alamat pelanggan", "jalan", "nama jalan"],
+    aliases: ["street name", "customer address", "customer_address", "customeraddress", "street_name", "streetname", "street", "alamat", "alamat pelanggan", "jalan", "nama jalan"],
     section: "lokasi"
   },
   {
     order: 12,
     header: "Street Alternatif",
+    targetFieldLabel: "Street Alternatif",
     canonicalKey: "streetAlternatif",
     ticketKeys: ["streetAlternatif"],
     dbColumns: ["street_alternatif"],
@@ -1605,6 +1876,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 13,
     header: "Cluster Name",
+    targetFieldLabel: "Cluster Name",
     canonicalKey: "clusterName",
     ticketKeys: ["clusterName"],
     dbColumns: ["cluster_name"],
@@ -1614,10 +1886,11 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 14,
     header: "FDT Code",
+    targetFieldLabel: "FDT Code",
     canonicalKey: "fdtCode",
     ticketKeys: ["fdtCode"],
     dbColumns: ["fdt_code"],
-    aliases: ["fdt code", "fdt_code", "fdtcode", "fdt", "kode fdt", "id fdt"],
+    aliases: ["fdt code", "cluster id", "cluster_id", "clusterid", "fdt_code", "fdtcode", "fdt", "kode fdt", "id fdt"],
     section: "jaringan",
     mono: true,
     preserveLeadingZeros: true
@@ -1625,6 +1898,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 15,
     header: "FAT Code",
+    targetFieldLabel: "FAT Code",
     canonicalKey: "fatCode",
     ticketKeys: ["fatCode"],
     dbColumns: ["fat_code"],
@@ -1636,6 +1910,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 16,
     header: "Ticket Category",
+    targetFieldLabel: "Ticket Category",
     canonicalKey: "ticketCategory",
     ticketKeys: ["ticketCategory", "initialTicketCategory"],
     dbColumns: ["ticket_category", "initial_ticket_category"],
@@ -1645,6 +1920,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 17,
     header: "Date Report Agent",
+    targetFieldLabel: "Date Report Agent",
     canonicalKey: "ticketDate",
     ticketKeys: ["ticketDate"],
     dbColumns: ["ticket_date"],
@@ -1655,6 +1931,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 18,
     header: "Status WO Agent",
+    targetFieldLabel: "Status WO Agent",
     canonicalKey: "statusWOAgent",
     ticketKeys: ["statusWOAgent"],
     dbColumns: ["status_wo_agent"],
@@ -1664,6 +1941,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 19,
     header: "Instalation Type",
+    targetFieldLabel: "Instalation Type",
     canonicalKey: "installationType",
     ticketKeys: ["installationType"],
     dbColumns: ["installation_type"],
@@ -1673,6 +1951,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 20,
     header: "Homepass Type",
+    targetFieldLabel: "Homepass Type",
     canonicalKey: "homepassType",
     ticketKeys: ["homepassType"],
     dbColumns: ["homepass_type"],
@@ -1682,6 +1961,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 21,
     header: "Homepass ID",
+    targetFieldLabel: "Homepass ID",
     canonicalKey: "homepassDetailId",
     ticketKeys: ["homepassDetailId"],
     dbColumns: ["homepass_detail_id"],
@@ -1693,6 +1973,7 @@ var ALLOWED_IMPORT_WHITELIST = [
   {
     order: 22,
     header: "OLT Code",
+    targetFieldLabel: "OLT Code",
     canonicalKey: "oltCode",
     ticketKeys: ["oltCode"],
     dbColumns: ["olt_code"],
@@ -1708,7 +1989,7 @@ var WHITELIST_CANONICAL_SET = new Set(
 );
 var ALIAS_TO_SPEC = /* @__PURE__ */ new Map();
 function normalizeImportHeaderName(rawHeader) {
-  return String(rawHeader || "").trim().toLowerCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ");
+  return String(rawHeader || "").toLowerCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ").trim();
 }
 for (const spec of ALLOWED_IMPORT_WHITELIST) {
   ALIAS_TO_SPEC.set(normalizeImportHeaderName(spec.header), spec);
@@ -1726,15 +2007,347 @@ for (const spec of ALLOWED_IMPORT_WHITELIST) {
     }
   }
 }
-function matchWhitelistHeader(rawHeader) {
+var MYREPUBLIC_SIGNATURE_NORMALIZED_HEADERS = /* @__PURE__ */ new Set([
+  "wo no",
+  "ikr date",
+  "customer no",
+  "customer address",
+  "cluster id",
+  "customer telephone",
+  "customer mobile",
+  "area name"
+]);
+var MORAJAWs_EXCLUSIVE_NORMALIZED_HEADERS = /* @__PURE__ */ new Set([
+  "id customer",
+  "wo number",
+  "street name",
+  "fdt code",
+  "contactor name",
+  "contractor name",
+  "customer phone",
+  "date report agent",
+  "status wo agent",
+  "olt code",
+  "homepass type",
+  "homepass detail id",
+  "instalation type",
+  "installation type",
+  "street alternatif",
+  "ticket category"
+]);
+function isMyRepublicSeparateCustomerIdContext(sourceHeaders) {
+  if (!sourceHeaders) return false;
+  let hasCustomerNo = false;
+  let hasIdCustomer = false;
+  let myRepSignals = 0;
+  for (const rawH of sourceHeaders) {
+    const norm2 = normalizeImportHeaderName(rawH);
+    if (!norm2) continue;
+    if (norm2 === "customer no" || norm2 === "customerno" || norm2 === "cust no") {
+      hasCustomerNo = true;
+    }
+    if (norm2 === "id customer" || norm2 === "idcustomer") {
+      hasIdCustomer = true;
+    }
+    if (MYREPUBLIC_SIGNATURE_NORMALIZED_HEADERS.has(norm2)) {
+      myRepSignals++;
+    }
+  }
+  if (hasCustomerNo) return true;
+  return myRepSignals >= 1 && !hasIdCustomer;
+}
+function isOrderMyRepSeparateCustomerIdHeader(rawHeader, sourceHeaders) {
+  const trimmed = String(rawHeader || "").trim();
+  if (trimmed === "customerId" || trimmed === "idCustomer") return false;
+  const norm2 = normalizeImportHeaderName(trimmed);
+  if (norm2 !== "customer id") return false;
+  return isMyRepublicSeparateCustomerIdContext(sourceHeaders);
+}
+function isOrderMyRepSeparateWoIdHeader(rawHeader) {
+  const trimmed = String(rawHeader || "").trim();
+  if (!trimmed || trimmed === "id" || trimmed === "woId") return false;
+  const norm2 = normalizeImportHeaderName(trimmed);
+  return norm2 === "wo id" || norm2 === "woid";
+}
+function detectImportSourceProfile(sourceHeaders) {
+  if (!sourceHeaders) return "custom";
+  let myRepCount = 0;
+  let moraCount = 0;
+  for (const rawH of sourceHeaders) {
+    const norm2 = normalizeImportHeaderName(rawH);
+    if (!norm2) continue;
+    if (MYREPUBLIC_SIGNATURE_NORMALIZED_HEADERS.has(norm2)) myRepCount++;
+    if (MORAJAWs_EXCLUSIVE_NORMALIZED_HEADERS.has(norm2)) moraCount++;
+  }
+  if (myRepCount > 0 && moraCount === 0) return "myrepublic";
+  if (myRepCount > 0 && moraCount > 0) return "mixed";
+  if (moraCount > 0) return "morajaws";
+  return "custom";
+}
+function getTargetFieldDisplayLabel(spec) {
+  return spec.targetFieldLabel || spec.header;
+}
+function matchWhitelistHeader(rawHeader, options) {
   if (!rawHeader) return null;
   const trimmed = String(rawHeader).trim();
   if (!trimmed || trimmed.startsWith("__EMPTY") || /^unnamed_column_\d+$/i.test(trimmed)) {
     return null;
   }
+  if (isOrderMyRepSeparateWoIdHeader(trimmed)) {
+    return null;
+  }
+  if (options?.sourceHeaders && isOrderMyRepSeparateCustomerIdHeader(trimmed, options.sourceHeaders)) {
+    return null;
+  }
   const normalized = normalizeImportHeaderName(trimmed);
   if (!normalized) return null;
   return ALIAS_TO_SPEC.get(normalized) || null;
+}
+var ORDERED_CELLS_SYMBOL = Symbol("morajawsOrderedImportCells");
+function getOrderedRowCells(row) {
+  if (!row || typeof row !== "object") return null;
+  const meta = row[ORDERED_CELLS_SYMBOL];
+  return Array.isArray(meta) ? meta : null;
+}
+var MYREP_PREFERRED_ALIASES = /* @__PURE__ */ new Set([
+  "customer no",
+  "wo no",
+  "ikr date",
+  "customer address",
+  "cluster id",
+  "customer telephone",
+  "customer mobile",
+  "area name"
+]);
+function getWhitelistHeaderPriority(rawHeader, spec, options) {
+  const trimmed = String(rawHeader || "").trim();
+  const norm2 = normalizeImportHeaderName(trimmed);
+  const isMyRep = Boolean(options?.isMyRepublicContext);
+  if (spec.canonicalKey === "idCustomer") {
+    if (norm2 === "customer no" || norm2 === "customerno") return isMyRep ? 120 : 95;
+    if (norm2 === "id customer") return 110;
+    if (trimmed === "idCustomer" || trimmed === "customerId") return 140;
+  }
+  if (spec.canonicalKey === "date") {
+    if (norm2 === "appointment date") return 115;
+    if (norm2 === "ikr date") return 110;
+    if (norm2 === "date") return 95;
+  }
+  if (norm2 === normalizeImportHeaderName(spec.header)) return 105;
+  if (MYREP_PREFERRED_ALIASES.has(norm2)) return 90;
+  if (trimmed === spec.canonicalKey || spec.ticketKeys.includes(trimmed) || spec.dbColumns.includes(trimmed)) {
+    return 130;
+  }
+  return 60;
+}
+var INSTALLER_NAME_HEADER_ALIASES = [
+  "installer name",
+  "installer_name",
+  "installername",
+  "nama teknisi",
+  "teknisi",
+  "technician",
+  "technician name",
+  "assigned installer",
+  "nama installer"
+];
+var INSTALLER_HEADER_NORM_SET = new Set(
+  INSTALLER_NAME_HEADER_ALIASES.map((a) => normalizeImportHeaderName(a))
+);
+function isInstallerNameHeader(rawHeader) {
+  const norm2 = normalizeImportHeaderName(rawHeader);
+  return Boolean(norm2 && INSTALLER_HEADER_NORM_SET.has(norm2));
+}
+var ASSIGNMENT_FIELD_KEYS = [
+  "installerName",
+  "installer_name",
+  "installerId",
+  "installer_id",
+  "installerUid",
+  "installer_uid",
+  "installerUserId",
+  "installer_user_id",
+  "assignedTo",
+  "assigned_to",
+  "assignedToUid",
+  "assigned_to_uid",
+  "installerContact",
+  "installer_contact",
+  "installerContact2",
+  "installer_contact2",
+  "installerEmail",
+  "installer_email",
+  "dateAssignTechnician",
+  "date_assign_technician",
+  "assignedAt",
+  "assigned_at",
+  "assignedBy",
+  "assigned_by",
+  "reassignedAt",
+  "reassigned_at",
+  "reassignedBy",
+  "reassigned_by"
+];
+var ASSIGNMENT_RAW_HEADER_ALIASES = /* @__PURE__ */ new Set([
+  ...INSTALLER_HEADER_NORM_SET,
+  "installer id",
+  "installer uid",
+  "installer user id",
+  "assigned to",
+  "assigned to uid",
+  "installer contact",
+  "installer contact 2",
+  "installer email",
+  "date assign technician",
+  "assigned at",
+  "assigned by",
+  "reassigned at",
+  "reassigned by",
+  "kode teknisi",
+  "id teknisi"
+]);
+function stripAssignmentFieldsFromPayload(obj, options) {
+  if (!obj || typeof obj !== "object") return obj;
+  const copy = { ...obj };
+  for (const key of ASSIGNMENT_FIELD_KEYS) {
+    if (key in copy) {
+      delete copy[key];
+    }
+  }
+  for (const key of Object.keys(copy)) {
+    const norm2 = normalizeImportHeaderName(key);
+    if (ASSIGNMENT_RAW_HEADER_ALIASES.has(norm2)) {
+      delete copy[key];
+    }
+  }
+  if (options?.resetStatusToUnassigned) {
+    copy.statusWOInstaller = "Unassigned";
+  } else if ("statusWOInstaller" in copy) {
+    copy.statusWOInstaller = "Unassigned";
+  }
+  return copy;
+}
+function extractInstallerNameFromInput(...inputs) {
+  for (const input of inputs) {
+    if (!input || typeof input !== "object") continue;
+    if (!isEmptyImportValue(input.installerName)) {
+      return normalizeStringPreserveZeros(input.installerName);
+    }
+    if (!isEmptyImportValue(input.installer_name)) {
+      return normalizeStringPreserveZeros(input.installer_name);
+    }
+    for (const [k, v] of Object.entries(input)) {
+      if (isInstallerNameHeader(k) && !isEmptyImportValue(v)) {
+        return normalizeStringPreserveZeros(v);
+      }
+    }
+  }
+  return "";
+}
+function normMatchText(val) {
+  return String(val || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+function doesContractorScopeMatchLite(aContractorId, aContractorName, bContractorId, bContractorName) {
+  const aid = normMatchText(aContractorId);
+  const bid = normMatchText(bContractorId);
+  if (aid && bid && aid === bid) return true;
+  const aname = normMatchText(aContractorName);
+  const bname = normMatchText(bContractorName);
+  if (!aname || !bname) return false;
+  return aname === bname || aname.includes(bname) || bname.includes(aname);
+}
+function resolveInstallerForUpdateImport(rawName, users = [], scope) {
+  if (isEmptyImportValue(rawName)) {
+    return { status: "empty", rawName: "" };
+  }
+  const cleanRaw = normalizeStringPreserveZeros(rawName);
+  const cleanNeedle = normMatchText(cleanRaw);
+  if (!cleanNeedle) {
+    return { status: "empty", rawName: "" };
+  }
+  const allInstallers = (users || []).filter(
+    (u) => u && normMatchText(u.role) === "installer"
+  );
+  const byUsername = allInstallers.filter(
+    (u) => !u.isDeleted && !u.is_deleted && normMatchText(u.username) === cleanNeedle
+  );
+  let candidate = null;
+  if (byUsername.length === 1) {
+    candidate = byUsername[0];
+  } else if (byUsername.length > 1) {
+    return {
+      status: "ambiguous",
+      rawName: cleanRaw,
+      reason: `Username Installer "${cleanRaw}" ambigu (${byUsername.length} akun cocok).`
+    };
+  } else {
+    const activeByName = allInstallers.filter(
+      (u) => !u.isDeleted && !u.is_deleted && u.active !== false && normMatchText(u.name) === cleanNeedle
+    );
+    const hasScope = Boolean(normMatchText(scope?.contractorId) || normMatchText(scope?.contractorName));
+    const scopedByName = hasScope ? activeByName.filter(
+      (u) => doesContractorScopeMatchLite(
+        scope?.contractorId,
+        scope?.contractorName,
+        u.contractorId ?? u.contractor_id,
+        u.contractor
+      )
+    ) : activeByName;
+    const candidates = scopedByName.length > 0 ? scopedByName : activeByName;
+    if (candidates.length > 1) {
+      return {
+        status: "ambiguous",
+        rawName: cleanRaw,
+        reason: `Nama Installer "${cleanRaw}" ambigu (${candidates.length} akun aktif ditemukan). Gunakan username spesifik.`
+      };
+    }
+    if (candidates.length === 1) {
+      candidate = candidates[0];
+    } else {
+      const inactiveMatch = allInstallers.find(
+        (u) => normMatchText(u.name) === cleanNeedle || normMatchText(u.username) === cleanNeedle
+      );
+      if (inactiveMatch) {
+        return {
+          status: "inactive",
+          rawName: cleanRaw,
+          reason: `Akun Installer "${cleanRaw}" sedang tidak aktif atau telah dihapus.`
+        };
+      }
+      return {
+        status: "not_found",
+        rawName: cleanRaw,
+        reason: `Installer "${cleanRaw}" tidak ditemukan pada data teknisi aktif.`
+      };
+    }
+  }
+  if (!candidate) {
+    return {
+      status: "not_found",
+      rawName: cleanRaw,
+      reason: `Installer "${cleanRaw}" tidak ditemukan pada data teknisi aktif.`
+    };
+  }
+  if (candidate.active === false || candidate.isDeleted || candidate.is_deleted) {
+    return {
+      status: "inactive",
+      rawName: cleanRaw,
+      reason: `Akun Installer "${candidate.name || cleanRaw}" sedang tidak aktif atau telah dihapus.`
+    };
+  }
+  return {
+    status: "matched",
+    rawName: cleanRaw,
+    installer: {
+      id: String(candidate.id),
+      name: String(candidate.name || candidate.username || cleanRaw).trim(),
+      username: candidate.username ? String(candidate.username).trim() : void 0,
+      phone: candidate.phone ? String(candidate.phone).trim() : void 0,
+      email: candidate.email ? String(candidate.email).trim() : void 0,
+      contractor: candidate.contractor ? String(candidate.contractor).trim() : void 0,
+      contractorId: candidate.contractorId ?? candidate.contractor_id ? String(candidate.contractorId ?? candidate.contractor_id).trim() : void 0
+    }
+  };
 }
 function isEmptyImportValue(val) {
   if (val === void 0 || val === null) return true;
@@ -1755,24 +2368,79 @@ function normalizeStringPreserveZeros(val) {
   if (typeof val === "object") return "";
   return String(val).trim();
 }
-function extractWhitelistPayloadFromObject(input, options) {
+function normalizeValueForConflictCompare(canonicalKey, rawVal) {
+  const trimmed = String(rawVal || "").trim();
+  if (!trimmed) return "";
+  if (canonicalKey === "date" || canonicalKey === "ticketDate") {
+    const parsed = parseAppointmentDate(trimmed);
+    return parsed.isValid && parsed.date ? parsed.date : trimmed.toLowerCase();
+  }
+  if (canonicalKey === "woNumber") {
+    return trimmed.toUpperCase().replace(/\s+/g, "");
+  }
+  if (canonicalKey === "fdtCode" || canonicalKey === "fatCode" || canonicalKey === "oltCode") {
+    return trimmed.toUpperCase();
+  }
+  if (canonicalKey === "customerPhone" || canonicalKey === "customerContact2" || canonicalKey === "customerContact3") {
+    let digits = trimmed.replace(/\D/g, "");
+    if (digits.startsWith("0")) digits = "62" + digits.substring(1);
+    else if (digits.startsWith("8")) digits = "62" + digits;
+    return digits || trimmed.toLowerCase();
+  }
+  return trimmed.replace(/\s+/g, " ");
+}
+function extractWhitelistPayloadWithConflicts(input, options) {
   const out = {
     additionalFields: {},
     unmappedHeaders: []
   };
-  if (!input || typeof input !== "object") return out;
-  for (const [rawKey, rawVal] of Object.entries(input)) {
+  const conflicts = [];
+  if (!input || typeof input !== "object") return { payload: out, conflicts };
+  const orderedCells = getOrderedRowCells(input);
+  const rawEntries = orderedCells ? orderedCells.map((c) => ({ key: c.header, val: c.value, columnIndex: c.columnIndex })) : Object.entries(input).map(([k, v], idx) => ({ key: k, val: v, columnIndex: idx }));
+  const effectiveHeaders = options?.sourceHeaders ? Array.from(options.sourceHeaders) : rawEntries.map((e) => e.key);
+  const isMyRepCtx = isMyRepublicSeparateCustomerIdContext(effectiveHeaders);
+  const groupedBySpec = /* @__PURE__ */ new Map();
+  for (const entry of rawEntries) {
+    const rawKey = entry.key;
     if (rawKey === "additionalFields" || rawKey === "unmappedHeaders" || rawKey === "raw" || rawKey === "payload") {
       continue;
     }
-    const spec = matchWhitelistHeader(rawKey);
+    const spec = matchWhitelistHeader(rawKey, { sourceHeaders: effectiveHeaders });
     if (!spec) continue;
-    const strVal = normalizeStringPreserveZeros(rawVal);
+    const strVal = normalizeStringPreserveZeros(entry.val);
     if (isEmptyImportValue(strVal)) continue;
+    const priority = getWhitelistHeaderPriority(rawKey, spec, { isMyRepublicContext: isMyRepCtx });
+    const normVal = normalizeValueForConflictCompare(spec.canonicalKey, strVal);
+    if (!groupedBySpec.has(spec.canonicalKey)) {
+      groupedBySpec.set(spec.canonicalKey, { spec, candidates: [] });
+    }
+    groupedBySpec.get(spec.canonicalKey).candidates.push({
+      key: rawKey,
+      strVal,
+      normVal,
+      priority,
+      columnIndex: entry.columnIndex
+    });
+  }
+  for (const { spec, candidates } of groupedBySpec.values()) {
+    candidates.sort((a, b) => b.priority - a.priority || a.columnIndex - b.columnIndex);
+    const chosen = candidates[0];
     for (const tk of spec.ticketKeys) {
-      if (isEmptyImportValue(out[tk])) {
-        out[tk] = strVal;
-      }
+      out[tk] = chosen.strVal;
+    }
+    const distinctNormValues = new Set(candidates.map((c) => c.normVal).filter(Boolean));
+    if (distinctNormValues.size > 1) {
+      const headers = Array.from(new Set(candidates.map((c) => c.key)));
+      const rawValues = Array.from(new Set(candidates.map((c) => c.strVal)));
+      const targetLabel = getTargetFieldDisplayLabel(spec);
+      conflicts.push({
+        canonicalKey: spec.canonicalKey,
+        targetFieldLabel: targetLabel,
+        headers,
+        rawValues,
+        reason: `Konflik mapping pada field "${targetLabel}" dari kolom (${headers.join(" vs ")}) dengan nilai berbeda: ${rawValues.join(" vs ")}`
+      });
     }
   }
   if (out.woNumber && !out.workOrderNumber) out.workOrderNumber = out.woNumber;
@@ -1787,8 +2455,12 @@ function extractWhitelistPayloadFromObject(input, options) {
   if (out.contractorName && !out.contactorName) out.contactorName = out.contractorName;
   if (out.ticketCategory && !out.initialTicketCategory) out.initialTicketCategory = out.ticketCategory;
   if (out.initialTicketCategory && !out.ticketCategory) out.ticketCategory = out.initialTicketCategory;
-  if (out.date && !out.appointmentDate && /^\d{4}-\d{2}-\d{2}$/.test(String(out.date).trim())) {
-    out.appointmentDate = String(out.date).trim();
+  if (out.date && !out.appointmentDate) {
+    const parsed = parseAppointmentDate(out.date);
+    if (parsed.isValid && parsed.date) {
+      out.date = parsed.date;
+      out.appointmentDate = parsed.date;
+    }
   }
   if (out.appointmentDate && !out.date) {
     out.date = out.appointmentDate;
@@ -1843,7 +2515,10 @@ function extractWhitelistPayloadFromObject(input, options) {
       }
     }
   }
-  return out;
+  return { payload: out, conflicts };
+}
+function extractWhitelistPayloadFromObject(input, options) {
+  return extractWhitelistPayloadWithConflicts(input, options).payload;
 }
 function getValueFromRecordKeys(record, keys) {
   for (const k of keys) {
@@ -1853,6 +2528,118 @@ function getValueFromRecordKeys(record, keys) {
     }
   }
   return void 0;
+}
+function computeUpdateWoPatch(existingRecord, incomingRecord, installerResolution, options) {
+  const camelPatch = {};
+  const postgresPatch = {};
+  const fieldsUpdated = [];
+  let installerUpdated = false;
+  if (!existingRecord || Boolean(existingRecord.isDeleted || existingRecord.is_deleted) || Boolean(existingRecord.isArchived || existingRecord.is_archived)) {
+    return { camelPatch, postgresPatch, fieldsUpdated, installerUpdated };
+  }
+  const nowIso = options?.nowIso || (/* @__PURE__ */ new Date()).toISOString();
+  const updatedBy = options?.updatedBy || "Import Update WO";
+  for (const spec of ALLOWED_IMPORT_WHITELIST) {
+    if (spec.canonicalKey === "woNumber") {
+      continue;
+    }
+    const incomingVal = getValueFromRecordKeys(incomingRecord, [...spec.ticketKeys, ...spec.dbColumns]);
+    if (incomingVal === void 0) {
+      continue;
+    }
+    const existingVal = getValueFromRecordKeys(existingRecord, [...spec.ticketKeys, ...spec.dbColumns]);
+    const incomingStr = String(incomingVal).trim();
+    const existingStr = existingVal !== void 0 ? String(existingVal).trim() : "";
+    if (spec.canonicalKey === "date") {
+      const normalizedExistingDate = String(
+        existingRecord.appointmentDate ?? existingRecord.appointment_date ?? existingStr
+      ).trim();
+      if (incomingStr !== normalizedExistingDate) {
+        camelPatch.date = incomingStr;
+        postgresPatch.date = incomingStr;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(incomingStr)) {
+          camelPatch.appointmentDate = incomingStr;
+          postgresPatch.appointment_date = incomingStr;
+        }
+        fieldsUpdated.push(spec.header);
+      }
+      continue;
+    }
+    if (incomingStr !== existingStr) {
+      for (const tk of spec.ticketKeys) {
+        camelPatch[tk] = incomingStr;
+      }
+      for (const col of spec.dbColumns) {
+        postgresPatch[col] = incomingStr;
+      }
+      fieldsUpdated.push(spec.header);
+    }
+  }
+  if (postgresPatch.customer_phone) {
+    const norm2 = incomingRecord?.customerPhoneNormalized ?? incomingRecord?.customer_phone_normalized;
+    if (!isEmptyImportValue(norm2)) {
+      camelPatch.customerPhoneNormalized = String(norm2).trim();
+      postgresPatch.customer_phone_normalized = String(norm2).trim();
+    }
+  }
+  if (!isEmptyImportValue(incomingRecord?.contractorId) && String(incomingRecord.contractorId).trim() !== String(existingRecord.contractorId ?? existingRecord.contractor_id ?? "").trim()) {
+    camelPatch.contractorId = String(incomingRecord.contractorId).trim();
+    postgresPatch.contractor_id = String(incomingRecord.contractorId).trim();
+  }
+  if (installerResolution && installerResolution.status === "matched" && installerResolution.installer) {
+    const inst = installerResolution.installer;
+    const prevInstId = String(
+      existingRecord.installerId ?? existingRecord.installer_id ?? existingRecord.assignedTo ?? existingRecord.assigned_to ?? ""
+    ).trim();
+    const prevInstName = String(existingRecord.installerName ?? existingRecord.installer_name ?? "").trim();
+    const prevStatus = String(existingRecord.statusWOInstaller ?? existingRecord.status_wo_installer ?? "Unassigned").trim();
+    const hasCheckedIn = Boolean(existingRecord.checkInAt || existingRecord.check_in_at);
+    const changedInstaller = prevInstId !== inst.id || normMatchText(prevInstName) !== normMatchText(inst.name);
+    if (changedInstaller || prevStatus === "" || prevStatus === "Unassigned") {
+      camelPatch.installerId = inst.id;
+      camelPatch.installerUid = inst.id;
+      camelPatch.assignedTo = inst.id;
+      camelPatch.assignedToUid = inst.id;
+      camelPatch.installerName = inst.name;
+      postgresPatch.installer_id = inst.id;
+      postgresPatch.installer_name = inst.name;
+      if (inst.phone) {
+        camelPatch.installerContact = inst.phone;
+        postgresPatch.installer_contact = inst.phone;
+      }
+      if (inst.email) {
+        camelPatch.installerEmail = inst.email;
+        postgresPatch.installer_email = inst.email;
+      }
+      if (!hasCheckedIn && (!prevInstId || prevStatus === "" || prevStatus === "Unassigned")) {
+        camelPatch.statusWOInstaller = "Assigned";
+        postgresPatch.status_wo_installer = "Assigned";
+        camelPatch.assignedAt = nowIso;
+        postgresPatch.assigned_at = nowIso;
+        camelPatch.assignedBy = updatedBy;
+        postgresPatch.assigned_by = updatedBy;
+      } else if (prevInstId && prevInstId !== inst.id) {
+        camelPatch.reassignedAt = nowIso;
+        postgresPatch.reassigned_at = nowIso;
+        camelPatch.reassignedBy = updatedBy;
+        postgresPatch.reassigned_by = updatedBy;
+      }
+      installerUpdated = true;
+      fieldsUpdated.push("Installer Name");
+    }
+  }
+  if (Object.keys(camelPatch).length > 0 || Object.keys(postgresPatch).length > 0) {
+    camelPatch.updatedAt = nowIso;
+    camelPatch.updatedBy = updatedBy;
+    postgresPatch.updated_at = nowIso;
+    postgresPatch.updated_by = updatedBy;
+  }
+  return {
+    camelPatch,
+    postgresPatch,
+    fieldsUpdated,
+    installerUpdated
+  };
 }
 function computeNonDestructiveCustomerMerge(existingRecord, incomingRecord) {
   const camelPatch = {};
@@ -1908,30 +2695,247 @@ function computeNonDestructiveCustomerMerge(existingRecord, incomingRecord) {
     fieldsUnchangedPopulated
   };
 }
-function canonicalCustomerKey(rawId) {
-  if (isEmptyImportValue(rawId)) return "";
-  return String(rawId).trim();
+function canonicalCustomerKey(val) {
+  if (isEmptyImportValue(val)) return "";
+  return normalizeStringPreserveZeros(val).trim();
 }
-function normalizeWoKeyForCompare(rawWo) {
-  if (rawWo === void 0 || rawWo === null) return "";
-  return String(rawWo).trim().toUpperCase().replace(/\s+/g, "");
+function normalizeWoKeyForCompare(val) {
+  if (isEmptyImportValue(val)) return "";
+  return normalizeStringPreserveZeros(val).trim().toUpperCase().replace(/\s+/g, "");
+}
+function buildImportHeaderInspection(params) {
+  const { rawHeaders, rows, importMode = "new", invalidCanonicalKeysByHeader } = params;
+  const sourceProfile = detectImportSourceProfile(rawHeaders);
+  const isMyRepCustomerCtx = isMyRepublicSeparateCustomerIdContext(rawHeaders);
+  const conflictAggregator = /* @__PURE__ */ new Map();
+  const rowConflictsByRowIndex = /* @__PURE__ */ new Map();
+  rows.forEach((row, rIdx) => {
+    const sourceRow = row && typeof row.raw === "object" && !Array.isArray(row.raw) ? row.raw : row;
+    const { conflicts } = extractWhitelistPayloadWithConflicts(sourceRow, {
+      sourceHeaders: rawHeaders
+    });
+    if (conflicts.length > 0) {
+      const errors = [];
+      const conflictingCanonicalKeys = [];
+      const problematicColumns = [];
+      for (const c of conflicts) {
+        errors.push(c.reason);
+        conflictingCanonicalKeys.push(c.canonicalKey);
+        problematicColumns.push(c.targetFieldLabel);
+        const existingAgg = conflictAggregator.get(c.canonicalKey) || {
+          targetFieldLabel: c.targetFieldLabel,
+          headers: /* @__PURE__ */ new Set(),
+          rowNumbers: [],
+          sampleValues: /* @__PURE__ */ new Set(),
+          reasons: []
+        };
+        c.headers.forEach((h) => existingAgg.headers.add(h));
+        existingAgg.rowNumbers.push(rIdx + 1);
+        c.rawValues.forEach((v) => existingAgg.sampleValues.add(v));
+        if (existingAgg.reasons.length < 3) existingAgg.reasons.push(c.reason);
+        conflictAggregator.set(c.canonicalKey, existingAgg);
+      }
+      rowConflictsByRowIndex.set(rIdx, {
+        errors,
+        conflictingCanonicalKeys,
+        problematicColumns
+      });
+    }
+  });
+  const mappingConflicts = Array.from(conflictAggregator.entries()).map(
+    ([canonicalKey, agg]) => ({
+      canonicalKey,
+      targetFieldLabel: agg.targetFieldLabel,
+      sourceHeaders: Array.from(agg.headers),
+      conflictingRowNumbers: agg.rowNumbers,
+      sampleValues: Array.from(agg.sampleValues).slice(0, 4),
+      reason: agg.reasons[0] || `Konflik nilai pada field "${agg.targetFieldLabel}"`
+    })
+  );
+  const canonicalKeyOccurrences = /* @__PURE__ */ new Map();
+  for (const rawH of rawHeaders) {
+    const spec = matchWhitelistHeader(rawH, { sourceHeaders: rawHeaders });
+    if (spec) {
+      canonicalKeyOccurrences.set(spec.canonicalKey, (canonicalKeyOccurrences.get(spec.canonicalKey) || 0) + 1);
+    }
+  }
+  const getSampleValueForColumn = (colIdx, headerName) => {
+    for (const row of rows) {
+      const sourceRow = row && typeof row.raw === "object" && !Array.isArray(row.raw) ? row.raw : row;
+      const ordered = getOrderedRowCells(sourceRow);
+      if (ordered && ordered[colIdx] !== void 0) {
+        const v = ordered[colIdx].value;
+        if (!isEmptyImportValue(v)) return String(v).trim();
+      } else if (sourceRow && headerName in sourceRow) {
+        const v = sourceRow[headerName];
+        if (!isEmptyImportValue(v)) return normalizeStringPreserveZeros(v);
+      }
+    }
+    return "";
+  };
+  const headerMappingInspection = rawHeaders.map((rawH, colIdx) => {
+    const trimmed = String(rawH || "").trim();
+    const norm2 = normalizeImportHeaderName(trimmed);
+    const sampleValue = getSampleValueForColumn(colIdx, rawH);
+    const isBlank = !trimmed || trimmed.startsWith("__EMPTY") || /^unnamed_column_\d+$/i.test(trimmed);
+    if (isBlank) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed || `Kolom #${colIdx + 1}`,
+        normalizedHeader: "",
+        targetCanonicalKey: null,
+        targetFieldLabel: "Kolom Tanpa Header (Diabaikan)",
+        sampleValue,
+        mappingStatus: "unmapped",
+        validationStatus: "Diabaikan (header kosong)",
+        isIgnoredInMode: true
+      };
+    }
+    if (isInstallerNameHeader(trimmed)) {
+      if (importMode === "new") {
+        return {
+          columnIndex: colIdx,
+          sourceHeader: trimmed,
+          normalizedHeader: norm2,
+          targetCanonicalKey: null,
+          targetFieldLabel: "Diabaikan (Mode Import WO Baru)",
+          sampleValue,
+          mappingStatus: "unmapped",
+          validationStatus: "Diabaikan penuh pada Import WO Baru",
+          isIgnoredInMode: true
+        };
+      }
+      const instErr = invalidCanonicalKeysByHeader?.get("installerName");
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm2,
+        targetCanonicalKey: "installerName",
+        targetFieldLabel: "Installer Name",
+        sampleValue,
+        mappingStatus: instErr ? "invalid" : "mapped",
+        validationStatus: instErr || "Valid (Update WO \u2014 opsional, kosong mempertahankan teknisi lama)"
+      };
+    }
+    if (isOrderMyRepSeparateWoIdHeader(trimmed)) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm2,
+        targetCanonicalKey: null,
+        targetFieldLabel: isMyRepCustomerCtx || sourceProfile === "myrepublic" || sourceProfile === "mixed" ? "Field Sumber Order_MYREP (Terpisah)" : "Field Sumber Internal (Terpisah)",
+        sampleValue,
+        mappingStatus: "unmapped",
+        validationStatus: "ID internal sumber terpisah \u2014 tidak dipetakan ke WO Number & tidak dipersistensikan",
+        isSeparateSourceField: true
+      };
+    }
+    if (isMyRepCustomerCtx && isOrderMyRepSeparateCustomerIdHeader(trimmed, rawHeaders)) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm2,
+        targetCanonicalKey: null,
+        targetFieldLabel: "Field Sumber Order_MYREP (Terpisah)",
+        sampleValue,
+        mappingStatus: "unmapped",
+        validationStatus: "Tidak dipetakan ke Customer ID MoraJaws (menggunakan Customer No)",
+        isSeparateSourceField: true
+      };
+    }
+    const spec = matchWhitelistHeader(trimmed, { sourceHeaders: rawHeaders });
+    if (!spec) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm2,
+        targetCanonicalKey: null,
+        targetFieldLabel: "Tidak Dikenal / Diabaikan",
+        sampleValue,
+        mappingStatus: "unmapped",
+        validationStatus: "Header tidak dikenal \u2014 tidak dipetakan & tidak disimpan",
+        isIgnoredInMode: true
+      };
+    }
+    const targetFieldLabel = getTargetFieldDisplayLabel(spec);
+    const conflictInfo = conflictAggregator.get(spec.canonicalKey);
+    if (conflictInfo) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm2,
+        targetCanonicalKey: spec.canonicalKey,
+        targetFieldLabel,
+        sampleValue,
+        mappingStatus: "conflict",
+        validationStatus: `Konflik nilai (${conflictInfo.rowNumbers.length} baris)`
+      };
+    }
+    const invalidNote = invalidCanonicalKeysByHeader?.get(spec.canonicalKey);
+    if (invalidNote) {
+      return {
+        columnIndex: colIdx,
+        sourceHeader: trimmed,
+        normalizedHeader: norm2,
+        targetCanonicalKey: spec.canonicalKey,
+        targetFieldLabel,
+        sampleValue,
+        mappingStatus: "invalid",
+        validationStatus: invalidNote
+      };
+    }
+    const occ = canonicalKeyOccurrences.get(spec.canonicalKey) || 1;
+    return {
+      columnIndex: colIdx,
+      sourceHeader: trimmed,
+      normalizedHeader: norm2,
+      targetCanonicalKey: spec.canonicalKey,
+      targetFieldLabel,
+      sampleValue,
+      mappingStatus: "mapped",
+      validationStatus: occ > 1 ? `Valid (duplikat header konsisten \u2192 ${targetFieldLabel})` : `Valid \u2192 ${targetFieldLabel}`
+    };
+  });
+  return {
+    sourceProfile,
+    headerMappingInspection,
+    mappingConflicts,
+    hasMappingConflicts: mappingConflicts.length > 0,
+    rowConflictsByRowIndex
+  };
 }
 function buildCustomerMergePreviewStats(params) {
-  const { rows, existingRecords, ignoredHeaders = [] } = params;
+  const { rows, existingRecords, ignoredHeaders = [], importMode = "new", users = [] } = params;
   const activeRecords = existingRecords.filter(
     (r) => r && !r.isDeleted && !r.is_deleted && !r.isArchived && !r.is_archived
   );
   const woSet = /* @__PURE__ */ new Set();
+  const woByNorm = /* @__PURE__ */ new Map();
   const byCustomer = /* @__PURE__ */ new Map();
   for (const rec of activeRecords) {
     const woKey = normalizeWoKeyForCompare(rec.woNumber ?? rec.wo_number ?? rec.workOrderNumber ?? rec.work_order_number);
-    if (woKey) woSet.add(woKey);
+    if (woKey) {
+      woSet.add(woKey);
+      if (!woByNorm.has(woKey)) woByNorm.set(woKey, rec);
+    }
     const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
     if (cid) {
       if (!byCustomer.has(cid)) byCustomer.set(cid, []);
       byCustomer.get(cid).push(rec);
     }
   }
+  const rawHeaderSet = /* @__PURE__ */ new Set();
+  for (const r of rows) {
+    if (r?.raw && typeof r.raw === "object") {
+      Object.keys(r.raw).forEach((k) => rawHeaderSet.add(k));
+    }
+  }
+  const detectedRawHeaders = Array.from(rawHeaderSet);
+  const headerInspectionRes = detectedRawHeaders.length > 0 ? buildImportHeaderInspection({
+    rawHeaders: detectedRawHeaders,
+    rows,
+    importMode
+  }) : null;
   let validRows = 0;
   let invalidRows = 0;
   let matchedCustomerIdCount = 0;
@@ -1941,26 +2945,96 @@ function buildCustomerMergePreviewStats(params) {
   let duplicateWoCount = 0;
   let missingCustomerIdCount = 0;
   let missingWoNumberCount = 0;
+  let notFoundWoCount = 0;
+  let willCreateCount = 0;
+  let willUpdateCount = 0;
+  let invalidInstallerCount = 0;
+  let conflictCount = 0;
   const seenBatchWo = /* @__PURE__ */ new Set();
   const rowDetails = [];
   rows.forEach((row, idx) => {
     const mapped = row.mapped && typeof row.mapped === "object" ? row.mapped : row;
-    const sanitizedIncoming = extractWhitelistPayloadFromObject({
-      ...row.raw || {},
-      ...mapped
-    });
+    const rawRes = row.raw && typeof row.raw === "object" ? extractWhitelistPayloadWithConflicts(row.raw, { sourceHeaders: Object.keys(row.raw) }) : { payload: {}, conflicts: [] };
+    const mappedRes = extractWhitelistPayloadWithConflicts(mapped);
+    const baseSanitized = {
+      ...rawRes.payload,
+      ...mappedRes.payload
+    };
+    const rowHasConflict = rawRes.conflicts.length > 0;
+    if (rowHasConflict) conflictCount++;
+    const sanitizedIncoming = importMode === "new" ? stripAssignmentFieldsFromPayload(baseSanitized) : baseSanitized;
     const woNorm = normalizeWoKeyForCompare(row.woNumber ?? sanitizedIncoming.woNumber ?? sanitizedIncoming.workOrderNumber);
     const cidNorm = canonicalCustomerKey(row.idCustomer ?? row.customerId ?? sanitizedIncoming.idCustomer ?? sanitizedIncoming.customerId);
     if (!woNorm) missingWoNumberCount++;
     if (!cidNorm) missingCustomerIdCount++;
     const inBatchDup = Boolean(woNorm && seenBatchWo.has(woNorm));
     if (woNorm) seenBatchWo.add(woNorm);
-    const inDbWoMatch = Boolean(woNorm && woSet.has(woNorm));
+    const existingWo = woNorm ? woByNorm.get(woNorm) : void 0;
+    const inDbWoMatch = Boolean(existingWo || woNorm && woSet.has(woNorm));
     if (inDbWoMatch) matchedWoCount++;
+    if (importMode === "update") {
+      if (inBatchDup || row.isDuplicate) duplicateWoCount++;
+      const rawInstallerName = extractInstallerNameFromInput(mapped, row.raw);
+      let installerValid = true;
+      let resolvedInstaller = null;
+      if (rawInstallerName) {
+        if (users.length > 0) {
+          resolvedInstaller = resolveInstallerForUpdateImport(rawInstallerName, users, {
+            contractorId: existingWo?.contractorId ?? existingWo?.contractor_id,
+            contractorName: existingWo?.contactorName ?? existingWo?.contractor_name ?? existingWo?.contractorName
+          });
+          if (resolvedInstaller.status !== "matched") {
+            installerValid = false;
+            invalidInstallerCount++;
+          }
+        }
+      }
+      const woNotFound = Boolean(woNorm && !inBatchDup && !existingWo);
+      if (woNotFound) {
+        notFoundWoCount++;
+      }
+      const rowMatchedValid = Boolean(woNorm) && !inBatchDup && !rowHasConflict && Boolean(existingWo) && installerValid && row.isValid !== false;
+      if (rowMatchedValid) {
+        validRows++;
+        willUpdateCount++;
+      } else {
+        invalidRows++;
+      }
+      const custMatches2 = cidNorm ? byCustomer.get(cidNorm) || [] : [];
+      if (custMatches2.length > 0) {
+        matchedCustomerIdCount++;
+      }
+      let updatedFieldsList = [];
+      if (existingWo) {
+        const patchRes = computeUpdateWoPatch(existingWo, sanitizedIncoming, resolvedInstaller);
+        updatedFieldsList = patchRes.fieldsUpdated;
+        fieldsToFillCount += updatedFieldsList.length;
+      }
+      rowDetails.push({
+        rowNumber: row.rowNumber ?? idx + 1,
+        woNumber: woNorm,
+        idCustomer: cidNorm,
+        matchedExistingWo: inDbWoMatch,
+        matchedExistingCustomerCount: custMatches2.length,
+        fieldsToFill: updatedFieldsList,
+        unchangedFieldsCount: 0,
+        willCreate: false,
+        willUpdate: rowMatchedValid,
+        woNotFound,
+        installerName: rawInstallerName || void 0,
+        installerValid,
+        hasConflict: rowHasConflict
+      });
+      return;
+    }
     if (inBatchDup || inDbWoMatch || row.isDuplicate) duplicateWoCount++;
-    const isRowValid = row.isValid !== void 0 ? Boolean(row.isValid) : Boolean(woNorm && !inBatchDup && !inDbWoMatch);
-    if (isRowValid) validRows++;
-    else invalidRows++;
+    const isRowValid = !rowHasConflict && (row.isValid !== void 0 ? Boolean(row.isValid) : Boolean(woNorm && !inBatchDup && !inDbWoMatch));
+    if (isRowValid) {
+      validRows++;
+      willCreateCount++;
+    } else {
+      invalidRows++;
+    }
     const custMatches = cidNorm ? byCustomer.get(cidNorm) || [] : [];
     if (custMatches.length > 0) {
       matchedCustomerIdCount++;
@@ -1983,11 +3057,17 @@ function buildCustomerMergePreviewStats(params) {
       matchedExistingWo: inDbWoMatch,
       matchedExistingCustomerCount: custMatches.length,
       fieldsToFill: Array.from(rowFilledSet),
-      unchangedFieldsCount: rowUnchanged
+      unchangedFieldsCount: rowUnchanged,
+      willCreate: isRowValid,
+      willUpdate: false,
+      woNotFound: false,
+      hasConflict: rowHasConflict
     });
   });
   const cleanIgnored = Array.from(new Set(ignoredHeaders.map((h) => String(h || "").trim()).filter(Boolean)));
   return {
+    importMode,
+    sourceProfile: headerInspectionRes?.sourceProfile,
     totalSourceRows: rows.length,
     validRows,
     invalidRows,
@@ -2000,6 +3080,14 @@ function buildCustomerMergePreviewStats(params) {
     duplicateWoCount,
     missingCustomerIdCount,
     missingWoNumberCount,
+    notFoundWoCount,
+    willCreateCount,
+    willUpdateCount,
+    invalidInstallerCount,
+    conflictCount,
+    hasMappingConflicts: Boolean(headerInspectionRes?.hasMappingConflicts || conflictCount > 0),
+    mappingConflicts: headerInspectionRes?.mappingConflicts || [],
+    headerMappingInspection: headerInspectionRes?.headerMappingInspection || [],
     rowDetails
   };
 }
@@ -3192,6 +4280,12 @@ async function getWorkOrdersFromSupabase(options = {}) {
     if (options.appointmentDate) {
       query = query.eq("appointment_date", options.appointmentDate);
     }
+    if (options.appointmentDateFrom) {
+      query = query.gte("appointment_date", options.appointmentDateFrom);
+    }
+    if (options.appointmentDateTo) {
+      query = query.lte("appointment_date", options.appointmentDateTo);
+    }
     return query.order("created_at", { ascending: false }).order("id", { ascending: true });
   };
   try {
@@ -3306,6 +4400,12 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
     }
     if (options.appointmentDate) {
       q = q.eq("appointment_date", options.appointmentDate.trim());
+    }
+    if (options.appointmentDateFrom) {
+      q = q.gte("appointment_date", options.appointmentDateFrom.trim());
+    }
+    if (options.appointmentDateTo) {
+      q = q.lte("appointment_date", options.appointmentDateTo.trim());
     }
     if (options.statusWOAgent && options.statusWOAgent.toLowerCase() !== "all") {
       q = q.ilike("status_wo_agent", options.statusWOAgent.trim());
@@ -12223,192 +13323,6 @@ function extractProgressReportHistoryFromTickets(tickets) {
   return items.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
 }
 
-// src/services/appointmentDateParser.ts
-function isLeapYear(year) {
-  return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
-}
-function getDaysInMonth(year, month) {
-  switch (month) {
-    case 2:
-      return isLeapYear(year) ? 29 : 28;
-    case 4:
-    case 6:
-    case 9:
-    case 11:
-      return 30;
-    default:
-      return 31;
-  }
-}
-function parseAppointmentDate(input) {
-  if (input === null || input === void 0) {
-    return {
-      date: null,
-      rawValue: "",
-      isValid: true,
-      isEmpty: true
-    };
-  }
-  if (typeof input === "object") {
-    let dateObj = null;
-    if (typeof input.toDate === "function") {
-      try {
-        dateObj = input.toDate();
-      } catch {
-      }
-    } else if (typeof input.seconds === "number") {
-      dateObj = new Date(input.seconds * 1e3);
-    } else if (input instanceof Date) {
-      dateObj = input;
-    }
-    if (dateObj && !isNaN(dateObj.getTime())) {
-      const dtf = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Jakarta",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      });
-      const formatted = dtf.format(dateObj);
-      return {
-        date: formatted,
-        rawValue: dateObj.toISOString(),
-        isValid: true,
-        isEmpty: false,
-        formatDetected: "serialized_timestamp_or_date"
-      };
-    }
-  }
-  const rawStr = String(input).trim();
-  if (rawStr === "" || rawStr === "-" || rawStr === "null" || rawStr === "undefined") {
-    return {
-      date: null,
-      rawValue: rawStr,
-      isValid: true,
-      isEmpty: true
-    };
-  }
-  const numericVal = typeof input === "number" ? input : !isNaN(Number(rawStr)) ? Number(rawStr) : NaN;
-  if (!isNaN(numericVal) && numericVal >= 3e4 && numericVal <= 7e4) {
-    try {
-      const serialInt = Math.floor(numericVal);
-      const utcMs = (serialInt - 25569) * 864e5;
-      const d = new Date(utcMs);
-      const year = d.getUTCFullYear();
-      const month = d.getUTCMonth() + 1;
-      const day = d.getUTCDate();
-      if (year >= 2e3 && year <= 2099) {
-        const formatted = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        return {
-          date: formatted,
-          rawValue: rawStr,
-          isValid: true,
-          isEmpty: false,
-          formatDetected: "excel_serial_number"
-        };
-      }
-    } catch {
-    }
-  }
-  if (rawStr.includes("T") && (rawStr.endsWith("Z") || rawStr.includes("+") || rawStr.match(/-\d{2}:\d{2}$/))) {
-    const d = new Date(rawStr);
-    if (!isNaN(d.getTime())) {
-      const dtf = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Jakarta",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit"
-      });
-      return {
-        date: dtf.format(d),
-        rawValue: rawStr,
-        isValid: true,
-        isEmpty: false,
-        formatDetected: "iso_timestamp_with_tz"
-      };
-    }
-  }
-  const isoMatch = rawStr.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
-  if (isoMatch) {
-    const year = parseInt(isoMatch[1], 10);
-    const month = parseInt(isoMatch[2], 10);
-    const day = parseInt(isoMatch[3], 10);
-    if (year >= 2e3 && year <= 2099 && month >= 1 && month <= 12) {
-      const maxDays = getDaysInMonth(year, month);
-      if (day >= 1 && day <= maxDays) {
-        const formatted = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        return {
-          date: formatted,
-          rawValue: rawStr,
-          isValid: true,
-          isEmpty: false,
-          formatDetected: "iso_yyyy_mm_dd"
-        };
-      }
-    }
-  }
-  const delimitedMatch = rawStr.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})/);
-  if (delimitedMatch) {
-    const firstPart = parseInt(delimitedMatch[1], 10);
-    const secondPart = parseInt(delimitedMatch[2], 10);
-    const year = parseInt(delimitedMatch[3], 10);
-    if (year >= 2e3 && year <= 2099) {
-      let day;
-      let month;
-      if (firstPart > 12 && secondPart <= 12) {
-        day = firstPart;
-        month = secondPart;
-      } else if (secondPart > 12 && firstPart <= 12) {
-        month = firstPart;
-        day = secondPart;
-      } else {
-        day = firstPart;
-        month = secondPart;
-      }
-      if (month >= 1 && month <= 12) {
-        const maxDays = getDaysInMonth(year, month);
-        if (day >= 1 && day <= maxDays) {
-          const formatted = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-          return {
-            date: formatted,
-            rawValue: rawStr,
-            isValid: true,
-            isEmpty: false,
-            formatDetected: "dd_mm_yyyy_standard"
-          };
-        }
-      }
-    }
-  }
-  return {
-    date: null,
-    rawValue: rawStr,
-    isValid: false,
-    isEmpty: false,
-    error: `Format appointment date "${rawStr}" tidak dikenali.`
-  };
-}
-function getTicketAppointmentDate(ticket) {
-  if (!ticket || typeof ticket !== "object") return null;
-  const candidates = [
-    ticket.appointmentDate,
-    ticket.scheduleAppointment,
-    ticket.scheduleAppointmentDate,
-    ticket.scheduleDate,
-    ticket.scheduledDate,
-    ticket.appointment_date,
-    ticket.schedule_date
-  ];
-  for (const candidate of candidates) {
-    if (candidate !== void 0 && candidate !== null && candidate !== "") {
-      const parsed = parseAppointmentDate(candidate);
-      if (parsed.isValid && parsed.date) {
-        return parsed.date;
-      }
-    }
-  }
-  return null;
-}
-
 // src/services/woLifecycleService.ts
 function normalizeDispatchWoAgentStatus2(rawValue) {
   const s = String(rawValue || "").trim().toUpperCase();
@@ -12890,7 +13804,18 @@ function getTicketClusterDisplay(ticket) {
   const anyTicket = ticket;
   return cleanDisplayText(ticket.clusterName || anyTicket.cluster) || "-";
 }
+function normalizeWibDateCandidate(raw) {
+  const clean = cleanDisplayText(raw);
+  if (!clean) return "";
+  const parsed = parseAppointmentDate(clean);
+  if (parsed.isValid && parsed.date) return parsed.date;
+  if (!parsed.isValid && !clean.includes(":") && !/gmt|utc/i.test(clean)) {
+    return "";
+  }
+  return toWibDateOnly(clean);
+}
 function getTicketCreatedWoDateWIB(ticket) {
+  if (!ticket || typeof ticket !== "object") return "";
   const anyTicket = ticket;
   const candidates = [
     anyTicket.tanggalWo,
@@ -12900,12 +13825,8 @@ function getTicketCreatedWoDateWIB(ticket) {
     ticket.createdAt
   ];
   for (const candidate of candidates) {
-    const clean = cleanDisplayText(candidate);
-    if (!clean) continue;
-    const parsed = parseAppointmentDate(clean);
-    if (parsed.isValid && parsed.date) return parsed.date;
-    const wibDate = toWibDateOnly(clean);
-    if (wibDate) return wibDate;
+    const normalized = normalizeWibDateCandidate(candidate);
+    if (normalized) return normalized;
   }
   return "";
 }
@@ -12941,6 +13862,49 @@ function scopeWoAssignedPool(allTickets, scopedTickets, actorRole) {
   }
   return Array.from(deduped.values());
 }
+function validateWoAssignedDateRange(fromInput, toInput, fieldLabel = "Tanggal") {
+  const rawFrom = String(fromInput || "").trim();
+  const rawTo = String(toInput || "").trim();
+  let normalizedFrom = "";
+  if (rawFrom) {
+    const parsedFrom = parseAppointmentDate(rawFrom);
+    if (!parsedFrom.isValid || !parsedFrom.date) {
+      return {
+        valid: false,
+        from: "",
+        to: "",
+        error: `Format ${fieldLabel} mulai "${rawFrom}" tidak valid.`
+      };
+    }
+    normalizedFrom = parsedFrom.date;
+  }
+  let normalizedTo = "";
+  if (rawTo) {
+    const parsedTo = parseAppointmentDate(rawTo);
+    if (!parsedTo.isValid || !parsedTo.date) {
+      return {
+        valid: false,
+        from: normalizedFrom,
+        to: "",
+        error: `Format ${fieldLabel} akhir "${rawTo}" tidak valid.`
+      };
+    }
+    normalizedTo = parsedTo.date;
+  }
+  if (normalizedFrom && normalizedTo && normalizedTo < normalizedFrom) {
+    return {
+      valid: false,
+      from: normalizedFrom,
+      to: normalizedTo,
+      error: `${fieldLabel} akhir tidak boleh lebih kecil daripada ${fieldLabel} mulai.`
+    };
+  }
+  return {
+    valid: true,
+    from: normalizedFrom,
+    to: normalizedTo
+  };
+}
 function toWoAssignedRow(ticket) {
   return {
     ticket,
@@ -12964,8 +13928,13 @@ function filterAndSortWoAssignedTickets(pool, filters, sortBy = "appointmentDate
   const contractorFilter = String(filters.contractor || "ALL").trim().toLowerCase();
   const clusterFilter = String(filters.cluster || "ALL").trim().toLowerCase();
   const installerFilter = String(filters.installer || "ALL").trim().toLowerCase();
-  const tanggalWoFilter = String(filters.tanggalWo || "").trim();
-  const apptDateFilter = String(filters.appointmentDate || "").trim();
+  const rawWoFrom = String(filters.tanggalWoFrom || filters.tanggalWo || "").trim();
+  const rawWoTo = String(filters.tanggalWoTo || filters.tanggalWo || "").trim();
+  const woRange = validateWoAssignedDateRange(rawWoFrom, rawWoTo, "Tanggal WO");
+  if (!woRange.valid) {
+    return [];
+  }
+  const hasWoRange = Boolean(woRange.from || woRange.to);
   const rows = [];
   for (const ticket of pool || []) {
     if (!isTicketAssignedToTechnician(ticket)) continue;
@@ -12986,11 +13955,10 @@ function filterAndSortWoAssignedTickets(pool, filters, sortBy = "appointmentDate
     if (installerFilter && installerFilter !== "all" && row.installer.toLowerCase() !== installerFilter) {
       continue;
     }
-    if (tanggalWoFilter && row.tanggalWo !== tanggalWoFilter) {
-      continue;
-    }
-    if (apptDateFilter && row.appointmentDate !== apptDateFilter) {
-      continue;
+    if (hasWoRange) {
+      if (!row.tanggalWo) continue;
+      if (woRange.from && row.tanggalWo < woRange.from) continue;
+      if (woRange.to && row.tanggalWo > woRange.to) continue;
     }
     rows.push(row);
   }
@@ -13020,6 +13988,12 @@ var VALID_WO_ASSIGNED_SORT_KEYS = [
 ];
 function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}) {
   const pool = scopeWoAssignedPool(rawTickets, rawTickets, actor.role);
+  const selectedArea = String(query.area || "ALL").trim();
+  const selectedContractor = String(query.contractor || "ALL").trim();
+  const selectedCluster = String(query.cluster || "ALL").trim();
+  const selectedAreaLower = selectedArea.toLowerCase();
+  const selectedContractorLower = selectedContractor.toLowerCase();
+  const selectedClusterLower = selectedCluster.toLowerCase();
   const areaSet = /* @__PURE__ */ new Set();
   const contractorSet = /* @__PURE__ */ new Set();
   const clusterSet = /* @__PURE__ */ new Set();
@@ -13027,9 +14001,18 @@ function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}) {
   for (const ticket of pool) {
     const row = toWoAssignedRow(ticket);
     if (row.area !== "-") areaSet.add(row.area);
-    if (row.contractorName !== "-") contractorSet.add(row.contractorName);
-    if (row.cluster !== "-") clusterSet.add(row.cluster);
-    if (row.installer !== "-") installerSet.add(row.installer);
+    const matchesArea = !selectedAreaLower || selectedAreaLower === "all" || row.area.toLowerCase() === selectedAreaLower;
+    const matchesContractor = !selectedContractorLower || selectedContractorLower === "all" || row.contractorName.toLowerCase() === selectedContractorLower;
+    const matchesCluster = !selectedClusterLower || selectedClusterLower === "all" || row.cluster.toLowerCase() === selectedClusterLower;
+    if (matchesArea && row.contractorName !== "-") {
+      contractorSet.add(row.contractorName);
+    }
+    if (matchesArea && matchesContractor && row.cluster !== "-") {
+      clusterSet.add(row.cluster);
+    }
+    if (matchesArea && matchesContractor && matchesCluster && row.installer !== "-") {
+      installerSet.add(row.installer);
+    }
   }
   const sortBy = VALID_WO_ASSIGNED_SORT_KEYS.includes(
     query.sortBy
@@ -13037,12 +14020,12 @@ function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}) {
   const sortDir = String(query.sortDir || "").toLowerCase() === "asc" ? "asc" : "desc";
   const filters = {
     searchQuery: String(query.search || ""),
-    area: String(query.area || "ALL"),
-    contractor: String(query.contractor || "ALL"),
-    cluster: String(query.cluster || "ALL"),
+    area: selectedArea || "ALL",
+    contractor: selectedContractor || "ALL",
+    cluster: selectedCluster || "ALL",
     installer: String(query.installer || "ALL"),
-    tanggalWo: String(query.tanggalWo || ""),
-    appointmentDate: String(query.appointmentDate || "")
+    tanggalWoFrom: String(query.tanggalWoFrom || query.tanggalWo || ""),
+    tanggalWoTo: String(query.tanggalWoTo || query.tanggalWo || "")
   };
   const filteredRows = filterAndSortWoAssignedTickets(pool, filters, sortBy, sortDir);
   const isAllLimit = String(query.limit || "").trim().toUpperCase() === "ALL";
@@ -22751,6 +23734,7 @@ var ALLOWED_IMPORT_TEMPLATE_TYPES = /* @__PURE__ */ new Set([
   "WO_KORLAP",
   "INSTALLER_WO",
   "ASSIGNED_TEKNISI",
+  "ORDER_MYREP",
   "CUSTOM",
   "TEXT_TO_TABLE",
   "XLSX",
@@ -22885,8 +23869,11 @@ function enrichJobFlags(job, batches) {
   };
 }
 function dbRowToJob(r) {
+  const meta = r?.metadata && typeof r.metadata === "object" ? r.metadata : {};
+  const importMode = meta.importMode === "update" ? "update" : "new";
   return enrichJobFlags({
     id: r.id,
+    importMode,
     importName: r.import_name,
     sourceFile: r.source_file,
     sourceFormat: r.source_format || "xlsx",
@@ -22901,6 +23888,7 @@ function dbRowToJob(r) {
     updatedRows: Number(r.updated_rows || 0),
     duplicateRows: Number(r.duplicate_rows || 0),
     failedRows: Number(r.failed_rows || 0),
+    notFoundRows: typeof meta.notFoundRows === "number" ? meta.notFoundRows : void 0,
     totalBatches: Number(r.total_batches || 0),
     completedBatches: Number(r.completed_batches || 0),
     currentBatch: Number(r.current_batch || 0),
@@ -23155,7 +24143,12 @@ var ProductionImportStore = class {
   async createJob(job, opts) {
     await this.ensureSchemaReady();
     const client = this.getRequiredClient();
-    const metadata = opts?.clientRequestId ? { clientRequestId: opts.clientRequestId } : {};
+    const metadata = {
+      importMode: job.importMode === "update" ? "update" : "new"
+    };
+    if (opts?.clientRequestId) {
+      metadata.clientRequestId = opts.clientRequestId;
+    }
     const { error } = await client.from("import_jobs").insert([
       {
         id: job.id,
@@ -23454,14 +24447,29 @@ var ProductionImportStore = class {
     let updatedCount = 0;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     for (const p of patches) {
-      if (!p.id || !p.postgresPatch || Object.keys(p.postgresPatch).length === 0) continue;
-      const { error } = await client.from("work_orders").update({
-        ...p.postgresPatch,
-        updated_at: nowIso,
-        updated_by: p.updatedBy || "ImportMerge"
-      }).eq("id", p.id).eq("is_deleted", false).eq("is_archived", false);
-      if (!error) {
-        updatedCount++;
+      if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) continue;
+      const hasCamel = p.camelPatch && Object.keys(p.camelPatch).length > 0;
+      const hasPg = p.postgresPatch && Object.keys(p.postgresPatch).length > 0;
+      if (!hasCamel && !hasPg) continue;
+      if (hasCamel) {
+        const res = await updateWorkOrderInSupabase(p.id, {
+          ...p.camelPatch,
+          updatedBy: p.updatedBy || "ImportUpdate"
+        });
+        if (res.success) {
+          updatedCount++;
+          continue;
+        }
+      }
+      if (hasPg) {
+        const { error } = await client.from("work_orders").update({
+          ...p.postgresPatch,
+          updated_at: nowIso,
+          updated_by: p.updatedBy || "ImportMerge"
+        }).eq("id", p.id).eq("is_deleted", false).eq("is_archived", false);
+        if (!error) {
+          updatedCount++;
+        }
       }
     }
     return updatedCount;
@@ -23469,7 +24477,7 @@ var ProductionImportStore = class {
   async getAuthUsersAndContractors() {
     const client = this.getRequiredClient();
     const [uRes, cRes] = await Promise.all([
-      client.from("users").select("id, name, role, contractor, contractor_id, area, phone, active, is_deleted, is_archived, account_status").eq("is_deleted", false),
+      client.from("users").select("id, name, username, email, role, contractor, contractor_id, area, phone, active, is_deleted, is_archived, account_status").eq("is_deleted", false),
       client.from("contractors").select("id, name, code, leader_id, leader_name, active, is_archived")
     ]);
     if (uRes.error) throw this.wrapDbError(uRes.error, "users", "getAuthUsersAndContractors");
@@ -23482,6 +24490,8 @@ var ProductionImportStore = class {
       return {
         id: u.id,
         name: u.name,
+        username: u.username,
+        email: u.email,
         role: u.role,
         contractor: u.contractor,
         contractorId: u.contractor_id,
@@ -23660,6 +24670,9 @@ var EnterpriseImportEngine = class {
         400
       );
     }
+    const hasExplicitNewMode = params.importMode === "new";
+    const importMode = params.importMode === "update" ? "update" : "new";
+    const effectiveDuplicatePolicy = importMode === "update" ? "update_allowed" : hasExplicitNewMode ? "skip" : params.duplicatePolicy === "update_allowed" ? "update_allowed" : "skip";
     const templateType = String(params.templateType || "CUSTOM").trim().toUpperCase();
     if (!ALLOWED_IMPORT_TEMPLATE_TYPES.has(templateType)) {
       throw new ImportServiceError(
@@ -23684,11 +24697,12 @@ var EnterpriseImportEngine = class {
     const jobId = makeId("impjob");
     const job = enrichJobFlags({
       id: jobId,
+      importMode,
       importName: (params.importName || params.sourceFile || `Import ${now.slice(0, 10)}`).trim().slice(0, 255),
       sourceFile: (params.sourceFile || "import_data.xlsx").trim().slice(0, 255),
       sourceFormat: (params.sourceFormat || "xlsx").trim().toLowerCase().slice(0, 32),
       templateType,
-      duplicatePolicy: params.duplicatePolicy === "update_allowed" ? "update_allowed" : "skip",
+      duplicatePolicy: effectiveDuplicatePolicy,
       autoRegisterContractors: params.autoRegisterContractors !== false,
       batchSize,
       totalRows,
@@ -23779,17 +24793,40 @@ var EnterpriseImportEngine = class {
     const stagingIdx = await this.store.getStagingLookupIndex(jobId);
     const seenCanonicalInJob = stagingIdx.canonicalWos;
     const existingRowNums = stagingIdx.rowNumbers;
+    const importMode = job.importMode === "update" ? "update" : "new";
     const normalizedCandidates = [];
+    const woStrings = [];
+    let anyRowHasInstallerInput = false;
     for (const r of rows) {
       const m = r?.mapped && typeof r.mapped === "object" ? r.mapped : r;
-      const rawWoVal = m?.woNumber ?? m?.workOrderNumber ?? m?.wo_number ?? "";
+      const rawObj = r?.raw && typeof r.raw === "object" ? r.raw : void 0;
+      const rawExtracted = rawObj ? extractWhitelistPayloadWithConflicts(rawObj, { sourceHeaders: Object.keys(rawObj) }).payload : {};
+      const rawWoVal = m?.woNumber ?? m?.workOrderNumber ?? m?.wo_number ?? rawExtracted.woNumber ?? "";
       const rawTrimmed = typeof rawWoVal === "string" || typeof rawWoVal === "number" ? String(rawWoVal).trim() : "";
       const normWo = normalizeWoNumber(rawWoVal);
-      if (normWo) normalizedCandidates.push({ normWo, rawTrimmed });
+      if (normWo) {
+        normalizedCandidates.push({ normWo, rawTrimmed });
+        woStrings.push(normWo);
+        if (rawTrimmed && rawTrimmed !== normWo) woStrings.push(rawTrimmed);
+      }
+      if (importMode === "update" && !anyRowHasInstallerInput) {
+        if (extractInstallerNameFromInput(m, r?.raw)) {
+          anyRowHasInstallerInput = true;
+        }
+      }
     }
     const existingInDbSet = await this.store.findExistingWoNumbers(normalizedCandidates);
+    const activeWoMap = /* @__PURE__ */ new Map();
+    if (importMode === "update" && woStrings.length > 0 && this.store.findActiveWorkOrdersForMerge) {
+      const activeList = await this.store.findActiveWorkOrdersForMerge(woStrings, []);
+      for (const rec of activeList) {
+        const k = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
+        if (k && !activeWoMap.has(k)) activeWoMap.set(k, rec);
+      }
+    }
+    const authUsersForUpdate = importMode === "update" && anyRowHasInstallerInput ? (await this.store.getAuthUsersAndContractors()).users || [] : [];
     const baseStart = opts?.startRowNumber ?? stagingIdx.maxRowNumber + 1;
-    const strictMode = opts?.validationMode !== "standard" && job.templateType !== "ASSIGNED_TEKNISI";
+    const strictMode = importMode === "new" && opts?.validationMode !== "standard" && job.templateType !== "ASSIGNED_TEKNISI";
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const stagedBatch = [];
     const stagedRowNumbers = [];
@@ -23835,7 +24872,29 @@ var EnterpriseImportEngine = class {
       stagedRowNumbers.push(rowNum);
       const batchNumber = Math.min(job.totalBatches, Math.max(1, Math.ceil(rowNum / job.batchSize)));
       const rawPayload = input.raw && typeof input.raw === "object" ? { ...input.raw } : { ...input };
-      const mappedSrc = input.mapped && typeof input.mapped === "object" ? { ...input.mapped } : { ...input };
+      const rawHeaders = Object.keys(rawPayload);
+      const isMyRepRow = job.templateType === "ORDER_MYREP" || isMyRepublicSeparateCustomerIdContext(rawHeaders) || detectImportSourceProfile(rawHeaders) === "myrepublic";
+      const rawWhitelistRes = extractWhitelistPayloadWithConflicts(rawPayload, {
+        sourceHeaders: rawHeaders
+      });
+      const mappedWhitelistRes = input.mapped && typeof input.mapped === "object" ? extractWhitelistPayloadWithConflicts(input.mapped) : { payload: {}, conflicts: [] };
+      const combinedSanitizedBase = {
+        ...rawWhitelistRes.payload,
+        ...mappedWhitelistRes.payload
+      };
+      if (isMyRepublicSeparateCustomerIdContext(rawHeaders) && !rawWhitelistRes.payload.idCustomer && !(input.mapped && typeof input.mapped === "object" && input.mapped.idCustomer)) {
+        delete combinedSanitizedBase.idCustomer;
+        delete combinedSanitizedBase.customerId;
+      }
+      const rawMappedSrc = {
+        ...combinedSanitizedBase,
+        ...input.mapped && typeof input.mapped === "object" ? input.mapped : {}
+      };
+      if (isMyRepublicSeparateCustomerIdContext(rawHeaders) && rawWhitelistRes.payload.idCustomer) {
+        rawMappedSrc.idCustomer = rawWhitelistRes.payload.idCustomer;
+        rawMappedSrc.customerId = rawWhitelistRes.payload.idCustomer;
+      }
+      const mappedSrc = importMode === "new" ? stripAssignmentFieldsFromPayload(rawMappedSrc, { resetStatusToUnassigned: true }) : rawMappedSrc;
       const rawWoVal = mappedSrc.woNumber ?? mappedSrc.workOrderNumber ?? mappedSrc.wo_number ?? "";
       const woStr = typeof rawWoVal === "string" || typeof rawWoVal === "number" ? String(rawWoVal).trim() : "";
       const normWo = normalizeWoNumber(woStr);
@@ -23844,29 +24903,37 @@ var EnterpriseImportEngine = class {
       let errMsg = "";
       let validationStatus = "valid";
       let processingStatus = "pending";
-      const scalarFieldsToCheck = [
-        ["woNumber", rawWoVal, 120],
-        ["customerName", mappedSrc.customerName, 300],
-        ["customerPhone", mappedSrc.customerPhone, 100],
-        ["contractorName", mappedSrc.contractorName ?? mappedSrc.contactorName, 250],
-        ["area", mappedSrc.area, 250],
-        ["slotTime", mappedSrc.slotTime, 120],
-        ["appointmentDate", mappedSrc.appointmentDate, 100]
-      ];
-      for (const [fieldName, fieldVal, maxLen] of scalarFieldsToCheck) {
-        if (isInvalidScalarType(fieldVal)) {
-          validationStatus = "invalid";
-          processingStatus = "failed";
-          errCode = "INVALID_FIELD_TYPE";
-          errMsg = `Field "${fieldName}" harus berupa teks/angka, bukan objek atau boolean.`;
-          break;
-        }
-        if (fieldVal !== void 0 && fieldVal !== null && String(fieldVal).length > maxLen) {
-          validationStatus = "invalid";
-          processingStatus = "failed";
-          errCode = "FIELD_TOO_LONG";
-          errMsg = `Field "${fieldName}" melebihi batas panjang ${maxLen} karakter.`;
-          break;
+      if (rawWhitelistRes.conflicts.length > 0) {
+        validationStatus = "invalid";
+        processingStatus = "failed";
+        errCode = "MAPPING_CONFLICT";
+        errMsg = rawWhitelistRes.conflicts.map((c) => c.reason).join(" | ");
+      }
+      if (!errCode) {
+        const scalarFieldsToCheck = [
+          ["woNumber", rawWoVal, 120],
+          ["customerName", mappedSrc.customerName, 300],
+          ["customerPhone", mappedSrc.customerPhone, 100],
+          ["contractorName", mappedSrc.contractorName ?? mappedSrc.contactorName, 250],
+          ["area", mappedSrc.area, 250],
+          ["slotTime", mappedSrc.slotTime, 120],
+          ["appointmentDate", mappedSrc.appointmentDate, 100]
+        ];
+        for (const [fieldName, fieldVal, maxLen] of scalarFieldsToCheck) {
+          if (isInvalidScalarType(fieldVal)) {
+            validationStatus = "invalid";
+            processingStatus = "failed";
+            errCode = "INVALID_FIELD_TYPE";
+            errMsg = `Field "${fieldName}" harus berupa teks/angka, bukan objek atau boolean.`;
+            break;
+          }
+          if (fieldVal !== void 0 && fieldVal !== null && String(fieldVal).length > maxLen) {
+            validationStatus = "invalid";
+            processingStatus = "failed";
+            errCode = "FIELD_TOO_LONG";
+            errMsg = `Field "${fieldName}" melebihi batas panjang ${maxLen} karakter.`;
+            break;
+          }
         }
       }
       if (!errCode && (!normWo || normWo.length < 3 || !/^[A-Z0-9._-]+$/i.test(normWo))) {
@@ -23918,10 +24985,14 @@ var EnterpriseImportEngine = class {
           }
         }
       }
+      const hasContractorHeaderInRaw = rawHeaders.some((h) => {
+        const nh = normalizeImportHeaderName(h);
+        return nh === "contactor name" || nh === "contractor name" || nh === "contractor" || nh === "vendor" || nh === "mitra";
+      });
       const contractorVal = isInvalidScalarType(mappedSrc.contractorName ?? mappedSrc.contactorName) ? "" : String(mappedSrc.contractorName || mappedSrc.contactorName || "").trim();
       const areaVal = isInvalidScalarType(mappedSrc.area) ? "" : String(mappedSrc.area || "").trim();
       if (!errCode && strictMode) {
-        if (!contractorVal) {
+        if (!contractorVal && (!isMyRepRow || hasContractorHeaderInRaw)) {
           validationStatus = "invalid";
           processingStatus = "failed";
           errCode = "MISSING_CONTRACTOR";
@@ -23933,6 +25004,8 @@ var EnterpriseImportEngine = class {
           errMsg = "Area kerja wajib diisi.";
         }
       }
+      let matchedActiveWo;
+      let resolvedUpdateInstaller = null;
       if (!errCode) {
         if (seenCanonicalInJob.has(canonWo)) {
           validationStatus = "duplicate";
@@ -23941,7 +25014,34 @@ var EnterpriseImportEngine = class {
           errMsg = `Nomor WO ${normWo} duplikat di dalam file/batch impor yang sama.`;
         } else {
           seenCanonicalInJob.add(canonWo);
-          if (existingInDbSet.has(canonWo) && job.duplicatePolicy === "skip") {
+          if (importMode === "update") {
+            matchedActiveWo = this.store.findActiveWorkOrdersForMerge ? activeWoMap.get(canonWo) : existingInDbSet.has(canonWo) ? { woNumber: normWo } : void 0;
+            if (!matchedActiveWo) {
+              validationStatus = "invalid";
+              processingStatus = "failed";
+              errCode = "WO_NOT_FOUND";
+              errMsg = `Nomor WO ${normWo} tidak ditemukan pada database WO aktif (mode Update WO tidak membuat WO baru).`;
+            } else if (PROTECTED_PRODUCTION_WO_IDS.has(String(matchedActiveWo.id || ""))) {
+              validationStatus = "invalid";
+              processingStatus = "failed";
+              errCode = "PROTECTED_WO";
+              errMsg = `Nomor WO ${normWo} termasuk data produksi yang dilindungi sistem.`;
+            } else {
+              const incomingInst = extractInstallerNameFromInput(mappedSrc, rawPayload);
+              if (incomingInst) {
+                resolvedUpdateInstaller = resolveInstallerForUpdateImport(incomingInst, authUsersForUpdate, {
+                  contractorId: matchedActiveWo.contractor_id ?? matchedActiveWo.contractorId,
+                  contractorName: matchedActiveWo.contactor_name ?? matchedActiveWo.contractor_name ?? matchedActiveWo.contractorName
+                });
+                if (resolvedUpdateInstaller.status !== "matched") {
+                  validationStatus = "invalid";
+                  processingStatus = "failed";
+                  errCode = resolvedUpdateInstaller.status === "inactive" ? "INACTIVE_INSTALLER" : resolvedUpdateInstaller.status === "ambiguous" ? "AMBIGUOUS_INSTALLER" : "INVALID_INSTALLER";
+                  errMsg = resolvedUpdateInstaller.reason || `Installer "${incomingInst}" tidak valid atau tidak aktif.`;
+                }
+              }
+            }
+          } else if (existingInDbSet.has(canonWo) && job.duplicatePolicy === "skip") {
             validationStatus = "duplicate";
             processingStatus = "duplicate_skipped";
             errCode = "DUPLICATE_EXISTING_DB";
@@ -23949,11 +25049,21 @@ var EnterpriseImportEngine = class {
           }
         }
       }
-      const sanitizedWhitelist = extractWhitelistPayloadFromObject({
-        ...rawPayload,
-        ...mappedSrc
-      });
-      const normalizedPayload = {
+      const sanitizedWhitelistBase = {
+        ...rawWhitelistRes.payload,
+        ...mappedWhitelistRes.payload
+      };
+      if (isMyRepublicSeparateCustomerIdContext(rawHeaders)) {
+        if (rawWhitelistRes.payload.idCustomer) {
+          sanitizedWhitelistBase.idCustomer = rawWhitelistRes.payload.idCustomer;
+          sanitizedWhitelistBase.customerId = rawWhitelistRes.payload.idCustomer;
+        } else if (!(input.mapped && typeof input.mapped === "object" && input.mapped.idCustomer)) {
+          delete sanitizedWhitelistBase.idCustomer;
+          delete sanitizedWhitelistBase.customerId;
+        }
+      }
+      const sanitizedWhitelist = importMode === "new" ? stripAssignmentFieldsFromPayload(sanitizedWhitelistBase, { resetStatusToUnassigned: true }) : sanitizedWhitelistBase;
+      const normalizedPayloadBase = {
         ...sanitizedWhitelist,
         woNumber: normWo || woStr,
         workOrderNumber: normWo || woStr,
@@ -23969,6 +25079,25 @@ var EnterpriseImportEngine = class {
         additionalFields: {},
         unmappedHeaders: []
       };
+      if (importMode === "update" && resolvedUpdateInstaller?.status === "matched" && resolvedUpdateInstaller.installer) {
+        normalizedPayloadBase.installerName = resolvedUpdateInstaller.installer.name;
+        normalizedPayloadBase.installerId = resolvedUpdateInstaller.installer.id;
+        normalizedPayloadBase.installerUid = resolvedUpdateInstaller.installer.id;
+        normalizedPayloadBase.assignedTo = resolvedUpdateInstaller.installer.id;
+        normalizedPayloadBase.assignedToUid = resolvedUpdateInstaller.installer.id;
+        if (resolvedUpdateInstaller.installer.phone) {
+          normalizedPayloadBase.installerContact = resolvedUpdateInstaller.installer.phone;
+        }
+        if (resolvedUpdateInstaller.installer.email) {
+          normalizedPayloadBase.installerEmail = resolvedUpdateInstaller.installer.email;
+        }
+      } else if (importMode === "update") {
+        const rawInstOnly = extractInstallerNameFromInput(mappedSrc, rawPayload);
+        if (rawInstOnly) {
+          normalizedPayloadBase.installerName = rawInstOnly;
+        }
+      }
+      const normalizedPayload = importMode === "new" ? stripAssignmentFieldsFromPayload(normalizedPayloadBase, { resetStatusToUnassigned: true }) : normalizedPayloadBase;
       if (validationStatus === "valid") validCount++;
       else if (validationStatus === "duplicate") {
         duplicateCount++;
@@ -24094,47 +25223,125 @@ var EnterpriseImportEngine = class {
       const validPendingRows = batchRows.filter(
         (r) => r.validationStatus === "valid" && (r.processingStatus === "pending" || r.processingStatus === "failed" || r.processingStatus === "processing")
       );
-      const enrichedTickets = validPendingRows.map((r) => {
-        const t = { ...r.normalizedPayload };
-        const dist = resolveLeaderForWorkOrder(t, authCtx.users, authCtx.contractors);
-        return {
-          ...t,
-          woNumber: r.woNumber,
-          workOrderNumber: r.woNumber,
-          contractorId: dist.contractorId || t.contractorId || void 0,
-          contractorName: dist.contractorName || t.contractorName || t.contactorName || "",
-          contactorName: dist.contactorName || t.contactorName || t.contractorName || "",
-          leaderId: dist.matched ? dist.leaderId : void 0,
-          leaderName: dist.matched ? dist.leaderName : void 0,
-          leaderContact: dist.matched ? dist.leaderContact : void 0,
-          corlapName: dist.matched ? dist.corlapName : "",
-          distributionStatus: dist.distributionStatus,
-          distributionNotes: dist.distributionNotes
-        };
-      });
+      const importMode = job.importMode === "update" ? "update" : "new";
       const batchTag = `${jobId}_b${targetBatch.batchNumber}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      let enrichedTickets = validPendingRows.map((r) => {
+        const base = importMode === "new" ? stripAssignmentFieldsFromPayload({ ...r.normalizedPayload }, { resetStatusToUnassigned: true }) : { ...r.normalizedPayload };
+        const dist = importMode === "update" && !base.contractorName && !base.contactorName ? null : resolveLeaderForWorkOrder(base, authCtx.users, authCtx.contractors);
+        const mergedTicket = {
+          ...base,
+          woNumber: r.woNumber,
+          workOrderNumber: r.woNumber,
+          ...dist ? {
+            contractorId: dist.contractorId || base.contractorId || void 0,
+            contractorName: dist.contractorName || base.contractorName || base.contactorName || "",
+            contactorName: dist.contactorName || base.contactorName || base.contractorName || "",
+            leaderId: dist.matched ? dist.leaderId : base.leaderId || void 0,
+            leaderName: dist.matched ? dist.leaderName : base.leaderName || void 0,
+            leaderContact: dist.matched ? dist.leaderContact : base.leaderContact || void 0,
+            corlapName: dist.matched ? dist.corlapName : base.corlapName || "",
+            distributionStatus: dist.distributionStatus,
+            distributionNotes: dist.distributionNotes
+          } : {}
+        };
+        return importMode === "new" ? stripAssignmentFieldsFromPayload(mergedTicket, { resetStatusToUnassigned: true }) : mergedTicket;
+      });
       const woNumbersInBatch = enrichedTickets.map((t) => String(t.woNumber || "").trim()).filter(Boolean);
       const customerIdsInBatch = enrichedTickets.map((t) => canonicalCustomerKey(t.idCustomer ?? t.customerId)).filter(Boolean);
-      const activeMatches = this.store.findActiveWorkOrdersForMerge ? await this.store.findActiveWorkOrdersForMerge(woNumbersInBatch, customerIdsInBatch) : [];
-      const activeByCustomer = /* @__PURE__ */ new Map();
-      for (const rec of activeMatches) {
-        const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
-        if (!cid) continue;
-        if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
-        activeByCustomer.get(cid).push(rec);
+      const activeMatches = this.store.findActiveWorkOrdersForMerge ? await this.store.findActiveWorkOrdersForMerge(woNumbersInBatch, importMode === "update" ? [] : customerIdsInBatch) : [];
+      if (importMode === "update") {
+        const activeByWo = /* @__PURE__ */ new Map();
+        for (const rec of activeMatches) {
+          const wKey = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
+          if (wKey && !activeByWo.has(wKey)) {
+            activeByWo.set(wKey, rec);
+          }
+        }
+        const updateWoPatches = [];
+        const verifiedTicketsForCommit = [];
+        for (const ticket of enrichedTickets) {
+          const wKey = canonicalWoKey(ticket.woNumber);
+          const existingActive = activeByWo.get(wKey);
+          if (!existingActive || PROTECTED_PRODUCTION_WO_IDS.has(String(existingActive.id || ""))) {
+            continue;
+          }
+          const rawInstName = extractInstallerNameFromInput(ticket);
+          let instRes = null;
+          if (rawInstName) {
+            instRes = resolveInstallerForUpdateImport(rawInstName, authCtx.users, {
+              contractorId: existingActive.contractor_id ?? existingActive.contractorId,
+              contractorName: existingActive.contactor_name ?? existingActive.contractor_name ?? existingActive.contractorName
+            });
+            if (instRes.status !== "matched") {
+              continue;
+            }
+          }
+          const patchRes = computeUpdateWoPatch(existingActive, ticket, instRes, {
+            updatedBy: user.name || "Import Update WO",
+            nowIso
+          });
+          if ((Object.keys(patchRes.camelPatch).length > 0 || Object.keys(patchRes.postgresPatch).length > 0) && existingActive.id) {
+            Object.assign(existingActive, patchRes.postgresPatch);
+            updateWoPatches.push({
+              id: existingActive.id,
+              postgresPatch: patchRes.postgresPatch,
+              camelPatch: patchRes.camelPatch,
+              updatedBy: user.name || "Import Update WO"
+            });
+          }
+          verifiedTicketsForCommit.push({
+            ...ticket,
+            id: existingActive.id
+          });
+        }
+        if (updateWoPatches.length > 0 && this.store.applyCustomerMergeUpdates) {
+          await this.store.applyCustomerMergeUpdates(updateWoPatches);
+        }
+        enrichedTickets = verifiedTicketsForCommit;
       }
-      const woRows = enrichedTickets.map(
-        (ticket) => ticketToPostgresRow({
-          ...ticket,
+      const activeByCustomer = /* @__PURE__ */ new Map();
+      if (importMode !== "update") {
+        for (const rec of activeMatches) {
+          const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
+          if (!cid) continue;
+          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+          activeByCustomer.get(cid).push(rec);
+        }
+      }
+      const woRows = enrichedTickets.map((ticket) => {
+        const cleanTicket = importMode === "new" ? stripAssignmentFieldsFromPayload(ticket, { resetStatusToUnassigned: true }) : ticket;
+        const pgRow = ticketToPostgresRow({
+          ...cleanTicket,
           additionalFields: {},
           unmappedHeaders: [],
           importBatchId: batchTag,
-          importedAt: ticket.importedAt || nowIso,
+          importedAt: cleanTicket.importedAt || nowIso,
           updatedBy: user.name || "Import"
-        })
-      );
-      if (this.store.applyCustomerMergeUpdates && activeByCustomer.size > 0) {
+        });
+        if (importMode === "new") {
+          pgRow.installer_id = null;
+          pgRow.installer_uid = null;
+          pgRow.assigned_to = null;
+          pgRow.assigned_to_uid = null;
+          pgRow.installer_name = null;
+          pgRow.installer_contact = null;
+          pgRow.installer_contact2 = null;
+          pgRow.installer_email = null;
+          pgRow.date_assign_technician = null;
+          pgRow.assigned_at = null;
+          pgRow.assigned_by = null;
+          pgRow.status_wo_installer = "Unassigned";
+          if (pgRow.payload && typeof pgRow.payload === "object") {
+            pgRow.payload.installerId = null;
+            pgRow.payload.installerUid = null;
+            pgRow.payload.assignedTo = null;
+            pgRow.payload.assignedToUid = null;
+          }
+        }
+        return pgRow;
+      });
+      if (importMode !== "update" && this.store.applyCustomerMergeUpdates && activeByCustomer.size > 0) {
         const customerMergePatches = [];
         for (const ticket of enrichedTickets) {
           const cid = canonicalCustomerKey(ticket.idCustomer ?? ticket.customerId);
@@ -24300,24 +25507,49 @@ var EnterpriseImportEngine = class {
     return this.store.listHistory(limit);
   }
   /**
-   * Read-only non-destructive import & customer-merge preview (ZERO database writes).
+   * Read-only non-destructive import & Update WO preview (ZERO database writes).
    */
-  async previewImportMerge(rows, ignoredHeaders = []) {
+  async previewImportMerge(rows, ignoredHeaders = [], importMode = "new") {
     const woNumbers = [];
     const customerIds = [];
     for (const r of rows || []) {
       const m = r?.mapped && typeof r.mapped === "object" ? r.mapped : r;
-      const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? "").trim();
-      const cid = canonicalCustomerKey(r?.idCustomer ?? r?.customerId ?? m?.idCustomer ?? m?.customerId);
+      const rawObj = r?.raw && typeof r.raw === "object" ? r.raw : void 0;
+      const rawRes = rawObj ? extractWhitelistPayloadWithConflicts(rawObj, { sourceHeaders: Object.keys(rawObj) }).payload : {};
+      const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? rawRes.woNumber ?? "").trim();
+      const cid = canonicalCustomerKey(
+        r?.idCustomer ?? (rawRes.idCustomer || (isMyRepublicSeparateCustomerIdContext(rawObj ? Object.keys(rawObj) : []) ? "" : r?.customerId)) ?? m?.idCustomer ?? m?.customerId
+      );
       if (wo) woNumbers.push(wo);
-      if (cid) customerIds.push(cid);
+      if (cid && importMode !== "update") customerIds.push(cid);
     }
-    const existingRecords = this.store.findActiveWorkOrdersForMerge ? await this.store.findActiveWorkOrdersForMerge(woNumbers, customerIds) : [];
+    const [existingRecords, authCtx] = await Promise.all([
+      this.store.findActiveWorkOrdersForMerge ? this.store.findActiveWorkOrdersForMerge(woNumbers, customerIds) : Promise.resolve([]),
+      importMode === "update" ? this.store.getAuthUsersAndContractors().catch(() => ({ users: [], contractors: [] })) : Promise.resolve({ users: [], contractors: [] })
+    ]);
     return buildCustomerMergePreviewStats({
       rows: rows || [],
       existingRecords,
-      ignoredHeaders
+      ignoredHeaders,
+      importMode,
+      users: authCtx.users || []
     });
+  }
+  /**
+   * Returns active work orders for all succeeded staging rows of a job (used when Update WO preserves original import_batch_id).
+   */
+  async getSucceededWorkOrdersForJob(jobId, limit = 3e3) {
+    const stagingRows = await this.store.getStagingRows(jobId);
+    const succeededWos = Array.from(
+      new Set(
+        stagingRows.filter((r) => r.processingStatus === "succeeded" && r.woNumber).map((r) => r.woNumber)
+      )
+    ).slice(0, limit);
+    if (succeededWos.length === 0 || !this.store.findActiveWorkOrdersForMerge) {
+      return [];
+    }
+    const rows = await this.store.findActiveWorkOrdersForMerge(succeededWos, []);
+    return rows.map((r) => r && r.wo_number ? postgresRowToTicket(r) : r);
   }
 };
 
@@ -31642,6 +32874,8 @@ function assertInstallerNoCrossDateQuery(req, res, todayWIB = getJakartaDateStri
   }
   const dateQueryKeys = [
     "appointmentDate",
+    "appointmentDateFrom",
+    "appointmentDateTo",
     "date",
     "dateFrom",
     "dateTo",
@@ -39005,6 +40239,17 @@ async function createExpressApp(options) {
         });
       }
       const todayWIB = getJakartaDateStringServer2(getNow());
+      const rawTanggalWo = typeof req.query.tanggalWo === "string" ? req.query.tanggalWo : "";
+      const rawTanggalWoFrom = typeof req.query.tanggalWoFrom === "string" ? req.query.tanggalWoFrom : rawTanggalWo;
+      const rawTanggalWoTo = typeof req.query.tanggalWoTo === "string" ? req.query.tanggalWoTo : rawTanggalWo;
+      const woDateValidation = validateWoAssignedDateRange(rawTanggalWoFrom, rawTanggalWoTo, "Tanggal WO");
+      if (!woDateValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DATE_RANGE",
+          error: woDateValidation.error || "Rentang Tanggal WO tidak valid."
+        });
+      }
       let rawTickets = [];
       if (isSupabaseMode()) {
         const sbResult = await getTicketMyRepublicAssignedCandidatesFromSupabase({
@@ -39045,8 +40290,8 @@ async function createExpressApp(options) {
           contractor: typeof req.query.contractor === "string" ? req.query.contractor : "ALL",
           cluster: typeof req.query.cluster === "string" ? req.query.cluster : "ALL",
           installer: typeof req.query.installer === "string" ? req.query.installer : "ALL",
-          tanggalWo: typeof req.query.tanggalWo === "string" ? req.query.tanggalWo : "",
-          appointmentDate: typeof req.query.appointmentDate === "string" ? req.query.appointmentDate : "",
+          tanggalWoFrom: woDateValidation.from,
+          tanggalWoTo: woDateValidation.to,
           sortBy: typeof req.query.sortBy === "string" ? req.query.sortBy : "appointmentDate",
           sortDir: typeof req.query.sortDir === "string" ? req.query.sortDir : "desc",
           page: typeof req.query.page === "string" ? Number(req.query.page) : 1,
@@ -42870,6 +44115,12 @@ async function createExpressApp(options) {
         statusWOAgent,
         statusWOInstaller,
         appointmentDate,
+        appointmentDateFrom,
+        appointmentDateTo,
+        startDate,
+        endDate,
+        dateFrom,
+        dateTo,
         search,
         includeArchived,
         includeDeleted,
@@ -42878,6 +44129,38 @@ async function createExpressApp(options) {
         page,
         lightweight
       } = req.query;
+      const rawApptFrom = String(appointmentDateFrom || startDate || dateFrom || "").trim();
+      const rawApptTo = String(appointmentDateTo || endDate || dateTo || "").trim();
+      const normalizedApptDate = appointmentDate ? normalizeAppointmentDate(appointmentDate) : void 0;
+      if (appointmentDate && !normalizedApptDate) {
+        return res.status(400).json({
+          success: false,
+          error: { code: "INVALID_DATE_FORMAT", message: `Format appointmentDate "${appointmentDate}" tidak valid.` }
+        });
+      }
+      const normalizedDateFrom = rawApptFrom ? normalizeAppointmentDate(rawApptFrom) : void 0;
+      if (rawApptFrom && !normalizedDateFrom) {
+        return res.status(400).json({
+          success: false,
+          error: { code: "INVALID_DATE_FORMAT", message: `Format Tanggal Mulai "${rawApptFrom}" tidak valid.` }
+        });
+      }
+      const normalizedDateTo = rawApptTo ? normalizeAppointmentDate(rawApptTo) : void 0;
+      if (rawApptTo && !normalizedDateTo) {
+        return res.status(400).json({
+          success: false,
+          error: { code: "INVALID_DATE_FORMAT", message: `Format Tanggal Akhir "${rawApptTo}" tidak valid.` }
+        });
+      }
+      if (normalizedDateFrom && normalizedDateTo && normalizedDateTo < normalizedDateFrom) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: "INVALID_DATE_RANGE",
+            message: "Tanggal Akhir tidak boleh lebih kecil daripada Tanggal Mulai."
+          }
+        });
+      }
       let tickets = [];
       let totalCount;
       let pageNum;
@@ -42895,7 +44178,9 @@ async function createExpressApp(options) {
             installerName,
             statusWOAgent,
             statusWOInstaller,
-            appointmentDate: isInstallerRole ? void 0 : appointmentDate ? normalizeAppointmentDate(appointmentDate) : void 0,
+            appointmentDate: isInstallerRole ? void 0 : normalizedApptDate,
+            appointmentDateFrom: isInstallerRole ? void 0 : normalizedDateFrom,
+            appointmentDateTo: isInstallerRole ? void 0 : normalizedDateTo,
             search,
             includeArchived: isInstallerRole ? false : includeArchived === "true",
             includeDeleted: isInstallerRole ? false : includeDeleted === "true",
@@ -42929,7 +44214,9 @@ async function createExpressApp(options) {
             area,
             contractorId,
             installerName,
-            appointmentDate: isInstallerRole ? void 0 : appointmentDate ? normalizeAppointmentDate(appointmentDate) : void 0,
+            appointmentDate: isInstallerRole ? void 0 : normalizedApptDate,
+            appointmentDateFrom: isInstallerRole ? void 0 : normalizedDateFrom,
+            appointmentDateTo: isInstallerRole ? void 0 : normalizedDateTo,
             includeArchived: isInstallerRole ? false : includeArchived === "true",
             includeDeleted: isInstallerRole ? false : includeDeleted === "true",
             lightweight: lightweight === "true"
@@ -42965,6 +44252,20 @@ async function createExpressApp(options) {
         tickets = tickets.filter((t) => t && !t.isDeleted);
       }
       let scoped = scopeTicketsForUser(tickets, user, todayWIB);
+      if (user.role !== "installer") {
+        if (normalizedApptDate) {
+          scoped = scoped.filter((t) => getStrictAppointmentDateServer(t) === normalizedApptDate);
+        }
+        if (normalizedDateFrom || normalizedDateTo) {
+          scoped = scoped.filter((t) => {
+            const woDate = getStrictAppointmentDateServer(t);
+            if (!woDate) return false;
+            if (normalizedDateFrom && woDate < normalizedDateFrom) return false;
+            if (normalizedDateTo && woDate > normalizedDateTo) return false;
+            return true;
+          });
+        }
+      }
       if (statusWOAgent && statusWOAgent.toLowerCase() !== "all") {
         scoped = scoped.filter((t) => t.statusWOAgent === statusWOAgent);
       }
@@ -43830,7 +45131,7 @@ async function createExpressApp(options) {
   const enterpriseImportEngine = new EnterpriseImportEngine(void 0, {
     onWorkOrdersCommitted: async ({ jobId, batchNumber, importedCount, updatedCount, committedTickets, users }) => {
       if (importedCount + updatedCount > 0) {
-        broadcastSupabaseChange("work_orders", "INSERT", {
+        broadcastSupabaseChange("work_orders", importedCount > 0 ? "INSERT" : "UPDATE", {
           batchId: `${jobId}_b${batchNumber}`,
           jobId,
           batchNumber,
@@ -43838,7 +45139,7 @@ async function createExpressApp(options) {
           updated: updatedCount
         });
       }
-      if (committedTickets.length > 0) {
+      if (importedCount > 0 && committedTickets.length > 0) {
         await runNotificationInServerless(
           () => triggerNewWoLeaderNotifications({ tickets: committedTickets, users }),
           "EnterpriseImportLeaderNotification"
@@ -43905,9 +45206,16 @@ async function createExpressApp(options) {
           error: { code: "PREVIEW_TOO_LARGE", message: "Preview maksimal mendukung 5000 baris per permintaan." }
         });
       }
+      if (body.importMode !== void 0 && body.importMode !== "new" && body.importMode !== "update") {
+        return res.status(400).json({
+          success: false,
+          error: { code: "INVALID_IMPORT_MODE", message: 'importMode harus bernilai "new" atau "update".' }
+        });
+      }
+      const importMode = body.importMode === "update" ? "update" : "new";
       const ignoredHeaders = Array.isArray(body.ignoredHeaders) ? body.ignoredHeaders.filter((h) => typeof h === "string" && h.trim().length > 0) : [];
       if (isSupabaseMode()) {
-        const preview2 = await enterpriseImportEngine.previewImportMerge(rows, ignoredHeaders);
+        const preview2 = await enterpriseImportEngine.previewImportMerge(rows, ignoredHeaders, importMode);
         return res.json({ success: true, data: preview2 });
       }
       if (!isLocalJsonModeAllowed()) {
@@ -43919,7 +45227,9 @@ async function createExpressApp(options) {
       const preview = buildCustomerMergePreviewStats({
         rows,
         existingRecords: db.tickets.filter((t) => !t?.isDeleted && !t?.isArchived),
-        ignoredHeaders
+        ignoredHeaders,
+        importMode,
+        users: db.users || []
       });
       return res.json({ success: true, data: preview });
     } catch (err) {
@@ -43938,6 +45248,13 @@ async function createExpressApp(options) {
           error: { code: "INVALID_ROW_COUNT", message: `Jumlah totalRows wajib antara 1 hingga ${MAX_IMPORT_JOB_ROWS}.` }
         });
       }
+      if (body.importMode !== void 0 && body.importMode !== "new" && body.importMode !== "update") {
+        return res.status(400).json({
+          success: false,
+          error: { code: "INVALID_IMPORT_MODE", message: 'importMode harus bernilai "new" atau "update".' }
+        });
+      }
+      const importMode = body.importMode === "update" ? "update" : "new";
       if (body.duplicatePolicy !== void 0 && body.duplicatePolicy !== "skip" && body.duplicatePolicy !== "update_allowed") {
         return res.status(400).json({
           success: false,
@@ -43964,11 +45281,12 @@ async function createExpressApp(options) {
       }
       const job = await enterpriseImportEngine.createImportJob(
         {
+          importMode,
           importName: typeof body.importName === "string" ? body.importName : void 0,
           sourceFile: typeof body.sourceFile === "string" && body.sourceFile.trim() ? body.sourceFile.trim() : "import_wo.xlsx",
           sourceFormat: typeof body.sourceFormat === "string" ? body.sourceFormat : "xlsx",
           templateType: typeof body.templateType === "string" ? body.templateType : "CUSTOM",
-          duplicatePolicy: body.duplicatePolicy === "update_allowed" ? "update_allowed" : "skip",
+          duplicatePolicy: importMode === "update" ? "update_allowed" : body.duplicatePolicy === "update_allowed" ? "update_allowed" : "skip",
           autoRegisterContractors: body.autoRegisterContractors !== false,
           batchSize: Number(body.batchSize) || 500,
           totalRows,
@@ -44164,18 +45482,24 @@ async function createExpressApp(options) {
         return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Import job tidak ditemukan." } });
       }
       const limit = Math.min(5e3, Math.max(1, Number(req.query.limit) || 3e3));
-      const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit });
-      if (!woRes.success) {
-        return res.status(503).json({
-          success: false,
-          error: {
-            code: woRes.error?.code || "BATCH_WO_QUERY_FAILED",
-            message: woRes.error?.message || "Gagal mengambil daftar WO hasil import dari database."
-          }
-        });
+      let rawTickets = [];
+      if (job.importMode === "update") {
+        rawTickets = await enterpriseImportEngine.getSucceededWorkOrdersForJob(jobId, limit);
+      } else {
+        const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit });
+        if (!woRes.success) {
+          return res.status(503).json({
+            success: false,
+            error: {
+              code: woRes.error?.code || "BATCH_WO_QUERY_FAILED",
+              message: woRes.error?.message || "Gagal mengambil daftar WO hasil import dari database."
+            }
+          });
+        }
+        rawTickets = woRes.data || [];
       }
       const todayWIB = getJakartaDateStringServer2();
-      const scoped = scopeTicketsForUser(woRes.data || [], user, todayWIB);
+      const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
       return res.json({
         success: true,
         data: {
@@ -46854,7 +48178,28 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       const qStatusWa = String(req.query.statusWhatsApp || "").trim();
       const qApproval = String(req.query.approvalStatus || "").trim();
       const qCategory = String(req.query.category || "").trim();
-      const qApptDate = req.user.role === "installer" ? "" : String(req.query.appointmentDate || "").trim();
+      const qApptDateRaw = req.user.role === "installer" ? "" : String(req.query.appointmentDate || "").trim();
+      const qApptDateFromRaw = req.user.role === "installer" ? "" : String(req.query.appointmentDateFrom || req.query.startDate || req.query.dateFrom || "").trim();
+      const qApptDateToRaw = req.user.role === "installer" ? "" : String(req.query.appointmentDateTo || req.query.endDate || req.query.dateTo || "").trim();
+      const qApptDate = qApptDateRaw ? normalizeAppointmentDate(qApptDateRaw) || "" : "";
+      if (qApptDateRaw && !qApptDate) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_FORMAT", error: `Format appointmentDate "${qApptDateRaw}" tidak valid.` });
+      }
+      const qApptDateFrom = qApptDateFromRaw ? normalizeAppointmentDate(qApptDateFromRaw) || "" : "";
+      if (qApptDateFromRaw && !qApptDateFrom) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_FORMAT", error: `Format Tanggal Mulai "${qApptDateFromRaw}" tidak valid.` });
+      }
+      const qApptDateTo = qApptDateToRaw ? normalizeAppointmentDate(qApptDateToRaw) || "" : "";
+      if (qApptDateToRaw && !qApptDateTo) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_FORMAT", error: `Format Tanggal Akhir "${qApptDateToRaw}" tidak valid.` });
+      }
+      if (qApptDateFrom && qApptDateTo && qApptDateTo < qApptDateFrom) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DATE_RANGE",
+          error: "Tanggal Akhir tidak boleh lebih kecil daripada Tanggal Mulai."
+        });
+      }
       const qUpdatedSince = String(req.query.updatedSince || "").trim();
       const sortBy = String(req.query.sortBy || "updatedAt");
       const sortDir = String(req.query.sortDir || "desc").toLowerCase() === "asc" ? "asc" : "desc";
@@ -46872,6 +48217,8 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== "all" ? qStatusAgent : void 0,
           statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== "all" ? qStatusInstaller : void 0,
           appointmentDate: isInstallerRole ? void 0 : qApptDate || void 0,
+          appointmentDateFrom: isInstallerRole ? void 0 : qApptDateFrom || void 0,
+          appointmentDateTo: isInstallerRole ? void 0 : qApptDateTo || void 0,
           search: qSearch || void 0,
           updatedSince: qUpdatedSince || void 0,
           sortBy,
@@ -46910,6 +48257,9 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (isSupabaseMode()) {
         const supaRes = await getWorkOrdersFromSupabase({
           includeArchived,
+          appointmentDate: req.user.role === "installer" ? void 0 : qApptDate || void 0,
+          appointmentDateFrom: req.user.role === "installer" ? void 0 : qApptDateFrom || void 0,
+          appointmentDateTo: req.user.role === "installer" ? void 0 : qApptDateTo || void 0,
           lightweight: phase === "critical"
         });
         if (supaRes.success && supaRes.data) {
@@ -46950,6 +48300,12 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         if (qApprovalLower && qApprovalLower !== "all" && String(t.approvalStatus || "").toLowerCase() !== qApprovalLower) return false;
         if (qCategoryLower && qCategoryLower !== "all" && String(t.category || "").toLowerCase() !== qCategoryLower) return false;
         if (qApptDate && String(getStrictAppointmentDateServer(t) || "") !== qApptDate) return false;
+        if (qApptDateFrom || qApptDateTo) {
+          const woDate = getStrictAppointmentDateServer(t);
+          if (!woDate) return false;
+          if (qApptDateFrom && woDate < qApptDateFrom) return false;
+          if (qApptDateTo && woDate > qApptDateTo) return false;
+        }
         if (qUpdatedSince) {
           const ts = new Date(t.updatedAt || t.createdAt || 0).getTime();
           const sinceTs = new Date(qUpdatedSince).getTime();

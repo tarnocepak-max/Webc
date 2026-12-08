@@ -5780,3 +5780,41 @@ html.dark {
   filter: saturate(0.75);
 }
 
+/* -------------------------------------------------------------
+   DashboardCommandHub Mesh Background, Orbs & Dot Grid
+   ------------------------------------------------------------- */
+@keyframes morajaws-command-hub-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-14px, 16px, 0) scale(1.08);
+  }
+}
+
+.mj-command-hub-orb {
+  animation: morajaws-command-hub-float 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mj-command-hub-orb-delay {
+  animation-delay: -4s;
+}
+
+.mj-command-hub-dotgrid {
+  background-image: radial-gradient(rgba(60, 30, 120, 0.11) 1.1px, transparent 1.3px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(80% 80% at 50% 30%, #000, transparent);
+  mask-image: radial-gradient(80% 80% at 50% 30%, #000, transparent);
+}
+
+html.dark .mj-command-hub-dotgrid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1.1px, transparent 1.3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-command-hub-orb,
+  .mj-command-hub-orb-delay {
+    animation: none !important;
+  }
+}

@@ -25,7 +25,7 @@ import { DropdownActionItem } from '../common/ActionDropdownMenu';
 import { StitchOpsCommandCenter } from './StitchOpsCommandCenter';
 import { StitchDispatchWorkspace } from './StitchDispatchWorkspace';
 import { DispatchVerificationDesk } from './DispatchVerificationDesk';
-import { DashboardCommandHub, CommandHubAction } from './DashboardCommandHub';
+import { DashboardCommandHub, CommandHubAction, CommandHubTabItem } from './DashboardCommandHub';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
@@ -313,6 +313,40 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     effectiveSummary.byVendor.length
   ]);
 
+  const commandHubTabs: CommandHubTabItem[] = useMemo(() => {
+    const items: CommandHubTabItem[] = [
+      {
+        id: 'overview',
+        label: 'Operations Overview',
+        icon: <LayoutGrid className="w-3.5 h-3.5" />,
+        tone: 'indigo'
+      }
+    ];
+
+    if (currentUser.role === 'super_admin' || currentUser.role === 'dispatch') {
+      items.push({
+        id: 'verification',
+        label: 'Antrean Verifikasi QC',
+        icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+        tone: 'amber',
+        count: counts.butuhApproval > 0 ? counts.butuhApproval : undefined,
+        countLoading: showLoadingPlaceholder
+      });
+    }
+
+    items.push({
+      id: 'queue',
+      label: 'Live Queue & Dispatch',
+      icon: <Layers className="w-3.5 h-3.5" />,
+      tone: 'sky',
+      count: counts.totalToday,
+      showZeroCount: true,
+      countLoading: showLoadingPlaceholder
+    });
+
+    return items;
+  }, [currentUser.role, counts.butuhApproval, counts.totalToday, showLoadingPlaceholder]);
+
   return (
     <section aria-label="MoraJaws Ops Command Center" className="space-y-4">
       {/* Position #1: Universal Dashboard Command Hub (Strictly before all KPI cards & analytics) */}
@@ -324,71 +358,11 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         onSyncClick={handleCloudSyncClick}
         primaryAction={commandHubConfig.primaryAction}
         quickActions={commandHubConfig.quickActions}
+        tabs={commandHubTabs}
+        activeTabId={activeView}
+        onTabChange={tabId => onChangeView(tabId as OpsCommandViewTab)}
+        tabsAriaLabel="Ops Command View Switcher"
       />
-
-      {/* Compact Workspace View Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Ops Command View Switcher"
-          className="mj-tactile-tab-bar p-1 flex flex-wrap sm:flex-nowrap items-center gap-1 max-w-full overflow-x-auto"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeView === 'overview'}
-            onClick={() => onChangeView('overview')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-              activeView === 'overview'
-                ? 'mj-tactile-tab-active'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
-            <span>Operations Overview</span>
-          </button>
-
-          {(currentUser.role === 'super_admin' || currentUser.role === 'dispatch') && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === 'verification'}
-              onClick={() => onChangeView('verification')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                activeView === 'verification'
-                  ? 'mj-tactile-tab-active'
-                  : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
-              }`}
-            >
-              <ClipboardCheck className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
-              <span>Antrean Verifikasi QC</span>
-              {counts.butuhApproval > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-[#D45B66] dark:bg-[#DC4C5A] text-white font-mono text-[10px] tabular-nums">
-                  <AnimatedCount value={counts.butuhApproval} isLoading={showLoadingPlaceholder} />
-                </span>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeView === 'queue'}
-            onClick={() => onChangeView('queue')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-              activeView === 'queue'
-                ? 'mj-tactile-tab-active'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
-            <span>Live Queue &amp; Dispatch</span>
-            <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-mono text-[10px] tabular-nums">
-              <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
-            </span>
-          </button>
-        </div>
-      </div>
 
       {/* TAB 1: KPI CARDS FIRST BELOW COMMAND HUB, THEN ROLE-ADAPTIVE WORKSPACE */}
       {activeView === 'overview' && (

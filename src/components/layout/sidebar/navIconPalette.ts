@@ -319,6 +319,7 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
   contractors: 'contractor',
   sla_monitoring: 'contractor',
   quota_settings: 'contractor',
+  staff_leave_schedule: 'contractor',
 
   // 3. Ticket & WO (Blue / Indigo + Alert/Contact)
   tickets: 'tickets',

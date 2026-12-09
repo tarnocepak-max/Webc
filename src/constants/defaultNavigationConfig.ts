@@ -184,6 +184,15 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       visible: true,
       roles: ['super_admin', 'leader']
     },
+    {
+      id: 'staff_leave_schedule',
+      name: 'Cuti & Jadwal Staf',
+      icon: 'Calendar',
+      categoryId: 'contractor_field_ops',
+      order: 6,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
+    },
 
     // 3. Reports & Analytics (reserved for future analytics items)
 

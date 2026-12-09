@@ -315,6 +315,15 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
           roles: ['super_admin']
         };
       }
+      if (item.id === 'staff_leave_schedule') {
+        return {
+          ...item,
+          label: item.label?.trim() || 'Cuti & Jadwal Staf',
+          icon: item.icon || 'Calendar',
+          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          roles: ['super_admin', 'dispatch', 'leader']
+        };
+      }
       if (item.id === 'report_data_wo') {
         const isLegacyReportCat =
           !rawCatLower ||
@@ -404,6 +413,20 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
       order: defaultAttendance?.order ?? 9,
       visible: true,
       roles: ['super_admin']
+    });
+  }
+
+  if (!seen.has('staff_leave_schedule')) {
+    seen.add('staff_leave_schedule');
+    const defaultLeave = DEFAULT_SUBMENU_BY_ID.get('staff_leave_schedule');
+    cleaned.push({
+      id: 'staff_leave_schedule',
+      label: defaultLeave?.label || 'Cuti & Jadwal Staf',
+      icon: defaultLeave?.icon || 'Calendar',
+      categoryId: defaultContractorCat,
+      order: defaultLeave?.order ?? 12,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
     });
   }
 

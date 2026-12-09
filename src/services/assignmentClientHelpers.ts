@@ -1,4 +1,5 @@
 import type { Ticket, User, WOAssignmentHistory } from '../types/index';
+import type { InstallerLeaveConflictDetails } from '../types/staffLeave';
 import { parseSafeApiResponse } from '../utils/apiClient';
 import { getTicketAppointmentDate, matchesWODateRange } from './appointmentDateParser';
 
@@ -7,6 +8,9 @@ export interface AssignmentActionResult {
   count: number;
   failedCount?: number;
   error?: string;
+  code?: string;
+  httpStatus?: number;
+  details?: InstallerLeaveConflictDetails;
   requestId?: string;
   workOrders?: Ticket[];
   failed?: Array<{
@@ -15,6 +19,7 @@ export interface AssignmentActionResult {
     error: string;
     code?: string;
     stage?: string;
+    details?: InstallerLeaveConflictDetails;
   }>;
 }
 
@@ -23,6 +28,7 @@ export interface ReassignActionResult {
   error?: string;
   code?: string;
   httpStatus?: number;
+  details?: InstallerLeaveConflictDetails;
   requestId?: string;
   workOrder?: Ticket;
   historyEntry?: WOAssignmentHistory;
@@ -302,11 +308,12 @@ export function validateBulkAssignSelection(params: {
 }): BulkAssignSelectionValidationResult {
   const { selectedIds, allTickets, users, leader, installerName, installerId, quotaInfo } = params;
 
-  if (String(leader?.role || '').trim().toLowerCase() !== 'leader') {
+  const normLeaderRole = String(leader?.role || '').trim().toLowerCase();
+  if (normLeaderRole !== 'leader' && normLeaderRole !== 'super_admin') {
     return {
       valid: false,
       code: 'REQUIRE_LEADER_ROLE',
-      error: 'Akses Ditolak: Hanya akun dengan role Leader yang berwenang melakukan assignment WO.',
+      error: 'Akses Ditolak: Hanya Leader atau Superadmin yang berwenang melakukan assignment WO.',
       eligibleTickets: [],
       ineligibleTickets: []
     };
@@ -391,6 +398,7 @@ export function validateBulkAssignSelection(params: {
   }
 
   if (
+    normLeaderRole !== 'super_admin' &&
     (leader.contractorId || leader.contractor) &&
     !isContractorScopeMatchClient(
       leader.contractorId,
@@ -408,7 +416,7 @@ export function validateBulkAssignSelection(params: {
     };
   }
 
-  if (leader.area && matchedInstaller.area && !isScopeStringMatch(leader.area, matchedInstaller.area)) {
+  if (normLeaderRole !== 'super_admin' && leader.area && matchedInstaller.area && !isScopeStringMatch(leader.area, matchedInstaller.area)) {
     return {
       valid: false,
       code: 'SCOPE_MISMATCH',
@@ -682,12 +690,13 @@ export function validateReassignPreconditions(params: {
 }): ReassignValidationResult {
   const { ticket, users, leader, newInstallerName, newInstallerId, reason } = params;
 
-  if (String(leader?.role || '').trim().toLowerCase() !== 'leader') {
+  const normLeaderRole = String(leader?.role || '').trim().toLowerCase();
+  if (normLeaderRole !== 'leader' && normLeaderRole !== 'super_admin') {
     return {
       valid: false,
       code: 'REQUIRE_LEADER_ROLE',
       httpStatus: 403,
-      error: 'Akses Ditolak: Hanya akun dengan role Leader yang berwenang melakukan Reassign WO.'
+      error: 'Akses Ditolak: Hanya akun Leader atau Superadmin yang berwenang melakukan Reassign WO.'
     };
   }
 
@@ -827,6 +836,7 @@ export function validateReassignPreconditions(params: {
   }
 
   if (
+    normLeaderRole !== 'super_admin' &&
     (leader.contractorId || leader.contractor) &&
     !isContractorScopeMatchClient(
       leader.contractorId,
@@ -843,7 +853,7 @@ export function validateReassignPreconditions(params: {
     };
   }
 
-  if (leader.area && matchedInstaller.area && !isScopeStringMatch(leader.area, matchedInstaller.area)) {
+  if (normLeaderRole !== 'super_admin' && leader.area && matchedInstaller.area && !isScopeStringMatch(leader.area, matchedInstaller.area)) {
     return {
       valid: false,
       code: 'SCOPE_MISMATCH',
@@ -885,6 +895,10 @@ export function parseReassignApiResponse(
       success: false,
       httpStatus,
       code: typeof rawJson?.code === 'string' ? rawJson.code : undefined,
+      details:
+        rawJson?.details && typeof rawJson.details === 'object'
+          ? (rawJson.details as InstallerLeaveConflictDetails)
+          : undefined,
       requestId: typeof rawJson?.requestId === 'string' ? rawJson.requestId : undefined,
       error: errMsg
     };
@@ -907,6 +921,10 @@ export function parseReassignApiResponse(
       success: false,
       httpStatus,
       code: typeof rawJson.code === 'string' ? rawJson.code : 'REASSIGN_REJECTED',
+      details:
+        rawJson.details && typeof rawJson.details === 'object'
+          ? (rawJson.details as InstallerLeaveConflictDetails)
+          : undefined,
       requestId: typeof rawJson.requestId === 'string' ? rawJson.requestId : undefined,
       error: errMsg
     };
@@ -948,6 +966,8 @@ export async function executeReassignWorkOrderRequest(params: {
   headers: Record<string, string>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  leaveOverride?: boolean;
+  leaveOverrideReason?: string;
 }): Promise<ReassignActionResult> {
   const {
     ticket,
@@ -958,7 +978,9 @@ export async function executeReassignWorkOrderRequest(params: {
     reason,
     headers,
     fetchImpl = fetch,
-    timeoutMs = 25_000
+    timeoutMs = 25_000,
+    leaveOverride,
+    leaveOverrideReason
   } = params;
 
   const validation = validateReassignPreconditions({
@@ -995,7 +1017,8 @@ export async function executeReassignWorkOrderRequest(params: {
         newInstallerId: targetInstaller.id,
         newInstallerName: targetInstaller.name,
         reason: validation.cleanReason,
-        contractorName: ticket.contactorName || ticket.contractorName || leader.contractor || undefined
+        contractorName: ticket.contactorName || ticket.contractorName || leader.contractor || undefined,
+        ...(leaveOverride ? { leaveOverride: true, leaveOverrideReason: leaveOverrideReason || '' } : {})
       })
     });
 

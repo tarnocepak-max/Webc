@@ -277,13 +277,18 @@ export async function executeBulkReassignApi(payload: {
   newInstallerName: string;
   newInstallerId?: string;
   reason: string;
+  leaveOverride?: boolean;
+  leaveOverrideReason?: string;
 }): Promise<{
   success: boolean;
   partialSuccess?: boolean;
   count?: number;
   failedCount?: number;
   reassigned?: any[];
-  failed?: Array<{ id: string; error: string; code?: string }>;
+  failed?: Array<{ id: string; woNumber?: string; error: string; code?: string; details?: any }>;
+  code?: string;
+  httpStatus?: number;
+  details?: any;
   message?: string;
   error?: string;
 }> {
@@ -296,13 +301,20 @@ export async function executeBulkReassignApi(payload: {
   });
   const json = res.data;
   if (!res.ok || !json?.success) {
+    const failedArr = Array.isArray(json?.failed) ? json.failed : [];
+    const leaveDetail =
+      json?.details ||
+      failedArr.find((f: any) => f?.code === 'INSTALLER_ON_LEAVE' && f?.details)?.details;
     return {
       success: false,
       partialSuccess: Boolean(json?.partialSuccess),
       count: typeof json?.count === 'number' ? json.count : Array.isArray(json?.reassigned) ? json.reassigned.length : 0,
-      failedCount: typeof json?.failedCount === 'number' ? json.failedCount : Array.isArray(json?.failed) ? json.failed.length : 0,
+      failedCount: typeof json?.failedCount === 'number' ? json.failedCount : failedArr.length,
       reassigned: Array.isArray(json?.reassigned) ? json.reassigned : [],
-      failed: Array.isArray(json?.failed) ? json.failed : [],
+      failed: failedArr,
+      code: typeof json?.code === 'string' ? json.code : res.code,
+      httpStatus: res.status,
+      details: leaveDetail,
       message: json?.message,
       error: res.error || json?.error || json?.message || `Bulk reassign gagal (${res.status})`
     };

@@ -3,6 +3,7 @@ import {
   Briefcase,
   AlertTriangle,
   MessageSquare,
+  CalendarOff,
   Database,
   CheckCircle2,
   ShieldAlert,
@@ -49,6 +50,12 @@ const CATEGORY_STYLES: Record<
     iconBoxClass:
       'bg-[#E7F1FB] text-[#3E81C6] border-[#C6DDF6] dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-700/60',
     labelClass: 'text-[#3E81C6] dark:text-blue-300'
+  },
+  leave_schedule: {
+    icon: CalendarOff,
+    iconBoxClass:
+      'bg-[#F3E8FF] text-[#6D28D9] border-[#DDD6FE] dark:bg-violet-950/70 dark:text-violet-300 dark:border-violet-700/60',
+    labelClass: 'text-[#6D28D9] dark:text-violet-300'
   },
   system_database: {
     icon: Database,

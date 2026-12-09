@@ -235,16 +235,17 @@ WITH checks AS (
             'uq_staff_work_schedules_request_date',
             'idx_staff_work_schedules_date_status',
             'idx_staff_work_schedules_user_active_date',
+            'idx_staff_work_schedules_superseded_by',
             'idx_staff_work_schedules_updated_at',
             'idx_staff_notifications_user_delta',
             'idx_staff_notifications_user_unread',
             'uq_staff_notifications_user_dedupe'
           )
-      ) = 18 THEN 'PASS'
+      ) = 19 THEN 'PASS'
       ELSE 'FAIL'
     END,
     format(
-      '%s / 18 valid indexes present',
+      '%s / 19 valid indexes present',
       (
         SELECT COUNT(*)
         FROM pg_class c
@@ -267,6 +268,7 @@ WITH checks AS (
             'uq_staff_work_schedules_request_date',
             'idx_staff_work_schedules_date_status',
             'idx_staff_work_schedules_user_active_date',
+            'idx_staff_work_schedules_superseded_by',
             'idx_staff_work_schedules_updated_at',
             'idx_staff_notifications_user_delta',
             'idx_staff_notifications_user_unread',
@@ -274,7 +276,7 @@ WITH checks AS (
           )
       )
     ),
-    'All 18 indexes including zero-overlap uq_staff_work_schedules_active_user_date must be valid.'
+    'All 19 indexes including zero-overlap uq_staff_work_schedules_active_user_date and superseded_by lookup must be valid.'
 
   UNION ALL
 

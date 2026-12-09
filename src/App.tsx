@@ -40,6 +40,8 @@ import type { DeletionNavContext } from './services/deletionManagementService';
 import { canAccessVerificationDesk } from './services/authService';
 import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
 import { StaffAttendanceDialog } from './components/attendance/StaffAttendanceDialog';
+import type { StaffAttendanceTodayResponse } from './types/attendance';
+import type { MyProfileSubTab } from './types/staffLeave';
 import { fetchTodayAttendance } from './services/staffAttendanceService';
 import { useStaffPresenceHeartbeat } from './hooks/useStaffPresenceHeartbeat';
 
@@ -167,6 +169,17 @@ const StaffAttendanceMonitoringView = lazyWithChunkRetry(
     })),
   'StaffAttendanceMonitoringView'
 );
+const MyProfileView = lazyWithChunkRetry(
+  () => import('./components/profile/MyProfileView').then(m => ({ default: m.MyProfileView })),
+  'MyProfileView'
+);
+const StaffLeaveScheduleView = lazyWithChunkRetry(
+  () =>
+    import('./components/leave/StaffLeaveScheduleView').then(m => ({
+      default: m.StaffLeaveScheduleView
+    })),
+  'StaffLeaveScheduleView'
+);
 
 interface AccessDeniedRedirectViewProps {
   title: string;
@@ -267,10 +280,14 @@ const MainLayout: React.FC = () => {
   const attendanceKey = isLoggedIn && currentUser?.id ? `${currentUser.id}:${todayWIB}` : '';
   const [attendanceGate, setAttendanceGate] = useState<{
     key: string;
-    status: 'idle' | 'checking' | 'required' | 'verified' | 'error';
+    status: 'idle' | 'checking' | 'required' | 'exempt' | 'verified' | 'error';
     attendanceDateWIB?: string;
     errorMessage?: string;
     isAuthError?: boolean;
+    exemptFromCheckIn?: boolean;
+    exemptionReason?: string | null;
+    leaveStatus?: StaffAttendanceTodayResponse['leaveStatus'];
+    nationalHoliday?: StaffAttendanceTodayResponse['nationalHoliday'];
   }>({ key: '', status: 'idle' });
   const [attendanceCheckNonce, setAttendanceCheckNonce] = useState(0);
 
@@ -308,7 +325,9 @@ const MainLayout: React.FC = () => {
   const isAttendanceBlockingOverlay = Boolean(
     isAttendanceEligibleGate &&
       attendanceGate.key === attendanceKey &&
-      (attendanceGate.status === 'required' || attendanceGate.status === 'error')
+      (attendanceGate.status === 'required' ||
+        attendanceGate.status === 'exempt' ||
+        attendanceGate.status === 'error')
   );
 
   useEffect(() => {
@@ -336,11 +355,25 @@ const MainLayout: React.FC = () => {
     fetchTodayAttendance({ signal: controller.signal })
       .then(res => {
         if (cancelled || controller.signal.aborted) return;
-        if (res.requireAttendance === false || res.hasCheckedInToday) {
+        if (res.hasCheckedInToday) {
           setAttendanceGate({
             key: attendanceKey,
             status: 'verified',
             attendanceDateWIB: res.attendanceDateWIB || todayWIB
+          });
+        } else if (res.exemptFromCheckIn || res.requireAttendance === false) {
+          let alreadyAck = false;
+          try {
+            alreadyAck = window.sessionStorage.getItem(`morajaws_att_exempt_ack_${attendanceKey}`) === '1';
+          } catch {}
+          setAttendanceGate({
+            key: attendanceKey,
+            status: alreadyAck ? 'verified' : 'exempt',
+            attendanceDateWIB: res.attendanceDateWIB || todayWIB,
+            exemptFromCheckIn: true,
+            exemptionReason: res.exemptionReason || null,
+            leaveStatus: res.leaveStatus || null,
+            nationalHoliday: res.nationalHoliday || null
           });
         } else {
           setAttendanceGate({
@@ -463,7 +496,8 @@ const MainLayout: React.FC = () => {
       'whatsapp',
       'installer_chat',
       'live_chat',
-      'contact_centre'
+      'contact_centre',
+      'my_profile'
     ],
     []
   );
@@ -651,6 +685,7 @@ const MainLayout: React.FC = () => {
   };
 
   const [leaderSubTab, setLeaderSubTab] = useState<LeaderTabType>(getInitialLeaderSubTab);
+  const [myProfileSubTab, setMyProfileSubTab] = useState<MyProfileSubTab>('akun');
   const [installerTaskFilter, setInstallerTaskFilter] = useState<StatusFilterCategory>('all');
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const liveSelectedTicket = useMemo(() => {
@@ -877,11 +912,19 @@ const MainLayout: React.FC = () => {
       setDataDeletionNavContext(detail ? { ...detail } : null);
       navigateTo('data_deletion');
     };
+    const handleSetMyProfileSubTab = (e: Event) => {
+      const detail = (e as CustomEvent<{ subTab?: MyProfileSubTab }>).detail;
+      if (detail?.subTab) {
+        setMyProfileSubTab(detail.subTab);
+      }
+    };
     window.addEventListener('morajaws:open-live-chat', handleOpenLiveChat);
     window.addEventListener('morajaws:navigate-data-deletion', handleNavigateDataDeletion);
+    window.addEventListener('morajaws:set-my-profile-subtab', handleSetMyProfileSubTab);
     return () => {
       window.removeEventListener('morajaws:open-live-chat', handleOpenLiveChat);
       window.removeEventListener('morajaws:navigate-data-deletion', handleNavigateDataDeletion);
+      window.removeEventListener('morajaws:set-my-profile-subtab', handleSetMyProfileSubTab);
     };
   }, [isLoggedIn, isInstaller]);
 
@@ -920,13 +963,30 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  // Mandatory Daily Staff Attendance Gate (WIB workday): Block portal access until checked in
+  // Mandatory Daily Staff Attendance Gate (WIB workday): Block portal access until checked in or exempted
   if (!isAttendanceCleared) {
-    if (attendanceGate.key === attendanceKey && attendanceGate.status === 'required') {
+    if (
+      attendanceGate.key === attendanceKey &&
+      (attendanceGate.status === 'required' || attendanceGate.status === 'exempt')
+    ) {
       return (
         <StaffAttendanceDialog
           user={currentUser}
           attendanceDateWIB={attendanceGate.attendanceDateWIB || todayWIB}
+          exemptFromCheckIn={attendanceGate.status === 'exempt' || Boolean(attendanceGate.exemptFromCheckIn)}
+          exemptionReason={attendanceGate.exemptionReason || null}
+          leaveStatus={attendanceGate.leaveStatus || null}
+          nationalHoliday={attendanceGate.nationalHoliday || null}
+          onExemptionAcknowledged={() => {
+            try {
+              window.sessionStorage.setItem(`morajaws_att_exempt_ack_${attendanceKey}`, '1');
+            } catch {}
+            setAttendanceGate(prev => ({
+              ...prev,
+              key: attendanceKey,
+              status: 'verified'
+            }));
+          }}
           onAttendanceCompleted={() => {
             setAttendanceGate({
               key: attendanceKey,
@@ -1142,6 +1202,13 @@ const MainLayout: React.FC = () => {
               initialTicketId={liveChatInitialTicketId}
               onSelectTicket={handleOpenTicketDetail}
               onOpenWhatsApp={handleOpenWhatsAppModal}
+            />
+          );
+        case 'my_profile':
+          return (
+            <MyProfileView
+              initialSubTab={myProfileSubTab}
+              onSubTabChange={setMyProfileSubTab}
             />
           );
         default:
@@ -1573,6 +1640,38 @@ const MainLayout: React.FC = () => {
           );
         }
         return <AuditLogViewer />;
+      }
+      case 'my_profile':
+        return (
+          <MyProfileView
+            initialSubTab={myProfileSubTab}
+            onSubTabChange={setMyProfileSubTab}
+          />
+        );
+      case 'staff_leave_schedule': {
+        const canAccessStaffLeave =
+          currentUser.role === 'super_admin' ||
+          currentUser.role === 'dispatch' ||
+          currentUser.role === 'leader';
+        if (!canAccessStaffLeave) {
+          return (
+            <AccessDeniedRedirectView
+              title="Akses Ditolak: Jadwal & Cuti Staf"
+              description={`Modul Pengelolaan Jadwal & Cuti Staf hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap.`}
+              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+              onRedirect={tab => navigateTo(tab)}
+              delayMs={1200}
+            />
+          );
+        }
+        return (
+          <StaffLeaveScheduleView
+            onOpenMyProfileLeave={() => {
+              setMyProfileSubTab('cuti_izin');
+              navigateTo('my_profile');
+            }}
+          />
+        );
       }
       case 'staff_attendance': {
         if (currentUser.role !== 'super_admin') {

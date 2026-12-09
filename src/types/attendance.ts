@@ -19,6 +19,20 @@ export interface StaffAttendanceTodayResponse {
   attendanceDateWIB: string;
   requireAttendance: boolean;
   hasCheckedInToday: boolean;
+  exemptFromCheckIn?: boolean;
+  exemptionReason?: string | null;
+  leaveStatus?: {
+    id: string;
+    leaveType: string;
+    scheduleDate: string;
+    notes?: string | null;
+  } | null;
+  nationalHoliday?: {
+    id: string;
+    holidayDate: string;
+    name: string;
+    holidayType: string;
+  } | null;
   attendance: StaffAttendanceRecord | null;
   code?: string;
   error?: string;

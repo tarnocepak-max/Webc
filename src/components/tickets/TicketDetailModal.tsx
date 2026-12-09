@@ -47,6 +47,9 @@ import {
 import { GeoLocationMiniMap } from '../maps/GeoLocationMiniMap';
 import { WorkOrderLocationsCard } from '../maps/WorkOrderLocationsCard';
 import { QuickCopyWoPanel } from './QuickCopyWoPanel';
+import { LeaveOverrideConfirmModal } from './LeaveOverrideConfirmModal';
+import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
+import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
 import {
   X,
   MessageSquare,
@@ -144,6 +147,13 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const [isRejecting, setIsRejecting] = useState(false);
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [isAssigningInstaller, setIsAssigningInstaller] = useState(false);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<{
+    isOpen: boolean;
+    conflict: InstallerLeaveConflictDetails | null;
+    errorMessage: string;
+    isSubmitting: boolean;
+    retryAction: (overrideReason: string) => Promise<void>;
+  } | null>(null);
   const [confirmRemarksAction, setConfirmRemarksAction] = useState<'APPROVED' | 'REVISION_REQUESTED' | null>(null);
   const [confirmRemarksError, setConfirmRemarksError] = useState<string | null>(null);
 
@@ -1455,7 +1465,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                             ? ticket.installerName
                             : <em className="text-[#C88735] font-normal">Belum Ditugaskan</em>}
                         </span>
-                        {currentUser.role === 'leader' && isTicketInLeaderScope(ticket, currentUser) && !isLifecycleClosed(ticket) && (
+                        {((currentUser.role === 'leader' && isTicketInLeaderScope(ticket, currentUser)) ||
+                          currentUser.role === 'super_admin') &&
+                          !isLifecycleClosed(ticket) && (
                           <div className="min-w-[180px] max-w-full">
                             <SearchableInstallerSelect
                               value={
@@ -1476,7 +1488,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                               placeholder={isAssigningInstaller ? 'Menyimpan...' : '-- Assign Teknisi --'}
                               searchPlaceholder="Cari nama / username..."
                               ariaLabel="Tugaskan Teknisi"
-                              title="Tugaskan Teknisi (Wewenang Khusus Leader)"
+                              title="Tugaskan Teknisi"
                               options={scopedInstallers.map<SearchableInstallerOption>(inst => ({
                                 id: inst.id,
                                 name: inst.name,
@@ -1496,17 +1508,48 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                 ) {
                                   return;
                                 }
-                                setIsAssigningInstaller(true);
-                                try {
-                                  await assignTicketPersonnel(
-                                    ticket.id,
-                                    currentUser.name,
-                                    targetInst.name,
-                                    targetInst.id
-                                  );
-                                } finally {
-                                  setIsAssigningInstaller(false);
-                                }
+                                const runInlineAssign = async (overrideOpts?: {
+                                  leaveOverride?: boolean;
+                                  leaveOverrideReason?: string;
+                                }) => {
+                                  setIsAssigningInstaller(true);
+                                  try {
+                                    const res = await assignTicketPersonnel(
+                                      ticket.id,
+                                      currentUser.name,
+                                      targetInst.name,
+                                      targetInst.id,
+                                      undefined,
+                                      overrideOpts
+                                    );
+                                    if (!res.success) {
+                                      const leaveConflict = extractInstallerLeaveConflict(res, {
+                                        installerId: targetInst.id,
+                                        installerName: targetInst.name,
+                                        scheduleDate: ticket.appointmentDate || '',
+                                        workOrderId: ticket.id,
+                                        woNumber: ticket.woNumber
+                                      });
+                                      if (leaveConflict.isConflict && !overrideOpts?.leaveOverride) {
+                                        setLeaveConflictModal({
+                                          isOpen: true,
+                                          conflict: leaveConflict.conflict,
+                                          errorMessage: leaveConflict.errorMessage,
+                                          isSubmitting: false,
+                                          retryAction: async overrideReason => {
+                                            await runInlineAssign({
+                                              leaveOverride: true,
+                                              leaveOverrideReason: overrideReason
+                                            });
+                                          }
+                                        });
+                                      }
+                                    }
+                                  } finally {
+                                    setIsAssigningInstaller(false);
+                                  }
+                                };
+                                await runInlineAssign();
                               }}
                               triggerClassName="px-2.5 py-1 min-h-[28px] text-[11px] bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#A78BFA] rounded-lg font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
                               testId="ticket-detail-installer-select"
@@ -2038,6 +2081,28 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
         isSubmitting={isApproving || isRejecting}
         serverError={confirmRemarksError}
         onConfirm={handleConfirmRemarksModal}
+      />
+
+      <LeaveOverrideConfirmModal
+        isOpen={Boolean(leaveConflictModal?.isOpen)}
+        conflict={leaveConflictModal?.conflict || null}
+        errorMessage={leaveConflictModal?.errorMessage || ''}
+        userRole={currentUser.role}
+        submitting={Boolean(leaveConflictModal?.isSubmitting)}
+        onClose={() => {
+          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+        }}
+        onConfirmOverride={async overrideReason => {
+          if (!leaveConflictModal) return;
+          const retry = leaveConflictModal.retryAction;
+          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
+          try {
+            setLeaveConflictModal(null);
+            await retry(overrideReason);
+          } catch {
+            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
+          }
+        }}
       />
     </div>
   );

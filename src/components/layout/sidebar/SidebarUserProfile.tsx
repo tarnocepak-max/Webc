@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyRound, LogOut, Shield } from 'lucide-react';
+import { KeyRound, LogOut, Shield, User as UserIcon } from 'lucide-react';
 import { User, UserRole } from '../../../types/index.ts';
 import { TooltipHoverHandler, TooltipLeaveHandler } from './SidebarTypes';
 import { RoleBadge } from '../../common/Badge';
@@ -9,6 +9,7 @@ interface SidebarUserProfileProps {
   userRole: UserRole;
   isMiniMode: boolean;
   isDrawerMode: boolean;
+  onOpenProfile?: () => void;
   onChangePassword: () => void;
   onOpenSessions: () => void;
   onLogout: () => void;
@@ -37,6 +38,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
   userRole,
   isMiniMode,
   isDrawerMode,
+  onOpenProfile,
   onChangePassword,
   onOpenSessions,
   onLogout,
@@ -63,6 +65,21 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
         >
           {initials}
         </div>
+
+        {onOpenProfile && (
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            onMouseEnter={e => onTooltipShow?.(e, 'Profil Saya')}
+            onFocus={e => onTooltipShow?.(e, 'Profil Saya')}
+            onMouseLeave={() => onTooltipHide?.()}
+            onBlur={() => onTooltipHide?.()}
+            className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+            aria-label="Profil Saya"
+          >
+            <UserIcon className="w-4 h-4" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -128,6 +145,19 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           )}
         </div>
       </div>
+
+      {onOpenProfile && (
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          className={`w-full flex items-center justify-center gap-1.5 px-3 ${
+            isDrawerMode ? 'min-h-[44px]' : 'py-2'
+          } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+        >
+          <UserIcon className="w-3.5 h-3.5 text-[var(--theme-sb-primary)] dark:text-[#B99AFF] shrink-0" />
+          <span>Profil Saya & Cuti</span>
+        </button>
+      )}
 
       <div className="flex items-center gap-1.5">
         <button

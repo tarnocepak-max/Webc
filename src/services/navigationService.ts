@@ -148,17 +148,30 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         : resolvedCategoryId;
 
     const isStaffAttendance = String(s.id).trim().toLowerCase() === 'staff_attendance';
+    const isStaffLeaveSchedule = String(s.id).trim().toLowerCase() === 'staff_leave_schedule';
     submenuItems.push({
       id: s.id,
       name: isInstallerMgmt ? 'Management Installer' : s.name || s.label || s.id,
-      icon: isInstallerMgmt ? s.icon || 'UserPlus' : isStaffAttendance ? s.icon || 'UserCheck' : s.icon || 'FileSpreadsheet',
-      categoryId: isStaffAttendance ? 'system_admin' : finalSubCatId,
+      icon: isInstallerMgmt
+        ? s.icon || 'UserPlus'
+        : isStaffAttendance
+        ? s.icon || 'UserCheck'
+        : isStaffLeaveSchedule
+        ? s.icon || 'Calendar'
+        : s.icon || 'FileSpreadsheet',
+      categoryId: isStaffAttendance
+        ? 'system_admin'
+        : isStaffLeaveSchedule
+        ? 'contractor_field_ops'
+        : finalSubCatId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
       roles: isInstallerMgmt
         ? ['super_admin', 'leader']
         : isStaffAttendance
         ? ['super_admin']
+        : isStaffLeaveSchedule
+        ? ['super_admin', 'dispatch', 'leader']
         : cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: s.badgeKey,
       badgeColor: s.badgeColor,
@@ -183,6 +196,23 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       });
       seenSubmenuIds.add('installer_mgmt');
     }
+  }
+
+  if (!seenSubmenuIds.has('staff_leave_schedule')) {
+    const leaveDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_leave_schedule');
+    submenuItems.push({
+      id: 'staff_leave_schedule',
+      name: leaveDefault?.name || 'Cuti & Jadwal Staf',
+      icon: leaveDefault?.icon || 'Calendar',
+      categoryId: 'contractor_field_ops',
+      order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 6,
+      visible: leaveDefault?.visible !== undefined ? Boolean(leaveDefault.visible) : true,
+      roles: ['super_admin', 'dispatch', 'leader'],
+      badgeKey: leaveDefault?.badgeKey,
+      badgeColor: leaveDefault?.badgeColor,
+      highlight: Boolean((leaveDefault as any)?.highlight)
+    });
+    seenSubmenuIds.add('staff_leave_schedule');
   }
 
   if (!seenSubmenuIds.has('staff_attendance')) {

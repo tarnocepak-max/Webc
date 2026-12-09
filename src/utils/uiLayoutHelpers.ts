@@ -249,6 +249,7 @@ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   quota_settings: 'contractor_field_ops',
   installer_mgmt: 'contractor_field_ops',
   report_installer: 'contractor_field_ops',
+  staff_leave_schedule: 'contractor_field_ops',
 
   // 3. Reports & Analytics
   history_progress: 'reports_analytics',

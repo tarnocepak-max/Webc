@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  CalendarOff,
   CheckCircle2,
   LogOut,
   MapPin,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   AlertTriangle
 } from 'lucide-react';
 import { User } from '../../types/index.ts';
-import type { StaffAttendanceRecord } from '../../types/attendance.ts';
+import type { StaffAttendanceRecord, StaffAttendanceTodayResponse } from '../../types/attendance.ts';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { ThemeBrandBackground } from '../common/MoraRepublicBrandVisuals';
 import { acquireCurrentDeviceGps } from '../../services/geolocationService.ts';
@@ -38,6 +40,11 @@ export interface StaffAttendanceDialogProps {
   attendanceDateWIB: string;
   onAttendanceCompleted: (record: StaffAttendanceRecord) => void;
   onLogout: () => void;
+  exemptFromCheckIn?: boolean;
+  exemptionReason?: string | null;
+  leaveStatus?: StaffAttendanceTodayResponse['leaveStatus'];
+  nationalHoliday?: StaffAttendanceTodayResponse['nationalHoliday'];
+  onExemptionAcknowledged?: () => void;
 }
 
 interface CapturedGpsState {
@@ -56,11 +63,35 @@ const ROLE_DISPLAY: Record<string, string> = {
   installer: 'Installer'
 };
 
+const LEAVE_BADGE_LABELS: Record<string, { label: string; badgeClass: string }> = {
+  LIBUR: {
+    label: 'JADWAL LIBUR',
+    badgeClass: 'bg-sky-500/15 text-sky-200 border-sky-400/40'
+  },
+  IZIN: {
+    label: 'IZIN DISETUJUI',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-400/40'
+  },
+  CUTI: {
+    label: 'CUTI TAHUNAN',
+    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/45'
+  },
+  SAKIT: {
+    label: 'IZIN SAKIT',
+    badgeClass: 'bg-rose-500/15 text-rose-200 border-rose-400/40'
+  }
+};
+
 export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   user,
   attendanceDateWIB,
   onAttendanceCompleted,
-  onLogout
+  onLogout,
+  exemptFromCheckIn = false,
+  exemptionReason = null,
+  leaveStatus = null,
+  nationalHoliday = null,
+  onExemptionAcknowledged
 }) => {
   useModalLayer(true, { tier: 'critical', hidesBottomNav: true, lockScroll: true });
 
@@ -186,13 +217,15 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   useEffect(() => {
     mountedRef.current = true;
     sanitizeLegacyAttendanceLocalStorage();
-    void acquireAttendanceGps();
+    if (!exemptFromCheckIn) {
+      void acquireAttendanceGps();
+    }
     return () => {
       mountedRef.current = false;
       stopCameraTracks();
       closeDetector();
     };
-  }, [acquireAttendanceGps, stopCameraTracks, closeDetector]);
+  }, [exemptFromCheckIn, acquireAttendanceGps, stopCameraTracks, closeDetector]);
 
   // Capture JPEG snapshot cleanly from video element (mirrored horizontally to match preview)
   const captureAutomaticSelfie = useCallback((videoEl: HTMLVideoElement): string | null => {
@@ -222,7 +255,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
 
   // Initialize front camera + local MediaPipe FaceDetector
   useEffect(() => {
-    if (hasCapturedRef.current) return;
+    if (exemptFromCheckIn || hasCapturedRef.current) return;
     let cancelled = false;
 
     const startCameraAndDetector = async () => {
@@ -400,7 +433,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
       cancelled = true;
       stopCameraTracks();
     };
-  }, [cameraRetryNonce, captureAutomaticSelfie, closeDetector, stopCameraTracks]);
+  }, [exemptFromCheckIn, cameraRetryNonce, captureAutomaticSelfie, closeDetector, stopCameraTracks]);
 
   const handleSafeLogout = useCallback(() => {
     stopCameraTracks();
@@ -525,6 +558,8 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   };
 
   const roleLabel = ROLE_DISPLAY[user.role] || user.role;
+  const normalizedLeaveType = String(leaveStatus?.leaveType || '').trim().toUpperCase();
+  const leaveBadgeMeta = LEAVE_BADGE_LABELS[normalizedLeaveType] || null;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#070B24] px-3 pt-4 pb-28 sm:px-5 sm:py-6 sm:pb-24 flex justify-center items-start sm:items-center">
@@ -541,14 +576,14 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
         <div className="px-4 py-3.5 border-b border-[var(--theme-border)] dark:border-[#3D1D72] bg-gradient-to-r from-[#F4EEFF] via-white to-[#EEF4FF] dark:from-[#26114D] dark:via-[#1B0D37] dark:to-[#221044] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#5B289B]/45 border border-[var(--theme-primary-border)] dark:border-[#A380FE]/35 flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] shrink-0">
-              <ShieldCheck className="w-4.5 h-4.5" />
+              {exemptFromCheckIn ? <CalendarOff className="w-4.5 h-4.5" /> : <ShieldCheck className="w-4.5 h-4.5" />}
             </div>
             <div className="min-w-0">
               <h2
                 id="mj-attendance-dialog-title"
                 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
               >
-                Absensi Staf Harian
+                {exemptFromCheckIn ? 'Status Kehadiran Hari Ini' : 'Absensi Staf Harian'}
               </h2>
               <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
                 {user.name} · {roleLabel} · {attendanceDateWIB} WIB
@@ -568,6 +603,65 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
         </div>
 
         {/* Body */}
+        {exemptFromCheckIn ? (
+          <div className="p-4 pb-5 space-y-4" data-testid="attendance-exemption-card">
+            <div className="p-4 rounded-2xl border border-[#DDD6FE] dark:border-[#4E2E8F] bg-gradient-to-br from-[#F7F3FF] to-white dark:from-[#1D1038] dark:to-[#130A26] space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {leaveBadgeMeta ? (
+                  <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold tracking-wide ${leaveBadgeMeta.badgeClass}`}>
+                    {leaveBadgeMeta.label}
+                  </span>
+                ) : nationalHoliday ? (
+                  <span className="px-2.5 py-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200 text-[11px] font-extrabold tracking-wide inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    HARI LIBUR NASIONAL
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200 text-[11px] font-extrabold tracking-wide">
+                    DIBEBASKAN CHECK-IN
+                  </span>
+                )}
+                <span className="text-[11px] font-mono tabular-nums text-[var(--theme-text-muted)] dark:text-[#BFB2DC]">
+                  {attendanceDateWIB} WIB
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                  {nationalHoliday
+                    ? nationalHoliday.name
+                    : leaveStatus
+                    ? `Status Anda: ${normalizedLeaveType}`
+                    : 'Check-In Harian Dibebaskan'}
+                </h3>
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
+                  {exemptionReason ||
+                    leaveStatus?.notes ||
+                    (nationalHoliday
+                      ? `Tanggal ${attendanceDateWIB} merupakan hari libur (${nationalHoliday.name}). Check-in harian tidak diwajibkan.`
+                      : 'Anda terdaftar libur/izin/cuti pada tanggal ini. Absensi selfie dan GPS dibebaskan.')}
+                </p>
+              </div>
+
+              <div className="px-3 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-600/35 flex items-start gap-2 text-xs text-emerald-800 dark:text-emerald-200">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500 dark:text-emerald-300" />
+                <span>
+                  Anda tetap dapat mengakses portal, melihat jadwal &amp; riwayat cuti, serta memperbarui profil akun tanpa check-in selfie hari ini.
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="attendance-exemption-continue-btn"
+              onClick={() => onExemptionAcknowledged?.()}
+              className="w-full btn-3d-primary py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Masuk ke Portal</span>
+            </button>
+          </div>
+        ) : (
         <div className="p-4 pb-5 space-y-3.5">
           {/* Camera Frame */}
           <div className="relative mx-auto w-full max-w-[300px] aspect-[3/4] rounded-2xl overflow-hidden bg-[#0B0618] border border-[var(--theme-border)] dark:border-[#4B2985] shadow-inner">
@@ -754,6 +848,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

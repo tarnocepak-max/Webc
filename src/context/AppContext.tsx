@@ -36,6 +36,13 @@ import {
   UserPresenceInfo,
   TypingIndicatorInfo
 } from '../types/index.ts';
+import type { StaffNotification } from '../types/staffLeave.ts';
+import {
+  dismissStaffNotification as dismissStaffNotificationApi,
+  getStaffNotifications as getStaffNotificationsApi,
+  markAllStaffNotificationsRead as markAllStaffNotificationsReadApi,
+  markStaffNotificationRead as markStaffNotificationReadApi
+} from '../services/staffLeaveClient.ts';
 import {
   classifyWorkOrder,
   summarizeWorkOrderClassifications
@@ -571,9 +578,30 @@ interface AppContextType {
     updates: Partial<Ticket>,
     reason?: string
   ) => { success: boolean; error?: string; promise?: Promise<{ success: boolean; error?: string; code?: string }> };
-  assignTicketPersonnel: (ticketId: string, leaderName?: string, installerName?: string, installerId?: string, slotTime?: string) => Promise<AssignmentActionResult>;
-  bulkAssignPersonnel: (ticketIds: string[], leaderName?: string, installerName?: string, slotTime?: string, remarks?: string, installerId?: string) => Promise<AssignmentActionResult>;
-  reassignTicketPersonnel: (ticketId: string, newInstallerName: string, reason: string, newInstallerId?: string) => Promise<ReassignActionResult>;
+  assignTicketPersonnel: (
+    ticketId: string,
+    leaderName?: string,
+    installerName?: string,
+    installerId?: string,
+    slotTime?: string,
+    options?: { leaveOverride?: boolean; leaveOverrideReason?: string }
+  ) => Promise<AssignmentActionResult>;
+  bulkAssignPersonnel: (
+    ticketIds: string[],
+    leaderName?: string,
+    installerName?: string,
+    slotTime?: string,
+    remarks?: string,
+    installerId?: string,
+    options?: { leaveOverride?: boolean; leaveOverrideReason?: string }
+  ) => Promise<AssignmentActionResult>;
+  reassignTicketPersonnel: (
+    ticketId: string,
+    newInstallerName: string,
+    reason: string,
+    newInstallerId?: string,
+    options?: { leaveOverride?: boolean; leaveOverrideReason?: string }
+  ) => Promise<ReassignActionResult>;
   rescheduleOverdueAppointment: (
     ticketId: string,
     newAppointmentDate: string,
@@ -770,6 +798,12 @@ interface AppContextType {
     sessionId?: string;
     sessionVersion?: number;
   }) => Promise<void>;
+  staffNotifications: StaffNotification[];
+  staffNotificationUnreadCount: number;
+  refreshStaffNotifications: () => Promise<void>;
+  markStaffNotificationReadInApp: (id: string) => Promise<void>;
+  markAllStaffNotificationsReadInApp: () => Promise<void>;
+  dismissStaffNotificationInApp: (id: string) => Promise<void>;
 }
 
 const STORAGE_KEYS = {
@@ -1146,6 +1180,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const [canonicalFields, setCanonicalFields] = useState<CanonicalFieldConfig[]>(() => MASTER_CANONICAL_FIELDS);
+  const [staffNotifications, setStaffNotifications] = useState<StaffNotification[]>([]);
+
+  const mergeStaffNotificationsList = (
+    prev: StaffNotification[],
+    incoming: StaffNotification[]
+  ): StaffNotification[] => {
+    const map = new Map<string, StaffNotification>();
+    for (const item of prev) {
+      if (item && item.id && !item.isDismissed) {
+        map.set(item.id, item);
+      }
+    }
+    for (const item of incoming) {
+      if (!item || !item.id) continue;
+      if (item.isDismissed) {
+        map.delete(item.id);
+      } else {
+        const existing = map.get(item.id);
+        map.set(item.id, existing ? { ...existing, ...item } : item);
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
+      .slice(0, 80);
+  };
+
+  const refreshStaffNotifications = async (): Promise<void> => {
+    if (!isLoggedInRef.current || !hasActiveAuthSession()) return;
+    try {
+      const res = await getStaffNotificationsApi({ limit: 50 });
+      if (Array.isArray(res.notifications)) {
+        setStaffNotifications(
+          res.notifications
+            .filter(n => n && n.id && !n.isDismissed)
+            .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
+        );
+      }
+    } catch {
+      // Non-fatal (also handles pre-migration 503 SCHEMA_NOT_INITIALIZED silently)
+    }
+  };
+
+  const markStaffNotificationReadInApp = async (id: string): Promise<void> => {
+    const cleanId = String(id || '').replace(/^staff_notif:/, '').trim();
+    if (!cleanId) return;
+    const nowIso = new Date().toISOString();
+    setStaffNotifications(prev =>
+      prev.map(n => (n.id === cleanId ? { ...n, isRead: true, readAt: n.readAt || nowIso } : n))
+    );
+    try {
+      await markStaffNotificationReadApi(cleanId);
+    } catch {
+      // Keep optimistic state if offline/transient
+    }
+  };
+
+  const markAllStaffNotificationsReadInApp = async (): Promise<void> => {
+    const nowIso = new Date().toISOString();
+    setStaffNotifications(prev => prev.map(n => ({ ...n, isRead: true, readAt: n.readAt || nowIso })));
+    try {
+      await markAllStaffNotificationsReadApi();
+    } catch {
+      // Ignore transient network failures
+    }
+  };
+
+  const dismissStaffNotificationInApp = async (id: string): Promise<void> => {
+    const cleanId = String(id || '').replace(/^staff_notif:/, '').trim();
+    if (!cleanId) return;
+    setStaffNotifications(prev => prev.filter(n => n.id !== cleanId));
+    try {
+      await dismissStaffNotificationApi(cleanId);
+    } catch {
+      // Ignore transient network failures
+    }
+  };
+
+  const staffNotificationUnreadCount = staffNotifications.filter(n => !n.isRead && !n.isDismissed).length;
 
   // Debounced sanitized IndexedDB offline fallback mirror (NEVER writes tickets to localStorage)
   useEffect(() => {
@@ -2646,6 +2758,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data.globalConfigVersion !== undefined && data.globalConfigVersion !== null) {
           lastGlobalConfigVersionRef.current = data.globalConfigVersion;
         }
+        if (Array.isArray(data.staffNotifications) && data.staffNotifications.length > 0) {
+          setStaffNotifications(prev => mergeStaffNotificationsList(prev, data.staffNotifications));
+        }
         if (data.operationalDateWIB) {
           setTodayWIB(data.operationalDateWIB);
           setOperationalDateState(data.operationalDateWIB);
@@ -3299,6 +3414,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     .then(auditData => {
                       if (!bootController.signal.aborted && auditData && auditData.success && Array.isArray(auditData.data)) {
                         setAuditLogs(auditData.data);
+                      }
+                    })
+                    .catch(() => {})
+                );
+              }
+              if (resolvedUserId && resolvedActive) {
+                tasks.push(
+                  getStaffNotificationsApi({ limit: 50 })
+                    .then(notifRes => {
+                      if (!bootController.signal.aborted && Array.isArray(notifRes?.notifications)) {
+                        setStaffNotifications(
+                          notifRes.notifications
+                            .filter(n => n && n.id && !n.isDismissed)
+                            .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
+                        );
                       }
                     })
                     .catch(() => {})
@@ -4627,6 +4757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(UNAUTHENTICATED_USER);
     setTicketMessages([]);
     setTickets([]);
+    setStaffNotifications([]);
     setLastSyncTime(null);
     setSyncError(null);
     deliveredTriggeredRef.current.clear();
@@ -8458,19 +8589,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     _leaderName?: string,
     installerName?: string,
     installerId?: string,
-    slotTime?: string
+    slotTime?: string,
+    options?: { leaveOverride?: boolean; leaveOverrideReason?: string }
   ): Promise<AssignmentActionResult> => {
-    // App Flow 2: Strictly ONLY Leader can assign WO to technician
-    if (currentUser.role !== 'leader') {
-      const errMsg = 'Akses Ditolak: Hanya Leader yang berwenang melakukan assignment teknisi.';
+    const isSuperAdminOperator = currentUser.role === 'super_admin';
+    if (currentUser.role !== 'leader' && !isSuperAdminOperator) {
+      const errMsg = 'Akses Ditolak: Hanya Leader atau Superadmin yang berwenang melakukan assignment teknisi.';
       addAuditLog(
         'Unauthorized Technician Assignment Blocked',
         'ticket',
         ticketId,
-        `Penugasan teknisi ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi. Operator: ${currentUser.name} (${currentUser.role})`
+        `Penugasan teknisi ditolak: Hanya Leader atau Superadmin yang berwenang menugaskan WO ke teknisi. Operator: ${currentUser.name} (${currentUser.role})`
       );
       toast.error(errMsg, 'Otoritas Dibatasi');
-      return { success: false, count: 0, error: errMsg };
+      return { success: false, count: 0, error: errMsg, code: 'REQUIRE_LEADER_ROLE', httpStatus: 403 };
     }
 
     if (typeof ticketId !== 'string' || !ticketId.trim()) {
@@ -8499,14 +8631,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    // Verify Contractor (ID or free-text name) & Area scope of Leader
-    if (!isTicketInLeaderScope(targetTicket, currentUser)) {
+    // Verify Contractor (ID or free-text name) & Area scope of Leader (Superadmin is global)
+    if (!isSuperAdminOperator && !isTicketInLeaderScope(targetTicket, currentUser)) {
       const errMsg = `Akses Ditolak: WO ${targetTicket.woNumber} berada di luar cakupan Contractor/Area Anda (${currentUser.contractor || currentUser.contractorId || '-'}).`;
       toast.error(errMsg, 'Di Luar Cakupan');
       return { success: false, count: 0, error: errMsg };
     }
 
-    // Validate active installer ID & account in Leader scope
+    // Validate active installer ID & account
     const cleanInstName = typeof installerName === 'string' ? installerName.trim() : '';
     const cleanInstId = typeof installerId === 'string' ? installerId.trim() : '';
     if (!cleanInstName && !cleanInstId) {
@@ -8518,8 +8650,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const matchedInstaller = resolveTargetInstallerClient(
       users,
       cleanInstName,
-      currentUser.contractorId,
-      currentUser.contractor,
+      isSuperAdminOperator ? undefined : currentUser.contractorId,
+      isSuperAdminOperator ? undefined : currentUser.contractor,
       cleanInstId || undefined
     );
     if (!matchedInstaller) {
@@ -8538,6 +8670,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
     if (
+      !isSuperAdminOperator &&
       (currentUser.contractorId || currentUser.contractor) &&
       !isContractorScopeMatchClient(
         currentUser.contractorId,
@@ -8579,29 +8712,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           installerContact: matchedInstaller.phone,
           requireUnassigned: true,
           idempotencyKey,
-          ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {})
+          ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {}),
+          ...(options?.leaveOverride
+            ? { leaveOverride: true, leaveOverrideReason: options.leaveOverrideReason || '' }
+            : {})
         })
       });
       const json = apiRes.data || {};
       if (!apiRes.ok || !json.success) {
+        const failedArr = Array.isArray(json?.failed) ? json.failed : [];
+        const leaveDetail =
+          json?.details ||
+          failedArr.find((f: any) => f?.code === 'INSTALLER_ON_LEAVE' && f?.details)?.details;
+        const resolvedCode = String(
+          json?.code ||
+            apiRes.code ||
+            (leaveDetail ? 'INSTALLER_ON_LEAVE' : '') ||
+            ''
+        ).trim();
         const detailedErr = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
           ? (apiRes.error || 'Gagal menghubungi server penugasan.')
+          : resolvedCode === 'INSTALLER_ON_LEAVE' && (json?.error || apiRes.error)
+          ? String(json?.error || apiRes.error)
           : formatAssignmentFailureMessage({
               failed: json?.failed,
               topLevelError: json?.error || apiRes.error,
               topLevelMessage: json?.message,
-              topLevelCode: json?.code || apiRes.code,
+              topLevelCode: resolvedCode || undefined,
               requestId: json?.requestId,
               totalCount: 1,
               httpStatus: apiRes.status
             });
         setSyncStatus('ERROR');
-        toast.error(detailedErr, 'Penugasan Gagal');
+        if (resolvedCode !== 'INSTALLER_ON_LEAVE') {
+          toast.error(detailedErr, 'Penugasan Gagal');
+        }
         return {
           success: false,
           count: 0,
           failedCount: 1,
           error: detailedErr,
+          code: resolvedCode || undefined,
+          httpStatus: apiRes.status,
+          details: leaveDetail,
           requestId: json?.requestId,
           failed: json?.failed
         };
@@ -8683,19 +8836,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     installerName?: string,
     slotTime?: string,
     remarks?: string,
-    installerId?: string
+    installerId?: string,
+    options?: { leaveOverride?: boolean; leaveOverrideReason?: string }
   ): Promise<AssignmentActionResult> => {
-    // App Flow 2: Strictly ONLY Leader can assign WO to technician
-    if (currentUser.role !== 'leader') {
-      const errMsg = 'Akses Ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi.';
+    const isSuperAdminOperator = currentUser.role === 'super_admin';
+    if (currentUser.role !== 'leader' && !isSuperAdminOperator) {
+      const errMsg = 'Akses Ditolak: Hanya Leader atau Superadmin yang berwenang menugaskan WO ke teknisi.';
       addAuditLog(
         'Unauthorized Bulk Technician Assignment Blocked',
         'ticket',
         'bulk',
-        `Penugasan massal teknisi ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi. Operator: ${currentUser.name} (${currentUser.role})`
+        `Penugasan massal teknisi ditolak: Hanya Leader atau Superadmin yang berwenang menugaskan WO ke teknisi. Operator: ${currentUser.name} (${currentUser.role})`
       );
       toast.error(errMsg, 'Otoritas Dibatasi');
-      return { success: false, count: 0, error: errMsg };
+      return { success: false, count: 0, error: errMsg, code: 'REQUIRE_LEADER_ROLE', httpStatus: 403 };
     }
 
     const rawTicketIds = Array.isArray(ticketIds) ? ticketIds : [];
@@ -8724,8 +8878,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const matchedInstaller = resolveTargetInstallerClient(
       users,
       cleanInstName,
-      currentUser.contractorId,
-      currentUser.contractor,
+      isSuperAdminOperator ? undefined : currentUser.contractorId,
+      isSuperAdminOperator ? undefined : currentUser.contractor,
       cleanInstId || undefined
     );
     if (!matchedInstaller) {
@@ -8744,6 +8898,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
     if (
+      !isSuperAdminOperator &&
       (currentUser.contractorId || currentUser.contractor) &&
       !isContractorScopeMatchClient(
         currentUser.contractorId,
@@ -8773,7 +8928,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toast.error(errMsg, 'Validasi Gagal');
         return { success: false, count: 0, error: errMsg };
       }
-      if (!isTicketInLeaderScope(t, currentUser)) {
+      if (!isSuperAdminOperator && !isTicketInLeaderScope(t, currentUser)) {
         const errMsg = `Akses Ditolak: WO ${t.woNumber} berada di luar cakupan Contractor/Area Anda.`;
         toast.error(errMsg, 'Di Luar Cakupan');
         return { success: false, count: 0, error: errMsg };
@@ -8824,6 +8979,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(cleanInstContact ? { installerContact: cleanInstContact } : {}),
           ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {}),
           ...(cleanRemarks ? { remarks: cleanRemarks } : {}),
+          ...(options?.leaveOverride
+            ? { leaveOverride: true, leaveOverrideReason: options.leaveOverrideReason || '' }
+            : {}),
           requireUnassigned: true,
           idempotencyKey
         })
@@ -8840,6 +8998,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (!apiRes.ok || !json.success) {
         const failedEntries = Array.isArray(json.failed) ? json.failed : [];
+        const leaveDetail =
+          json?.details ||
+          failedEntries.find((f: any) => f?.code === 'INSTALLER_ON_LEAVE' && f?.details)?.details;
+        const resolvedCode = String(
+          json?.code ||
+            apiRes.code ||
+            (leaveDetail ? 'INSTALLER_ON_LEAVE' : '') ||
+            ''
+        ).trim();
         const failedIds = new Set<string>(
           failedEntries.length > 0
             ? failedEntries.map((f: any) => String(f.id || '')).filter(Boolean)
@@ -8863,26 +9030,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const okCount = returnedById.size;
         const detailedError = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
           ? (apiRes.error || 'Koneksi timeout saat memproses penugasan massal.')
+          : resolvedCode === 'INSTALLER_ON_LEAVE' && (json?.error || apiRes.error)
+          ? String(json?.error || apiRes.error)
           : formatAssignmentFailureMessage({
               failed: failedEntries,
               topLevelError: json?.error || apiRes.error,
               topLevelMessage: json?.message,
-              topLevelCode: json?.code || apiRes.code,
+              topLevelCode: resolvedCode || undefined,
               requestId: json?.requestId,
               totalCount: targetTickets.length,
               successCount: okCount,
               httpStatus: apiRes.status
             });
-        if (okCount > 0) {
-          toast.warning(detailedError, 'Penugasan Sebagian Selesai');
-        } else {
-          toast.error(detailedError, 'Penugasan Massal Gagal');
+        if (resolvedCode !== 'INSTALLER_ON_LEAVE') {
+          if (okCount > 0) {
+            toast.warning(detailedError, 'Penugasan Sebagian Selesai');
+          } else {
+            toast.error(detailedError, 'Penugasan Massal Gagal');
+          }
         }
         return {
           success: false,
           count: okCount,
           failedCount: failedIds.size,
           error: detailedError,
+          code: resolvedCode || undefined,
+          httpStatus: apiRes.status,
+          details: leaveDetail,
           requestId: json?.requestId,
           workOrders: returnedWorkOrders,
           failed: failedEntries
@@ -8975,7 +9149,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ticketId: string,
     newInstallerName: string,
     reason: string,
-    newInstallerId?: string
+    newInstallerId?: string,
+    options?: { leaveOverride?: boolean; leaveOverrideReason?: string }
   ): Promise<ReassignActionResult> => {
     const ticket = getTicketById(ticketId);
 
@@ -8997,7 +9172,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         newInstallerId,
         reason,
         headers: getAuthHeaders(),
-        timeoutMs: 25_000
+        timeoutMs: 25_000,
+        leaveOverride: options?.leaveOverride,
+        leaveOverrideReason: options?.leaveOverrideReason
       });
 
       if (!result.success || !result.workOrder) {
@@ -9010,7 +9187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : 'Reassign Gagal';
         if (result.code === 'SAME_INSTALLER') {
           toast.warning(result.error || 'Teknisi tidak berubah.', errTitle);
-        } else {
+        } else if (result.code !== 'INSTALLER_ON_LEAVE') {
           toast.error(result.error || 'Gagal melakukan reassign WO.', errTitle);
         }
         return {
@@ -9018,6 +9195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           error: result.error || 'Gagal melakukan reassign WO.',
           code: result.code,
           httpStatus: result.httpStatus,
+          details: result.details,
           requestId: result.requestId
         };
       }
@@ -11174,6 +11352,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loadTicketDetailOnDemand,
         completeMandatoryPasswordChange,
         applyRotatedPasswordSession,
+        staffNotifications,
+        staffNotificationUnreadCount,
+        refreshStaffNotifications,
+        markStaffNotificationReadInApp,
+        markAllStaffNotificationsReadInApp,
+        dismissStaffNotificationInApp,
         databaseStatus,
         databaseLoading,
         isDatabaseReady,

@@ -4,6 +4,7 @@ export type NotificationCategory =
   | 'wo_assignment'
   | 'overdue_warning'
   | 'live_chat'
+  | 'leave_schedule'
   | 'system_database'
   | 'success'
   | 'security';
@@ -17,6 +18,7 @@ export type NotificationDateFilter = 'all' | 'today' | 'last_7_days';
 export interface NotificationActionTarget {
   type: 'ticket' | 'tab' | 'offline_sync' | 'refresh';
   tab?: string;
+  profileSubTab?: 'akun' | 'keamanan' | 'statistik' | 'cuti_izin';
   ticket?: Ticket;
   defaultTab?: 'overview' | 'report' | 'chat' | 'history';
   allowedRoles?: UserRole[];
@@ -50,6 +52,7 @@ export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   wo_assignment: 'WO / Assignment',
   overdue_warning: 'Overdue / Warning',
   live_chat: 'Live Chat',
+  leave_schedule: 'Cuti & Jadwal',
   system_database: 'System / Database',
   success: 'Success',
   security: 'Security'

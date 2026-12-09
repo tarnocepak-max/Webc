@@ -13,6 +13,7 @@ import {
 } from './notificationTypes';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
 import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
+import { mapStaffNotificationToNotificationItem } from '../../utils/staffLeaveHelpers';
 
 interface StoredNotificationPrefs {
   /** Map of notificationId -> signature at the time it was read */
@@ -104,7 +105,9 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'contact_centre',
       'sla_monitoring',
       'templates',
-      'sound_settings'
+      'sound_settings',
+      'staff_leave_schedule',
+      'my_profile'
     ]),
     leader: new Set([
       'leader_portal',
@@ -117,14 +120,17 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'overdue_wo',
       'tickets',
       'contact_centre',
-      'sla_monitoring'
+      'sla_monitoring',
+      'staff_leave_schedule',
+      'my_profile'
     ]),
     installer: new Set([
       'installer_dashboard',
       'installer_portal',
       'installer_tasks',
       'installer_whatsapp',
-      'installer_chat'
+      'installer_chat',
+      'my_profile'
     ])
   };
   return roleTabAccess[role]?.has(tab) ?? false;
@@ -154,7 +160,11 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     dataLoadError,
     refreshDatabaseData,
     globalConflict,
-    auditLogs
+    auditLogs,
+    staffNotifications,
+    markStaffNotificationReadInApp,
+    markAllStaffNotificationsReadInApp,
+    dismissStaffNotificationInApp
   } = useApp();
 
   const { isOnline, pendingCount, failedCount, isSimulatedOffline, retryFailed, syncNow } = useOfflineSync();
@@ -706,12 +716,52 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
     }
 
-    // Apply persisted read & cleared state cleanly without mutating backend records
+    // 7. STAFF LEAVE & SCHEDULE NOTIFICATIONS (Server-persisted read/dismiss state)
+    if (Array.isArray(staffNotifications) && staffNotifications.length > 0) {
+      for (const sn of staffNotifications) {
+        if (!sn || !sn.id || sn.isDismissed) continue;
+        const mapped = mapStaffNotificationToNotificationItem(sn, role);
+        const mappedPriority: NotificationPriority =
+          mapped.severity === 'critical'
+            ? 'critical'
+            : mapped.severity === 'warning'
+            ? 'high'
+            : mapped.severity === 'success'
+            ? 'low'
+            : 'normal';
+
+        items.push({
+          id: mapped.id,
+          signature: `srv:${sn.id}:${sn.isRead ? '1' : '0'}:${sn.readAt || ''}`,
+          category: 'leave_schedule',
+          priority: mappedPriority,
+          title: mapped.title,
+          description: mapped.description,
+          timestamp: mapped.timestamp,
+          dateWIB: toWIBDateOnly(mapped.timestamp, todayWIB),
+          metaLabel: 'Cuti & Jadwal',
+          isRead: Boolean(sn.isRead),
+          target: {
+            type: 'tab',
+            tab: mapped.navigationTarget.tab,
+            profileSubTab: mapped.navigationTarget.profileSubTab
+          }
+        });
+      }
+    }
+
+    // Apply persisted read & cleared state cleanly without mutating backend records;
+    // server-backed staff_notif:* items strictly use PostgreSQL isRead / isDismissed state.
     return items
-      .filter(item => prefs.clearedSignatures[item.id] !== item.signature)
+      .filter(item => {
+        if (item.id.startsWith('staff_notif:')) return true;
+        return prefs.clearedSignatures[item.id] !== item.signature;
+      })
       .map(item => ({
         ...item,
-        isRead: prefs.readSignatures[item.id] === item.signature
+        isRead: item.id.startsWith('staff_notif:')
+          ? item.isRead
+          : prefs.readSignatures[item.id] === item.signature
       }))
       .sort((a, b) => {
         if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
@@ -746,6 +796,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     users,
     activeError,
     auditLogs,
+    staffNotifications,
     prefs
   ]);
 
@@ -763,12 +814,12 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
 
   const availableCategories = useMemo<NotificationCategory[]>(() => {
     if (role === 'installer') {
-      return ['live_chat', 'wo_assignment', 'overdue_warning', 'system_database', 'success'];
+      return ['live_chat', 'wo_assignment', 'leave_schedule', 'overdue_warning', 'system_database', 'success'];
     }
     if (role === 'super_admin') {
-      return ['live_chat', 'wo_assignment', 'overdue_warning', 'system_database', 'success', 'security'];
+      return ['live_chat', 'wo_assignment', 'leave_schedule', 'overdue_warning', 'system_database', 'success', 'security'];
     }
-    return ['live_chat', 'wo_assignment', 'overdue_warning', 'system_database', 'success'];
+    return ['live_chat', 'wo_assignment', 'leave_schedule', 'overdue_warning', 'system_database', 'success'];
   }, [role]);
 
   const filteredNotifications = useMemo(() => {
@@ -800,6 +851,12 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     (id: string) => {
       const target = rawNotifications.find(n => n.id === id);
       if (!target) return;
+      if (target.id.startsWith('staff_notif:')) {
+        if (!target.isRead) {
+          void markStaffNotificationReadInApp(target.id);
+        }
+        return;
+      }
       updatePrefs(prev => ({
         ...prev,
         readSignatures: {
@@ -808,37 +865,51 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
         }
       }));
     },
-    [rawNotifications, updatePrefs]
+    [rawNotifications, updatePrefs, markStaffNotificationReadInApp]
   );
 
   const markAllAsRead = useCallback(() => {
     if (rawNotifications.length === 0) return;
-    updatePrefs(prev => {
-      const nextRead = { ...prev.readSignatures };
-      for (const item of rawNotifications) {
-        nextRead[item.id] = item.signature;
-      }
-      return {
-        ...prev,
-        readSignatures: nextRead
-      };
-    });
-  }, [rawNotifications, updatePrefs]);
+    const hasUnreadServer = rawNotifications.some(n => n.id.startsWith('staff_notif:') && !n.isRead);
+    if (hasUnreadServer) {
+      void markAllStaffNotificationsReadInApp();
+    }
+    const localItems = rawNotifications.filter(n => !n.id.startsWith('staff_notif:'));
+    if (localItems.length > 0) {
+      updatePrefs(prev => {
+        const nextRead = { ...prev.readSignatures };
+        for (const item of localItems) {
+          nextRead[item.id] = item.signature;
+        }
+        return {
+          ...prev,
+          readSignatures: nextRead
+        };
+      });
+    }
+  }, [rawNotifications, updatePrefs, markAllStaffNotificationsReadInApp]);
 
   const clearReadNotifications = useCallback(() => {
     const readItems = rawNotifications.filter(n => n.isRead);
     if (readItems.length === 0) return;
-    updatePrefs(prev => {
-      const nextCleared = { ...prev.clearedSignatures };
-      for (const item of readItems) {
-        nextCleared[item.id] = item.signature;
-      }
-      return {
-        ...prev,
-        clearedSignatures: nextCleared
-      };
-    });
-  }, [rawNotifications, updatePrefs]);
+    const serverRead = readItems.filter(n => n.id.startsWith('staff_notif:'));
+    for (const sItem of serverRead) {
+      void dismissStaffNotificationInApp(sItem.id);
+    }
+    const localRead = readItems.filter(n => !n.id.startsWith('staff_notif:'));
+    if (localRead.length > 0) {
+      updatePrefs(prev => {
+        const nextCleared = { ...prev.clearedSignatures };
+        for (const item of localRead) {
+          nextCleared[item.id] = item.signature;
+        }
+        return {
+          ...prev,
+          clearedSignatures: nextCleared
+        };
+      });
+    }
+  }, [rawNotifications, updatePrefs, dismissStaffNotificationInApp]);
 
   const updateFilters = useCallback((next: Partial<NotificationFilterState>) => {
     setFilters(prev => ({ ...prev, ...next }));
@@ -886,6 +957,15 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
 
       if (target.type === 'tab' && target.tab && canRoleNavigateToTab(role, target.tab)) {
+        if (target.tab === 'my_profile' && target.profileSubTab && typeof window !== 'undefined') {
+          try {
+            window.dispatchEvent(
+              new CustomEvent('morajaws:set-my-profile-subtab', {
+                detail: { subTab: target.profileSubTab }
+              })
+            );
+          } catch {}
+        }
         onNavigate(target.tab);
       }
       afterNavigate?.();

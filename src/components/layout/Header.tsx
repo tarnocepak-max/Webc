@@ -15,7 +15,8 @@ import {
   X,
   Loader2,
   BadgeCheck,
-  KeyRound
+  KeyRound,
+  User as UserIcon
 } from 'lucide-react';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { MoraRocketMark } from '../common/branding/MoraRocketMark';
@@ -74,7 +75,9 @@ const TAB_TITLES: Record<string, string> = {
   installer_portal: 'Tugas Saya',
   installer_tasks: 'Tugas Saya',
   installer_whatsapp: 'WhatsApp Pelanggan',
-  installer_chat: 'Live Chat Center'
+  installer_chat: 'Live Chat Center',
+  my_profile: 'Profil Saya',
+  staff_leave_schedule: 'Cuti & Jadwal Staf'
 };
 
 export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectTicket }) => {
@@ -366,6 +369,21 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                       >
                         <span>Sync Cloud Sekarang</span>
                         <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-current ${isRefreshing ? 'animate-spin' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onNavigate('my_profile');
+                        }}
+                        className="w-full text-left py-2.5 px-3 rounded-xl text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-[#35105E] flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <UserIcon className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
+                          <span>Profil Saya & Cuti</span>
+                        </span>
+                        <span>&rarr;</span>
                       </button>
 
                       <button
@@ -762,6 +780,21 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                         <span>&rarr;</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        onNavigate('my_profile');
+                      }}
+                      className="w-full text-left py-2 px-3 rounded-lg text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-[#35105E] flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <UserIcon className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
+                        <span>Profil Saya & Cuti</span>
+                      </span>
+                      <span>&rarr;</span>
+                    </button>
 
                     <button
                       type="button"

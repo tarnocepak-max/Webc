@@ -64,6 +64,9 @@ import {
 } from '../common/SearchableInstallerSelect';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
+import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal';
+import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
+import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
 
 export interface StitchLeaderCommandHubProps {
   onNavigate: (tab: string) => void;
@@ -303,6 +306,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const [modalInstallerName, setModalInstallerName] = useState<string>('');
   const [modalSlotTime, setModalSlotTime] = useState<string>('');
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<{
+    isOpen: boolean;
+    conflict: InstallerLeaveConflictDetails | null;
+    errorMessage: string;
+    isSubmitting: boolean;
+    retryAction: (overrideReason: string) => Promise<void>;
+  } | null>(null);
 
   // Load technician capacity limits (Superadmin reads quota-config; Leader reads read-only technician-capacity)
   useEffect(() => {
@@ -945,10 +955,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     setAssignModalOpen(true);
   };
 
-  const handleConfirmManualAssign = async () => {
+  const executeManualAssign = async (overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }) => {
     if (isSubmittingAssign) return;
-    if (currentUser.role !== 'leader') {
-      toast.error('Hanya akun Leader yang dapat melakukan disposisi penugasan teknisi.', 'Akses Ditolak');
+    if (currentUser.role !== 'leader' && currentUser.role !== 'super_admin') {
+      toast.error('Hanya akun Leader atau Superadmin yang dapat melakukan disposisi penugasan teknisi.', 'Akses Ditolak');
       return;
     }
     if (!modalTicketId || !modalInstallerName) {
@@ -970,7 +980,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       );
       return;
     }
-    if (quotaConfig.enforceStrictLimit && techSummary.isFull) {
+    if (quotaConfig.enforceStrictLimit && techSummary.isFull && !overrideOpts?.leaveOverride) {
       toast.error(
         `Kuota harian ${techSummary.installer.name} penuh (${techSummary.assignedCount}/${techSummary.maxLimit} WO).`,
         'Batas Kuota Tercapai'
@@ -988,20 +998,49 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               techSummary.installer.name,
               modalSlotTime,
               undefined,
-              techSummary.installer.id
+              techSummary.installer.id,
+              overrideOpts
             )
           : await assignTicketPersonnel(
               targetTicket.id,
               currentUser.name,
               techSummary.installer.name,
-              techSummary.installer.id
+              techSummary.installer.id,
+              undefined,
+              overrideOpts
             );
       if (res.success) {
         setAssignModalOpen(false);
+        return;
+      }
+      const leaveConflict = extractInstallerLeaveConflict(res, {
+        installerId: techSummary.installer.id,
+        installerName: techSummary.installer.name,
+        scheduleDate: getTicketAppointmentDate(targetTicket) || targetTicket.appointmentDate || todayWIB,
+        workOrderId: targetTicket.id,
+        woNumber: targetTicket.woNumber
+      });
+      if (leaveConflict.isConflict && !overrideOpts?.leaveOverride) {
+        setLeaveConflictModal({
+          isOpen: true,
+          conflict: leaveConflict.conflict,
+          errorMessage: leaveConflict.errorMessage,
+          isSubmitting: false,
+          retryAction: async overrideReason => {
+            await executeManualAssign({
+              leaveOverride: true,
+              leaveOverrideReason: overrideReason
+            });
+          }
+        });
       }
     } finally {
       setIsSubmittingAssign(false);
     }
+  };
+
+  const handleConfirmManualAssign = async () => {
+    await executeManualAssign();
   };
 
   const handleContactInstaller = (installer: User, sampleTicket?: Ticket) => {
@@ -2418,6 +2457,28 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           )}
         </div>
       </ResponsiveModal>
+
+      <LeaveOverrideConfirmModal
+        isOpen={Boolean(leaveConflictModal?.isOpen)}
+        conflict={leaveConflictModal?.conflict || null}
+        errorMessage={leaveConflictModal?.errorMessage || ''}
+        userRole={currentUser.role}
+        submitting={Boolean(leaveConflictModal?.isSubmitting)}
+        onClose={() => {
+          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+        }}
+        onConfirmOverride={async overrideReason => {
+          if (!leaveConflictModal) return;
+          const retry = leaveConflictModal.retryAction;
+          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
+          try {
+            setLeaveConflictModal(null);
+            await retry(overrideReason);
+          } catch {
+            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
+          }
+        }}
+      />
     </div>
   );
 };

@@ -61,6 +61,9 @@ import {
 } from '../common/InteractiveTableHeader';
 import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
 import { getNextSortDirection, sortDataArray, SortDirection } from '../../utils/tableSorting';
+import { LeaveOverrideConfirmModal } from './LeaveOverrideConfirmModal';
+import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
+import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
 
 interface OverdueWorkOrdersViewProps {
   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -170,6 +173,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
   const canViewExceptions = currentUser.role === 'super_admin';
   const isLeaderRole = currentUser.role === 'leader';
+  const canReassignRole = currentUser.role === 'leader' || currentUser.role === 'super_admin';
 
   const canRoleRescheduleOverdue = useMemo(() => {
     if (currentUser.role === 'installer') return false;
@@ -216,6 +220,13 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const refreshInFlightRef = useRef(false);
   const reassignInFlightRef = useRef(false);
   const rescheduleInFlightRef = useRef(false);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<{
+    isOpen: boolean;
+    conflict: InstallerLeaveConflictDetails | null;
+    errorMessage: string;
+    isSubmitting: boolean;
+    retryAction: (overrideReason: string) => Promise<void>;
+  } | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -447,9 +458,9 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   }, [filteredTickets, currentPage, pageSize]);
 
   const leaderInstallers = useMemo(() => {
-    if (!isLeaderRole) return [];
-    const leaderContractor = String(currentUser.contractor || '').trim().toLowerCase();
-    const leaderArea = String(currentUser.area || '').trim().toLowerCase();
+    if (!canReassignRole) return [];
+    const leaderContractor = isLeaderRole ? String(currentUser.contractor || '').trim().toLowerCase() : '';
+    const leaderArea = isLeaderRole ? String(currentUser.area || '').trim().toLowerCase() : '';
     return (users || []).filter(u => {
       if (u.role !== 'installer' || u.active === false || u.isDeleted || u.isArchived) return false;
       if (leaderContractor) {
@@ -462,13 +473,13 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       }
       return true;
     });
-  }, [isLeaderRole, users, currentUser.contractor, currentUser.area]);
+  }, [canReassignRole, isLeaderRole, users, currentUser.contractor, currentUser.area]);
 
   const technicianCapacitySummaries = useMemo(() => {
-    if (!isLeaderRole) return [];
+    if (!canReassignRole) return [];
     const todayContractorTickets = (tickets || []).filter(t => {
       if (t.isArchived || t.isDeleted) return false;
-      const leaderContractor = String(currentUser.contractor || '').trim().toLowerCase();
+      const leaderContractor = isLeaderRole ? String(currentUser.contractor || '').trim().toLowerCase() : '';
       if (!leaderContractor) return true;
       const tc = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
       return Boolean(tc && (tc.includes(leaderContractor) || leaderContractor.includes(tc)));
@@ -479,7 +490,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       quotaConfig,
       targetDate: todayWIB
     });
-  }, [isLeaderRole, leaderInstallers, tickets, currentUser.contractor, quotaConfig, todayWIB]);
+  }, [canReassignRole, isLeaderRole, leaderInstallers, tickets, currentUser.contractor, quotaConfig, todayWIB]);
 
   const activeFilterCount = useMemo(() => {
     let c = 0;
@@ -577,7 +588,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   };
 
   const handleOpenReassign = (ticket: Ticket) => {
-    if (!isLeaderRole) return;
+    if (!canReassignRole) return;
     if (!ticket.installerName) {
       toast.warning('Tiket ini belum memiliki teknisi awal.', 'Belum Di-assign');
       return;
@@ -589,13 +600,16 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     setReassignTicket(ticket);
   };
 
-  const handleConfirmReassign = async (payload: {
-    ticket: Ticket;
-    targetInstallerId: string;
-    targetInstallerName: string;
-    reason: string;
-    prepareWhatsAppNotice: boolean;
-  }) => {
+  const executeConfirmReassign = async (
+    payload: {
+      ticket: Ticket;
+      targetInstallerId: string;
+      targetInstallerName: string;
+      reason: string;
+      prepareWhatsAppNotice: boolean;
+    },
+    overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
+  ) => {
     if (reassignInFlightRef.current || isReassignSubmitting) return;
     reassignInFlightRef.current = true;
     setIsReassignSubmitting(true);
@@ -605,17 +619,50 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           payload.ticket.id,
           payload.targetInstallerName,
           payload.reason,
-          payload.targetInstallerId
+          payload.targetInstallerId,
+          overrideOpts
         );
         if (result.success) {
           setReassignTicket(null);
           await refreshOverdueTickets().catch(() => {});
+          return;
+        }
+        const leaveConflict = extractInstallerLeaveConflict(result, {
+          installerId: payload.targetInstallerId,
+          installerName: payload.targetInstallerName,
+          scheduleDate: getTicketAppointmentDate(payload.ticket) || payload.ticket.appointmentDate || todayWIB,
+          workOrderId: payload.ticket.id,
+          woNumber: payload.ticket.woNumber
+        });
+        if (leaveConflict.isConflict && !overrideOpts?.leaveOverride) {
+          setLeaveConflictModal({
+            isOpen: true,
+            conflict: leaveConflict.conflict,
+            errorMessage: leaveConflict.errorMessage,
+            isSubmitting: false,
+            retryAction: async overrideReason => {
+              await executeConfirmReassign(payload, {
+                leaveOverride: true,
+                leaveOverrideReason: overrideReason
+              });
+            }
+          });
         }
       });
     } finally {
       reassignInFlightRef.current = false;
       setIsReassignSubmitting(false);
     }
+  };
+
+  const handleConfirmReassign = async (payload: {
+    ticket: Ticket;
+    targetInstallerId: string;
+    targetInstallerName: string;
+    reason: string;
+    prepareWhatsAppNotice: boolean;
+  }) => {
+    await executeConfirmReassign(payload);
   };
 
   const tomorrowWIB = useMemo(() => getJakartaDateString(1), [todayWIB]);
@@ -1040,7 +1087,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
           {paginatedTickets.map(ticket => {
             const canReassign =
-              isLeaderRole &&
+              canReassignRole &&
               viewMode === 'overdue' &&
               Boolean(ticket.installerName) &&
               !isTicketClosed(ticket);
@@ -1293,7 +1340,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   const contractor = ticket.contactorName || ticket.contractorName || '-';
                   const leaderLabel = ticket.leaderName || ticket.corlapName;
                   const canReassign =
-                    isLeaderRole &&
+                    canReassignRole &&
                     viewMode === 'overdue' &&
                     Boolean(ticket.installerName) &&
                     !isTicketClosed(ticket);
@@ -1418,7 +1465,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       )}
 
       {/* Reuse Existing Leader Two-Step Reassign Modal */}
-      {isLeaderRole && (
+      {canReassignRole && (
         <LeaderTwoStepReassignModal
           isOpen={Boolean(reassignTicket)}
           onClose={() => {
@@ -1430,7 +1477,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           currentUser={currentUser}
           displayContractor={currentUser.contractor || contractorsList?.[0] || 'Mitra Kontraktor'}
           displayArea={currentUser.area || areasList?.[0] || 'Area Operasional'}
-          isLeaderRole={isLeaderRole}
+          isLeaderRole={canReassignRole}
           isSubmitting={isReassignSubmitting}
           onConfirmReassign={handleConfirmReassign}
         />
@@ -1654,6 +1701,28 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </form>
         )}
       </ResponsiveModal>
+
+      <LeaveOverrideConfirmModal
+        isOpen={Boolean(leaveConflictModal?.isOpen)}
+        conflict={leaveConflictModal?.conflict || null}
+        errorMessage={leaveConflictModal?.errorMessage || ''}
+        userRole={currentUser.role}
+        submitting={Boolean(leaveConflictModal?.isSubmitting)}
+        onClose={() => {
+          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+        }}
+        onConfirmOverride={async overrideReason => {
+          if (!leaveConflictModal) return;
+          const retry = leaveConflictModal.retryAction;
+          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
+          try {
+            setLeaveConflictModal(null);
+            await retry(overrideReason);
+          } catch {
+            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
+          }
+        }}
+      />
     </div>
   );
 };

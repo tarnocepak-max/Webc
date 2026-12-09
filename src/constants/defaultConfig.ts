@@ -626,6 +626,15 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     visible: true,
     roles: ['super_admin', 'installer']
   },
+  {
+    id: 'staff_leave_schedule',
+    label: 'Cuti & Jadwal Staf',
+    icon: 'Calendar',
+    categoryId: 'contractor_field_ops',
+    order: 12,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
 
   // 3. Reports & Analytics (reserved for future analytics items)
 

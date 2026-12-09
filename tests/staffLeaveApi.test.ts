@@ -1154,7 +1154,7 @@ test('HTTP API: Superadmin global scope sees all active roles, Leader fail-close
       status: 'active'
     });
 
-    // 1. Superadmin roster returns ALL active roles (super_admin, leader, dispatch, installer)
+    // 1. Superadmin roster returns ALL active roles (super_admin, leader, dispatch, installer) with read-only flags on Installer rows
     const adminRoster = await httpJson(
       fx.baseUrl,
       'GET',
@@ -1162,11 +1162,82 @@ test('HTTP API: Superadmin global scope sees all active roles, Leader fail-close
       'tok-admin'
     );
     assert.equal(adminRoster.status, 200);
-    const roles = new Set((adminRoster.json.data.staffRows || []).map((r: any) => r.role));
+    const adminRows: any[] = adminRoster.json.data.staffRows || [];
+    const roles = new Set(adminRows.map((r: any) => r.role));
     assert.equal(roles.has('super_admin'), true);
     assert.equal(roles.has('leader'), true);
     assert.equal(roles.has('dispatch'), true);
     assert.equal(roles.has('installer'), true);
+    const instAdminRow = adminRows.find(r => r.userId === 'inst-jkt-1');
+    const dispAdminRow = adminRows.find(r => r.userId === 'disp-api-1');
+    assert.equal(instAdminRow?.canManage, false);
+    assert.equal(instAdminRow?.readOnlyReason, 'READ ONLY — MANAGED BY LEADER');
+    assert.equal(dispAdminRow?.canManage, true);
+    assert.equal(dispAdminRow?.readOnlyReason, null);
+
+    // 1b. Superadmin MUST receive 403 INSTALLER_MANAGED_BY_LEADER when mutating Installers or Installer schedule rules
+    const day05 = `${fx.currentMonth}-05`;
+    const day06 = `${fx.currentMonth}-06`;
+    const adminEditInst = await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-admin', {
+      targetUserId: 'inst-jkt-1',
+      date: day05,
+      status: 'OFF'
+    });
+    assert.equal(adminEditInst.status, 403);
+    assert.equal(adminEditInst.json.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+    const adminDirectInst = await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/direct-schedule', 'tok-admin', {
+      targetUserId: 'inst-jkt-1',
+      leaveType: 'LIBUR',
+      startDate: day06,
+      endDate: day06,
+      reason: 'Harus ditolak 403'
+    });
+    assert.equal(adminDirectInst.status, 403);
+    assert.equal(adminDirectInst.json.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+    const adminPreviewInstRole = await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/schedules/auto-preview', 'tok-admin', {
+      startDate: `${fx.currentMonth}-01`,
+      endDate: `${fx.currentMonth}-07`,
+      roleFilter: 'installer'
+    });
+    assert.equal(adminPreviewInstRole.status, 403);
+    assert.equal(adminPreviewInstRole.json.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+    const adminPublishInstOnly = await httpJson(fx.baseUrl, 'POST', '/api/leave/roster/publish', 'tok-admin', {
+      month: fx.currentMonth,
+      contractor: 'PT Beta',
+      area: 'Bandung'
+    });
+    assert.equal(adminPublishInstOnly.status, 403);
+    assert.equal(adminPublishInstOnly.json.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+    const adminRuleInst = await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/rules', 'tok-admin', {
+      ruleName: 'Rule Installer Ditolak',
+      scopeType: 'role',
+      roleCode: 'installer',
+      weeklyOffDays: 2,
+      rotationMode: 'rotating'
+    });
+    assert.equal(adminRuleInst.status, 403);
+    assert.equal(adminRuleInst.json.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+    // 1c. Superadmin CAN manage non-Installer disp-api-1 via roster & direct schedule
+    const adminEditDisp = await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-admin', {
+      targetUserId: 'disp-api-1',
+      date: day05,
+      status: 'OFF',
+      reason: 'Libur dispatch oleh Superadmin'
+    });
+    assert.equal(adminEditDisp.status, 200);
+    const adminDirectDisp = await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/direct-schedule', 'tok-admin', {
+      targetUserId: 'disp-api-1',
+      leaveType: 'LIBUR',
+      startDate: day06,
+      endDate: day06,
+      reason: 'Kompensasi dispatch'
+    });
+    assert.equal(adminDirectDisp.status, 200);
 
     // 2. Leader with missing area fails closed (empty staff list, cannot reset)
     const noAreaRoster = await httpJson(
@@ -1200,17 +1271,19 @@ test('HTTP API: Superadmin global scope sees all active roles, Leader fail-close
     );
     assert.equal(spoofPreview.status, 403);
 
-    // 4. Publish cycle OFF + manual edit on inst-jkt-1, plus protected CUTI on a distinct date
-    const day05 = `${fx.currentMonth}-05`;
-    const day06 = `${fx.currentMonth}-06`;
-    await httpJson(fx.baseUrl, 'POST', '/api/leave/roster/publish', 'tok-admin', { month: fx.currentMonth });
+    // 4. Leader Jakarta publishes cycle OFF + manual edit on inst-jkt-1, plus protected CUTI on a distinct date
+    const pubJkt = await httpJson(fx.baseUrl, 'POST', '/api/leave/roster/publish', 'tok-leader-jkt', {
+      month: fx.currentMonth
+    });
+    assert.equal(pubJkt.status, 200);
+
     await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-leader-jkt', {
       targetUserId: 'inst-jkt-1',
       date: day05,
       status: 'OFF',
       reason: 'Manual override untuk test reset HTTP'
     });
-    await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/direct-schedule', 'tok-admin', {
+    await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/direct-schedule', 'tok-leader-jkt', {
       targetUserId: 'inst-jkt-1',
       leaveType: 'CUTI',
       startDate: day06,

@@ -561,3 +561,37 @@ test('getStaffRoleBadgeMeta maps primary MoraJaws roles and unknown roles cleanl
   assert.equal(getStaffRoleBadgeMeta('').label, 'STAFF');
 });
 
+test('UI Revision: Read-Only Installer indicator, National Holiday header colors strictly gated on col.isHoliday, and 3D tactile buttons', () => {
+  const rosterTabSrc = readRepoFile('src/components/leave/LeaveRosterTab.tsx');
+  const scheduleViewSrc = readRepoFile('src/components/leave/StaffLeaveScheduleView.tsx');
+  const indexCssSrc = readRepoFile('src/index.css');
+
+  // 1. Role authorization read-only banner/badge for Installers under Superadmin & non-Installer exclusion in modals
+  assert.match(rosterTabSrc, /READ ONLY — MANAGED BY LEADER/);
+  assert.match(rosterTabSrc, /manageableRosterRows/);
+  assert.match(scheduleViewSrc, /READ ONLY — MANAGED BY LEADER/);
+  assert.match(scheduleViewSrc, /manageableStaff/);
+  assert.match(scheduleViewSrc, /availableAutoRoleOptions/);
+
+  // 2. National Holiday header design tokens gated strictly on col.isHoliday (never ordinary weekday === 0 Sunday)
+  assert.match(rosterTabSrc, /#FCE7EF/);
+  assert.match(rosterTabSrc, /#F9A8D4/);
+  assert.match(rosterTabSrc, /#DC2626/);
+  assert.match(rosterTabSrc, /#DB2777/);
+  assert.match(rosterTabSrc, /LIBUR NASIONAL/);
+  assert.match(rosterTabSrc, /col\.isHoliday\s*\?/);
+
+  // 3. 3D button system tokens present across index.css, LeaveRosterTab, and StaffLeaveScheduleView
+  for (const btnClass of ['btn-3d-primary', 'btn-3d-lilac', 'btn-3d-secondary', 'btn-3d-danger', 'btn-3d-success', 'btn-3d-icon']) {
+    assert.ok(indexCssSrc.includes(`.${btnClass}`), `Expected .${btnClass} in src/index.css`);
+    assert.ok(rosterTabSrc.includes(btnClass), `Expected ${btnClass} used in LeaveRosterTab.tsx`);
+  }
+  assert.ok(indexCssSrc.includes('html:not(.dark) .btn-3d-primary'), 'Expected Light Mode 3D button style');
+  assert.ok(indexCssSrc.includes(':focus-visible'), 'Expected accessible focus-visible style on 3D buttons');
+  assert.ok(scheduleViewSrc.includes('btn-3d-primary'));
+  assert.ok(scheduleViewSrc.includes('btn-3d-lilac'));
+  assert.ok(scheduleViewSrc.includes('btn-3d-danger'));
+  assert.ok(scheduleViewSrc.includes('btn-3d-icon'));
+});
+
+

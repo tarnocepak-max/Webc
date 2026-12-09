@@ -183,6 +183,19 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
     window.print();
   };
 
+  const manageableRosterRows = useMemo(() => {
+    const rows = roster?.staffRows || [];
+    return rows.filter(staff => {
+      if (!roster?.canEdit || roster.isSelfOnly) return false;
+      if (typeof staff.canManage === 'boolean') return staff.canManage;
+      return isSuperAdmin
+        ? String(staff.role || '').toLowerCase() !== 'installer'
+        : String(staff.role || '').toLowerCase() === 'installer';
+    });
+  }, [roster?.staffRows, roster?.canEdit, roster?.isSelfOnly, isSuperAdmin]);
+
+  const hasManageableRows = manageableRosterRows.length > 0;
+
   const loadResetPreview = useCallback(
     async (targetUid: string) => {
       if (!roster) return;
@@ -210,7 +223,11 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   );
 
   const handleOpenResetModal = (targetUid = '') => {
-    if (!roster || !roster.canEdit || roster.isSelfOnly) return;
+    if (!roster || !roster.canEdit || roster.isSelfOnly || !hasManageableRows) return;
+    if (targetUid && !manageableRosterRows.some(r => r.userId === targetUid)) {
+      toast.warning('Jadwal Installer dikelola oleh Leader (READ ONLY).', 'Akses Dibatasi');
+      return;
+    }
     setResetTargetUserId(targetUid);
     setResetReason('');
     setResetPreview(null);
@@ -350,7 +367,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
               Pola siklus 8 hari (2 hari libur berurutan per grup G1–G4, acuan 1 Des 2026 = G3).{' '}
               {roster?.canEdit
-                ? 'Ketuk sel untuk mengubah status OFF/MASUK (CUTI/IZIN/SAKIT disetujui tidak dapat ditimpa).'
+                ? isSuperAdmin
+                  ? 'Ketuk sel staf non-Installer untuk mengubah status OFF/MASUK (baris Installer READ ONLY — dikelola Leader; CUTI/IZIN/SAKIT tidak dapat ditimpa).'
+                  : 'Ketuk sel untuk mengubah status OFF/MASUK (CUTI/IZIN/SAKIT disetujui tidak dapat ditimpa).'
                 : 'Mode baca saja.'}
             </p>
           </div>
@@ -361,9 +380,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 type="button"
                 onClick={onOpenLeaveSettings}
                 disabled={schemaMissing}
-                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#3A2268] disabled:opacity-50 text-slate-800 dark:text-white text-xs font-bold cursor-pointer whitespace-nowrap border border-slate-200 dark:border-white/15"
+                className="btn-3d-lilac flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#7342FF] dark:text-[#D8B4FE]" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#D8B4FE]" />
                 <span>Pengaturan Libur Staff</span>
               </button>
             )}
@@ -373,9 +392,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 type="button"
                 onClick={onTriggerGenerateSchedule}
                 disabled={generatingSchedule || schemaMissing}
-                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-sm"
+                className={`btn-3d-primary ${generatingSchedule ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap`}
               >
-                <Sparkles className={`w-3.5 h-3.5 ${generatingSchedule ? 'animate-spin' : ''}`} />
+                <Sparkles className={`w-3.5 h-3.5 text-white ${generatingSchedule ? 'animate-spin' : ''}`} />
                 <span>{generatingSchedule ? 'Menyiapkan Preview...' : 'Generate Jadwal'}</span>
               </button>
             )}
@@ -384,20 +403,20 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               <button
                 type="button"
                 onClick={() => handleOpenResetModal('')}
-                disabled={loading || resettingRoster || schemaMissing}
-                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 disabled:opacity-50 text-rose-700 dark:text-rose-200 text-xs font-bold cursor-pointer whitespace-nowrap border border-rose-200 dark:border-rose-400/35"
+                disabled={loading || resettingRoster || schemaMissing || !hasManageableRows}
+                className="btn-3d-danger flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 text-white" />
                 <span>Reset Jadwal</span>
               </button>
             )}
 
             {/* Pemilih Bulan */}
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 p-1">
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100/90 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 p-1">
               <button
                 type="button"
                 onClick={() => onShiftMonth(-1)}
-                className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+                className="btn-3d-icon min-h-[36px] min-w-[36px] p-1.5 cursor-pointer"
                 aria-label="Bulan sebelumnya"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -408,7 +427,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               <button
                 type="button"
                 onClick={() => onShiftMonth(1)}
-                className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+                className="btn-3d-icon min-h-[36px] min-w-[36px] p-1.5 cursor-pointer"
                 aria-label="Bulan berikutnya"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -419,9 +438,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               type="button"
               onClick={handleExportExcel}
               disabled={!roster || loading}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="btn-3d-lilac flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#D8B4FE]" />
               <span>Ekspor Excel (.xlsx)</span>
             </button>
 
@@ -429,9 +448,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               type="button"
               onClick={handlePrint}
               disabled={!roster || loading}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#382264] disabled:opacity-50 text-slate-800 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="btn-3d-secondary flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#D8B4FE]" />
               <span>Cetak / PDF</span>
             </button>
 
@@ -439,7 +458,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               type="button"
               onClick={() => void loadRoster()}
               disabled={loading}
-              className="p-2 min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+              className={`btn-3d-icon p-2 min-h-[40px] min-w-[40px] rounded-xl cursor-pointer ${loading ? 'mj-btn-loading' : ''}`}
               aria-label="Muat ulang Tabel Jadwal"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -493,15 +512,15 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             )}
           </div>
 
-          {roster?.canEdit && !roster.isSelfOnly && roster.expectedCycleOffCount > 0 && (
+          {roster?.canEdit && !roster.isSelfOnly && roster.expectedCycleOffCount > 0 && hasManageableRows && (
             <button
               type="button"
               onClick={() => void handlePublishMonth()}
               disabled={publishingMonth || loading || roster.publicationStatus === 'PUBLISHED'}
-              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+              className={`flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap ${
                 roster.publicationStatus === 'PUBLISHED'
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200 cursor-default'
-                  : 'bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white cursor-pointer'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-500/40 cursor-default'
+                  : `btn-3d-primary ${publishingMonth ? 'mj-btn-loading' : ''} cursor-pointer`
               }`}
             >
               {roster.publicationStatus === 'PUBLISHED' ? (
@@ -511,7 +530,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 </>
               ) : (
                 <>
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5 text-white" />
                   <span>{publishingMonth ? 'Mempublikasikan...' : 'Publikasikan Jadwal Bulan Ini'}</span>
                 </>
               )}
@@ -602,7 +621,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
           <button
             type="button"
             onClick={() => void loadRoster()}
-            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="btn-3d-primary px-3.5 py-2 min-h-[36px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
           >
             Muat Ulang
           </button>
@@ -616,7 +635,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
           <button
             type="button"
             onClick={() => void loadRoster()}
-            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer whitespace-nowrap"
+            className="btn-3d-danger px-3.5 py-2 min-h-[36px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
           >
             Coba Lagi
           </button>
@@ -661,7 +680,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               setStaffSearch('');
               setGroupFilter('ALL');
             }}
-            className="px-3.5 py-2 rounded-xl bg-[#7342FF] text-white text-xs font-semibold cursor-pointer"
+            className="btn-3d-primary px-4 py-2 min-h-[38px] rounded-xl text-xs font-bold cursor-pointer"
           >
             Reset Filter Pencarian
           </button>
@@ -691,30 +710,33 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   <th
                     key={col.dateStr}
                     scope="col"
-                    title={col.holidayName ? `Libur Nasional: ${col.holidayName}` : `${col.dayNameShort}, ${col.dateStr} (Jadwal Siklus: G${col.offGroup})`}
-                    className={`sticky top-0 z-20 min-w-[42px] px-1 border-b border-r text-center font-bold whitespace-nowrap ${
+                    title={
                       col.isHoliday
-                        ? 'bg-rose-600 dark:bg-rose-800 text-white border-rose-500'
-                        : 'bg-emerald-700 dark:bg-emerald-900 text-white border-emerald-600 dark:border-emerald-700'
+                        ? `LIBUR NASIONAL: ${col.holidayName || col.dateStr}`
+                        : `${col.dayNameShort}, ${col.dateStr} (Jadwal Siklus: G${col.offGroup})`
+                    }
+                    className={`sticky top-0 z-20 px-1 border-b border-r text-center whitespace-nowrap ${
+                      col.isHoliday
+                        ? 'min-w-[58px] bg-[#FCE7EF] text-[#DC2626] border-[#F9A8D4] dark:bg-[#3B1228] dark:text-[#FCA5A5] dark:border-[#9D174D]/70 font-extrabold'
+                        : 'min-w-[42px] bg-emerald-700 dark:bg-emerald-900 text-white border-emerald-600 dark:border-emerald-700 font-bold'
                     }`}
                   >
                     {col.dayNameShort}
-                    {col.isHoliday ? '*' : ''}
                   </th>
                 ))}
               </tr>
 
-              {/* Baris 2: Tanggal (Header Kuning) */}
-              <tr className="h-7">
+              {/* Baris 2: Tanggal + Label Libur Nasional */}
+              <tr className="min-h-[34px]">
                 <th
                   scope="col"
-                  className="sticky top-8 left-0 z-30 w-10 min-w-[40px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-2 border-b border-r border-amber-400 text-center text-[11px]"
+                  className="sticky top-8 left-0 z-30 w-10 min-w-[40px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-2 py-1 border-b border-r border-amber-400 text-center text-[11px]"
                 >
                   #
                 </th>
                 <th
                   scope="col"
-                  className="sticky top-8 left-[40px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 border-b border-r border-amber-400 text-left text-[11px]"
+                  className="sticky top-8 left-[40px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 py-1 border-b border-r border-amber-400 text-left text-[11px]"
                 >
                   Tanggal ({roster.month})
                 </th>
@@ -724,16 +746,23 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                     <th
                       key={col.dateStr}
                       scope="col"
-                      title={col.holidayName ? `Libur Nasional: ${col.holidayName}` : col.dateStr}
-                      className={`sticky top-8 z-20 min-w-[42px] px-1 border-b border-r text-center font-extrabold tabular-nums ${
+                      title={col.isHoliday ? `LIBUR NASIONAL: ${col.holidayName || col.dateStr}` : col.dateStr}
+                      className={`sticky top-8 z-20 px-1 py-0.5 border-b border-r text-center font-extrabold tabular-nums align-middle ${
                         col.isHoliday
-                          ? 'bg-rose-200 dark:bg-rose-900/80 text-rose-950 dark:text-rose-100 border-rose-300 dark:border-rose-700'
+                          ? `min-w-[58px] bg-[#FCE7EF] text-[#DB2777] border-[#F9A8D4] dark:bg-[#3B1228] dark:text-[#F472B6] dark:border-[#9D174D]/70 ${
+                              isToday ? 'underline decoration-2' : ''
+                            }`
                           : isToday
-                          ? 'bg-amber-400 dark:bg-amber-500 text-slate-950 border-amber-500 underline decoration-2'
-                          : 'bg-amber-300 dark:bg-amber-400 text-slate-900 border-amber-400'
+                          ? 'min-w-[42px] bg-amber-400 dark:bg-amber-500 text-slate-950 border-amber-500 underline decoration-2'
+                          : 'min-w-[42px] bg-amber-300 dark:bg-amber-400 text-slate-900 border-amber-400'
                       }`}
                     >
-                      {col.dayOfMonth}
+                      <span className="block leading-tight">{col.dayOfMonth}</span>
+                      {col.isHoliday && (
+                        <span className="block text-[7px] leading-[1.05] tracking-tight font-extrabold uppercase text-[#DB2777] dark:text-[#F472B6] whitespace-nowrap">
+                          LIBUR NASIONAL
+                        </span>
+                      )}
                     </th>
                   );
                 })}
@@ -744,6 +773,20 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               {filteredStaffRows.map((staff, idx) => {
                 const roleMeta = getStaffRoleBadgeMeta(staff.role);
                 const subLocation = [staff.contractor, staff.area].filter(Boolean).join(' · ') || '-';
+                const rowCanManage = Boolean(
+                  roster.canEdit &&
+                    !roster.isSelfOnly &&
+                    (typeof staff.canManage === 'boolean'
+                      ? staff.canManage
+                      : isSuperAdmin
+                      ? String(staff.role || '').toLowerCase() !== 'installer'
+                      : String(staff.role || '').toLowerCase() === 'installer')
+                );
+                const isSuperAdminReadOnlyInstaller = Boolean(
+                  !rowCanManage && isSuperAdmin && String(staff.role || '').toLowerCase() === 'installer'
+                );
+                const readOnlyText = staff.readOnlyReason || 'READ ONLY — MANAGED BY LEADER';
+
                 return (
                 <tr
                   key={staff.userId}
@@ -769,32 +812,45 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                         <div className="text-[10px] text-slate-500 dark:text-[#A78BFA] truncate" title={subLocation}>
                           {subLocation}
                         </div>
+                        {isSuperAdminReadOnlyInstaller && (
+                          <div
+                            className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-[9px] font-extrabold tracking-wide uppercase text-amber-800 dark:text-amber-200"
+                            title={readOnlyText}
+                          >
+                            <Lock className="w-2.5 h-2.5 shrink-0" />
+                            <span>{readOnlyText}</span>
+                          </div>
+                        )}
                       </div>
                       <div className="shrink-0 flex items-center gap-1">
                         {staff.leaveGroup ? (
-                          <button
-                            type="button"
-                            disabled={!roster.canEdit}
-                            onClick={() => roster.canEdit && setEditingGroupStaff(staff)}
-                            title={roster.canEdit ? 'Ubah grup jadwal (G1–G4)' : `Grup G${staff.leaveGroup}`}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums ${
-                              roster.canEdit
-                                ? 'bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-500/30 dark:hover:bg-indigo-500/45 dark:text-indigo-100 cursor-pointer'
-                                : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/30 dark:text-indigo-100'
-                            }`}
-                          >
-                            G{staff.leaveGroup}
-                          </button>
+                          rowCanManage ? (
+                            <button
+                              type="button"
+                              onClick={() => setEditingGroupStaff(staff)}
+                              title="Ubah grup jadwal (G1–G4)"
+                              className="px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-500/30 dark:hover:bg-indigo-500/45 dark:text-indigo-100 cursor-pointer"
+                            >
+                              G{staff.leaveGroup}
+                            </button>
+                          ) : (
+                            <span
+                              title={isSuperAdminReadOnlyInstaller ? `${readOnlyText} · Grup G${staff.leaveGroup}` : `Grup G${staff.leaveGroup}`}
+                              className="px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums bg-indigo-100 text-indigo-800 dark:bg-indigo-500/30 dark:text-indigo-100"
+                            >
+                              G{staff.leaveGroup}
+                            </span>
+                          )
                         ) : (
                           <div className="flex items-center gap-1">
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200 text-[10px] font-semibold whitespace-nowrap">
                               tanpa grup
                             </span>
-                            {roster.canEdit && (
+                            {rowCanManage && (
                               <button
                                 type="button"
                                 onClick={() => setEditingGroupStaff(staff)}
-                                className="px-1.5 py-0.5 rounded bg-[#7342FF] hover:bg-[#5E30E5] text-white text-[10px] font-bold cursor-pointer whitespace-nowrap print:hidden"
+                                className="btn-3d-primary px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer whitespace-nowrap print:hidden"
                               >
                                 Atur
                               </button>
@@ -812,7 +868,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                       : CELL_STYLES[cell.code];
                     const holidayTint =
                       cell.isHoliday && cell.code === 'WORK'
-                        ? 'bg-rose-50/80 dark:bg-rose-950/30'
+                        ? 'bg-[#FCE7EF]/85 dark:bg-[#3B1228]/45 border-[#F9A8D4]/70'
                         : '';
                     const manualRing = cell.isManualOverride
                       ? 'ring-2 ring-inset ring-emerald-500 border-b-[3px] border-b-emerald-500'
@@ -827,13 +883,17 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                     return (
                       <td
                         key={cell.date}
-                        className="p-0 border-r border-slate-200/80 dark:border-white/10 text-center align-middle"
+                        className={`p-0 border-r text-center align-middle ${
+                          cell.isHoliday
+                            ? 'border-[#F9A8D4]/70 dark:border-[#9D174D]/50'
+                            : 'border-slate-200/80 dark:border-white/10'
+                        }`}
                       >
                         <button
                           type="button"
-                          disabled={!roster.canEdit}
+                          disabled={!rowCanManage}
                           onClick={() => {
-                            if (!roster.canEdit) return;
+                            if (!rowCanManage) return;
                             setEditingCell({ staff, cell });
                             setCellReason('');
                           }}
@@ -847,12 +907,15 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                               : '',
                             cell.isManualOverride ? 'Edit Manual' : '',
                             cell.isProtected ? 'Pengajuan Disetujui (Terkunci)' : '',
-                            cell.holidayName ? `Libur Nasional: ${cell.holidayName}` : ''
+                            cell.holidayName ? `Libur Nasional: ${cell.holidayName}` : '',
+                            isSuperAdminReadOnlyInstaller ? readOnlyText : ''
                           ]
                             .filter(Boolean)
                             .join(' · ')}
-                          className={`relative w-full min-w-[42px] h-10 px-1 flex items-center justify-center text-[10px] tracking-tight transition-opacity ${baseStyle} ${holidayTint} ${manualRing} ${
-                            roster.canEdit ? 'hover:opacity-85 cursor-pointer' : 'cursor-default'
+                          className={`relative w-full ${
+                            cell.isHoliday ? 'min-w-[58px]' : 'min-w-[42px]'
+                          } h-10 px-1 flex items-center justify-center text-[10px] tracking-tight transition-opacity ${baseStyle} ${holidayTint} ${manualRing} ${
+                            rowCanManage ? 'hover:opacity-85 cursor-pointer' : 'cursor-default'
                           }`}
                         >
                           <span
@@ -866,7 +929,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                           </span>
                           {cell.isHoliday && (
                             <span
-                              className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-rose-500"
+                              className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#DB2777]"
                               aria-hidden="true"
                             />
                           )}
@@ -975,7 +1038,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingCell(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
                 aria-label="Tutup modal"
               >
                 <X className="w-4 h-4" />
@@ -983,7 +1046,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             </div>
 
             {editingCell.cell.holidayName && (
-              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-200">
+              <div className="p-2.5 rounded-xl bg-[#FCE7EF] dark:bg-[#3B1228] border border-[#F9A8D4] dark:border-[#9D174D]/70 text-xs text-[#DC2626] dark:text-[#FCA5A5]">
                 Tanggal ini bertepatan dengan Libur Nasional: <strong>{editingCell.cell.holidayName}</strong>
               </div>
             )}
@@ -1026,12 +1089,12 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={savingCell}
                     onClick={() => void handleSaveCell('OFF')}
-                    className="px-3 py-2.5 min-h-[42px] rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    className="btn-3d-primary px-3 py-2.5 min-h-[42px] rounded-xl text-xs font-bold cursor-pointer"
                   >
                     {savingCell ? 'Menyimpan...' : 'Set OFF (Libur)'}
                   </button>
@@ -1039,7 +1102,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                     type="button"
                     disabled={savingCell}
                     onClick={() => void handleSaveCell('WORK')}
-                    className="px-3 py-2.5 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    className="btn-3d-success px-3 py-2.5 min-h-[42px] rounded-xl text-xs font-bold cursor-pointer"
                   >
                     {savingCell ? 'Menyimpan...' : 'Set MASUK (Kerja)'}
                   </button>
@@ -1050,9 +1113,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                     type="button"
                     disabled={savingCell}
                     onClick={() => void handleSaveCell('RESET')}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-[#E9D5FF] text-xs font-semibold cursor-pointer"
+                    className="btn-3d-lilac w-full flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5 text-[#6D28D9] dark:text-[#D8B4FE]" />
                     <span>Kembalikan ke Pola Otomatis 8 Hari</span>
                   </button>
                 )}
@@ -1079,14 +1142,14 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingGroupStaff(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
                 aria-label="Tutup modal grup"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
               {([1, 2, 3, 4] as const).map(g => {
                 const active = editingGroupStaff.leaveGroup === g;
                 const sampleDays =
@@ -1097,14 +1160,12 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                     type="button"
                     disabled={savingGroup}
                     onClick={() => void handleSaveGroup(g)}
-                    className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#7342FF] border-[#7342FF] text-white'
-                        : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-800 dark:text-white hover:border-[#7342FF]'
+                    className={`p-3 rounded-xl text-left cursor-pointer ${
+                      active ? 'btn-3d-primary' : 'btn-3d-lilac'
                     }`}
                   >
                     <div className="font-extrabold">Grup G{g}</div>
-                    <div className={`text-[11px] mt-0.5 ${active ? 'text-white/85' : 'text-slate-500 dark:text-[#A78BFA]'}`}>
+                    <div className={`text-[11px] mt-0.5 ${active ? 'text-white/90' : 'text-slate-600 dark:text-[#C4B5FD]'}`}>
                       Acuan libur: {sampleDays}
                     </div>
                   </button>
@@ -1116,7 +1177,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               type="button"
               disabled={savingGroup}
               onClick={() => void handleSaveGroup(null)}
-              className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-[#E9D5FF] text-xs font-semibold cursor-pointer"
+              className="btn-3d-secondary w-full px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
             >
               Kosongkan Grup (tanpa grup)
             </button>
@@ -1130,9 +1191,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   setEditingGroupStaff(null);
                   handleOpenResetModal(targetUid);
                 }}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 border border-rose-200 dark:border-rose-400/35 text-rose-700 dark:text-rose-200 text-xs font-bold cursor-pointer"
+                className="btn-3d-danger w-full flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 text-white" />
                 <span>Reset Jadwal Bulan Ini (1 Staf)</span>
               </button>
             )}
@@ -1157,7 +1218,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowResetModal(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
                 aria-label="Tutup modal reset jadwal"
               >
                 <X className="w-4 h-4" />
@@ -1179,9 +1240,11 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 className="w-full px-3 py-2.5 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
               >
                 <option value="">
-                  Seluruh Staf dalam Cakupan ({roster.staffRows.length} staf)
+                  {isSuperAdmin
+                    ? `Seluruh Staf Non-Installer dalam Cakupan (${manageableRosterRows.length} staf)`
+                    : `Seluruh Installer dalam Cakupan (${manageableRosterRows.length} staf)`}
                 </option>
-                {roster.staffRows.map(s => (
+                {manageableRosterRows.map(s => (
                   <option key={s.userId} value={s.userId}>
                     {s.name} ({getStaffRoleBadgeMeta(s.role).label}{s.contractor ? ` · ${s.contractor}` : ''}{s.area ? ` / ${s.area}` : ''})
                   </option>
@@ -1256,12 +1319,12 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
               <button
                 type="button"
                 disabled={resettingRoster}
                 onClick={() => setShowResetModal(false)}
-                className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-white font-semibold cursor-pointer"
+                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer"
               >
                 Batal
               </button>
@@ -1274,7 +1337,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   resetPreview.resettableCount === 0
                 }
                 onClick={() => void handleConfirmReset()}
-                className="px-4 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+                className={`btn-3d-danger ${resettingRoster ? 'mj-btn-loading' : ''} px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer`}
               >
                 {resettingRoster ? 'Mereset...' : 'Konfirmasi Reset'}
               </button>

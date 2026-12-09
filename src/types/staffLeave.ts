@@ -383,6 +383,8 @@ export interface RosterStaffRow {
   contractor: string;
   area: string;
   leaveGroup: LeaveGroup | null;
+  canManage?: boolean;
+  readOnlyReason?: string | null;
   cells: RosterCell[];
 }
 
@@ -420,6 +422,8 @@ export interface LeaveRosterResponse {
   selectedArea: string;
   minActiveStaff: number;
   canEdit: boolean;
+  canManageInstallers?: boolean;
+  canManageNonInstallers?: boolean;
   isSelfOnly: boolean;
   publicationStatus: RosterPublicationStatus;
   expectedCycleOffCount: number;

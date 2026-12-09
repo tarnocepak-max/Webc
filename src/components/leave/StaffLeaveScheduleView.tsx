@@ -128,8 +128,8 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
   const [quotas, setQuotas] = useState<StaffLeaveQuotaRow[]>([]);
   const [statistics, setStatistics] = useState<StaffLeaveStatisticsResponse | null>(null);
 
-  // Scoped staff list from users
-  const manageableStaff = useMemo(() => {
+  // Monitoring staff list for Calendar & Coverage (Superadmin views all active staff in filter)
+  const coverageStaff = useMemo(() => {
     const activeUsers = (users || []).filter(u => u && u.active !== false && !u.isDeleted && !u.isArchived);
     if (isSuperAdmin) {
       return activeUsers
@@ -164,16 +164,29 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
     return activeUsers.filter(u => u.id === currentUser?.id);
   }, [users, isSuperAdmin, isLeader, filterContractor, filterArea, currentUser]);
 
+  // Scoped manageable staff list (Superadmin manages non-Installer ONLY; Leader manages scoped Installer ONLY)
+  const manageableStaff = useMemo(() => {
+    if (isSuperAdmin) {
+      return coverageStaff.filter(u => String(u.role || '').toLowerCase() !== 'installer');
+    }
+    return coverageStaff;
+  }, [coverageStaff, isSuperAdmin]);
+
   const availableAutoRoleOptions = useMemo(() => {
-    const baseRoles = ['installer', 'leader', 'dispatch', 'super_admin'];
+    const baseRoles = isSuperAdmin
+      ? ['leader', 'dispatch', 'super_admin']
+      : ['installer'];
     const roleSet = new Set<string>(baseRoles);
-    for (const u of users || []) {
-      if (u && u.active !== false && !u.isDeleted && !u.isArchived && u.role) {
-        roleSet.add(String(u.role).trim().toLowerCase());
+    if (isSuperAdmin) {
+      for (const u of users || []) {
+        if (u && u.active !== false && !u.isDeleted && !u.isArchived && u.role) {
+          const r = String(u.role).trim().toLowerCase();
+          if (r && r !== 'installer') roleSet.add(r);
+        }
       }
     }
     return Array.from(roleSet).map(code => getStaffRoleBadgeMeta(code));
-  }, [users]);
+  }, [users, isSuperAdmin]);
 
   const monthRange = useMemo(() => {
     const [y, m] = yearMonth.split('-').map(Number);
@@ -352,11 +365,11 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
       computeCoverageAlerts({
         yearMonth,
         schedules,
-        staffList: manageableStaff,
+        staffList: coverageStaff,
         rules,
         holidays
       }),
-    [yearMonth, schedules, manageableStaff, rules, holidays]
+    [yearMonth, schedules, coverageStaff, rules, holidays]
   );
 
   const coverageWarningsByDate = useMemo(() => {
@@ -384,7 +397,11 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
   const [directSubmitting, setDirectSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!directUserId && manageableStaff.length > 0) {
+    if (manageableStaff.length === 0) {
+      if (directUserId) setDirectUserId('');
+      return;
+    }
+    if (!directUserId || !manageableStaff.some(u => u.id === directUserId)) {
       setDirectUserId(manageableStaff[0].id);
     }
   }, [manageableStaff, directUserId]);
@@ -446,7 +463,15 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
     setAutoEndDate(monthRange.dateTo);
   }, [monthRange.dateFrom, monthRange.dateTo]);
 
-  const activeRules = useMemo(() => (rules || []).filter(r => r.isActive), [rules]);
+  const activeRules = useMemo(
+    () =>
+      (rules || []).filter(r => {
+        if (!r.isActive) return false;
+        if (isSuperAdmin && String(r.roleCode || '').toLowerCase() === 'installer') return false;
+        return true;
+      }),
+    [rules, isSuperAdmin]
+  );
 
   const handleApplyRulePreset = (ruleId: string) => {
     setSelectedConfigRuleId(ruleId);
@@ -458,7 +483,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
     setAutoMinActive(chosen.minActiveStaff ?? 1);
     setAutoMaxOff(chosen.maxConcurrentOff ?? 2);
     setAutoRespectHolidays(Boolean(chosen.respectNationalHolidays));
-    if (isSuperAdmin && chosen.roleCode) {
+    if (isSuperAdmin && chosen.roleCode && chosen.roleCode.toLowerCase() !== 'installer') {
       setAutoRoleFilter(chosen.roleCode);
     }
   };
@@ -488,25 +513,31 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
       toast.warning('Pilih minimal satu hari libur tetap saat mode Fixed aktif.', 'Validasi Hari OFF');
       return;
     }
+    if (isSuperAdmin && autoRoleFilter.trim().toLowerCase() === 'installer') {
+      toast.warning('Jadwal Installer dikelola oleh Leader. Superadmin hanya mengatur staf non-Installer.', 'Akses Dibatasi');
+      return;
+    }
 
     setSavingLeaveSettings(true);
     try {
       if (isSuperAdmin && persistConfigAsRule) {
         const targetRule = activeRules.find(r => r.id === selectedConfigRuleId);
+        const safeRoleCode =
+          autoRoleFilter && autoRoleFilter.trim().toLowerCase() !== 'installer' ? autoRoleFilter : '';
         const scopeType: ScheduleRuleScopeType =
           filterContractor && filterArea
             ? 'contractor_area'
             : filterContractor
             ? 'contractor'
-            : autoRoleFilter
+            : safeRoleCode
             ? 'role'
             : 'global';
         const payload = {
           ruleName:
             targetRule?.ruleName ||
-            `Aturan ${[filterContractor, filterArea, autoRoleFilter].filter(Boolean).join(' - ') || 'Standar Tim'}`,
+            `Aturan ${[filterContractor, filterArea, safeRoleCode].filter(Boolean).join(' - ') || 'Standar Tim'}`,
           scopeType,
-          roleCode: (isSuperAdmin ? autoRoleFilter : 'installer') || null,
+          roleCode: (isSuperAdmin ? safeRoleCode : 'installer') || null,
           contractorName: filterContractor || null,
           area: filterArea || null,
           weeklyOffDays: Number(autoWeeklyOffDays),
@@ -571,14 +602,23 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
   }, [autoPreviewResult, autoMinActive]);
 
   const handleAutoPreview = async () => {
+    if (isSuperAdmin && autoRoleFilter.trim().toLowerCase() === 'installer') {
+      toast.warning('Jadwal Installer dikelola oleh Leader. Silakan pilih role non-Installer.', 'Akses Dibatasi');
+      return;
+    }
     setAutoPreviewing(true);
     try {
+      const effectiveRoleFilter = isLeader
+        ? 'installer'
+        : isSuperAdmin && autoRoleFilter && autoRoleFilter.trim().toLowerCase() !== 'installer'
+        ? autoRoleFilter
+        : undefined;
       const res = await autoPreviewSchedules({
         startDate: autoStartDate,
         endDate: autoEndDate,
         contractor: isSuperAdmin && filterContractor ? filterContractor : undefined,
         area: isSuperAdmin && filterArea ? filterArea : undefined,
-        roleFilter: isSuperAdmin && autoRoleFilter ? autoRoleFilter : isLeader ? 'installer' : undefined,
+        roleFilter: effectiveRoleFilter,
         overrideRotationMode: autoRotationMode,
         overrideWeeklyOffDays: autoWeeklyOffDays,
         overrideFixedWeekdays: autoRotationMode === 'fixed' ? autoFixedWeekdays : undefined,
@@ -703,6 +743,10 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
     e.preventDefault();
     if (ruleForm.ruleName.trim().length < 2) {
       toast.warning('Nama aturan wajib diisi minimal 2 karakter.', 'Validasi');
+      return;
+    }
+    if (ruleForm.roleCode.trim().toLowerCase() === 'installer') {
+      toast.warning('Aturan rotasi OFF khusus Installer dikelola oleh Leader sesuai cakupannya.', 'Akses Dibatasi');
       return;
     }
     setSavingRule(true);
@@ -861,7 +905,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenMyProfileLeave}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#382264] text-slate-800 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
               >
                 Ajukan Cuti / Izin Saya
               </button>
@@ -874,9 +918,9 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                 void loadWorkspaceData();
               }}
               disabled={loading}
-              className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className={`btn-3d-primary ${loading ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-white ${loading ? 'animate-spin' : ''}`} />
               <span>Segarkan</span>
             </button>
           </div>
@@ -916,7 +960,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
           <button
             type="button"
             onClick={() => void loadWorkspaceData()}
-            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="btn-3d-primary px-3.5 py-2 min-h-[36px] rounded-xl font-bold cursor-pointer whitespace-nowrap shrink-0"
           >
             Muat Ulang
           </button>
@@ -929,7 +973,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
           <button
             type="button"
             onClick={() => void loadWorkspaceData()}
-            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer whitespace-nowrap"
+            className="btn-3d-danger px-3.5 py-2 min-h-[36px] rounded-xl font-bold cursor-pointer whitespace-nowrap"
           >
             Coba Lagi
           </button>
@@ -1018,9 +1062,9 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                           type="button"
                           disabled={busyRequestId === reqItem.id}
                           onClick={() => void handleApprove(reqItem)}
-                          className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          className="btn-3d-success flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
                         >
-                          <Check className="w-3.5 h-3.5" />
+                          <Check className="w-3.5 h-3.5 text-white" />
                           <span>Setujui</span>
                         </button>
                         <button
@@ -1030,9 +1074,9 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                             setRejectTarget(reqItem);
                             setRejectReason('');
                           }}
-                          className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          className="btn-3d-danger flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-3.5 h-3.5 text-white" />
                           <span>Tolak</span>
                         </button>
                       </>
@@ -1042,7 +1086,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                         type="button"
                         disabled={busyRequestId === reqItem.id}
                         onClick={() => void handleCancelApprovedOrPending(reqItem)}
-                        className="px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-[#E9D5FF] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        className="btn-3d-secondary px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
                       >
                         Batalkan
                       </button>
@@ -1092,7 +1136,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => shiftMonth(-1)}
-                  className="p-2 min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+                  className="btn-3d-icon p-2 min-h-[40px] min-w-[40px] rounded-xl cursor-pointer"
                   aria-label="Bulan sebelumnya"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -1100,7 +1144,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => shiftMonth(1)}
-                  className="p-2 min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+                  className="btn-3d-icon p-2 min-h-[40px] min-w-[40px] rounded-xl cursor-pointer"
                   aria-label="Bulan berikutnya"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -1389,14 +1433,14 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                               type="button"
                               disabled={savingQuota}
                               onClick={() => void handleSaveQuota(q.userId)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                              className="btn-3d-success px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
                             >
                               Simpan
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditingQuotaUserId(null)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-white/10 cursor-pointer"
+                              className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
                             >
                               Batal
                             </button>
@@ -1413,7 +1457,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                                 notes: q.notes || ''
                               });
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#140B29] hover:bg-slate-200 dark:hover:bg-[#2B194D] font-semibold cursor-pointer"
+                            className="btn-3d-lilac px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
                           >
                             Ubah
                           </button>
@@ -1469,7 +1513,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
             {(ruleForm.scopeType === 'role' || ruleForm.scopeType === 'contractor_area') && (
               <input
                 type="text"
-                placeholder="Role Code (mis. installer)"
+                placeholder="Role Code non-Installer (mis. dispatch, leader)"
                 value={ruleForm.roleCode}
                 onChange={e => setRuleForm(f => ({ ...f, roleCode: e.target.value }))}
                 className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15"
@@ -1531,7 +1575,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
             <button
               type="submit"
               disabled={savingRule || schemaMissing}
-              className="w-full px-4 py-2.5 min-h-[42px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] text-white font-bold cursor-pointer"
+              className={`btn-3d-primary ${savingRule ? 'mj-btn-loading' : ''} w-full px-4 py-2.5 min-h-[42px] rounded-xl font-bold cursor-pointer`}
             >
               {savingRule ? 'Menyimpan...' : 'Simpan Aturan'}
             </button>
@@ -1540,57 +1584,68 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
           <div className="lg:col-span-7 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-3">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">Daftar Aturan Terdaftar</h2>
             <div className="divide-y divide-slate-100 dark:divide-white/10 text-xs">
-              {rules.map(r => (
+              {rules.map(r => {
+                const isInstallerRule = String(r.roleCode || '').toLowerCase() === 'installer';
+                return (
                 <div key={r.id} className="py-3 flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-bold text-slate-900 dark:text-white">
-                      {r.ruleName} {!r.isActive && <span className="text-rose-500">(Nonaktif)</span>}
+                    <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                      <span>{r.ruleName}</span>
+                      {!r.isActive && <span className="text-rose-500">(Nonaktif)</span>}
+                      {isInstallerRule && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-[9px] font-extrabold uppercase text-amber-800 dark:text-amber-200">
+                          READ ONLY — MANAGED BY LEADER
+                        </span>
+                      )}
                     </div>
                     <div className="text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
-                      Scope: {r.scopeType} · Mode: {r.rotationMode} · {r.weeklyOffDays} hr/mgg · Min aktif {r.minActiveStaff} · Maks off {r.maxConcurrentOff}
+                      Scope: {r.scopeType}{r.roleCode ? ` (${r.roleCode})` : ''} · Mode: {r.rotationMode} · {r.weeklyOffDays} hr/mgg · Min aktif {r.minActiveStaff} · Maks off {r.maxConcurrentOff}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRuleForm({
-                          id: r.id,
-                          ruleName: r.ruleName,
-                          scopeType: r.scopeType,
-                          roleCode: r.roleCode || '',
-                          contractorName: r.contractorName || '',
-                          area: r.area || '',
-                          weeklyOffDays: r.weeklyOffDays,
-                          rotationMode: r.rotationMode,
-                          fixedWeekdays: r.fixedWeekdays || [0],
-                          minActiveStaff: r.minActiveStaff,
-                          maxConcurrentOff: r.maxConcurrentOff,
-                          respectNationalHolidays: r.respectNationalHolidays,
-                          priority: r.priority
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#140B29] font-semibold cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    {r.isActive && (
+                  {!isInstallerRule && (
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={async () => {
-                          await deleteScheduleRule(r.id);
-                          toast.success('Aturan jadwal dinonaktifkan.', 'Dinonaktifkan');
-                          await loadWorkspaceData();
-                        }}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/20 cursor-pointer"
-                        aria-label="Nonaktifkan aturan"
+                        onClick={() =>
+                          setRuleForm({
+                            id: r.id,
+                            ruleName: r.ruleName,
+                            scopeType: r.scopeType,
+                            roleCode: r.roleCode || '',
+                            contractorName: r.contractorName || '',
+                            area: r.area || '',
+                            weeklyOffDays: r.weeklyOffDays,
+                            rotationMode: r.rotationMode,
+                            fixedWeekdays: r.fixedWeekdays || [0],
+                            minActiveStaff: r.minActiveStaff,
+                            maxConcurrentOff: r.maxConcurrentOff,
+                            respectNationalHolidays: r.respectNationalHolidays,
+                            priority: r.priority
+                          })
+                        }
+                        className="btn-3d-lilac px-3 py-1.5 rounded-lg font-bold cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        Edit
                       </button>
-                    )}
-                  </div>
+                      {r.isActive && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteScheduleRule(r.id);
+                            toast.success('Aturan jadwal dinonaktifkan.', 'Dinonaktifkan');
+                            await loadWorkspaceData();
+                          }}
+                          className="btn-3d-danger p-1.5 rounded-lg cursor-pointer"
+                          aria-label="Nonaktifkan aturan"
+                        >
+                          <Trash2 className="w-4 h-4 text-white" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
             </section>
@@ -1642,7 +1697,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
             <button
               type="submit"
               disabled={savingHoliday || schemaMissing}
-              className="w-full px-4 py-2.5 min-h-[42px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] text-white font-bold cursor-pointer"
+              className={`btn-3d-primary ${savingHoliday ? 'mj-btn-loading' : ''} w-full px-4 py-2.5 min-h-[42px] rounded-xl font-bold cursor-pointer`}
             >
               {savingHoliday ? 'Menyimpan...' : 'Simpan Hari Libur'}
             </button>
@@ -1675,7 +1730,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                           notes: h.notes || ''
                         })
                       }
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#140B29] font-semibold cursor-pointer"
+                      className="btn-3d-lilac px-3 py-1.5 rounded-lg font-bold cursor-pointer"
                     >
                       Edit
                     </button>
@@ -1687,10 +1742,10 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                           toast.success('Hari libur dinonaktifkan.', 'Dinonaktifkan');
                           await loadWorkspaceData();
                         }}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/20 cursor-pointer"
+                        className="btn-3d-danger p-1.5 rounded-lg cursor-pointer"
                         aria-label="Nonaktifkan libur nasional"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4 text-white" />
                       </button>
                     )}
                   </div>
@@ -1775,7 +1830,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowLeaveSettingsModal(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
                 aria-label="Tutup Pengaturan Libur Staff"
               >
                 <X className="w-4 h-4" />
@@ -1917,7 +1972,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                         onChange={e => setAutoRoleFilter(e.target.value)}
                         className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                       >
-                        <option value="">Semua Role Terjadwal</option>
+                        <option value="">Semua Role Non-Installer</option>
                         {availableAutoRoleOptions.map(opt => (
                           <option key={opt.code} value={opt.code}>
                             {opt.label}
@@ -1931,6 +1986,12 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                     )}
                   </div>
                 </div>
+
+                {isSuperAdmin && (
+                  <div className="p-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-900 dark:text-amber-100">
+                    Superadmin berwenang mengatur jadwal <strong>non-Installer</strong>. Jadwal &amp; rotasi OFF Installer dikelola oleh masing-masing Leader (<strong>READ ONLY — MANAGED BY LEADER</strong>).
+                  </div>
+                )}
 
                 {/* Info Siklus Rotasi G1–G4 */}
                 <div className="p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-100 space-y-1">
@@ -2011,10 +2072,8 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                               checked ? prev.filter(x => x !== wd.value) : [...prev, wd.value]
                             )
                           }
-                          className={`px-2.5 py-1.5 rounded-lg border cursor-pointer ${
-                            checked
-                              ? 'bg-[#7342FF] text-white border-[#7342FF]'
-                              : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
+                          className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                            checked ? 'btn-3d-primary' : 'btn-3d-secondary'
                           }`}
                         >
                           {wd.label}
@@ -2044,24 +2103,24 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                         className="w-4 h-4 accent-[#7342FF]"
                       />
                       <span>
-                        Simpan juga perubahan aturan ini ke database ({selectedConfigRuleId ? 'Perbarui aturan terpilih' : 'Buat aturan baru'})
+                        Simpan juga perubahan aturan non-Installer ini ke database ({selectedConfigRuleId ? 'Perbarui aturan terpilih' : 'Buat aturan baru'})
                       </span>
                     </label>
                   )}
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
                   <button
                     type="button"
                     onClick={() => setShowLeaveSettingsModal(false)}
-                    className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-white text-xs font-semibold cursor-pointer"
+                    className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
                   >
                     Tutup
                   </button>
                   <button
                     type="submit"
                     disabled={savingLeaveSettings || schemaMissing}
-                    className="px-4 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    className={`btn-3d-primary ${savingLeaveSettings ? 'mj-btn-loading' : ''} px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer`}
                   >
                     {savingLeaveSettings ? 'Menyimpan...' : 'Simpan'}
                   </button>
@@ -2144,20 +2203,20 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
                   <button
                     type="button"
                     onClick={() => setShowLeaveSettingsModal(false)}
-                    className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-white font-semibold cursor-pointer"
+                    className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer"
                   >
                     Tutup
                   </button>
                   <button
                     type="submit"
-                    disabled={directSubmitting || schemaMissing}
-                    className="flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white font-bold cursor-pointer"
+                    disabled={directSubmitting || schemaMissing || manageableStaff.length === 0}
+                    className={`btn-3d-primary ${directSubmitting ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer`}
                   >
-                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <CalendarPlus className="w-3.5 h-3.5 text-white" />
                     <span>{directSubmitting ? 'Menyimpan...' : 'Tetapkan Jadwal Langsung'}</span>
                   </button>
                 </div>
@@ -2185,7 +2244,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAutoPreviewModal(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
                 aria-label="Tutup Preview Jadwal"
               >
                 <X className="w-4 h-4" />
@@ -2332,21 +2391,21 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => {
                   setShowAutoPreviewModal(false);
                   handleOpenLeaveSettings();
                 }}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#3A2268] text-slate-800 dark:text-white font-semibold cursor-pointer"
+                className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer"
               >
                 Ubah Pengaturan Libur
               </button>
               <button
                 type="button"
                 onClick={() => setShowAutoPreviewModal(false)}
-                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-white font-semibold cursor-pointer"
+                className="btn-3d-secondary px-3.5 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer"
               >
                 Tutup
               </button>
@@ -2355,7 +2414,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                   type="button"
                   disabled={autoPublishing}
                   onClick={() => void handleAutoPublish()}
-                  className="px-4 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+                  className={`btn-3d-primary ${autoPublishing ? 'mj-btn-loading' : ''} px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer`}
                 >
                   {autoPublishing
                     ? 'Mempublikasikan...'
@@ -2392,18 +2451,18 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                 className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
               />
             </div>
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setRejectTarget(null)}
-                className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-xs font-semibold cursor-pointer"
+                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={busyRequestId === rejectTarget.id}
-                className="px-4 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                className="btn-3d-danger px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
               >
                 Konfirmasi Tolak
               </button>

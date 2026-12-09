@@ -15,6 +15,8 @@ import {
   getLeaveRosterMatrix,
   updateLeaveRoster,
   resetLeaveRoster,
+  upsertScheduleRule,
+  deleteScheduleRule,
   mergeUserLeaveGroupInSupabase,
   type LeaveBackendContext,
   type StaffLeaveScheduleRule,
@@ -304,18 +306,25 @@ test('Approve CUTI overlapping published auto LIBUR supersedes auto without dedu
 
 test('Cancel does NOT restore past auto schedules or dates already holding another APPROVED schedule', async () => {
   const ctx = buildLocalCtx();
-  const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
+  const leaderJakarta = {
+    id: 'leader-1',
+    role: 'leader',
+    name: 'Leader Jakarta',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  };
 
   // Test 1: Past date auto schedule (2024-01-10 < todayWIB) superseded by direct schedule, then cancelled
   const todayWib = getJakartaDateWib();
   assert.ok('2024-01-10' < todayWib);
 
-  const pastAutoPub = await publishAutoGenerateSchedules(ctx, adminActor, {
+  const pastAutoPub = await publishAutoGenerateSchedules(ctx, leaderJakarta, {
     items: [{ userId: 'inst-1', scheduleDate: '2024-01-10', leaveType: 'LIBUR' }]
   });
   assert.equal(pastAutoPub.success, true);
 
-  const pastOverride = await createDirectStaffSchedule(ctx, adminActor, {
+  const pastOverride = await createDirectStaffSchedule(ctx, leaderJakarta, {
     targetUserId: 'inst-1',
     leaveType: 'SAKIT',
     startDate: '2024-01-10',
@@ -326,16 +335,16 @@ test('Cancel does NOT restore past auto schedules or dates already holding anoth
   const pastAutoRow = ctx.localWorkSchedules!.find(s => s.scheduleDate === '2024-01-10' && s.source === 'auto')!;
   assert.equal(pastAutoRow.status, 'SUPERSEDED');
 
-  const cancelPast = await cancelLeaveRequest(ctx, adminActor, pastOverride.data!.request.id, 'Koreksi data');
+  const cancelPast = await cancelLeaveRequest(ctx, leaderJakarta, pastOverride.data!.request.id, 'Koreksi data');
   assert.equal(cancelPast.success, true);
   assert.equal(cancelPast.data?.restoredAutoScheduleCount, 0);
   assert.equal(pastAutoRow.status, 'SUPERSEDED');
 
   // Test 2: Future auto schedule superseded, PLUS another APPROVED schedule row on same date -> cancel must NOT restore auto
-  await publishAutoGenerateSchedules(ctx, adminActor, {
+  await publishAutoGenerateSchedules(ctx, leaderJakarta, {
     items: [{ userId: 'inst-1', scheduleDate: '2099-05-01', leaveType: 'LIBUR' }]
   });
-  const overrideFuture = await createDirectStaffSchedule(ctx, adminActor, {
+  const overrideFuture = await createDirectStaffSchedule(ctx, leaderJakarta, {
     targetUserId: 'inst-1',
     leaveType: 'IZIN',
     startDate: '2099-05-01',
@@ -358,7 +367,7 @@ test('Cancel does NOT restore past auto schedules or dates already holding anoth
   });
 
   const futureAutoRow = ctx.localWorkSchedules!.find(s => s.scheduleDate === '2099-05-01' && s.source === 'auto')!;
-  const cancelFutureWithOther = await cancelLeaveRequest(ctx, adminActor, overrideFuture.data!.request.id, 'Batalkan izin');
+  const cancelFutureWithOther = await cancelLeaveRequest(ctx, leaderJakarta, overrideFuture.data!.request.id, 'Batalkan izin');
   assert.equal(cancelFutureWithOther.success, true);
   assert.equal(cancelFutureWithOther.data?.restoredAutoScheduleCount, 0);
   assert.equal(futureAutoRow.status, 'SUPERSEDED');
@@ -459,7 +468,7 @@ test('Tabel Libur persistent groups do not shift when new staff are added and mi
     }
   ];
   ctx.localUsers = [
-    ...ctx.localUsers!.filter(u => u.id !== 'inst-1' && u.id !== 'leader-1'),
+    ...ctx.localUsers!.filter(u => u.id !== 'inst-1'),
     {
       id: 'inst-g1',
       name: 'Bambang',
@@ -510,8 +519,15 @@ test('Tabel Libur persistent groups do not shift when new staff are added and mi
     }
   ];
 
-  const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
-  const beforeRes = await getLeaveRosterMatrix(ctx, adminActor, {
+  const leaderJakarta = {
+    id: 'leader-1',
+    role: 'leader',
+    name: 'Leader Jakarta',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  };
+  const beforeRes = await getLeaveRosterMatrix(ctx, leaderJakarta, {
     month: '2026-12',
     contractor: 'PT Alpha',
     area: 'Jakarta'
@@ -546,7 +562,7 @@ test('Tabel Libur persistent groups do not shift when new staff are added and mi
     isDeleted: false
   });
 
-  const afterAddRes = await getLeaveRosterMatrix(ctx, adminActor, {
+  const afterAddRes = await getLeaveRosterMatrix(ctx, leaderJakarta, {
     month: '2026-12',
     contractor: 'PT Alpha',
     area: 'Jakarta'
@@ -564,12 +580,12 @@ test('Tabel Libur persistent groups do not shift when new staff are added and mi
     );
   }
 
-  // Assign group via updateLeaveRoster without shifting existing staff
-  const setGrp = await updateLeaveRoster(ctx, adminActor, { targetUserId: 'inst-new', leaveGroup: 2 });
+  // Assign group via updateLeaveRoster by Leader without shifting existing staff
+  const setGrp = await updateLeaveRoster(ctx, leaderJakarta, { targetUserId: 'inst-new', leaveGroup: 2 });
   assert.equal(setGrp.success, true);
   assert.equal(setGrp.data?.leaveGroup, 2);
 
-  const afterAssignRes = await getLeaveRosterMatrix(ctx, adminActor, {
+  const afterAssignRes = await getLeaveRosterMatrix(ctx, leaderJakarta, {
     month: '2026-12',
     contractor: 'PT Alpha',
     area: 'Jakarta'
@@ -615,14 +631,24 @@ test('Tabel Libur manual edit does NOT overwrite APPROVED CUTI, supports WORK/OF
   assert.equal(tryWorkOnCuti.statusCode, 409);
   assert.equal(tryWorkOnCuti.code, 'PROTECTED_LEAVE_CELL');
 
-  const tryOffOnCuti = await updateLeaveRoster(ctx, adminActor, {
+  const tryOffOnCutiByLeader = await updateLeaveRoster(ctx, leaderJakarta, {
     targetUserId: 'inst-1',
     date: '2026-12-15',
     status: 'OFF'
   });
-  assert.equal(tryOffOnCuti.success, false);
-  assert.equal(tryOffOnCuti.statusCode, 409);
-  assert.equal(tryOffOnCuti.code, 'PROTECTED_LEAVE_CELL');
+  assert.equal(tryOffOnCutiByLeader.success, false);
+  assert.equal(tryOffOnCutiByLeader.statusCode, 409);
+  assert.equal(tryOffOnCutiByLeader.code, 'PROTECTED_LEAVE_CELL');
+
+  // Superadmin CANNOT edit Installer cells -> 403 INSTALLER_MANAGED_BY_LEADER
+  const tryOffByAdmin = await updateLeaveRoster(ctx, adminActor, {
+    targetUserId: 'inst-1',
+    date: '2026-12-15',
+    status: 'OFF'
+  });
+  assert.equal(tryOffByAdmin.success, false);
+  assert.equal(tryOffByAdmin.statusCode, 403);
+  assert.equal(tryOffByAdmin.code, 'INSTALLER_MANAGED_BY_LEADER');
 
   // Leader can manually override inst-1 cycle OFF on 2026-12-01 -> WORK (green line) -> RESET back to OFF
   const overrideWork = await updateLeaveRoster(ctx, leaderJakarta, {
@@ -833,8 +859,18 @@ test('publishMonthlyRosterSchedules persists cycle OFF into staff_work_schedules
   const dec9Sched = ctx.localWorkSchedules!.find(s => s.userId === 'inst-1' && s.scheduleDate === '2026-12-09' && s.status === 'APPROVED');
   assert.equal(dec9Sched, undefined);
 
-  // Idempotent second publish does not duplicate rows
-  const pubRes2 = await publishMonthlyRosterSchedules(ctx, adminActor, {
+  // Superadmin CANNOT publish Installer-only Bandung team -> 403 INSTALLER_MANAGED_BY_LEADER
+  const blockedAdminPub = await publishMonthlyRosterSchedules(ctx, adminActor, {
+    month: '2026-12',
+    contractor: 'PT Beta',
+    area: 'Bandung'
+  });
+  assert.equal(blockedAdminPub.success, false);
+  assert.equal(blockedAdminPub.statusCode, 403);
+  assert.equal(blockedAdminPub.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  // Idempotent second publish by leaderJakarta does not duplicate rows
+  const pubRes2 = await publishMonthlyRosterSchedules(ctx, leaderJakarta, {
     month: '2026-12',
     contractor: 'PT Alpha',
     area: 'Jakarta'
@@ -844,7 +880,7 @@ test('publishMonthlyRosterSchedules persists cycle OFF into staff_work_schedules
   assert.equal(pubRes2.data!.alreadyPublishedCount, pubRes.data!.publishedCount);
 });
 
-test('Superadmin global scope shows and manages all active roles while Leader scope fails closed without verified area/contractor and excludes non-installer/out-of-scope', async () => {
+test('Superadmin VIEW-all / MANAGE-non-Installer split vs Leader verified-scope Installer-only rules', async () => {
   const ctx = buildLocalCtx();
   ctx.localUsers!.push(
     {
@@ -871,8 +907,6 @@ test('Superadmin global scope shows and manages all active roles while Leader sc
       isDeleted: false
     }
   );
-  // Even if Superadmin has canBeScheduled=false in stale DB policy row, Superadmin sees all active users unless blocked explicitly,
-  // and if schedulable policy exists for all 4 roles, Superadmin sees super_admin, leader, dispatch, installer (including ungrouped)
   const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
   const leaderJakarta = {
     id: 'leader-1',
@@ -891,7 +925,7 @@ test('Superadmin global scope shows and manages all active roles while Leader sc
     area: ''
   };
 
-  // 1. Superadmin sees all 6 active staff across all roles, contractors, areas, and ungrouped
+  // 1. Superadmin sees all active staff across all roles, with Installers marked READ ONLY
   const adminRoster = await getLeaveRosterMatrix(ctx, adminActor, { month: '2026-12' });
   assert.equal(adminRoster.success, true);
   const adminRoleSet = new Set(adminRoster.data!.staffRows.map(r => r.role));
@@ -899,6 +933,15 @@ test('Superadmin global scope shows and manages all active roles while Leader sc
   assert.equal(adminRoleSet.has('leader'), true);
   assert.equal(adminRoleSet.has('dispatch'), true);
   assert.equal(adminRoleSet.has('installer'), true);
+  assert.equal(adminRoster.data!.canManageNonInstallers, true);
+  assert.equal(adminRoster.data!.canManageInstallers, false);
+
+  const inst1AdminRow = adminRoster.data!.staffRows.find(r => r.userId === 'inst-1')!;
+  const disp1AdminRow = adminRoster.data!.staffRows.find(r => r.userId === 'disp-1')!;
+  assert.equal(inst1AdminRow.canManage, false);
+  assert.equal(inst1AdminRow.readOnlyReason, 'READ ONLY — MANAGED BY LEADER');
+  assert.equal(disp1AdminRow.canManage, true);
+  assert.equal(disp1AdminRow.readOnlyReason, null);
 
   // Contractor/Area filter is purely display filter for Superadmin
   const adminFiltered = await getLeaveRosterMatrix(ctx, adminActor, {
@@ -912,7 +955,7 @@ test('Superadmin global scope shows and manages all active roles while Leader sc
     ['inst-2']
   );
 
-  // Superadmin can assign group & preview auto-generate across roles (including dispatch & super_admin)
+  // Superadmin CAN assign group, edit roster, direct schedule, & preview auto-generate for non-Installer roles
   const dispGroup = await updateLeaveRoster(ctx, adminActor, {
     targetUserId: 'disp-1',
     leaveGroup: 2
@@ -920,20 +963,136 @@ test('Superadmin global scope shows and manages all active roles while Leader sc
   assert.equal(dispGroup.success, true);
   assert.equal(dispGroup.data?.leaveGroup, 2);
 
+  const dispCellEdit = await updateLeaveRoster(ctx, adminActor, {
+    targetUserId: 'disp-1',
+    date: '2026-12-03',
+    status: 'OFF',
+    reason: 'Libur dispatch'
+  });
+  assert.equal(dispCellEdit.success, true);
+
   const adminPreview = await previewAutoGenerateSchedules(ctx, adminActor, {
     startDate: '2026-12-01',
     endDate: '2026-12-07'
   });
   assert.equal(adminPreview.success, true);
-  assert.ok(adminPreview.data!.totalStaffEvaluated >= 4);
+  assert.ok(adminPreview.data!.totalStaffEvaluated >= 2);
+  assert.equal(
+    adminPreview.data!.items.some(i => i.userRole === 'installer'),
+    false,
+    'Superadmin default auto-preview must exclude installer staff'
+  );
+
+  // Superadmin CANNOT mutate Installer schedules, groups, auto-generate, reset, or installer rules (403 INSTALLER_MANAGED_BY_LEADER)
+  const adminMutateInstCell = await updateLeaveRoster(ctx, adminActor, {
+    targetUserId: 'inst-1',
+    date: '2026-12-03',
+    status: 'OFF'
+  });
+  assert.equal(adminMutateInstCell.success, false);
+  assert.equal(adminMutateInstCell.statusCode, 403);
+  assert.equal(adminMutateInstCell.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminMutateInstGroup = await updateLeaveRoster(ctx, adminActor, {
+    targetUserId: 'inst-1',
+    leaveGroup: 1
+  });
+  assert.equal(adminMutateInstGroup.success, false);
+  assert.equal(adminMutateInstGroup.statusCode, 403);
+  assert.equal(adminMutateInstGroup.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminDirectInst = await createDirectStaffSchedule(ctx, adminActor, {
+    targetUserId: 'inst-1',
+    leaveType: 'LIBUR',
+    startDate: '2026-12-10',
+    endDate: '2026-12-10',
+    reason: 'Blocked for superadmin'
+  });
+  assert.equal(adminDirectInst.success, false);
+  assert.equal(adminDirectInst.statusCode, 403);
+  assert.equal(adminDirectInst.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminPreviewInstRole = await previewAutoGenerateSchedules(ctx, adminActor, {
+    startDate: '2026-12-01',
+    endDate: '2026-12-07',
+    roleFilter: 'installer'
+  });
+  assert.equal(adminPreviewInstRole.success, false);
+  assert.equal(adminPreviewInstRole.statusCode, 403);
+  assert.equal(adminPreviewInstRole.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminPreviewInstUser = await previewAutoGenerateSchedules(ctx, adminActor, {
+    startDate: '2026-12-01',
+    endDate: '2026-12-07',
+    userIds: ['inst-1']
+  });
+  assert.equal(adminPreviewInstUser.success, false);
+  assert.equal(adminPreviewInstUser.statusCode, 403);
+  assert.equal(adminPreviewInstUser.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminPublishInstBatch = await publishAutoGenerateSchedules(ctx, adminActor, {
+    items: [
+      {
+        userId: 'inst-1',
+        scheduleDate: '2026-12-11',
+        leaveType: 'LIBUR'
+      }
+    ]
+  });
+  assert.equal(adminPublishInstBatch.success, false);
+  assert.equal(adminPublishInstBatch.statusCode, 403);
+  assert.equal(adminPublishInstBatch.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminCreateInstRule = await upsertScheduleRule(ctx, adminActor, {
+    ruleName: 'Rule Installer Terlarang',
+    scopeType: 'role',
+    roleCode: 'installer',
+    weeklyOffDays: 2,
+    rotationMode: 'rotating'
+  });
+  assert.equal(adminCreateInstRule.success, false);
+  assert.equal(adminCreateInstRule.statusCode, 403);
+  assert.equal(adminCreateInstRule.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  const adminCreateDispatchRule = await upsertScheduleRule(ctx, adminActor, {
+    ruleName: 'Rule Dispatch Pusat',
+    scopeType: 'role',
+    roleCode: 'dispatch',
+    weeklyOffDays: 2,
+    rotationMode: 'rotating'
+  });
+  assert.equal(adminCreateDispatchRule.success, true);
+  const delDispRule = await deleteScheduleRule(ctx, adminActor, adminCreateDispatchRule.data!.id);
+  assert.equal(delDispRule.success, true);
+
+  // Leave Request/Approval workflow by Superadmin on Installer remains preserved!
+  const instLeaveReq = await submitLeaveRequest(
+    ctx,
+    { id: 'inst-1', role: 'installer', name: 'Teknisi Budi' },
+    { leaveType: 'IZIN', startDate: '2026-12-12', endDate: '2026-12-12', reason: 'Keperluan pribadi' }
+  );
+  assert.equal(instLeaveReq.success, true);
+  const adminApproveInstReq = await approveLeaveRequest(ctx, adminActor, instLeaveReq.data!.request.id);
+  assert.equal(adminApproveInstReq.success, true);
 
   // 2. Leader Jakarta sees ONLY installer in PT Alpha + Jakarta (inst-1), never leader/dispatch/inst-2
   const leaderRoster = await getLeaveRosterMatrix(ctx, leaderJakarta, { month: '2026-12' });
   assert.equal(leaderRoster.success, true);
+  assert.equal(leaderRoster.data!.canManageInstallers, true);
+  assert.equal(leaderRoster.data!.canManageNonInstallers, false);
   assert.deepEqual(
     leaderRoster.data!.staffRows.map(r => r.userId),
     ['inst-1']
   );
+
+  // Leader CANNOT mutate non-Installer (disp-1)
+  const leaderEditDisp = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'disp-1',
+    date: '2026-12-04',
+    status: 'OFF'
+  });
+  assert.equal(leaderEditDisp.success, false);
+  assert.equal(leaderEditDisp.statusCode, 403);
 
   // Spoofing contractor/area in Leader query cannot bypass scope
   const leaderSpoofMatrix = await getLeaveRosterMatrix(ctx, leaderJakarta, {
@@ -983,15 +1142,56 @@ test('Superadmin global scope shows and manages all active roles while Leader sc
   assert.equal(unverifiedReset.statusCode, 403);
 });
 
-test('resetLeaveRoster safely distinguishes manual/auto schedules from protected CUTI/IZIN/SAKIT/direct LIBUR without hard delete (1 staff & bulk)', async () => {
+test('resetLeaveRoster safely distinguishes manual/auto schedules from protected CUTI/IZIN/SAKIT/direct LIBUR and respects role management split', async () => {
   const ctx = buildLocalCtx();
+  ctx.localUsers!.push(
+    {
+      id: 'disp-1',
+      name: 'Dispatch Pusat',
+      username: 'disp_1',
+      role: 'dispatch',
+      contractorId: 'ctr-1',
+      contractor: 'PT Alpha',
+      area: 'Jakarta',
+      active: true,
+      isDeleted: false,
+      leaveGroup: 4 // cycle OFF Dec 3-4, ...
+    },
+    {
+      id: 'leader-bdg',
+      name: 'Leader Bandung',
+      username: 'leader_bdg',
+      role: 'leader',
+      contractorId: 'ctr-2',
+      contractor: 'PT Beta',
+      area: 'Bandung',
+      active: true,
+      isDeleted: false
+    }
+  );
   ctx.localUsers![2].leaveGroup = 3; // inst-1 (PT Alpha / Jakarta) cycle OFF Dec 1-2, 9-10, 17-18, 25-26
   ctx.localUsers![3].leaveGroup = 4; // inst-2 (PT Beta / Bandung) cycle OFF Dec 3-4, 11-12, 19-20, 27-28
+
   const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
+  const leaderJakarta = {
+    id: 'leader-1',
+    role: 'leader',
+    name: 'Leader Jakarta',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  };
+  const leaderBandung = {
+    id: 'leader-bdg',
+    role: 'leader',
+    name: 'Leader Bandung',
+    contractorId: 'ctr-2',
+    contractor: 'PT Beta',
+    area: 'Bandung'
+  };
   const inst1Actor = { id: 'inst-1', role: 'installer', name: 'Teknisi Budi' };
 
   // 1. Protected records for inst-1:
-  // - Dec 15: APPROVED CUTI (deducts quota)
   const cutiReq = await submitLeaveRequest(ctx, inst1Actor, {
     leaveType: 'CUTI',
     startDate: '2026-12-15',
@@ -999,28 +1199,26 @@ test('resetLeaveRoster safely distinguishes manual/auto schedules from protected
     reason: 'Cuti keluarga dilindungi'
   });
   assert.equal(cutiReq.success, true);
-  await approveLeaveRequest(ctx, adminActor, cutiReq.data!.request.id);
+  await approveLeaveRequest(ctx, leaderJakarta, cutiReq.data!.request.id);
 
-  // - Dec 20: APPROVED IZIN
   const izinReq = await submitLeaveRequest(ctx, inst1Actor, {
     leaveType: 'IZIN',
     startDate: '2026-12-20',
     endDate: '2026-12-20',
     reason: 'Izin dilindungi'
   });
-  await approveLeaveRequest(ctx, adminActor, izinReq.data!.request.id);
+  await approveLeaveRequest(ctx, leaderJakarta, izinReq.data!.request.id);
 
-  // - Dec 21: APPROVED SAKIT
   const sakitReq = await submitLeaveRequest(ctx, inst1Actor, {
     leaveType: 'SAKIT',
     startDate: '2026-12-21',
     endDate: '2026-12-21',
     reason: 'Sakit dilindungi'
   });
-  await approveLeaveRequest(ctx, adminActor, sakitReq.data!.request.id);
+  await approveLeaveRequest(ctx, leaderJakarta, sakitReq.data!.request.id);
 
-  // - Dec 22: Non-auto, non-manual-roster direct approved LIBUR (must stay protected!)
-  const directLibur = await createDirectStaffSchedule(ctx, adminActor, {
+  // Dec 22: Non-auto, non-manual-roster direct approved LIBUR by Leader (must stay protected!)
+  const directLibur = await createDirectStaffSchedule(ctx, leaderJakarta, {
     targetUserId: 'inst-1',
     leaveType: 'LIBUR',
     startDate: '2026-12-22',
@@ -1030,7 +1228,7 @@ test('resetLeaveRoster safely distinguishes manual/auto schedules from protected
   assert.equal(directLibur.success, true);
 
   // Attempting single-cell RESET on direct approved non-auto LIBUR MUST be blocked 409
-  const directResetCell = await updateLeaveRoster(ctx, adminActor, {
+  const directResetCell = await updateLeaveRoster(ctx, leaderJakarta, {
     targetUserId: 'inst-1',
     date: '2026-12-22',
     status: 'RESET'
@@ -1039,14 +1237,28 @@ test('resetLeaveRoster safely distinguishes manual/auto schedules from protected
   assert.equal(directResetCell.statusCode, 409);
   assert.equal(directResetCell.code, 'PROTECTED_LEAVE_CELL');
 
-  // 2. Publish cycle OFF (Dec 1, 2, 9, 10, ...) AND add manual overrides on inst-1 (Dec 1 -> WORK, Dec 5 -> OFF) and inst-2 (Dec 6 -> OFF)
-  await publishMonthlyRosterSchedules(ctx, adminActor, { month: '2026-12' });
-  await updateLeaveRoster(ctx, adminActor, { targetUserId: 'inst-1', date: '2026-12-01', status: 'WORK', reason: 'Manual kerja 1 Des' });
-  await updateLeaveRoster(ctx, adminActor, { targetUserId: 'inst-1', date: '2026-12-05', status: 'OFF', reason: 'Manual libur 5 Des' });
-  await updateLeaveRoster(ctx, adminActor, { targetUserId: 'inst-2', date: '2026-12-06', status: 'OFF', reason: 'Manual libur inst-2' });
+  // 2. Publish cycle OFF + add manual overrides:
+  // - leaderJakarta manages inst-1 (Jakarta Installer)
+  // - leaderBandung manages inst-2 (Bandung Installer)
+  // - adminActor manages disp-1 (Non-Installer)
+  await publishMonthlyRosterSchedules(ctx, leaderJakarta, { month: '2026-12' });
+  await updateLeaveRoster(ctx, leaderJakarta, { targetUserId: 'inst-1', date: '2026-12-01', status: 'WORK', reason: 'Manual kerja 1 Des' });
+  await updateLeaveRoster(ctx, leaderJakarta, { targetUserId: 'inst-1', date: '2026-12-05', status: 'OFF', reason: 'Manual libur 5 Des' });
+  await updateLeaveRoster(ctx, leaderBandung, { targetUserId: 'inst-2', date: '2026-12-06', status: 'OFF', reason: 'Manual libur inst-2' });
+  await updateLeaveRoster(ctx, adminActor, { targetUserId: 'disp-1', date: '2026-12-07', status: 'OFF', reason: 'Manual libur disp-1' });
 
-  // 3. Dry-run reset for 1 staff (inst-1)
-  const drySingle = await resetLeaveRoster(ctx, adminActor, {
+  // Superadmin CANNOT target inst-1 in resetLeaveRoster -> 403 INSTALLER_MANAGED_BY_LEADER
+  const blockedAdminResetInst = await resetLeaveRoster(ctx, adminActor, {
+    month: '2026-12',
+    targetUserId: 'inst-1',
+    dryRun: true
+  });
+  assert.equal(blockedAdminResetInst.success, false);
+  assert.equal(blockedAdminResetInst.statusCode, 403);
+  assert.equal(blockedAdminResetInst.code, 'INSTALLER_MANAGED_BY_LEADER');
+
+  // 3. Dry-run & execute single-staff reset for inst-1 via leaderJakarta
+  const drySingle = await resetLeaveRoster(ctx, leaderJakarta, {
     month: '2026-12',
     targetUserId: 'inst-1',
     dryRun: true
@@ -1057,8 +1269,7 @@ test('resetLeaveRoster safely distinguishes manual/auto schedules from protected
   assert.ok(drySingle.data!.resetManualCount >= 2); // Dec 1 WORK, Dec 5 OFF
   assert.ok(drySingle.data!.resetAutoCount >= 5); // published auto OFFs
 
-  // Execute single-staff reset for inst-1
-  const execSingle = await resetLeaveRoster(ctx, adminActor, {
+  const execSingle = await resetLeaveRoster(ctx, leaderJakarta, {
     month: '2026-12',
     targetUserId: 'inst-1',
     dryRun: false,
@@ -1068,36 +1279,53 @@ test('resetLeaveRoster safely distinguishes manual/auto schedules from protected
   assert.equal(execSingle.data!.resetCount, drySingle.data!.resettableCount);
   assert.equal(execSingle.data!.skippedProtectedCount, 4);
 
-  // Verify inst-1 manual & auto schedules reset cleanly, protected rows untouched, inst-2 untouched, and no hard deletes!
+  // Verify inst-1 manual & auto schedules reset cleanly, protected rows untouched, inst-2 & disp-1 untouched, and no hard deletes!
   const rosterAfterSingle = await getLeaveRosterMatrix(ctx, adminActor, { month: '2026-12' });
   const inst1Row = rosterAfterSingle.data!.staffRows.find(r => r.userId === 'inst-1')!;
   const inst2Row = rosterAfterSingle.data!.staffRows.find(r => r.userId === 'inst-2')!;
-  assert.equal(inst1Row.cells.find(c => c.date === '2026-12-01')?.code, 'OFF'); // back to G3 cycle
+  const disp1Row = rosterAfterSingle.data!.staffRows.find(r => r.userId === 'disp-1')!;
+  assert.equal(inst1Row.cells.find(c => c.date === '2026-12-01')?.code, 'OFF');
   assert.equal(inst1Row.cells.find(c => c.date === '2026-12-01')?.isManualOverride, false);
-  assert.equal(inst1Row.cells.find(c => c.date === '2026-12-05')?.code, 'WORK'); // back to G3 cycle
+  assert.equal(inst1Row.cells.find(c => c.date === '2026-12-05')?.code, 'WORK');
   assert.equal(inst1Row.cells.find(c => c.date === '2026-12-05')?.isManualOverride, false);
-  assert.equal(inst1Row.cells.find(c => c.date === '2026-12-02')?.isPublished, false); // auto OFF reverted to draft cycle
+  assert.equal(inst1Row.cells.find(c => c.date === '2026-12-02')?.isPublished, false);
   assert.equal(inst1Row.cells.find(c => c.date === '2026-12-15')?.code, 'CUTI');
   assert.equal(inst1Row.cells.find(c => c.date === '2026-12-20')?.code, 'IZIN');
   assert.equal(inst1Row.cells.find(c => c.date === '2026-12-21')?.code, 'SAKIT');
   assert.equal(inst1Row.cells.find(c => c.date === '2026-12-22')?.code, 'OFF');
-  // inst-2 manual override on Dec 6 STILL present before bulk reset
   assert.equal(inst2Row.cells.find(c => c.date === '2026-12-06')?.code, 'OFF');
   assert.equal(inst2Row.cells.find(c => c.date === '2026-12-06')?.isManualOverride, true);
-  // Historical records were soft-cancelled, never deleted
+  assert.equal(disp1Row.cells.find(c => c.date === '2026-12-07')?.code, 'OFF');
+  assert.equal(disp1Row.cells.find(c => c.date === '2026-12-07')?.isManualOverride, true);
   assert.ok(ctx.localWorkSchedules!.some(s => s.userId === 'inst-1' && s.status === 'CANCELLED'));
 
-  // 4. Bulk reset for whole month
-  const execBulk = await resetLeaveRoster(ctx, adminActor, {
+  // 4. Superadmin bulk reset resets ONLY non-Installer staff (disp-1) and NEVER touches Installer inst-2!
+  const execBulkAdmin = await resetLeaveRoster(ctx, adminActor, {
     month: '2026-12',
     dryRun: false
   });
-  assert.equal(execBulk.success, true);
-  assert.ok(execBulk.data!.resetCount >= 1);
-  const rosterAfterBulk = await getLeaveRosterMatrix(ctx, adminActor, { month: '2026-12' });
-  const inst2AfterBulk = rosterAfterBulk.data!.staffRows.find(r => r.userId === 'inst-2')!;
-  assert.equal(inst2AfterBulk.cells.find(c => c.date === '2026-12-06')?.code, 'WORK');
-  assert.equal(inst2AfterBulk.cells.find(c => c.date === '2026-12-06')?.isManualOverride, false);
+  assert.equal(execBulkAdmin.success, true);
+  assert.ok(execBulkAdmin.data!.resetCount >= 1);
+  const rosterAfterAdminBulk = await getLeaveRosterMatrix(ctx, adminActor, { month: '2026-12' });
+  const disp1AfterAdminBulk = rosterAfterAdminBulk.data!.staffRows.find(r => r.userId === 'disp-1')!;
+  const inst2AfterAdminBulk = rosterAfterAdminBulk.data!.staffRows.find(r => r.userId === 'inst-2')!;
+  assert.equal(disp1AfterAdminBulk.cells.find(c => c.date === '2026-12-07')?.code, 'WORK');
+  assert.equal(disp1AfterAdminBulk.cells.find(c => c.date === '2026-12-07')?.isManualOverride, false);
+  // inst-2 Installer manual override MUST remain intact until Leader Bandung resets it!
+  assert.equal(inst2AfterAdminBulk.cells.find(c => c.date === '2026-12-06')?.code, 'OFF');
+  assert.equal(inst2AfterAdminBulk.cells.find(c => c.date === '2026-12-06')?.isManualOverride, true);
+
+  // Leader Bandung bulk resets in-scope Installer inst-2
+  const execBulkLeaderBdg = await resetLeaveRoster(ctx, leaderBandung, {
+    month: '2026-12',
+    dryRun: false
+  });
+  assert.equal(execBulkLeaderBdg.success, true);
+  assert.ok(execBulkLeaderBdg.data!.resetCount >= 1);
+  const rosterAfterBdgBulk = await getLeaveRosterMatrix(ctx, leaderBandung, { month: '2026-12' });
+  const inst2AfterBdgBulk = rosterAfterBdgBulk.data!.staffRows.find(r => r.userId === 'inst-2')!;
+  assert.equal(inst2AfterBdgBulk.cells.find(c => c.date === '2026-12-06')?.code, 'WORK');
+  assert.equal(inst2AfterBdgBulk.cells.find(c => c.date === '2026-12-06')?.isManualOverride, false);
 });
 
 

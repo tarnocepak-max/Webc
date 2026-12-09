@@ -461,6 +461,111 @@ export function doesStaffScopeMatch(
   return doesAreaScopeMatch(actorArea, targetArea);
 }
 
+export function isInstallerRole(role?: string | null): boolean {
+  return normStr(role) === 'installer';
+}
+
+export function canActorViewStaffSchedule(
+  actor: Pick<LeaveActor, 'id' | 'role' | 'contractorId' | 'contractor' | 'area'>,
+  target: {
+    id: string;
+    role?: string | null;
+    contractorId?: string | null;
+    contractor?: string | null;
+    area?: string | null;
+  }
+): { allowed: boolean; statusCode?: number; code?: string; error?: string } {
+  const actorRole = normStr(actor.role);
+  if (actorRole === 'super_admin') {
+    return { allowed: true };
+  }
+  if (actorRole === 'leader') {
+    if (!isLeaderScopeVerified(actor)) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'OUT_OF_APPROVER_SCOPE',
+        error: 'Contractor atau Area Leader tidak dapat diverifikasi.'
+      };
+    }
+    if (!isInstallerRole(target.role)) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'TARGET_ROLE_OUT_OF_POLICY',
+        error: 'Leader hanya dapat melihat jadwal staf installer dalam cakupannya.'
+      };
+    }
+    if (!doesStaffScopeMatch(actor, target)) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'OUT_OF_APPROVER_SCOPE',
+        error: 'Staff target berada di luar cakupan kontraktor/area Leader.'
+      };
+    }
+    return { allowed: true };
+  }
+  if (actor.id === target.id) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    statusCode: 403,
+    code: 'FORBIDDEN_ROLE',
+    error: 'Anda hanya dapat melihat jadwal pribadi Anda.'
+  };
+}
+
+export function canActorManageStaffSchedule(
+  actor: Pick<LeaveActor, 'id' | 'role' | 'contractorId' | 'contractor' | 'area'>,
+  target: {
+    id: string;
+    role?: string | null;
+    contractorId?: string | null;
+    contractor?: string | null;
+    area?: string | null;
+  }
+): { allowed: boolean; statusCode?: number; code?: string; error?: string } {
+  const actorRole = normStr(actor.role);
+  if (actorRole === 'super_admin') {
+    if (isInstallerRole(target.role)) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'INSTALLER_MANAGED_BY_LEADER',
+        error: 'Jadwal Installer dikelola oleh Leader. Superadmin hanya memiliki akses lihat (READ ONLY).'
+      };
+    }
+    return { allowed: true };
+  }
+  if (actorRole === 'leader') {
+    if (!isInstallerRole(target.role)) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'TARGET_ROLE_OUT_OF_POLICY',
+        error: 'Leader hanya dapat mengelola jadwal staf installer dalam cakupannya.'
+      };
+    }
+    if (!isLeaderScopeVerified(actor) || !doesStaffScopeMatch(actor, target)) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'OUT_OF_APPROVER_SCOPE',
+        error: 'Target staff berada di luar cakupan kontraktor/area Anda atau cakupan Leader belum terverifikasi.'
+      };
+    }
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    statusCode: 403,
+    code: 'FORBIDDEN_ROLE',
+    error: 'Hanya Superadmin atau Leader yang berwenang mengelola jadwal staff.'
+  };
+}
+
 let lastMonotonicTsMs = 0;
 function nextMonotonicNowIso(minAfterIso?: string | null): string {
   const parsedMin = minAfterIso ? Date.parse(minAfterIso) : 0;
@@ -1223,6 +1328,14 @@ export async function upsertScheduleRule(
     return { success: false, statusCode: 400, code: 'INVALID_SCOPE_TYPE', error: 'scopeType aturan tidak valid.' };
   }
   const roleCode = input.roleCode ? normStr(input.roleCode) : null;
+  if (roleCode === 'installer') {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'INSTALLER_MANAGED_BY_LEADER',
+      error: 'Konfigurasi rotasi OFF khusus Installer merupakan kewenangan Leader sesuai cakupan.'
+    };
+  }
   const contractorId = input.contractorId ? String(input.contractorId).trim() : null;
   const contractorName = input.contractorName ? String(input.contractorName).trim() : null;
   const area = input.area ? String(input.area).trim() : null;
@@ -1273,6 +1386,21 @@ export async function upsertScheduleRule(
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
+    if (input.id && String(input.id).trim()) {
+      const { data: existingRuleRow } = await client
+        .from('staff_leave_schedule_rules')
+        .select('id, role_code')
+        .eq('id', cleanId)
+        .maybeSingle();
+      if (existingRuleRow && normStr(existingRuleRow.role_code) === 'installer') {
+        return {
+          success: false,
+          statusCode: 403,
+          code: 'INSTALLER_MANAGED_BY_LEADER',
+          error: 'Aturan jadwal khusus Installer tidak dapat diubah oleh Superadmin.'
+        };
+      }
+    }
     const payload = {
       id: cleanId,
       rule_name: ruleName,
@@ -1311,6 +1439,14 @@ export async function upsertScheduleRule(
     ensureLocalLeaveContainers(ctx);
     const idx = ctx.localScheduleRules!.findIndex(r => r.id === cleanId);
     const prev = idx >= 0 ? ctx.localScheduleRules![idx] : null;
+    if (prev && normStr(prev.roleCode) === 'installer') {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'INSTALLER_MANAGED_BY_LEADER',
+        error: 'Aturan jadwal khusus Installer tidak dapat diubah oleh Superadmin.'
+      };
+    }
     const row: StaffLeaveScheduleRule = {
       id: cleanId,
       ruleName,
@@ -1361,6 +1497,19 @@ export async function deleteScheduleRule(
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
+    const { data: existingRule } = await client
+      .from('staff_leave_schedule_rules')
+      .select('id, role_code')
+      .eq('id', cleanId)
+      .maybeSingle();
+    if (existingRule && normStr(existingRule.role_code) === 'installer') {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'INSTALLER_MANAGED_BY_LEADER',
+        error: 'Aturan jadwal khusus Installer tidak dapat dinonaktifkan oleh Superadmin.'
+      };
+    }
     const { data, error } = await client
       .from('staff_leave_schedule_rules')
       .update({
@@ -1384,6 +1533,14 @@ export async function deleteScheduleRule(
     ensureLocalLeaveContainers(ctx);
     const found = ctx.localScheduleRules!.find(r => r.id === cleanId);
     if (!found) return { success: false, statusCode: 404, code: 'NOT_FOUND', error: 'Aturan jadwal tidak ditemukan.' };
+    if (normStr(found.roleCode) === 'installer') {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'INSTALLER_MANAGED_BY_LEADER',
+        error: 'Aturan jadwal khusus Installer tidak dapat dinonaktifkan oleh Superadmin.'
+      };
+    }
     found.isActive = false;
     found.updatedById = actor.id;
     found.updatedByName = actorName;
@@ -3231,14 +3388,17 @@ export async function createDirectStaffSchedule(
     return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Target staff tidak ditemukan atau tidak aktif.' };
   }
 
-  // Enforce strict fail-closed Leader scope BEFORE calling Supabase RPC or local store
-  if (authoritativeActorRole === 'leader') {
-    if (normStr(targetUser.role) !== 'installer') {
-      return { success: false, statusCode: 403, code: 'TARGET_ROLE_OUT_OF_POLICY', error: 'Leader hanya dapat mengatur jadwal installer dalam cakupannya.' };
-    }
-    if (!isLeaderScopeVerified(actorUser) || !doesStaffScopeMatch(actorUser, targetUser)) {
-      return { success: false, statusCode: 403, code: 'OUT_OF_APPROVER_SCOPE', error: 'Target staff berada di luar cakupan kontraktor/area Anda atau cakupan Leader belum terverifikasi.' };
-    }
+  // Enforce strict role separation BEFORE calling Supabase RPC or local store:
+  // Superadmin manages non-Installer only (Installers are READ ONLY for Superadmin);
+  // Leader manages Installer only within verified Contractor + Area.
+  const manageCheck = canActorManageStaffSchedule(actorUser, targetUser);
+  if (!manageCheck.allowed) {
+    return {
+      success: false,
+      statusCode: manageCheck.statusCode || 403,
+      code: manageCheck.code,
+      error: manageCheck.error
+    };
   }
 
   if (ctx.isSupabaseMode) {
@@ -3943,8 +4103,9 @@ export async function previewAutoGenerateSchedules(
     return { success: false, statusCode: 403, code: 'APPROVER_NOT_AUTHORIZED', error: 'Kebijakan role tidak mengizinkan penjadwalan otomatis.' };
   }
 
-  // Leader fail-closed validation: contractor & area MUST be verified, role MUST stay installer-only,
-  // and client-supplied contractor/area/userIds/roleFilter cannot exceed Leader scope.
+  // Role & scope validation:
+  // - Leader: fail-closed on contractor/area + installer-only
+  // - Superadmin: non-Installer only (Installer is READ ONLY — MANAGED BY LEADER)
   if (authoritativeActorRole === 'leader') {
     if (!isLeaderScopeVerified(actorUser)) {
       return { success: false, statusCode: 403, code: 'OUT_OF_APPROVER_SCOPE', error: 'Contractor atau Area Leader tidak dapat diverifikasi.' };
@@ -3966,20 +4127,43 @@ export async function previewAutoGenerateSchedules(
     if (input.area && !doesAreaScopeMatch(actorUser.area, input.area)) {
       return { success: false, statusCode: 403, code: 'OUT_OF_APPROVER_SCOPE', error: 'Filter area di luar cakupan Leader.' };
     }
+  } else if (authoritativeActorRole === 'super_admin') {
+    if (input.roleFilter && isInstallerRole(input.roleFilter)) {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'INSTALLER_MANAGED_BY_LEADER',
+        error: 'Jadwal Installer dikelola oleh Leader. Superadmin hanya dapat menjalankan auto-generate untuk staf non-Installer.'
+      };
+    }
+  }
+
+  const rules = rulesRes.data || [];
+  const explicitRule = input.ruleId ? rules.find(r => r.id === input.ruleId) : undefined;
+  if (authoritativeActorRole === 'super_admin' && explicitRule && isInstallerRole(explicitRule.roleCode)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'INSTALLER_MANAGED_BY_LEADER',
+      error: 'Aturan jadwal khusus Installer tidak dapat dijalankan oleh Superadmin.'
+    };
   }
 
   const requestedUserIdSet = Array.isArray(input.userIds) && input.userIds.length > 0 ? new Set(input.userIds.map(String)) : null;
-  if (authoritativeActorRole === 'leader' && requestedUserIdSet) {
+  if (requestedUserIdSet) {
     for (const reqUid of requestedUserIdSet) {
       const targetU = activeUsers.find(u => u.id === reqUid);
       if (!targetU) {
         return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Salah satu userIds target tidak ditemukan atau tidak aktif.' };
       }
-      if (normStr(targetU.role) !== 'installer') {
-        return { success: false, statusCode: 403, code: 'TARGET_ROLE_OUT_OF_POLICY', error: 'Leader hanya dapat menjadwalkan role installer.' };
-      }
-      if (!doesStaffScopeMatch(actorUser, targetU)) {
-        return { success: false, statusCode: 403, code: 'OUT_OF_APPROVER_SCOPE', error: 'Salah satu userIds berada di luar cakupan kontraktor/area Leader.' };
+      const manageCheck = canActorManageStaffSchedule(actorUser, targetU);
+      if (!manageCheck.allowed) {
+        return {
+          success: false,
+          statusCode: manageCheck.statusCode || 403,
+          code: manageCheck.code,
+          error: manageCheck.error
+        };
       }
     }
   }
@@ -3989,7 +4173,8 @@ export async function previewAutoGenerateSchedules(
     if (!r) return false;
     const pol = policyMap.get(r);
     if (authoritativeActorRole === 'super_admin') {
-      // Superadmin global scope across all active roles unless explicitly disabled/non-schedulable
+      // Superadmin manages non-Installer roles ONLY; Installer is managed by Leader
+      if (isInstallerRole(r)) return false;
       return !pol || (pol.isLeaveEnabled && pol.canBeScheduled);
     }
     // Leader: installer only (and must satisfy role policy if configured)
@@ -3999,6 +4184,7 @@ export async function previewAutoGenerateSchedules(
   const candidateStaff = activeUsers
     .filter(u => {
       if (!isRoleEligible(u.role)) return false;
+      if (!canActorManageStaffSchedule(actorUser, u).allowed) return false;
       if (requestedUserIdSet && !requestedUserIdSet.has(u.id)) return false;
       if (input.roleFilter && normStr(u.role) !== normStr(input.roleFilter)) return false;
       if (authoritativeActorRole === 'leader') {
@@ -4034,8 +4220,6 @@ export async function previewAutoGenerateSchedules(
     };
   }
 
-  const rules = rulesRes.data || [];
-  const explicitRule = input.ruleId ? rules.find(r => r.id === input.ruleId) : undefined;
   const holidays = holRes.success ? (holRes.data || []) : [];
 
   const existingRange = await getLeaveSchedulesMapForRange(
@@ -4237,7 +4421,8 @@ export async function publishAutoGenerateSchedules(
   }
   const usersRes = await fetchActiveUsers(ctx);
   if (!usersRes.success) return usersRes as any;
-  const actorUser = (usersRes.data || []).find(u => u && u.id === actor.id && u.active && !u.isDeleted && !u.isArchived);
+  const activeUsersList = (usersRes.data || []).filter(u => u && u.active && !u.isDeleted && !u.isArchived);
+  const actorUser = activeUsersList.find(u => u.id === actor.id);
   if (!actorUser) {
     return { success: false, statusCode: 403, code: 'ACTOR_NOT_FOUND_OR_INACTIVE', error: 'Akun operator tidak ditemukan atau tidak aktif.' };
   }
@@ -4249,6 +4434,24 @@ export async function publishAutoGenerateSchedules(
   }
   if (input.items.length > 500) {
     return { success: false, statusCode: 400, code: 'TOO_MANY_ITEMS', error: 'Maksimal 500 entri jadwal dalam satu publikasi.' };
+  }
+
+  // Reject upfront if batch attempts to publish schedules for disallowed roles or out-of-scope targets
+  for (const item of input.items) {
+    const uid = String(item?.userId || '').trim();
+    if (!uid) continue;
+    const targetU = activeUsersList.find(u => u.id === uid);
+    if (targetU) {
+      const manageCheck = canActorManageStaffSchedule(actorUser, targetU);
+      if (!manageCheck.allowed) {
+        return {
+          success: false,
+          statusCode: manageCheck.statusCode || 403,
+          code: manageCheck.code,
+          error: manageCheck.error
+        };
+      }
+    }
   }
 
   const batchId = `autosh_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
@@ -4602,6 +4805,8 @@ export interface RosterStaffRow {
   contractor: string;
   area: string;
   leaveGroup: LeaveGroup | null;
+  canManage?: boolean;
+  readOnlyReason?: string | null;
   cells: RosterCell[];
 }
 
@@ -4639,6 +4844,8 @@ export interface LeaveRosterResponse {
   selectedArea: string;
   minActiveStaff: number;
   canEdit: boolean;
+  canManageInstallers?: boolean;
+  canManageNonInstallers?: boolean;
   isSelfOnly: boolean;
   publicationStatus: RosterPublicationStatus;
   expectedCycleOffCount: number;
@@ -5111,6 +5318,13 @@ export async function getLeaveRosterMatrix(
       });
     });
 
+    const manageCheck = forceSelfOnly ? { allowed: false } : canActorManageStaffSchedule(actorUser, u);
+    const canManage = Boolean(manageCheck.allowed);
+    const readOnlyReason =
+      !forceSelfOnly && isSuperAdmin && isInstallerRole(u.role)
+        ? 'READ ONLY — MANAGED BY LEADER'
+        : null;
+
     return {
       userId: u.id,
       name: u.name,
@@ -5120,6 +5334,8 @@ export async function getLeaveRosterMatrix(
       contractor: String(u.contractor || ''),
       area: String(u.area || ''),
       leaveGroup,
+      canManage,
+      readOnlyReason,
       cells
     };
   });
@@ -5151,6 +5367,7 @@ export async function getLeaveRosterMatrix(
   let unpublishedCycleOffCount = 0;
   for (let rIdx = 0; rIdx < staffRows.length; rIdx++) {
     const row = staffRows[rIdx];
+    if (row.canManage === false) continue;
     if (row.leaveGroup === null) continue;
     for (let cIdx = 0; cIdx < dates.length; cIdx++) {
       const col = dates[cIdx];
@@ -5197,6 +5414,8 @@ export async function getLeaveRosterMatrix(
       selectedArea: requestedArea,
       minActiveStaff,
       canEdit: !forceSelfOnly && (isSuperAdmin || (isLeader && leaderVerified)),
+      canManageInstallers: !forceSelfOnly && isLeader && leaderVerified,
+      canManageNonInstallers: !forceSelfOnly && isSuperAdmin,
       isSelfOnly: forceSelfOnly,
       publicationStatus,
       expectedCycleOffCount,
@@ -5289,6 +5508,24 @@ export async function publishMonthlyRosterSchedules(
     return matrixRes as any;
   }
 
+  const manageableRows = matrixRes.data.staffRows.filter(r => r.canManage !== false);
+  if (matrixRes.data.staffRows.length > 0 && manageableRows.length === 0) {
+    if (normStr(actorUser.role) === 'super_admin') {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'INSTALLER_MANAGED_BY_LEADER',
+        error: 'Jadwal Installer dikelola oleh Leader. Tidak ada staf non-Installer dalam cakupan filter ini.'
+      };
+    }
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'OUT_OF_APPROVER_SCOPE',
+      error: 'Tidak ada staf dalam cakupan kewenangan Anda yang dapat dipublikasikan.'
+    };
+  }
+
   const batchId = `autosh_${monthRaw.replace('-', '')}_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
   const cleanReason =
     String(input?.reason || '').trim() ||
@@ -5301,7 +5538,7 @@ export async function publishMonthlyRosterSchedules(
   let skippedUngroupedCount = 0;
   const skipped: Array<{ userId: string; scheduleDate: string; code?: string; error: string }> = [];
 
-  for (const row of matrixRes.data.staffRows) {
+  for (const row of manageableRows) {
     if (row.leaveGroup === null) {
       skippedUngroupedCount += 1;
       continue;
@@ -5524,23 +5761,14 @@ export async function resetLeaveRoster(
     if (!targetUser) {
       return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Staf target tidak ditemukan atau tidak aktif.' };
     }
-    if (isLeader) {
-      if (normStr(targetUser.role) !== 'installer') {
-        return {
-          success: false,
-          statusCode: 403,
-          code: 'TARGET_ROLE_OUT_OF_POLICY',
-          error: 'Leader hanya dapat mereset jadwal staf installer dalam cakupannya.'
-        };
-      }
-      if (!doesStaffScopeMatch(actorUser, targetUser)) {
-        return {
-          success: false,
-          statusCode: 403,
-          code: 'OUT_OF_APPROVER_SCOPE',
-          error: 'Staf target berada di luar cakupan kontraktor/area Leader.'
-        };
-      }
+    const manageCheck = canActorManageStaffSchedule(actorUser, targetUser);
+    if (!manageCheck.allowed) {
+      return {
+        success: false,
+        statusCode: manageCheck.statusCode || 403,
+        code: manageCheck.code,
+        error: manageCheck.error
+      };
     }
     scopedStaff = [targetUser];
   } else if (isLeader) {
@@ -5548,8 +5776,10 @@ export async function resetLeaveRoster(
       .filter(u => normStr(u.role) === 'installer' && doesStaffScopeMatch(actorUser, u))
       .sort((a, b) => a.name.localeCompare(b.name, 'id-ID') || a.id.localeCompare(b.id));
   } else {
+    // Superadmin bulk reset applies strictly to non-Installer staff; Installer schedules are managed by Leader
     scopedStaff = allActiveUsers
       .filter(u => {
+        if (isInstallerRole(u.role)) return false;
         if (input?.contractor) {
           if (!doesContractorScopeMatch({
             userContractorName: input.contractor,
@@ -6127,23 +6357,14 @@ export async function updateLeaveRoster(
     return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Staff target tidak ditemukan atau tidak aktif.' };
   }
 
-  if (normStr(actorUser.role) === 'leader') {
-    if (normStr(targetUser.role) !== 'installer') {
-      return {
-        success: false,
-        statusCode: 403,
-        code: 'TARGET_ROLE_OUT_OF_POLICY',
-        error: 'Leader hanya dapat mengelola jadwal staf installer di area & kontraktor cakupannya.'
-      };
-    }
-    if (!isLeaderScopeVerified(actorUser) || !doesStaffScopeMatch(actorUser, targetUser)) {
-      return {
-        success: false,
-        statusCode: 403,
-        code: 'OUT_OF_APPROVER_SCOPE',
-        error: 'Staff target berada di luar cakupan kontraktor/area Anda atau cakupan Leader belum terverifikasi.'
-      };
-    }
+  const manageCheck = canActorManageStaffSchedule(actorUser, targetUser);
+  if (!manageCheck.allowed) {
+    return {
+      success: false,
+      statusCode: manageCheck.statusCode || 403,
+      code: manageCheck.code,
+      error: manageCheck.error
+    };
   }
 
   // Case 1: Assign or clear per-staff leaveGroup (1-4 or null)

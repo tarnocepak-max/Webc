@@ -84,17 +84,18 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
           <stop offset="100%" stopColor="#160D29" />
         </linearGradient>
 
-        {/* Cyan / Teal Technological Accent Gradient */}
-        <linearGradient id={`mrmCyanTeal-${uid}`} x1="16" y1="18" x2="48" y2="46" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#22D3EE" />
-          <stop offset="52%" stopColor="#06B6D4" />
-          <stop offset="100%" stopColor="#14B8A6" />
+        {/* Purple / Lilac Technological Accent Gradient */}
+        <linearGradient id={`mrmLilacAccent-${uid}`} x1="16" y1="18" x2="48" y2="46" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#DAB9FF" />
+          <stop offset="45%" stopColor="#A380FE" />
+          <stop offset="75%" stopColor="#8B5CF6" />
+          <stop offset="100%" stopColor="#7135B5" />
         </linearGradient>
 
-        {/* Luminous Lilac & Cyan Cockpit Lens */}
+        {/* Luminous White & Lilac Cockpit Lens */}
         <radialGradient id={`mrmWindow-${uid}`} cx="40%" cy="35%" r="65%">
           <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="48%" stopColor="#A5F3FC" />
+          <stop offset="48%" stopColor="#DAB9FF" />
           <stop offset="82%" stopColor="#A380FE" />
           <stop offset="100%" stopColor="#7135B5" />
         </radialGradient>
@@ -111,21 +112,21 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
           <stop offset="100%" stopColor="#F97316" stopOpacity="0.1" />
         </linearGradient>
 
-        {/* Fiber Optic Purple, Lilac & Cyan Trails */}
+        {/* Fiber Optic Purple & Lilac Trails */}
         <linearGradient id={`mrmFiberA-${uid}`} x1="8" y1="54" x2="54" y2="18" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#7135B5" stopOpacity="0.18" />
+          <stop offset="0%" stopColor="#7135B5" stopOpacity="0.28" />
           <stop offset="50%" stopColor="#A380FE" stopOpacity="0.92" />
-          <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.95" />
+          <stop offset="100%" stopColor="#DAB9FF" stopOpacity="0.95" />
         </linearGradient>
         <linearGradient id={`mrmFiberB-${uid}`} x1="12" y1="58" x2="56" y2="30" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#58149C" stopOpacity="0.14" />
-          <stop offset="50%" stopColor="#14B8A6" stopOpacity="0.88" />
-          <stop offset="100%" stopColor="#E9D5FF" stopOpacity="0.92" />
+          <stop offset="0%" stopColor="#7135B5" stopOpacity="0.24" />
+          <stop offset="50%" stopColor="#8B5CF6" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#DAB9FF" stopOpacity="0.95" />
         </linearGradient>
       </defs>
 
       <g transform={rotateDeg !== 0 ? `rotate(${rotateDeg} 32 32)` : undefined}>
-        {/* Minimalist Purple, Lavender & Cyan Fiber Optic Trails */}
+        {/* Minimalist Purple & Lilac Fiber Optic Trails */}
         {withTrail && (
           <g className={isTiny ? undefined : 'mj-fiber-pulse'}>
             <path
@@ -163,19 +164,19 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
                   cx="11"
                   cy="58"
                   r="1.6"
-                  fill={monochrome ? monoColor : '#22D3EE'}
+                  fill={monochrome ? monoColor : '#A380FE'}
                 />
                 <circle
                   cx="53"
                   cy="58"
                   r="1.6"
-                  fill={monochrome ? monoColor : '#A380FE'}
+                  fill={monochrome ? monoColor : '#8B5CF6'}
                 />
                 <circle
                   cx="23"
                   cy="15"
                   r="1.4"
-                  fill={monochrome ? monoColor : '#5EEAD4'}
+                  fill={monochrome ? monoColor : '#DAB9FF'}
                 />
               </>
             )}
@@ -204,20 +205,20 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
           </g>
         )}
 
-        {/* Left & Right Aerodynamic Stabilizer Fins with Cyan/Teal Leading Trim */}
+        {/* Left & Right Aerodynamic Stabilizer Fins with Light Lilac Leading Trim */}
         <path
           d="M 23 32 L 15 41.5 C 14.3 42.4, 15 43.8, 16.2 43.4 L 24 40.5 Z"
           fill={monochrome ? monoColor : `url(#mrmViolet-${uid})`}
-          stroke={monochrome ? undefined : '#22D3EE'}
-          strokeOpacity={monochrome ? undefined : 0.7}
+          stroke={monochrome ? undefined : '#DAB9FF'}
+          strokeOpacity={monochrome ? undefined : 0.78}
           strokeWidth={monochrome ? undefined : 0.85}
           strokeLinejoin="round"
         />
         <path
           d="M 41 32 L 49 41.5 C 49.7 42.4, 49 43.8, 47.8 43.4 L 40 40.5 Z"
           fill={monochrome ? monoColor : `url(#mrmViolet-${uid})`}
-          stroke={monochrome ? undefined : '#22D3EE'}
-          strokeOpacity={monochrome ? undefined : 0.7}
+          stroke={monochrome ? undefined : '#DAB9FF'}
+          strokeOpacity={monochrome ? undefined : 0.78}
           strokeWidth={monochrome ? undefined : 0.85}
           strokeLinejoin="round"
         />
@@ -226,8 +227,8 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
         <path
           d="M 27 42.5 L 25.8 46.5 L 38.2 46.5 L 37 42.5 Z"
           fill={monochrome ? monoColor : `url(#mrmDeep-${uid})`}
-          stroke={monochrome ? undefined : '#2DD4BF'}
-          strokeOpacity={monochrome ? undefined : 0.65}
+          stroke={monochrome ? undefined : '#A380FE'}
+          strokeOpacity={monochrome ? undefined : 0.72}
           strokeWidth={monochrome ? undefined : 0.75}
           strokeLinejoin="round"
         />
@@ -242,7 +243,7 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
           strokeLinejoin="round"
         />
 
-        {/* Violet Nose Cone Cap with Cyan-Teal Separator Ring */}
+        {/* Violet Nose Cone Cap with Lilac Separator Ring */}
         <path
           d="M 32 7 C 36.2 11.4, 38.9 16.5, 40.1 21.5 C 35 20, 29 20, 23.9 21.5 C 25.1 16.5, 27.8 11.4, 32 7 Z"
           fill={monochrome ? monoColor : `url(#mrmViolet-${uid})`}
@@ -250,13 +251,13 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
         {!monochrome && (
           <path
             d="M 24.2 21.4 C 29.2 19.9, 34.8 19.9, 39.8 21.4"
-            stroke={`url(#mrmCyanTeal-${uid})`}
+            stroke={`url(#mrmLilacAccent-${uid})`}
             strokeWidth={isTiny ? 1.35 : 1.15}
             strokeLinecap="round"
           />
         )}
 
-        {/* Specular White + Cyan Telemetry Fuselage Rim Highlight */}
+        {/* Specular White + Purple Telemetry Fuselage Rim Highlight */}
         {!monochrome && !isTiny && (
           <>
             <path
@@ -268,22 +269,22 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
             />
             <path
               d="M 36.8 23.5 C 37.8 28.5, 37.7 34, 36.5 39.5"
-              stroke="#14B8A6"
-              strokeOpacity="0.68"
+              stroke="#8B5CF6"
+              strokeOpacity="0.65"
               strokeWidth="1.1"
               strokeLinecap="round"
             />
           </>
         )}
 
-        {/* Futuristic Cockpit Porthole with Cyan-Lavender Rim */}
+        {/* Futuristic Cockpit Porthole with Lilac Rim */}
         <circle
           cx="32"
           cy="28"
           r={isTiny ? 4.2 : 4.6}
           fill={monochrome ? '#FFFFFF' : `url(#mrmDeep-${uid})`}
           fillOpacity={monochrome ? 0.25 : 1}
-          stroke={monochrome ? monoColor : '#22D3EE'}
+          stroke={monochrome ? monoColor : '#A380FE'}
           strokeWidth={isTiny ? 1.2 : 1.3}
         />
         <circle
@@ -296,7 +297,7 @@ export const MoraRocketMark: React.FC<MoraRocketMarkProps> = ({
         {/* Center Spine Stabilizer */}
         <path
           d="M 32 35.5 L 30.5 44.5 L 33.5 44.5 Z"
-          fill={monochrome ? monoColor : `url(#mrmCyanTeal-${uid})`}
+          fill={monochrome ? monoColor : `url(#mrmLilacAccent-${uid})`}
           fillOpacity={monochrome ? 0.75 : 0.92}
         />
       </g>

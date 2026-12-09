@@ -9,10 +9,18 @@ const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf
 test('Single master MoraRocketMark asset is shared across all branding, animations, and UI surfaces', () => {
   const masterSrc = read('src/components/common/branding/MoraRocketMark.tsx');
   assert.match(masterSrc, /export const MoraRocketMark/);
+  assert.match(masterSrc, /#160D29/);
   assert.match(masterSrc, /#7135B5/);
+  assert.match(masterSrc, /#8B5CF6/);
+  assert.match(masterSrc, /#A380FE/);
   assert.match(masterSrc, /#DAB9FF/);
+  assert.match(masterSrc, /#F5EEFF/);
+  assert.match(masterSrc, /#FFFFFF/);
+  assert.match(masterSrc, /#FB923C/);
   assert.match(masterSrc, /#F97316/);
   assert.match(masterSrc, /#FDE047/);
+  assert.doesNotMatch(masterSrc, /#(22D3EE|06B6D4|14B8A6|A5F3FC|5EEAD4|2DD4BF)/i);
+  assert.equal(masterSrc.includes('mrmCyanTeal'), false);
 
   const consumers = [
     'src/components/common/MoraJawsLogo.tsx',
@@ -84,7 +92,10 @@ test('Sidebar uses compact Mora identity + rocket + minimal fiber optic without 
   const brandSrc = read('src/components/layout/sidebar/SidebarBrand.tsx');
   assert.match(brandSrc, /<MoraSidebarLogo/);
   assert.match(brandSrc, /bg-gradient-to-br from-\[#230E3D\]/);
-  assert.match(brandSrc, /#22D3EE/);
+  assert.match(brandSrc, /#7135B5/);
+  assert.match(brandSrc, /#A380FE/);
+  assert.match(brandSrc, /#DAB9FF/);
+  assert.doesNotMatch(brandSrc, /#22D3EE/i);
 });
 
 test('Top Bar displays Rocket symbol on the left with thin fiber trail and zero Mora/MoraJaws text', () => {

@@ -324,7 +324,7 @@ test('UI & Backend integration preserve read-only attendance monitoring and Data
   assert.equal(/update|delete|manipulate/i.test(attTabSrc.replace(/updateCheck|updated/gi, '')), false);
 });
 
-test('Sidebar rocket mark and category palette satisfy 7-category color redesign and purple-cyan rocket identity', async () => {
+test('Sidebar rocket mark and category palette satisfy 7-category color redesign and purple-lilac rocket identity', async () => {
   const { resolveNavCategoryPalette } = await import('../src/components/layout/sidebar/navIconPalette.ts');
 
   assert.equal(resolveNavCategoryPalette('dashboard').key, 'dashboard');
@@ -338,11 +338,18 @@ test('Sidebar rocket mark and category palette satisfy 7-category color redesign
   assert.equal(resolveNavCategoryPalette('settings', 'system_admin').key, 'admin');
 
   const rocketSrc = read('src/components/common/branding/MoraRocketMark.tsx');
-  assert.match(rocketSrc, /#22D3EE/);
-  assert.match(rocketSrc, /#14B8A6/);
   assert.match(rocketSrc, /#7135B5/);
+  assert.match(rocketSrc, /#8B5CF6/);
+  assert.match(rocketSrc, /#A380FE/);
+  assert.match(rocketSrc, /#DAB9FF/);
+  assert.match(rocketSrc, /#FB923C/);
+  assert.match(rocketSrc, /#F97316/);
+  assert.match(rocketSrc, /#FDE047/);
+  assert.doesNotMatch(rocketSrc, /#(22D3EE|06B6D4|14B8A6|A5F3FC|5EEAD4|2DD4BF)/i);
 
   const sidebarLogoSrc = read('src/components/common/branding/MoraSidebarLogo.tsx');
   assert.match(sidebarLogoSrc, /from-\[#230E3D\]/);
-  assert.match(sidebarLogoSrc, /#22D3EE/);
+  assert.match(sidebarLogoSrc, /#A380FE/);
+  assert.match(sidebarLogoSrc, /#DAB9FF/);
+  assert.doesNotMatch(sidebarLogoSrc, /#22D3EE/i);
 });

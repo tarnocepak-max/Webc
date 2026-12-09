@@ -26,6 +26,7 @@ import { StitchOpsCommandCenter } from './StitchOpsCommandCenter';
 import { StitchDispatchWorkspace } from './StitchDispatchWorkspace';
 import { DispatchVerificationDesk } from './DispatchVerificationDesk';
 import { DashboardCommandHub, CommandHubAction, CommandHubTabItem } from './DashboardCommandHub';
+import { WoDistributionMixCard } from './WoDistributionMixCard';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
@@ -364,9 +365,16 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         tabsAriaLabel="Ops Command View Switcher"
       />
 
-      {/* TAB 1: KPI CARDS FIRST BELOW COMMAND HUB, THEN ROLE-ADAPTIVE WORKSPACE */}
+      {/* TAB 1: WO DISTRIBUTION MIX (SUPERADMIN), KPI CARDS, THEN ROLE-ADAPTIVE WORKSPACE */}
       {activeView === 'overview' && (
         <>
+          {currentUser.role === 'super_admin' && (
+            <WoDistributionMixCard
+              counts={counts}
+              isLoading={showLoadingPlaceholder}
+              onDrillDown={resolvedDrillDown}
+            />
+          )}
           {overviewTopSlot}
           {currentUser.role === 'dispatch' ? (
             <StitchDispatchWorkspace

@@ -33,6 +33,7 @@ import {
   getTodayWibDateClient,
   validateProfileAccountForm
 } from '../../utils/staffLeaveHelpers';
+import { PersonalRosterStrip } from '../leave/PersonalRosterStrip';
 import type {
   CutiDeductionBreakdown,
   LeaveRequestStatus,
@@ -788,6 +789,11 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               <span>Segarkan</span>
             </button>
           </div>
+
+          <PersonalRosterStrip
+            defaultMonth={defaultDate.slice(0, 7)}
+            todayDate={defaultDate}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* Form Pengajuan */}

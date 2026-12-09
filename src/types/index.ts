@@ -26,6 +26,7 @@ export interface User {
   lockedUntil?: string;
   loginCount?: number;
   isArchived?: boolean;
+  leaveGroup?: 1 | 2 | 3 | 4 | null;
   isDeleted?: boolean;
   deletedAt?: string;
   deletedBy?: string;

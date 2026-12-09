@@ -346,3 +346,94 @@ export interface CalendarGridCell {
 }
 
 export type MyProfileSubTab = 'akun' | 'keamanan' | 'statistik' | 'cuti_izin';
+
+export type LeaveGroup = 1 | 2 | 3 | 4;
+export type RosterCellCode = 'WORK' | 'OFF' | 'CUTI' | 'IZIN' | 'SAKIT';
+
+export interface RosterDateColumn {
+  dateStr: string;
+  dayOfMonth: number;
+  weekday: number;
+  dayNameShort: string;
+  offGroup: LeaveGroup;
+  isHoliday: boolean;
+  holidayName: string | null;
+  holidayType: HolidayType | null;
+}
+
+export interface RosterCell {
+  date: string;
+  code: RosterCellCode;
+  isManualOverride: boolean;
+  isProtected: boolean;
+  isHoliday: boolean;
+  holidayName: string | null;
+  source: 'cycle' | 'auto' | 'leave_request' | 'leader_schedule' | 'admin_schedule' | 'manual_work';
+  requestId?: string | null;
+  notes?: string | null;
+}
+
+export interface RosterStaffRow {
+  userId: string;
+  name: string;
+  username: string;
+  role: string;
+  contractorId: string | null;
+  contractor: string;
+  area: string;
+  leaveGroup: LeaveGroup | null;
+  cells: RosterCell[];
+}
+
+export interface RosterDailySummary {
+  date: string;
+  totalStaff: number;
+  offCount: number;
+  activeCount: number;
+  activePercentage: number;
+  minActiveStaff: number;
+  isBelowMinActive: boolean;
+}
+
+export interface RosterTeamOption {
+  key: string;
+  contractor: string;
+  area: string;
+  label: string;
+  staffCount: number;
+}
+
+export interface LeaveRosterResponse {
+  month: string;
+  year: number;
+  monthNumber: number;
+  monthLabel: string;
+  teamLabel: string;
+  selectedContractor: string;
+  selectedArea: string;
+  minActiveStaff: number;
+  canEdit: boolean;
+  isSelfOnly: boolean;
+  dates: RosterDateColumn[];
+  holidays: StaffNationalHoliday[];
+  staffRows: RosterStaffRow[];
+  dailySummary: RosterDailySummary[];
+  availableTeams: RosterTeamOption[];
+}
+
+export interface UpdateLeaveRosterInput {
+  targetUserId: string;
+  leaveGroup?: LeaveGroup | null;
+  date?: string;
+  status?: 'OFF' | 'WORK' | 'RESET';
+  reason?: string;
+}
+
+export interface UpdateLeaveRosterResponse {
+  targetUserId: string;
+  leaveGroup?: LeaveGroup | null;
+  date?: string;
+  cell?: RosterCell;
+  action: 'SET_GROUP' | 'SET_OFF' | 'SET_WORK' | 'RESET';
+}
+

@@ -467,6 +467,11 @@ export function userToPostgresRow(user: ServerUser): Record<string, any> {
     ? (user as any).passwordHistoryHashes
     : (Array.isArray(existingPayload.passwordHistoryHashes) ? existingPayload.passwordHistoryHashes : []);
 
+  const rawLeaveGroup = (user as any).leaveGroup ?? existingPayload.leaveGroup;
+  const parsedLeaveGroup = [1, 2, 3, 4].includes(Number(rawLeaveGroup)) && Number(rawLeaveGroup) >= 1 && Number(rawLeaveGroup) <= 4
+    ? (Number(rawLeaveGroup) as 1 | 2 | 3 | 4)
+    : null;
+
   const payload = {
     ...existingPayload,
     passwordHash,
@@ -477,7 +482,8 @@ export function userToPostgresRow(user: ServerUser): Record<string, any> {
     resetTokenExpiresAt,
     resetTokenIssuedAt,
     resetTokenUsedAt,
-    passwordHistoryHashes
+    passwordHistoryHashes,
+    leaveGroup: parsedLeaveGroup
   };
 
   return {
@@ -568,7 +574,10 @@ export function postgresRowToUser(row: any): ServerUser {
     resetTokenUsedAt: row.reset_token_used_at ?? payload.resetTokenUsedAt ?? undefined,
     passwordHistoryHashes: Array.isArray(row.password_history_hashes)
       ? row.password_history_hashes
-      : (Array.isArray(payload.passwordHistoryHashes) ? payload.passwordHistoryHashes : [])
+      : (Array.isArray(payload.passwordHistoryHashes) ? payload.passwordHistoryHashes : []),
+    leaveGroup: [1, 2, 3, 4].includes(Number(payload.leaveGroup ?? row.leave_group))
+      ? (Number(payload.leaveGroup ?? row.leave_group) as 1 | 2 | 3 | 4)
+      : null
   } as ServerUser;
 }
 
@@ -1394,6 +1403,13 @@ export async function updateUserInSupabase(id: string, updates: Partial<ServerUs
       ...((updates as any).resetTokenIssuedAt !== undefined ? { resetTokenIssuedAt: (updates as any).resetTokenIssuedAt } : {}),
       ...((updates as any).resetTokenUsedAt !== undefined ? { resetTokenUsedAt: (updates as any).resetTokenUsedAt } : {}),
       ...((updates as any).passwordHistoryHashes !== undefined ? { passwordHistoryHashes: (updates as any).passwordHistoryHashes } : {}),
+      ...((updates as any).leaveGroup !== undefined
+        ? {
+            leaveGroup: [1, 2, 3, 4].includes(Number((updates as any).leaveGroup))
+              ? (Number((updates as any).leaveGroup) as 1 | 2 | 3 | 4)
+              : null
+          }
+        : {}),
       sessionVersion: nextSessionVersion
     };
 

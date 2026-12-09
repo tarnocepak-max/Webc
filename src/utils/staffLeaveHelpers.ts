@@ -532,3 +532,44 @@ export function extractInstallerLeaveConflict(
     errorMessage
   };
 }
+
+export const ROSTER_CYCLE_ANCHOR_DATE = '2026-12-01';
+export const ROSTER_OFF_GROUP_ORDER = [3, 4, 1, 2] as const;
+
+export const INDONESIAN_MONTHS = [
+  'JANUARI',
+  'FEBRUARI',
+  'MARET',
+  'APRIL',
+  'MEI',
+  'JUNI',
+  'JULI',
+  'AGUSTUS',
+  'SEPTEMBER',
+  'OKTOBER',
+  'NOVEMBER',
+  'DESEMBER'
+] as const;
+
+export const INDONESIAN_DAYS_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'] as const;
+
+export function getRosterOffGroupForDateClient(dateStr: string): 1 | 2 | 3 | 4 {
+  const [ay, am, ad] = ROSTER_CYCLE_ANCHOR_DATE.split('-').map(Number);
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const anchorIdx = Math.floor(Date.UTC(ay, am - 1, ad) / 86_400_000);
+  const targetIdx = Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
+  const delta = targetIdx - anchorIdx;
+  const cyclePos = ((delta % 8) + 8) % 8;
+  return ROSTER_OFF_GROUP_ORDER[Math.floor(cyclePos / 2)];
+}
+
+export function formatRosterTeamTitle(teamLabel: string, yearMonth: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(yearMonth || '').trim());
+  const teamClean = String(teamLabel || 'SEMUA TIM').trim().toUpperCase();
+  if (!match) return `TEAM DEDICATED ${teamClean}`;
+  const y = match[1];
+  const mIdx = Number(match[2]) - 1;
+  const mName = INDONESIAN_MONTHS[mIdx] || match[2];
+  return `TEAM DEDICATED ${teamClean} ${mName} ${y}`;
+}
+

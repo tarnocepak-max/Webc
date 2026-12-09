@@ -5,6 +5,7 @@ import type {
   AutoSchedulePreviewResponse,
   AutoSchedulePublishResponse,
   CutiDeductionBreakdown,
+  LeaveRosterResponse,
   LeaveType,
   RotationMode,
   StaffLeaveMySummaryResponse,
@@ -19,7 +20,9 @@ import type {
   StaffProfileSummaryResponse,
   StaffProfileUpdateInput,
   StaffProfileUpdateResponse,
-  StaffWorkSchedule
+  StaffWorkSchedule,
+  UpdateLeaveRosterInput,
+  UpdateLeaveRosterResponse
 } from '../types/staffLeave';
 
 export class StaffLeaveApiError extends Error {
@@ -453,4 +456,35 @@ export async function dismissStaffNotification(id: string): Promise<{ id: string
   });
 }
 
+// -----------------------------------------------------------------------------
+// TABEL LIBUR ROSTER MATRIX
+// -----------------------------------------------------------------------------
+
+export async function getLeaveRoster(filters?: {
+  month?: string;
+  contractor?: string;
+  area?: string;
+  selfOnly?: boolean;
+}): Promise<LeaveRosterResponse> {
+  const qs = new URLSearchParams();
+  if (filters?.month) qs.set('month', filters.month);
+  if (filters?.contractor) qs.set('contractor', filters.contractor);
+  if (filters?.area) qs.set('area', filters.area);
+  if (filters?.selfOnly) qs.set('selfOnly', 'true');
+  const q = qs.toString();
+  return requestLeaveApi<LeaveRosterResponse>(`/api/leave/roster${q ? `?${q}` : ''}`, {
+    method: 'GET'
+  });
+}
+
+export async function updateLeaveRoster(
+  input: UpdateLeaveRosterInput
+): Promise<UpdateLeaveRosterResponse> {
+  return requestLeaveApi<UpdateLeaveRosterResponse>('/api/leave/roster', {
+    method: 'PUT',
+    body: JSON.stringify(input)
+  });
+}
+
 export * from '../utils/staffLeaveHelpers';
+

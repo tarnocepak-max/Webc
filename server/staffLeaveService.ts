@@ -477,38 +477,61 @@ export function ensureLocalLeaveContainers(ctx: LeaveBackendContext): void {
   }
 }
 
+export type LeaveGroup = 1 | 2 | 3 | 4;
+export type RosterCellCode = 'WORK' | 'OFF' | 'CUTI' | 'IZIN' | 'SAKIT';
+
+export function parseLeaveGroup(val: unknown): LeaveGroup | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (Number.isInteger(num) && num >= 1 && num <= 4) {
+    return num as LeaveGroup;
+  }
+  return null;
+}
+
 async function fetchActiveUsers(ctx: LeaveBackendContext): Promise<ServiceResult<any[]>> {
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult('Supabase client belum aktif.');
     const { data, error } = await client
       .from('users')
-      .select('id, name, username, email, phone, role, contractor_id, contractor, area, active, is_deleted, account_status')
+      .select('id, name, username, email, phone, role, contractor_id, contractor, area, active, is_deleted, is_archived, account_status, payload')
       .eq('is_deleted', false);
     if (error) {
       return { success: false, statusCode: 503, code: 'USERS_QUERY_FAILED', error: error.message };
     }
     return {
       success: true,
-      data: (data || []).map((r: any) => ({
-        id: String(r.id),
-        name: String(r.name || r.username || r.id),
-        username: String(r.username || ''),
-        email: r.email || '',
-        phone: r.phone || '',
-        role: String(r.role || '').trim(),
-        contractorId: r.contractor_id || null,
-        contractor: r.contractor || null,
-        area: r.area || null,
-        active: r.active !== false && (r.account_status || 'active') === 'active',
-        isDeleted: Boolean(r.is_deleted)
-      }))
+      data: (data || []).map((r: any) => {
+        const payloadObj = r.payload && typeof r.payload === 'object' ? r.payload : {};
+        return {
+          id: String(r.id),
+          name: String(r.name || r.username || r.id),
+          username: String(r.username || ''),
+          email: r.email || '',
+          phone: r.phone || '',
+          role: String(r.role || '').trim(),
+          contractorId: r.contractor_id || null,
+          contractor: r.contractor || null,
+          area: r.area || null,
+          active: r.active !== false && (r.account_status || 'active') === 'active',
+          isArchived: Boolean(r.is_archived),
+          isDeleted: Boolean(r.is_deleted),
+          leaveGroup: parseLeaveGroup(payloadObj.leaveGroup ?? r.leave_group)
+        };
+      })
     };
   }
   if (ctx.isLocalJsonModeAllowed) {
     return {
       success: true,
-      data: (ctx.localUsers || []).filter(u => u && !u.isDeleted)
+      data: (ctx.localUsers || [])
+        .filter(u => u && !u.isDeleted)
+        .map(u => ({
+          ...u,
+          isArchived: Boolean(u.isArchived),
+          leaveGroup: parseLeaveGroup(u.leaveGroup ?? u.payload?.leaveGroup)
+        }))
     };
   }
   return dbUnavailableResult();
@@ -2396,6 +2419,14 @@ export async function listLeaveRequests(
   }
 
   const scoped = rows.filter(r => {
+    // Keep synthetic roster work/reset audit markers out of the approval requests tab
+    if (
+      r.status === 'CANCELLED' &&
+      r.metadata?.rosterManualEdit === true &&
+      (r.metadata?.rosterAction === 'SET_WORK' || r.metadata?.rosterAction === 'RESET')
+    ) {
+      return false;
+    }
     if (actorRole === 'super_admin') {
       if (filters?.contractor && normStr(r.contractorSnapshot) !== normStr(filters.contractor)) return false;
       if (filters?.area && normStr(r.areaSnapshot) !== normStr(filters.area)) return false;
@@ -4248,3 +4279,1005 @@ export function validateSelfProfileUpdatePayload(body: any):
 
   return result;
 }
+
+// ------------------------------------------------------------------------------
+// 11. TABEL LIBUR ROSTER MATRIX & MANUAL EDIT (FASE 5)
+//     - 8-day cycle: 2 consecutive off-days across 4 persistent per-staff groups
+//     - Anchor 2026-12-01: Dec 1-2 = G3, Dec 3-4 = G4, Dec 5-6 = G1, Dec 7-8 = G2
+// ------------------------------------------------------------------------------
+
+export const ROSTER_ANCHOR_DATE = '2026-12-01';
+export const ROSTER_OFF_GROUP_ORDER: readonly [LeaveGroup, LeaveGroup, LeaveGroup, LeaveGroup] = [3, 4, 1, 2];
+
+const ROSTER_MONTH_NAMES_ID = [
+  'JANUARI',
+  'FEBRUARI',
+  'MARET',
+  'APRIL',
+  'MEI',
+  'JUNI',
+  'JULI',
+  'AGUSTUS',
+  'SEPTEMBER',
+  'OKTOBER',
+  'NOVEMBER',
+  'DESEMBER'
+];
+
+const ROSTER_DAY_NAMES_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+export function getRosterOffGroupForDate(dateStr: string): LeaveGroup {
+  const delta = getWibDayIndex(dateStr) - getWibDayIndex(ROSTER_ANCHOR_DATE);
+  const cyclePos = ((delta % 8) + 8) % 8;
+  return ROSTER_OFF_GROUP_ORDER[Math.floor(cyclePos / 2)];
+}
+
+export interface RosterDateColumn {
+  dateStr: string;
+  dayOfMonth: number;
+  weekday: number;
+  dayNameShort: string;
+  offGroup: LeaveGroup;
+  isHoliday: boolean;
+  holidayName: string | null;
+  holidayType: HolidayType | null;
+}
+
+export interface RosterCell {
+  date: string;
+  code: RosterCellCode;
+  isManualOverride: boolean;
+  isProtected: boolean;
+  isHoliday: boolean;
+  holidayName: string | null;
+  source: 'cycle' | 'auto' | 'leave_request' | 'leader_schedule' | 'admin_schedule' | 'manual_work';
+  requestId?: string | null;
+  notes?: string | null;
+}
+
+export interface RosterStaffRow {
+  userId: string;
+  name: string;
+  username: string;
+  role: string;
+  contractorId: string | null;
+  contractor: string;
+  area: string;
+  leaveGroup: LeaveGroup | null;
+  cells: RosterCell[];
+}
+
+export interface RosterDailySummary {
+  date: string;
+  totalStaff: number;
+  offCount: number;
+  activeCount: number;
+  activePercentage: number;
+  minActiveStaff: number;
+  isBelowMinActive: boolean;
+}
+
+export interface RosterTeamOption {
+  key: string;
+  contractor: string;
+  area: string;
+  label: string;
+  staffCount: number;
+}
+
+export interface LeaveRosterResponse {
+  month: string;
+  year: number;
+  monthNumber: number;
+  monthLabel: string;
+  teamLabel: string;
+  selectedContractor: string;
+  selectedArea: string;
+  minActiveStaff: number;
+  canEdit: boolean;
+  isSelfOnly: boolean;
+  dates: RosterDateColumn[];
+  holidays: StaffNationalHoliday[];
+  staffRows: RosterStaffRow[];
+  dailySummary: RosterDailySummary[];
+  availableTeams: RosterTeamOption[];
+}
+
+function buildRosterCellForStaffDate(params: {
+  user: { id: string; role: string; leaveGroup: LeaveGroup | null };
+  dateStr: string;
+  holiday: StaffNationalHoliday | null;
+  approvedSchedule: StaffWorkSchedule | null;
+  approvedProtectedRequest: StaffLeaveRequest | null;
+  approvedManualLiburRequest: StaffLeaveRequest | null;
+  latestManualMarker: StaffLeaveRequest | null;
+}): RosterCell {
+  const {
+    user,
+    dateStr,
+    holiday,
+    approvedSchedule,
+    approvedProtectedRequest,
+    approvedManualLiburRequest,
+    latestManualMarker
+  } = params;
+  const isHolidayForRole = Boolean(holiday && isNationalHolidayApplicableToRole(holiday, user.role));
+  const holidayName = isHolidayForRole && holiday ? holiday.name : null;
+
+  // Priority 1: APPROVED CUTI / IZIN / SAKIT (protected; cannot be overwritten from Tabel Libur)
+  if (
+    approvedSchedule &&
+    approvedSchedule.status === 'APPROVED' &&
+    (approvedSchedule.leaveType === 'CUTI' || approvedSchedule.leaveType === 'IZIN' || approvedSchedule.leaveType === 'SAKIT')
+  ) {
+    return {
+      date: dateStr,
+      code: approvedSchedule.leaveType,
+      isManualOverride: false,
+      isProtected: true,
+      isHoliday: isHolidayForRole,
+      holidayName,
+      source: approvedSchedule.source,
+      requestId: approvedSchedule.requestId,
+      notes: approvedSchedule.notes ?? null
+    };
+  }
+  if (
+    approvedProtectedRequest &&
+    (approvedProtectedRequest.leaveType === 'CUTI' ||
+      approvedProtectedRequest.leaveType === 'IZIN' ||
+      approvedProtectedRequest.leaveType === 'SAKIT')
+  ) {
+    return {
+      date: dateStr,
+      code: approvedProtectedRequest.leaveType,
+      isManualOverride: false,
+      isProtected: true,
+      isHoliday: isHolidayForRole,
+      holidayName,
+      source: approvedProtectedRequest.entrySource === 'self_request' ? 'leave_request' : approvedProtectedRequest.entrySource,
+      requestId: approvedProtectedRequest.id,
+      notes: approvedProtectedRequest.reason || null
+    };
+  }
+
+  // Priority 2: APPROVED LIBUR from staff_work_schedules
+  if (approvedSchedule && approvedSchedule.status === 'APPROVED' && approvedSchedule.leaveType === 'LIBUR') {
+    const isManual =
+      approvedSchedule.source === 'leader_schedule' ||
+      approvedSchedule.source === 'admin_schedule' ||
+      approvedManualLiburRequest?.metadata?.rosterManualEdit === true;
+    return {
+      date: dateStr,
+      code: 'OFF',
+      isManualOverride: isManual,
+      isProtected: false,
+      isHoliday: isHolidayForRole,
+      holidayName,
+      source: approvedSchedule.source,
+      requestId: approvedSchedule.requestId,
+      notes: approvedSchedule.notes ?? null
+    };
+  }
+
+  // Priority 3: Latest manual roster WORK override marker
+  if (latestManualMarker && latestManualMarker.metadata?.rosterAction === 'SET_WORK') {
+    return {
+      date: dateStr,
+      code: 'WORK',
+      isManualOverride: true,
+      isProtected: false,
+      isHoliday: isHolidayForRole,
+      holidayName,
+      source: 'manual_work',
+      requestId: latestManualMarker.id,
+      notes: latestManualMarker.reason || null
+    };
+  }
+
+  // Priority 4: 8-day automatic cycle using persistent per-staff leaveGroup
+  const cycleOffGroup = getRosterOffGroupForDate(dateStr);
+  const isCycleOff = user.leaveGroup !== null && user.leaveGroup === cycleOffGroup;
+
+  return {
+    date: dateStr,
+    code: isCycleOff ? 'OFF' : 'WORK',
+    isManualOverride: false,
+    isProtected: false,
+    isHoliday: isHolidayForRole,
+    holidayName,
+    source: 'cycle',
+    requestId: null,
+    notes: null
+  };
+}
+
+export async function getLeaveRosterMatrix(
+  ctx: LeaveBackendContext,
+  actor: LeaveActor,
+  options?: {
+    month?: string;
+    contractor?: string;
+    area?: string;
+    selfOnly?: boolean;
+  }
+): Promise<ServiceResult<LeaveRosterResponse>> {
+  const monthRaw = String(options?.month || getJakartaDateWib().slice(0, 7)).trim();
+  const monthMatch = /^(\d{4})-(\d{2})$/.exec(monthRaw);
+  if (!monthMatch) {
+    return { success: false, statusCode: 400, code: 'INVALID_MONTH', error: 'Parameter month wajib berformat YYYY-MM.' };
+  }
+  const year = Number(monthMatch[1]);
+  const monthNumber = Number(monthMatch[2]);
+  if (year < 2020 || year > 2099 || monthNumber < 1 || monthNumber > 12) {
+    return { success: false, statusCode: 400, code: 'INVALID_MONTH', error: 'Bulan atau tahun di luar rentang valid (2020-2099).' };
+  }
+
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const dateFrom = `${monthRaw}-01`;
+  const dateTo = `${monthRaw}-${String(daysInMonth).padStart(2, '0')}`;
+  const allDates = enumerateWibDates(dateFrom, dateTo);
+
+  const [usersRes, rulesRes, holRes] = await Promise.all([
+    fetchActiveUsers(ctx),
+    listScheduleRules(ctx),
+    listNationalHolidays(ctx, { dateFrom, dateTo })
+  ]);
+  if (!usersRes.success) return usersRes as any;
+  if (!rulesRes.success) return rulesRes as any;
+  if (!holRes.success && holRes.code === 'SCHEMA_NOT_INITIALIZED') return holRes as any;
+
+  const allActiveUsers = (usersRes.data || []).filter(u => u && u.active && !u.isDeleted && !u.isArchived);
+  const actorUser = allActiveUsers.find(u => u.id === actor.id);
+  if (!actorUser) {
+    return { success: false, statusCode: 403, code: 'ACTOR_NOT_FOUND_OR_INACTIVE', error: 'Akun operator tidak ditemukan atau tidak aktif.' };
+  }
+
+  const actorRole = normStr(actorUser.role);
+  const forceSelfOnly = Boolean(options?.selfOnly) || (actorRole !== 'super_admin' && actorRole !== 'leader');
+  const isSuperAdmin = actorRole === 'super_admin';
+  const isLeader = actorRole === 'leader';
+
+  // Build availableTeams for super_admin / leader team switcher
+  const teamBuckets = new Map<string, RosterTeamOption>();
+  for (const u of allActiveUsers) {
+    if (isLeader) {
+      if (normStr(u.role) !== 'installer' || !doesStaffScopeMatch(actorUser, u)) continue;
+    } else if (isSuperAdmin) {
+      if (normStr(u.role) !== 'installer' && parseLeaveGroup(u.leaveGroup) === null) continue;
+    } else {
+      continue;
+    }
+    const contractor = String(u.contractor || '').trim();
+    const area = String(u.area || '').trim();
+    const key = `${normStr(contractor)}::${normStr(area)}`;
+    const existing = teamBuckets.get(key);
+    const label = [contractor || 'Umum', area || 'Semua Area'].filter(Boolean).join(' · ');
+    if (existing) {
+      existing.staffCount += 1;
+    } else {
+      teamBuckets.set(key, { key, contractor, area, label, staffCount: 1 });
+    }
+  }
+  const availableTeams = Array.from(teamBuckets.values()).sort((a, b) => a.label.localeCompare(b.label, 'id-ID'));
+
+  const requestedContractor = isSuperAdmin ? String(options?.contractor || '').trim() : String(actorUser.contractor || '').trim();
+  const requestedArea = isSuperAdmin ? String(options?.area || '').trim() : String(actorUser.area || '').trim();
+
+  let targetStaff: any[] = [];
+  if (forceSelfOnly) {
+    targetStaff = [actorUser];
+  } else if (isLeader) {
+    targetStaff = allActiveUsers
+      .filter(u => {
+        if (normStr(u.role) !== 'installer') return false;
+        if (!doesStaffScopeMatch(actorUser, u)) return false;
+        if (options?.area && !doesAreaScopeMatch(options.area, u.area || '')) return false;
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'id-ID') || a.id.localeCompare(b.id));
+  } else {
+    targetStaff = allActiveUsers
+      .filter(u => {
+        if (normStr(u.role) !== 'installer' && parseLeaveGroup(u.leaveGroup) === null) {
+          return false;
+        }
+        if (requestedContractor) {
+          if (!doesContractorScopeMatch({
+            userContractorName: requestedContractor,
+            targetContractorId: u.contractorId,
+            targetContractorName: u.contractor
+          })) {
+            return false;
+          }
+        }
+        if (requestedArea && !doesAreaScopeMatch(requestedArea, u.area || '')) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'id-ID') || a.id.localeCompare(b.id));
+  }
+
+  const targetUserIds = targetStaff.map(u => u.id);
+  let schedules: StaffWorkSchedule[] = [];
+  let requestsInRange: StaffLeaveRequest[] = [];
+
+  if (targetUserIds.length > 0) {
+    if (ctx.isSupabaseMode) {
+      const client = getSupabaseBackendClient();
+      if (!client) return dbUnavailableResult();
+      const [schedRes, reqRes] = await Promise.all([
+        client
+          .from('staff_work_schedules')
+          .select('*')
+          .in('user_id', targetUserIds)
+          .eq('status', 'APPROVED')
+          .gte('schedule_date', dateFrom)
+          .lte('schedule_date', dateTo),
+        client
+          .from('staff_leave_requests')
+          .select('*')
+          .in('user_id', targetUserIds)
+          .lte('start_date', dateTo)
+          .gte('end_date', dateFrom)
+          .in('status', ['APPROVED', 'CANCELLED'])
+          .order('updated_at', { ascending: false })
+          .order('created_at', { ascending: false })
+      ]);
+      if (schedRes.error) {
+        if (isLeaveSchemaMissingError(schedRes.error)) return schemaNotInitializedResult();
+        return { success: false, statusCode: 503, code: 'ROSTER_SCHEDULES_QUERY_FAILED', error: schedRes.error.message };
+      }
+      if (reqRes.error) {
+        if (isLeaveSchemaMissingError(reqRes.error)) return schemaNotInitializedResult();
+        return { success: false, statusCode: 503, code: 'ROSTER_REQUESTS_QUERY_FAILED', error: reqRes.error.message };
+      }
+      schedules = (schedRes.data || []).map(mapWorkScheduleRow);
+      requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow);
+    } else if (ctx.isLocalJsonModeAllowed) {
+      ensureLocalLeaveContainers(ctx);
+      const idSet = new Set(targetUserIds);
+      schedules = ctx.localWorkSchedules!.filter(
+        s =>
+          idSet.has(s.userId) &&
+          s.status === 'APPROVED' &&
+          s.scheduleDate >= dateFrom &&
+          s.scheduleDate <= dateTo
+      );
+      requestsInRange = ctx.localLeaveRequests!.filter(
+        r =>
+          idSet.has(r.userId) &&
+          (r.status === 'APPROVED' || r.status === 'CANCELLED') &&
+          r.startDate <= dateTo &&
+          r.endDate >= dateFrom
+      );
+    } else {
+      return dbUnavailableResult();
+    }
+  }
+
+  const holidays = holRes.success ? (holRes.data || []) : [];
+  const holidayByDate = new Map<string, StaffNationalHoliday>();
+  for (const h of holidays) {
+    if (h.isActive) holidayByDate.set(h.holidayDate, h);
+  }
+
+  const schedByUserDate = new Map<string, StaffWorkSchedule>();
+  for (const s of schedules) {
+    schedByUserDate.set(`${s.userId}::${s.scheduleDate}`, s);
+  }
+
+  const reqById = new Map<string, StaffLeaveRequest>();
+  const approvedProtectedByUserDate = new Map<string, StaffLeaveRequest>();
+  const latestMarkerByUserDate = new Map<string, StaffLeaveRequest>();
+
+  for (const r of requestsInRange) {
+    reqById.set(r.id, r);
+    const coveredDates = enumerateWibDates(
+      r.startDate < dateFrom ? dateFrom : r.startDate,
+      r.endDate > dateTo ? dateTo : r.endDate
+    );
+    if (r.status === 'APPROVED' && (r.leaveType === 'CUTI' || r.leaveType === 'IZIN' || r.leaveType === 'SAKIT')) {
+      for (const d of coveredDates) {
+        approvedProtectedByUserDate.set(`${r.userId}::${d}`, r);
+      }
+    }
+    if (r.metadata?.rosterManualEdit === true) {
+      const targetDates = r.metadata.scheduleDate ? [String(r.metadata.scheduleDate)] : coveredDates;
+      for (const d of targetDates) {
+        const key = `${r.userId}::${d}`;
+        if (!latestMarkerByUserDate.has(key)) {
+          latestMarkerByUserDate.set(key, r);
+        }
+      }
+    }
+  }
+
+  const dates: RosterDateColumn[] = allDates.map(dateStr => {
+    const weekday = getWibWeekday(dateStr);
+    const hol = holidayByDate.get(dateStr) || null;
+    return {
+      dateStr,
+      dayOfMonth: Number(dateStr.slice(8, 10)),
+      weekday,
+      dayNameShort: ROSTER_DAY_NAMES_SHORT_ID[weekday] || '',
+      offGroup: getRosterOffGroupForDate(dateStr),
+      isHoliday: Boolean(hol),
+      holidayName: hol ? hol.name : null,
+      holidayType: hol ? hol.holidayType : null
+    };
+  });
+
+  const rules = rulesRes.data || [];
+  const sampleForRule = targetStaff[0] || {
+    role: 'installer',
+    contractor: requestedContractor || null,
+    area: requestedArea || null
+  };
+  const teamRule = resolveRuleForUser(rules, {
+    role: sampleForRule.role || 'installer',
+    contractorId: sampleForRule.contractorId || null,
+    contractor: requestedContractor || sampleForRule.contractor || null,
+    area: requestedArea || sampleForRule.area || null
+  });
+  const minActiveStaff = Math.max(0, Number(teamRule.minActiveStaff ?? 1));
+
+  const staffRows: RosterStaffRow[] = targetStaff.map(u => {
+    const leaveGroup = parseLeaveGroup(u.leaveGroup);
+    const cells: RosterCell[] = dates.map(col => {
+      const key = `${u.id}::${col.dateStr}`;
+      const sched = schedByUserDate.get(key) || null;
+      const parentReq = sched ? (reqById.get(sched.requestId) || null) : null;
+      return buildRosterCellForStaffDate({
+        user: { id: u.id, role: u.role, leaveGroup },
+        dateStr: col.dateStr,
+        holiday: holidayByDate.get(col.dateStr) || null,
+        approvedSchedule: sched,
+        approvedProtectedRequest: approvedProtectedByUserDate.get(key) || null,
+        approvedManualLiburRequest: parentReq,
+        latestManualMarker: latestMarkerByUserDate.get(key) || null
+      });
+    });
+
+    return {
+      userId: u.id,
+      name: u.name,
+      username: u.username || '',
+      role: u.role,
+      contractorId: u.contractorId || null,
+      contractor: String(u.contractor || ''),
+      area: String(u.area || ''),
+      leaveGroup,
+      cells
+    };
+  });
+
+  const dailySummary: RosterDailySummary[] = dates.map((col, idx) => {
+    const totalStaff = staffRows.length;
+    let offCount = 0;
+    for (const row of staffRows) {
+      if (row.cells[idx]?.code !== 'WORK') {
+        offCount += 1;
+      }
+    }
+    const activeCount = Math.max(0, totalStaff - offCount);
+    const activePercentage = totalStaff > 0 ? Math.round((activeCount / totalStaff) * 100) : 0;
+    const isBelowMinActive = totalStaff > 0 && activeCount < minActiveStaff;
+    return {
+      date: col.dateStr,
+      totalStaff,
+      offCount,
+      activeCount,
+      activePercentage,
+      minActiveStaff,
+      isBelowMinActive
+    };
+  });
+
+  const monthLabel = ROSTER_MONTH_NAMES_ID[monthNumber - 1] || monthRaw;
+  const teamParts = [requestedContractor, requestedArea].filter(Boolean);
+  const teamLabel = forceSelfOnly
+    ? String(actorUser.name || 'PRIBADI').toUpperCase()
+    : (teamParts.length > 0 ? teamParts.join(' - ').toUpperCase() : 'SEMUA TIM');
+
+  return {
+    success: true,
+    data: {
+      month: monthRaw,
+      year,
+      monthNumber,
+      monthLabel,
+      teamLabel,
+      selectedContractor: requestedContractor,
+      selectedArea: requestedArea,
+      minActiveStaff,
+      canEdit: !forceSelfOnly && (isSuperAdmin || isLeader),
+      isSelfOnly: forceSelfOnly,
+      dates,
+      holidays,
+      staffRows,
+      dailySummary,
+      availableTeams
+    }
+  };
+}
+
+export async function updateLeaveRoster(
+  ctx: LeaveBackendContext,
+  actor: LeaveActor,
+  input: {
+    targetUserId?: string;
+    userId?: string;
+    leaveGroup?: unknown;
+    date?: string;
+    scheduleDate?: string;
+    status?: string;
+    reason?: string;
+  }
+): Promise<ServiceResult<{
+  targetUserId: string;
+  leaveGroup?: LeaveGroup | null;
+  date?: string;
+  cell?: RosterCell;
+  action: 'SET_GROUP' | 'SET_OFF' | 'SET_WORK' | 'RESET';
+}>> {
+  const actorRole = normStr(actor.role);
+  if (actorRole !== 'super_admin' && actorRole !== 'leader') {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'FORBIDDEN_ROLE',
+      error: 'Hanya Leader atau Superadmin yang berwenang mengubah Tabel Libur.'
+    };
+  }
+
+  const targetUserId = String(input?.targetUserId || input?.userId || '').trim();
+  if (!targetUserId) {
+    return { success: false, statusCode: 400, code: 'INVALID_TARGET_USER', error: 'Target staff wajib dipilih.' };
+  }
+
+  const usersRes = await fetchActiveUsers(ctx);
+  if (!usersRes.success) return usersRes as any;
+  const allActiveUsers = (usersRes.data || []).filter(u => u && u.active && !u.isDeleted && !u.isArchived);
+  const actorUser = allActiveUsers.find(u => u.id === actor.id);
+  if (!actorUser) {
+    return { success: false, statusCode: 403, code: 'ACTOR_NOT_FOUND_OR_INACTIVE', error: 'Akun operator tidak ditemukan atau tidak aktif.' };
+  }
+
+  const targetUser = allActiveUsers.find(u => u.id === targetUserId);
+  if (!targetUser) {
+    return { success: false, statusCode: 404, code: 'TARGET_USER_NOT_FOUND_OR_INACTIVE', error: 'Staff target tidak ditemukan atau tidak aktif.' };
+  }
+
+  if (actorRole === 'leader') {
+    if (normStr(targetUser.role) !== 'installer') {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'TARGET_ROLE_OUT_OF_POLICY',
+        error: 'Leader hanya dapat mengelola jadwal staf installer di area & kontraktor cakupannya.'
+      };
+    }
+    if (!doesStaffScopeMatch(actorUser, targetUser)) {
+      return {
+        success: false,
+        statusCode: 403,
+        code: 'OUT_OF_APPROVER_SCOPE',
+        error: 'Staff target berada di luar cakupan kontraktor/area Anda.'
+      };
+    }
+  }
+
+  // Case 1: Assign or clear per-staff leaveGroup (1-4 or null)
+  const hasGroupUpdate = input && Object.prototype.hasOwnProperty.call(input, 'leaveGroup');
+  const rawDate = String(input?.date || input?.scheduleDate || '').trim();
+  const rawStatus = String(input?.status || '').trim().toUpperCase();
+
+  if (hasGroupUpdate && !rawDate && !rawStatus) {
+    const rawVal = input.leaveGroup;
+    const isClear = rawVal === null || rawVal === '' || rawVal === undefined;
+    const parsedGroup = parseLeaveGroup(rawVal);
+    if (!isClear && parsedGroup === null) {
+      return {
+        success: false,
+        statusCode: 400,
+        code: 'INVALID_LEAVE_GROUP',
+        error: 'Grup jadwal harus bernilai G1 (1), G2 (2), G3 (3), G4 (4), atau kosong (tanpa grup).'
+      };
+    }
+
+    if (ctx.isSupabaseMode) {
+      const client = getSupabaseBackendClient();
+      if (!client) return dbUnavailableResult();
+      const { data: existingRow, error: fetchErr } = await client
+        .from('users')
+        .select('id, payload')
+        .eq('id', targetUser.id)
+        .maybeSingle();
+      if (fetchErr) {
+        return { success: false, statusCode: 503, code: 'USER_FETCH_FAILED', error: fetchErr.message };
+      }
+      if (!existingRow) {
+        return { success: false, statusCode: 404, code: 'NOT_FOUND', error: 'User tidak ditemukan.' };
+      }
+      const prevPayload = existingRow.payload && typeof existingRow.payload === 'object' ? existingRow.payload : {};
+      const { error: updErr } = await client
+        .from('users')
+        .update({
+          payload: { ...prevPayload, leaveGroup: parsedGroup },
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', targetUser.id);
+      if (updErr) {
+        return { success: false, statusCode: 503, code: 'USER_GROUP_UPDATE_FAILED', error: updErr.message };
+      }
+    } else if (ctx.isLocalJsonModeAllowed) {
+      const rawUser = (ctx.localUsers || []).find(u => u && u.id === targetUser.id);
+      if (rawUser) {
+        rawUser.leaveGroup = parsedGroup;
+        rawUser.payload = { ...(rawUser.payload || {}), leaveGroup: parsedGroup };
+      }
+      ctx.saveLocalDb?.();
+    } else {
+      return dbUnavailableResult();
+    }
+
+    return {
+      success: true,
+      data: {
+        targetUserId: targetUser.id,
+        leaveGroup: parsedGroup,
+        action: 'SET_GROUP'
+      }
+    };
+  }
+
+  // Case 2: Cell override (OFF / WORK / RESET)
+  if (!isValidWibDate(rawDate)) {
+    return { success: false, statusCode: 400, code: 'INVALID_DATE_FORMAT', error: 'Tanggal sel wajib berformat YYYY-MM-DD.' };
+  }
+  const normalizedStatus = rawStatus === 'MASUK' ? 'WORK' : rawStatus;
+  if (normalizedStatus !== 'OFF' && normalizedStatus !== 'WORK' && normalizedStatus !== 'RESET') {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_ROSTER_STATUS',
+      error: 'Status sel Tabel Libur harus OFF, WORK, atau RESET.'
+    };
+  }
+
+  const cleanReason = String(input?.reason || '').trim();
+  const entrySource: 'leader_schedule' | 'admin_schedule' =
+    actorRole === 'super_admin' ? 'admin_schedule' : 'leader_schedule';
+
+  // Guard 1: NEVER overwrite APPROVED CUTI / IZIN / SAKIT
+  let existingSchedulesOnDate: StaffWorkSchedule[] = [];
+  let existingRequestsOnDate: StaffLeaveRequest[] = [];
+
+  if (ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) return dbUnavailableResult();
+    const [schedRes, reqRes] = await Promise.all([
+      client
+        .from('staff_work_schedules')
+        .select('*')
+        .eq('user_id', targetUser.id)
+        .eq('schedule_date', rawDate)
+        .eq('status', 'APPROVED'),
+      client
+        .from('staff_leave_requests')
+        .select('*')
+        .eq('user_id', targetUser.id)
+        .eq('status', 'APPROVED')
+        .lte('start_date', rawDate)
+        .gte('end_date', rawDate)
+    ]);
+    if (schedRes.error) {
+      if (isLeaveSchemaMissingError(schedRes.error)) return schemaNotInitializedResult();
+      return { success: false, statusCode: 503, code: 'ROSTER_CHECK_FAILED', error: schedRes.error.message };
+    }
+    if (reqRes.error) {
+      if (isLeaveSchemaMissingError(reqRes.error)) return schemaNotInitializedResult();
+      return { success: false, statusCode: 503, code: 'ROSTER_CHECK_FAILED', error: reqRes.error.message };
+    }
+    existingSchedulesOnDate = (schedRes.data || []).map(mapWorkScheduleRow);
+    existingRequestsOnDate = (reqRes.data || []).map(mapLeaveRequestRow);
+  } else if (ctx.isLocalJsonModeAllowed) {
+    ensureLocalLeaveContainers(ctx);
+    existingSchedulesOnDate = ctx.localWorkSchedules!.filter(
+      s => s.userId === targetUser.id && s.scheduleDate === rawDate && s.status === 'APPROVED'
+    );
+    existingRequestsOnDate = ctx.localLeaveRequests!.filter(
+      r => r.userId === targetUser.id && r.status === 'APPROVED' && r.startDate <= rawDate && r.endDate >= rawDate
+    );
+  } else {
+    return dbUnavailableResult();
+  }
+
+  const protectedSchedule = existingSchedulesOnDate.find(
+    s => s.leaveType === 'CUTI' || s.leaveType === 'IZIN' || s.leaveType === 'SAKIT'
+  );
+  const protectedRequest = existingRequestsOnDate.find(
+    r => r.leaveType === 'CUTI' || r.leaveType === 'IZIN' || r.leaveType === 'SAKIT'
+  );
+  if (protectedSchedule || protectedRequest) {
+    const pType = protectedSchedule?.leaveType || protectedRequest?.leaveType || 'CUTI';
+    return {
+      success: false,
+      statusCode: 409,
+      code: 'PROTECTED_LEAVE_CELL',
+      error: `Sel tanggal ${rawDate} memiliki pengajuan ${pType} APPROVED dan tidak dapat ditimpa dari Tabel Libur.`
+    };
+  }
+
+  const holRes = await listNationalHolidays(ctx, { dateFrom: rawDate, dateTo: rawDate });
+  const holiday = holRes.success ? (holRes.data?.[0] || null) : null;
+  const isHolidayForRole = Boolean(holiday && isNationalHolidayApplicableToRole(holiday, targetUser.role));
+  const holidayName = isHolidayForRole && holiday ? holiday.name : null;
+
+  const cancelSingleDateApprovedLibur = async (): Promise<ServiceResult<void>> => {
+    const approvedLiburs = existingSchedulesOnDate.filter(s => s.leaveType === 'LIBUR');
+    const nowIso = new Date().toISOString();
+    if (ctx.isSupabaseMode) {
+      const client = getSupabaseBackendClient();
+      if (!client) return dbUnavailableResult();
+      for (const s of approvedLiburs) {
+        const { error: updSchedErr } = await client
+          .from('staff_work_schedules')
+          .update({
+            status: 'CANCELLED',
+            deducts_quota: false,
+            notes: cleanReason || 'Diubah dari Tabel Libur',
+            updated_at: nowIso
+          })
+          .eq('id', s.id);
+        if (updSchedErr) {
+          if (isLeaveSchemaMissingError(updSchedErr)) return schemaNotInitializedResult();
+          return { success: false, statusCode: 503, code: 'ROSTER_UPDATE_FAILED', error: updSchedErr.message };
+        }
+        const parentReq = existingRequestsOnDate.find(r => r.id === s.requestId);
+        if (parentReq && parentReq.startDate === rawDate && parentReq.endDate === rawDate && parentReq.leaveType === 'LIBUR') {
+          await client
+            .from('staff_leave_requests')
+            .update({
+              status: 'CANCELLED',
+              cancelled_by_id: actorUser.id,
+              cancelled_by_name: actorUser.name,
+              cancelled_by_role: actorUser.role,
+              cancelled_at: nowIso,
+              cancellation_reason: cleanReason || 'Diubah melalui Tabel Libur',
+              updated_at: nowIso
+            })
+            .eq('id', parentReq.id);
+        }
+      }
+      return { success: true };
+    }
+
+    for (const s of approvedLiburs) {
+      s.status = 'CANCELLED';
+      s.deductsQuota = false;
+      s.updatedAt = nowIso;
+      const parentReq = ctx.localLeaveRequests!.find(r => r.id === s.requestId);
+      if (parentReq && parentReq.startDate === rawDate && parentReq.endDate === rawDate && parentReq.leaveType === 'LIBUR') {
+        parentReq.status = 'CANCELLED';
+        parentReq.cancelledById = actorUser.id;
+        parentReq.cancelledByName = actorUser.name;
+        parentReq.cancelledByRole = actorUser.role;
+        parentReq.cancelledAt = nowIso;
+        parentReq.cancellationReason = cleanReason || 'Diubah melalui Tabel Libur';
+        parentReq.updatedAt = nowIso;
+      }
+    }
+    return { success: true };
+  };
+
+  if (normalizedStatus === 'OFF') {
+    const existingNonAutoLibur = existingSchedulesOnDate.find(
+      s => s.leaveType === 'LIBUR' && s.source !== 'auto'
+    );
+    if (existingNonAutoLibur) {
+      const parentReq = existingRequestsOnDate.find(r => r.id === existingNonAutoLibur.requestId);
+      const nextMeta = {
+        ...(parentReq?.metadata || {}),
+        rosterManualEdit: true,
+        rosterAction: 'SET_OFF',
+        scheduleDate: rawDate
+      };
+      if (ctx.isSupabaseMode && parentReq) {
+        const client = getSupabaseBackendClient();
+        if (client) {
+          await client
+            .from('staff_leave_requests')
+            .update({ metadata: nextMeta, updated_at: new Date().toISOString() })
+            .eq('id', parentReq.id);
+        }
+      } else if (parentReq) {
+        parentReq.metadata = nextMeta;
+        parentReq.updatedAt = new Date().toISOString();
+        ctx.saveLocalDb?.();
+      }
+      return {
+        success: true,
+        data: {
+          targetUserId: targetUser.id,
+          date: rawDate,
+          action: 'SET_OFF',
+          cell: {
+            date: rawDate,
+            code: 'OFF',
+            isManualOverride: true,
+            isProtected: false,
+            isHoliday: isHolidayForRole,
+            holidayName,
+            source: existingNonAutoLibur.source,
+            requestId: existingNonAutoLibur.requestId,
+            notes: existingNonAutoLibur.notes ?? null
+          }
+        }
+      };
+    }
+
+    const directRes = await createDirectStaffSchedule(ctx, actor, {
+      targetUserId: targetUser.id,
+      leaveType: 'LIBUR',
+      startDate: rawDate,
+      endDate: rawDate,
+      reason: cleanReason || 'Penyesuaian libur manual via Tabel Libur',
+      metadata: {
+        rosterManualEdit: true,
+        rosterAction: 'SET_OFF',
+        scheduleDate: rawDate
+      }
+    });
+    if (!directRes.success) return directRes as any;
+
+    return {
+      success: true,
+      data: {
+        targetUserId: targetUser.id,
+        date: rawDate,
+        action: 'SET_OFF',
+        cell: {
+          date: rawDate,
+          code: 'OFF',
+          isManualOverride: true,
+          isProtected: false,
+          isHoliday: isHolidayForRole,
+          holidayName,
+          source: entrySource,
+          requestId: directRes.data?.request.id || null,
+          notes: directRes.data?.request.reason || null
+        }
+      }
+    };
+  }
+
+  // Status is WORK or RESET
+  const cancelRes = await cancelSingleDateApprovedLibur();
+  if (!cancelRes.success) return cancelRes as any;
+
+  const markerId = `slr_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
+  const nowIso = new Date().toISOString();
+  const rosterAction = normalizedStatus === 'WORK' ? 'SET_WORK' : 'RESET';
+  const markerReason =
+    cleanReason ||
+    (rosterAction === 'SET_WORK'
+      ? 'Override masuk kerja manual via Tabel Libur'
+      : 'Reset sel ke pola otomatis 8 hari');
+
+  if (ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) return dbUnavailableResult();
+    const { error: insErr } = await client.from('staff_leave_requests').insert({
+      id: markerId,
+      user_id: targetUser.id,
+      user_name_snapshot: targetUser.name,
+      user_role_snapshot: targetUser.role,
+      contractor_id_snapshot: targetUser.contractorId || null,
+      contractor_snapshot: targetUser.contractor || null,
+      area_snapshot: targetUser.area || null,
+      entry_source: entrySource,
+      leave_type: 'LIBUR',
+      start_date: rawDate,
+      end_date: rawDate,
+      quota_deducted_days: 0,
+      reason: markerReason,
+      status: 'CANCELLED',
+      submitted_by_id: actorUser.id,
+      submitted_by_name: actorUser.name,
+      submitted_by_role: actorUser.role,
+      cancelled_by_id: actorUser.id,
+      cancelled_by_name: actorUser.name,
+      cancelled_by_role: actorUser.role,
+      cancelled_at: nowIso,
+      cancellation_reason: markerReason,
+      auto_approved: true,
+      metadata: {
+        rosterManualEdit: true,
+        rosterAction,
+        scheduleDate: rawDate
+      },
+      created_at: nowIso,
+      updated_at: nowIso
+    });
+    if (insErr) {
+      if (isLeaveSchemaMissingError(insErr)) return schemaNotInitializedResult();
+      return { success: false, statusCode: 503, code: 'ROSTER_MARKER_INSERT_FAILED', error: insErr.message };
+    }
+  } else if (ctx.isLocalJsonModeAllowed) {
+    ensureLocalLeaveContainers(ctx);
+    ctx.localLeaveRequests!.unshift({
+      id: markerId,
+      userId: targetUser.id,
+      userNameSnapshot: targetUser.name,
+      userRoleSnapshot: targetUser.role,
+      contractorIdSnapshot: targetUser.contractorId || null,
+      contractorSnapshot: targetUser.contractor || null,
+      areaSnapshot: targetUser.area || null,
+      entrySource,
+      leaveType: 'LIBUR',
+      startDate: rawDate,
+      endDate: rawDate,
+      totalDays: 1,
+      quotaDeductedDays: 0,
+      reason: markerReason,
+      status: 'CANCELLED',
+      submittedById: actorUser.id,
+      submittedByName: actorUser.name,
+      submittedByRole: actorUser.role,
+      cancelledById: actorUser.id,
+      cancelledByName: actorUser.name,
+      cancelledByRole: actorUser.role,
+      cancelledAt: nowIso,
+      cancellationReason: markerReason,
+      autoApproved: true,
+      metadata: {
+        rosterManualEdit: true,
+        rosterAction,
+        scheduleDate: rawDate
+      },
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+    ctx.saveLocalDb?.();
+  }
+
+  const staffGroup = parseLeaveGroup(targetUser.leaveGroup);
+  const resultingCell: RosterCell =
+    rosterAction === 'SET_WORK'
+      ? {
+          date: rawDate,
+          code: 'WORK',
+          isManualOverride: true,
+          isProtected: false,
+          isHoliday: isHolidayForRole,
+          holidayName,
+          source: 'manual_work',
+          requestId: markerId,
+          notes: markerReason
+        }
+      : {
+          date: rawDate,
+          code: staffGroup !== null && staffGroup === getRosterOffGroupForDate(rawDate) ? 'OFF' : 'WORK',
+          isManualOverride: false,
+          isProtected: false,
+          isHoliday: isHolidayForRole,
+          holidayName,
+          source: 'cycle',
+          requestId: null,
+          notes: null
+        };
+
+  return {
+    success: true,
+    data: {
+      targetUserId: targetUser.id,
+      date: rawDate,
+      action: rosterAction,
+      cell: resultingCell
+    }
+  };
+}
+

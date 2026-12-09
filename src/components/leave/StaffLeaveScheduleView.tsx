@@ -63,8 +63,11 @@ import type {
   StaffWorkSchedule
 } from '../../types/staffLeave';
 
+import { LeaveRosterTab } from './LeaveRosterTab';
+
 type WorkspaceTab =
   | 'approvals'
+  | 'roster'
   | 'calendar'
   | 'direct_auto'
   | 'policies'
@@ -646,6 +649,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
 
   const tabs: Array<{ id: WorkspaceTab; label: string; show: boolean }> = [
     { id: 'approvals', label: 'Antrean Approval', show: isLeader || isSuperAdmin },
+    { id: 'roster', label: 'Tabel Libur', show: true },
     { id: 'calendar', label: isDispatch ? 'Jadwal & Libur Nasional' : 'Kalender & Coverage', show: true },
     { id: 'direct_auto', label: 'Atur & Auto-Generate', show: isLeader || isSuperAdmin },
     { id: 'policies', label: 'Kebijakan Role', show: isSuperAdmin },
@@ -896,6 +900,22 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
             </div>
           )}
         </section>
+      )}
+
+      {/* TAB: TABEL LIBUR */}
+      {activeTab === 'roster' && (
+        <LeaveRosterTab
+          yearMonth={yearMonth}
+          onShiftMonth={shiftMonth}
+          todayDate={todayDate}
+          isSuperAdmin={isSuperAdmin}
+          filterContractor={filterContractor}
+          filterArea={filterArea}
+          onChangeTeam={(contractor, area) => {
+            setFilterContractor(contractor);
+            setFilterArea(area);
+          }}
+        />
       )}
 
       {/* TAB: KALENDER & COVERAGE */}

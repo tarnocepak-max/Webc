@@ -1,0 +1,807 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Lock,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Users,
+  X
+} from 'lucide-react';
+import { useToast } from '../../context/ToastContext';
+import {
+  formatIndonesianDateShort,
+  formatRosterTeamTitle,
+  getLeaveRoster,
+  StaffLeaveApiError,
+  updateLeaveRoster
+} from '../../services/staffLeaveClient';
+import { downloadRosterExcelFile } from '../../utils/rosterExcelExport';
+import type {
+  LeaveGroup,
+  LeaveRosterResponse,
+  RosterCell,
+  RosterStaffRow
+} from '../../types/staffLeave';
+
+interface LeaveRosterTabProps {
+  yearMonth: string;
+  onShiftMonth: (delta: number) => void;
+  todayDate: string;
+  isSuperAdmin: boolean;
+  filterContractor: string;
+  filterArea: string;
+  onChangeTeam?: (contractor: string, area: string) => void;
+  refreshSignal?: number;
+}
+
+const CELL_STYLES: Record<RosterCell['code'], string> = {
+  OFF: 'bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-100 font-bold',
+  CUTI: 'bg-violet-100 text-violet-900 dark:bg-violet-500/35 dark:text-violet-100 font-bold',
+  IZIN: 'bg-amber-100 text-amber-900 dark:bg-amber-500/35 dark:text-amber-100 font-bold',
+  SAKIT: 'bg-rose-100 text-rose-900 dark:bg-rose-500/35 dark:text-rose-100 font-bold',
+  WORK: 'bg-white/90 text-slate-400 dark:bg-[#160D29]/80 dark:text-slate-500'
+};
+
+export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
+  yearMonth,
+  onShiftMonth,
+  todayDate,
+  isSuperAdmin,
+  filterContractor,
+  filterArea,
+  onChangeTeam,
+  refreshSignal
+}) => {
+  const { toast } = useToast();
+
+  const [roster, setRoster] = useState<LeaveRosterResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [schemaMissing, setSchemaMissing] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [editingCell, setEditingCell] = useState<{
+    staff: RosterStaffRow;
+    cell: RosterCell;
+  } | null>(null);
+  const [cellReason, setCellReason] = useState<string>('');
+  const [savingCell, setSavingCell] = useState<boolean>(false);
+
+  const [editingGroupStaff, setEditingGroupStaff] = useState<RosterStaffRow | null>(null);
+  const [savingGroup, setSavingGroup] = useState<boolean>(false);
+
+  const loadRoster = useCallback(async () => {
+    setLoading(true);
+    setSchemaMissing(false);
+    setErrorMsg(null);
+    try {
+      const data = await getLeaveRoster({
+        month: yearMonth,
+        contractor: isSuperAdmin && filterContractor ? filterContractor : undefined,
+        area: isSuperAdmin && filterArea ? filterArea : undefined
+      });
+      setRoster(data);
+    } catch (err: any) {
+      if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
+        setSchemaMissing(true);
+      }
+      setErrorMsg(err?.message || 'Gagal memuat Tabel Libur staf.');
+    } finally {
+      setLoading(false);
+    }
+  }, [yearMonth, isSuperAdmin, filterContractor, filterArea]);
+
+  useEffect(() => {
+    void loadRoster();
+  }, [loadRoster, refreshSignal]);
+
+  const titleText = useMemo(() => {
+    if (roster) return formatRosterTeamTitle(roster.teamLabel, roster.month);
+    const fallbackTeam = [filterContractor, filterArea].filter(Boolean).join(' - ') || 'SEMUA TIM';
+    return formatRosterTeamTitle(fallbackTeam, yearMonth);
+  }, [roster, filterContractor, filterArea, yearMonth]);
+
+  const selectedTeamKey = useMemo(() => {
+    if (!filterContractor && !filterArea) return '';
+    return `${filterContractor.trim().toLowerCase().replace(/\s+/g, ' ')}::${filterArea.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+  }, [filterContractor, filterArea]);
+
+  const handleTeamSelect = (key: string) => {
+    if (!onChangeTeam) return;
+    if (!key) {
+      onChangeTeam('', '');
+      return;
+    }
+    const found = roster?.availableTeams.find(t => t.key === key);
+    if (found) {
+      onChangeTeam(found.contractor, found.area);
+    }
+  };
+
+  const handleExportExcel = () => {
+    if (!roster) return;
+    try {
+      const fname = downloadRosterExcelFile(roster);
+      toast.success(`File ${fname} berhasil diunduh.`, 'Ekspor Excel');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengekspor file Excel.', 'Gagal Ekspor');
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleSaveGroup = async (groupVal: LeaveGroup | null) => {
+    if (!editingGroupStaff) return;
+    setSavingGroup(true);
+    try {
+      await updateLeaveRoster({
+        targetUserId: editingGroupStaff.userId,
+        leaveGroup: groupVal
+      });
+      toast.success(
+        groupVal
+          ? `${editingGroupStaff.name} ditetapkan ke Grup G${groupVal}.`
+          : `Grup ${editingGroupStaff.name} dikosongkan (tanpa grup).`,
+        'Grup Diperbarui'
+      );
+      setEditingGroupStaff(null);
+      await loadRoster();
+    } catch (err: any) {
+      if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
+        setSchemaMissing(true);
+      }
+      toast.error(err?.message || 'Gagal memperbarui grup staf.', 'Gagal');
+    } finally {
+      setSavingGroup(false);
+    }
+  };
+
+  const handleSaveCell = async (status: 'OFF' | 'WORK' | 'RESET') => {
+    if (!editingCell) return;
+    setSavingCell(true);
+    try {
+      await updateLeaveRoster({
+        targetUserId: editingCell.staff.userId,
+        date: editingCell.cell.date,
+        status,
+        reason: cellReason.trim() || undefined
+      });
+      toast.success(
+        status === 'OFF'
+          ? `${editingCell.staff.name} (${editingCell.cell.date}) diubah menjadi OFF.`
+          : status === 'WORK'
+          ? `${editingCell.staff.name} (${editingCell.cell.date}) diubah menjadi MASUK.`
+          : `${editingCell.staff.name} (${editingCell.cell.date}) dikembalikan ke pola 8 hari.`,
+        'Jadwal Diperbarui'
+      );
+      setEditingCell(null);
+      setCellReason('');
+      await loadRoster();
+    } catch (err: any) {
+      if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
+        setSchemaMissing(true);
+      }
+      toast.error(err?.message || 'Gagal mengubah sel jadwal.', 'Gagal');
+    } finally {
+      setSavingCell(false);
+    }
+  };
+
+  const activeHolidays = useMemo(
+    () => (roster?.holidays || []).filter(h => h.isActive),
+    [roster?.holidays]
+  );
+
+  return (
+    <section className="mj-roster-print-area rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 shadow-sm space-y-4">
+      {/* Header Judul + Kontrol Bulan, Tim & Ekspor */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+            {titleText}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+            Pola siklus 8 hari (2 hari libur berurutan per grup G1–G4, acuan 1 Des 2026 = G3).{' '}
+            {roster?.canEdit
+              ? 'Ketuk sel untuk mengubah status OFF/MASUK (CUTI/IZIN/SAKIT disetujui tidak dapat ditimpa).'
+              : 'Mode baca saja.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {/* Pemilih Bulan */}
+          <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 p-1">
+            <button
+              type="button"
+              onClick={() => onShiftMonth(-1)}
+              className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+              aria-label="Bulan sebelumnya"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-2.5 text-xs font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+              {roster ? `${roster.monthLabel} ${roster.year}` : yearMonth}
+            </span>
+            <button
+              type="button"
+              onClick={() => onShiftMonth(1)}
+              className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+              aria-label="Bulan berikutnya"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Pemilih Tim (Superadmin) */}
+          {isSuperAdmin && roster && roster.availableTeams.length > 0 && onChangeTeam && (
+            <select
+              value={selectedTeamKey}
+              onChange={e => handleTeamSelect(e.target.value)}
+              aria-label="Pilih Tim Kontraktor dan Area"
+              className="px-3 py-2 min-h-[40px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white max-w-[230px]"
+            >
+              <option value="">Semua Tim ({roster.availableTeams.reduce((s, t) => s + t.staffCount, 0)} staf)</option>
+              {roster.availableTeams.map(team => (
+                <option key={team.key} value={team.key}>
+                  {team.label} ({team.staffCount})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={!roster || loading}
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Ekspor Excel (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={!roster || loading}
+            className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#382264] disabled:opacity-50 text-slate-800 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Cetak / PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadRoster()}
+            disabled={loading}
+            className="p-2 min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+            aria-label="Muat ulang Tabel Libur"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Legenda Status Sel */}
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-100 font-semibold">
+          OFF · Libur
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-violet-100 text-violet-900 dark:bg-violet-500/35 dark:text-violet-100 font-semibold">
+          CUTI · Disetujui
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-500/35 dark:text-amber-100 font-semibold">
+          IZIN · Disetujui
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-rose-100 text-rose-900 dark:bg-rose-500/35 dark:text-rose-100 font-semibold">
+          SAKIT · Disetujui
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-white dark:bg-[#140B29] border-2 border-emerald-500 text-emerald-700 dark:text-emerald-300 font-semibold">
+          Garis Hijau · Edit Manual
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-200 font-semibold">
+          Merah · Aktif &lt; Min ({roster?.minActiveStaff ?? 1})
+        </span>
+      </div>
+
+      {/* 503 Schema Not Initialized State */}
+      {schemaMissing && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">Tabel Jadwal &amp; Cuti Belum Diinisialisasi (503)</div>
+              <p className="mt-0.5">
+                Tabel cuti &amp; jadwal kerja staf (Migrasi 026) belum tersedia di database. Tabel Libur belum dapat dimuat atau diubah sampai tabel dibuat.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadRoster()}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Muat Ulang
+          </button>
+        </div>
+      )}
+
+      {/* Generic Error State */}
+      {errorMsg && !schemaMissing && (
+        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => void loadRoster()}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer whitespace-nowrap"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {/* Loading Skeleton */}
+      {loading && !roster && !schemaMissing && !errorMsg && (
+        <div className="space-y-2">
+          <div className="h-10 rounded-xl bg-slate-200/70 dark:bg-white/5 animate-pulse" />
+          {[1, 2, 3, 4, 5].map(n => (
+            <div key={n} className="h-11 rounded-xl bg-slate-200/50 dark:bg-white/5 animate-pulse" />
+          ))}
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!loading && roster && roster.staffRows.length === 0 && (
+        <div className="py-12 px-4 text-center rounded-2xl bg-slate-50 dark:bg-[#140B29]/70 border border-dashed border-slate-200 dark:border-white/15">
+          <Users className="w-8 h-8 mx-auto text-slate-400 dark:text-[#A78BFA] mb-2" />
+          <div className="text-sm font-bold text-slate-800 dark:text-white">
+            Belum Ada Staf pada Tim Ini
+          </div>
+          <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-1">
+            Pilih tim kontraktor/area lain atau pastikan staf aktif terdaftar pada cakupan Anda.
+          </p>
+        </div>
+      )}
+
+      {/* Matriks Tabel Libur */}
+      {roster && roster.staffRows.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-white/15 overflow-x-auto max-h-[68vh] print:max-h-none print:overflow-visible bg-white dark:bg-[#140B29]">
+          <table className="w-max min-w-full border-collapse text-xs">
+            <thead>
+              {/* Baris 1: Nama Hari Indonesia (Header Hijau) */}
+              <tr className="h-8">
+                <th
+                  scope="col"
+                  className="sticky top-0 left-0 z-30 w-10 min-w-[40px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-2 border-b border-r border-emerald-600 dark:border-emerald-700 text-center"
+                >
+                  NO
+                </th>
+                <th
+                  scope="col"
+                  className="sticky top-0 left-[40px] z-30 min-w-[185px] max-w-[220px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-3 border-b border-r border-emerald-600 dark:border-emerald-700 text-left"
+                >
+                  NAMA / GRUP
+                </th>
+                {roster.dates.map(col => (
+                  <th
+                    key={col.dateStr}
+                    scope="col"
+                    title={col.holidayName ? `Libur Nasional: ${col.holidayName}` : `${col.dayNameShort}, ${col.dateStr} (Jadwal Siklus: G${col.offGroup})`}
+                    className={`sticky top-0 z-20 min-w-[42px] px-1 border-b border-r text-center font-bold whitespace-nowrap ${
+                      col.isHoliday
+                        ? 'bg-rose-600 dark:bg-rose-800 text-white border-rose-500'
+                        : 'bg-emerald-700 dark:bg-emerald-900 text-white border-emerald-600 dark:border-emerald-700'
+                    }`}
+                  >
+                    {col.dayNameShort}
+                    {col.isHoliday ? '*' : ''}
+                  </th>
+                ))}
+              </tr>
+
+              {/* Baris 2: Tanggal (Header Kuning) */}
+              <tr className="h-7">
+                <th
+                  scope="col"
+                  className="sticky top-8 left-0 z-30 w-10 min-w-[40px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-2 border-b border-r border-amber-400 text-center text-[11px]"
+                >
+                  #
+                </th>
+                <th
+                  scope="col"
+                  className="sticky top-8 left-[40px] z-30 min-w-[185px] max-w-[220px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 border-b border-r border-amber-400 text-left text-[11px]"
+                >
+                  Tanggal ({roster.month})
+                </th>
+                {roster.dates.map(col => {
+                  const isToday = col.dateStr === todayDate;
+                  return (
+                    <th
+                      key={col.dateStr}
+                      scope="col"
+                      title={col.holidayName ? `Libur Nasional: ${col.holidayName}` : col.dateStr}
+                      className={`sticky top-8 z-20 min-w-[42px] px-1 border-b border-r text-center font-extrabold tabular-nums ${
+                        col.isHoliday
+                          ? 'bg-rose-200 dark:bg-rose-900/80 text-rose-950 dark:text-rose-100 border-rose-300 dark:border-rose-700'
+                          : isToday
+                          ? 'bg-amber-400 dark:bg-amber-500 text-slate-950 border-amber-500 underline decoration-2'
+                          : 'bg-amber-300 dark:bg-amber-400 text-slate-900 border-amber-400'
+                      }`}
+                    >
+                      {col.dayOfMonth}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+
+            <tbody>
+              {roster.staffRows.map((staff, idx) => (
+                <tr
+                  key={staff.userId}
+                  className="border-b border-slate-200/80 dark:border-white/10 hover:bg-slate-50/70 dark:hover:bg-white/[0.03]"
+                >
+                  <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 text-center font-semibold text-slate-600 dark:text-[#CEC0E8] tabular-nums py-2">
+                    {idx + 1}
+                  </td>
+                  <td className="sticky left-[40px] z-10 min-w-[185px] max-w-[220px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 px-2.5 py-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white truncate" title={staff.name}>
+                          {staff.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-[#A78BFA] truncate">
+                          {staff.area || staff.contractor || staff.role}
+                        </div>
+                      </div>
+                      <div className="shrink-0 flex items-center gap-1">
+                        {staff.leaveGroup ? (
+                          <button
+                            type="button"
+                            disabled={!roster.canEdit}
+                            onClick={() => roster.canEdit && setEditingGroupStaff(staff)}
+                            title={roster.canEdit ? 'Ubah grup jadwal (G1–G4)' : `Grup G${staff.leaveGroup}`}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums ${
+                              roster.canEdit
+                                ? 'bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-500/30 dark:hover:bg-indigo-500/45 dark:text-indigo-100 cursor-pointer'
+                                : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/30 dark:text-indigo-100'
+                            }`}
+                          >
+                            G{staff.leaveGroup}
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200 text-[10px] font-semibold whitespace-nowrap">
+                              tanpa grup
+                            </span>
+                            {roster.canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingGroupStaff(staff)}
+                                className="px-1.5 py-0.5 rounded bg-[#7342FF] hover:bg-[#5E30E5] text-white text-[10px] font-bold cursor-pointer whitespace-nowrap print:hidden"
+                              >
+                                Atur
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+
+                  {staff.cells.map(cell => {
+                    const baseStyle = CELL_STYLES[cell.code];
+                    const holidayTint =
+                      cell.isHoliday && cell.code === 'WORK'
+                        ? 'bg-rose-50/80 dark:bg-rose-950/30'
+                        : '';
+                    const manualRing = cell.isManualOverride
+                      ? 'ring-2 ring-inset ring-emerald-500 border-b-[3px] border-b-emerald-500'
+                      : '';
+                    const cellLabel =
+                      cell.code === 'WORK'
+                        ? cell.isManualOverride
+                          ? 'MASUK'
+                          : '·'
+                        : cell.code;
+
+                    return (
+                      <td
+                        key={cell.date}
+                        className="p-0 border-r border-slate-200/80 dark:border-white/10 text-center align-middle"
+                      >
+                        <button
+                          type="button"
+                          disabled={!roster.canEdit}
+                          onClick={() => {
+                            if (!roster.canEdit) return;
+                            setEditingCell({ staff, cell });
+                            setCellReason('');
+                          }}
+                          title={[
+                            `${staff.name} (${cell.date})`,
+                            `Status: ${cell.code === 'WORK' ? 'MASUK' : cell.code}`,
+                            cell.isManualOverride ? 'Edit Manual' : '',
+                            cell.isProtected ? 'Pengajuan Disetujui (Terkunci)' : '',
+                            cell.holidayName ? `Libur Nasional: ${cell.holidayName}` : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          className={`relative w-full min-w-[42px] h-10 px-1 flex items-center justify-center text-[10px] tracking-tight transition-opacity ${baseStyle} ${holidayTint} ${manualRing} ${
+                            roster.canEdit ? 'hover:opacity-85 cursor-pointer' : 'cursor-default'
+                          }`}
+                        >
+                          <span
+                            className={
+                              cell.code === 'WORK' && cell.isManualOverride
+                                ? 'text-emerald-700 dark:text-emerald-300 font-extrabold text-[9px]'
+                                : ''
+                            }
+                          >
+                            {cellLabel}
+                          </span>
+                          {cell.isHoliday && (
+                            <span
+                              className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-rose-500"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {cell.isProtected && (
+                            <span
+                              className="sr-only"
+                            >
+                              Terkunci
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+
+            {/* Baris Ringkasan Harian */}
+            <tfoot>
+              <tr className="border-t-2 border-slate-300 dark:border-white/20">
+                <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 py-2 text-center font-bold text-slate-600 dark:text-[#CEC0E8]">
+                  Σ
+                </td>
+                <td className="sticky left-[40px] z-10 min-w-[185px] max-w-[220px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 px-2.5 py-2 text-left">
+                  <div className="font-bold text-slate-900 dark:text-white">Jumlah Staff Libur</div>
+                  <div className="text-[10px] text-slate-500 dark:text-[#CEC0E8] tabular-nums">
+                    Min aktif aturan tim: {roster.minActiveStaff}
+                  </div>
+                </td>
+                {roster.dailySummary.map(sum => (
+                  <td
+                    key={`off-${sum.date}`}
+                    title={`Aktif ${sum.activeCount}/${sum.totalStaff} (min ${sum.minActiveStaff}) · Libur ${sum.offCount}`}
+                    className={`border-r border-slate-200 dark:border-white/10 py-2 px-1 text-center font-extrabold tabular-nums ${
+                      sum.isBelowMinActive
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/70 dark:text-rose-100'
+                        : 'bg-slate-100 text-slate-800 dark:bg-[#241645] dark:text-white'
+                    }`}
+                  >
+                    {sum.offCount}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="border-t border-slate-200 dark:border-white/10">
+                <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 py-2 text-center font-bold text-slate-600 dark:text-[#CEC0E8]">
+                  %
+                </td>
+                <td className="sticky left-[40px] z-10 min-w-[185px] max-w-[220px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 px-2.5 py-2 text-left font-bold text-slate-900 dark:text-white">
+                  Persentase Masuk
+                </td>
+                {roster.dailySummary.map(sum => (
+                  <td
+                    key={`pct-${sum.date}`}
+                    title={`Masuk ${sum.activeCount} dari ${sum.totalStaff} (${sum.activePercentage}%)`}
+                    className={`border-r border-slate-200 dark:border-white/10 py-2 px-1 text-center font-extrabold tabular-nums text-[11px] ${
+                      sum.isBelowMinActive
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/70 dark:text-rose-100'
+                        : 'bg-slate-100 text-emerald-700 dark:bg-[#241645] dark:text-emerald-300'
+                    }`}
+                  >
+                    {sum.activePercentage}%
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+
+      {/* Daftar Libur Nasional pada Bulan Ini */}
+      {activeHolidays.length > 0 && (
+        <div className="p-3 rounded-xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/30 text-xs space-y-1">
+          <div className="font-bold text-rose-800 dark:text-rose-200">
+            Hari Libur Nasional Bulan Ini ({activeHolidays.length})
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {activeHolidays.map(h => (
+              <span
+                key={h.id}
+                className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-rose-900/40 text-rose-800 dark:text-rose-100 border border-rose-200 dark:border-rose-500/30 text-[11px]"
+              >
+                <strong className="tabular-nums">{formatIndonesianDateShort(h.holidayDate)}</strong>: {h.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: UBAH SEL TABEL LIBUR */}
+      {editingCell && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Ubah Jadwal Sel — {editingCell.staff.name}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
+                  {formatIndonesianDateShort(editingCell.cell.date)} · Grup:{' '}
+                  {editingCell.staff.leaveGroup ? `G${editingCell.staff.leaveGroup}` : 'tanpa grup'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCell(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                aria-label="Tutup modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editingCell.cell.holidayName && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-200">
+                Tanggal ini bertepatan dengan Libur Nasional: <strong>{editingCell.cell.holidayName}</strong>
+              </div>
+            )}
+
+            {editingCell.cell.isProtected ? (
+              <div className="p-3.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-500/30 text-xs text-violet-900 dark:text-violet-100 space-y-1.5">
+                <div className="font-bold flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Sel Terproteksi ({editingCell.cell.code} APPROVED)</span>
+                </div>
+                <p>
+                  Pengajuan <strong>{editingCell.cell.code}</strong> yang sudah disetujui tidak dapat ditimpa dari Tabel Libur. Gunakan tab Antrean Approval jika ingin membatalkan pengajuan terkait.
+                </p>
+                {editingCell.cell.notes && (
+                  <p className="text-[11px] opacity-85">Catatan: {editingCell.cell.notes}</p>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 dark:text-[#A78BFA]">Status Saat Ini</span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {editingCell.cell.code === 'WORK' ? 'MASUK KERJA' : editingCell.cell.code}
+                      {editingCell.cell.isManualOverride ? ' (Edit Manual)' : ' (Pola Otomatis)'}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                    Catatan Perubahan (Opsional, masuk Audit Log)
+                  </label>
+                  <input
+                    type="text"
+                    value={cellReason}
+                    onChange={e => setCellReason(e.target.value)}
+                    placeholder="Contoh: Tukar shift dengan teknisi area lain"
+                    className="w-full px-3 py-2.5 min-h-[40px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={savingCell}
+                    onClick={() => void handleSaveCell('OFF')}
+                    className="px-3 py-2.5 min-h-[42px] rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {savingCell ? 'Menyimpan...' : 'Set OFF (Libur)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingCell}
+                    onClick={() => void handleSaveCell('WORK')}
+                    className="px-3 py-2.5 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {savingCell ? 'Menyimpan...' : 'Set MASUK (Kerja)'}
+                  </button>
+                </div>
+
+                {editingCell.cell.isManualOverride && (
+                  <button
+                    type="button"
+                    disabled={savingCell}
+                    onClick={() => void handleSaveCell('RESET')}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-[#E9D5FF] text-xs font-semibold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Kembalikan ke Pola Otomatis 8 Hari</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TETAPKAN GRUP JADWAL (G1-G4) */}
+      {editingGroupStaff && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Tetapkan Grup Libur
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+                  {editingGroupStaff.name} · Saat ini:{' '}
+                  <strong>{editingGroupStaff.leaveGroup ? `G${editingGroupStaff.leaveGroup}` : 'tanpa grup'}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingGroupStaff(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                aria-label="Tutup modal grup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {([1, 2, 3, 4] as const).map(g => {
+                const active = editingGroupStaff.leaveGroup === g;
+                const sampleDays =
+                  g === 3 ? '1-2 Des' : g === 4 ? '3-4 Des' : g === 1 ? '5-6 Des' : '7-8 Des';
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    disabled={savingGroup}
+                    onClick={() => void handleSaveGroup(g)}
+                    className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#7342FF] border-[#7342FF] text-white'
+                        : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-800 dark:text-white hover:border-[#7342FF]'
+                    }`}
+                  >
+                    <div className="font-extrabold">Grup G{g}</div>
+                    <div className={`text-[11px] mt-0.5 ${active ? 'text-white/85' : 'text-slate-500 dark:text-[#A78BFA]'}`}>
+                      Acuan libur: {sampleDays}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={savingGroup}
+              onClick={() => void handleSaveGroup(null)}
+              className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-[#E9D5FF] text-xs font-semibold cursor-pointer"
+            >
+              Kosongkan Grup (tanpa grup)
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

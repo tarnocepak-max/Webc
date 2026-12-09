@@ -9,6 +9,9 @@ import {
   publishAutoGenerateSchedules,
   validateSelfProfileUpdatePayload,
   getJakartaDateWib,
+  getRosterOffGroupForDate,
+  getLeaveRosterMatrix,
+  updateLeaveRoster,
   type LeaveBackendContext,
   type StaffLeaveScheduleRule,
   type StaffNationalHoliday
@@ -400,3 +403,302 @@ test('Scope enforcement & profile self-update payload guardrails', async () => {
     assert.equal(validProfile.username, 'budi.santoso');
   }
 });
+
+test('Tabel Libur 8-day cycle: exactly 1 group off per day in Dec 2026 and matches 1 Dec 2026 anchor', () => {
+  // Anchor: Dec 1-2 = G3, Dec 3-4 = G4, Dec 5-6 = G1, Dec 7-8 = G2
+  const expectedFirstEight: Array<[string, 1 | 2 | 3 | 4]> = [
+    ['2026-12-01', 3],
+    ['2026-12-02', 3],
+    ['2026-12-03', 4],
+    ['2026-12-04', 4],
+    ['2026-12-05', 1],
+    ['2026-12-06', 1],
+    ['2026-12-07', 2],
+    ['2026-12-08', 2]
+  ];
+  for (const [dt, grp] of expectedFirstEight) {
+    assert.equal(getRosterOffGroupForDate(dt), grp, `Expected ${dt} to have offGroup G${grp}`);
+  }
+
+  // Every day in December 2026 maps to exactly one group in [1,2,3,4], cycling 8 days
+  for (let day = 1; day <= 31; day++) {
+    const dateStr = `2026-12-${String(day).padStart(2, '0')}`;
+    const grp = getRosterOffGroupForDate(dateStr);
+    assert.ok([1, 2, 3, 4].includes(grp));
+    if (day + 8 <= 31) {
+      const nextCycleDate = `2026-12-${String(day + 8).padStart(2, '0')}`;
+      assert.equal(getRosterOffGroupForDate(nextCycleDate), grp);
+    }
+  }
+});
+
+test('Tabel Libur persistent groups do not shift when new staff are added and min_active_staff triggers daily alert', async () => {
+  const ctx = buildLocalCtx();
+  ctx.localScheduleRules = [
+    {
+      id: 'rule-jkt-min4',
+      ruleName: 'Jakarta Min 4 Aktif',
+      scopeType: 'contractor_area',
+      roleCode: 'installer',
+      contractorId: 'ctr-1',
+      contractorName: 'PT Alpha',
+      area: 'Jakarta',
+      weeklyOffDays: 2,
+      rotationMode: 'rotating',
+      fixedWeekdays: [],
+      rotationCycleDays: 8,
+      minActiveStaff: 4,
+      maxConcurrentOff: 1,
+      respectNationalHolidays: true,
+      isActive: true,
+      priority: 5
+    }
+  ];
+  ctx.localUsers = [
+    ...ctx.localUsers!.filter(u => u.id !== 'inst-1'),
+    {
+      id: 'inst-g1',
+      name: 'Bambang',
+      username: 'bambang',
+      role: 'installer',
+      contractorId: 'ctr-1',
+      contractor: 'PT Alpha',
+      area: 'Jakarta',
+      leaveGroup: 1,
+      active: true,
+      isDeleted: false
+    },
+    {
+      id: 'inst-g2',
+      name: 'Candra',
+      username: 'candra',
+      role: 'installer',
+      contractorId: 'ctr-1',
+      contractor: 'PT Alpha',
+      area: 'Jakarta',
+      leaveGroup: 2,
+      active: true,
+      isDeleted: false
+    },
+    {
+      id: 'inst-g3',
+      name: 'Dedi',
+      username: 'dedi',
+      role: 'installer',
+      contractorId: 'ctr-1',
+      contractor: 'PT Alpha',
+      area: 'Jakarta',
+      leaveGroup: 3,
+      active: true,
+      isDeleted: false
+    },
+    {
+      id: 'inst-g4',
+      name: 'Eko',
+      username: 'eko',
+      role: 'installer',
+      contractorId: 'ctr-1',
+      contractor: 'PT Alpha',
+      area: 'Jakarta',
+      leaveGroup: 4,
+      active: true,
+      isDeleted: false
+    }
+  ];
+
+  const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
+  const beforeRes = await getLeaveRosterMatrix(ctx, adminActor, {
+    month: '2026-12',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  });
+  assert.equal(beforeRes.success, true);
+
+  // Verify exactly 1 staff off per day in Dec 2026 & active = 3 < minActiveStaff 4 => red alert
+  for (let d = 0; d < 31; d++) {
+    assert.equal(beforeRes.data!.dailySummary[d].offCount, 1);
+    assert.equal(beforeRes.data!.dailySummary[d].activeCount, 3);
+    assert.equal(beforeRes.data!.dailySummary[d].isBelowMinActive, true);
+  }
+  const snapshotOffDates = new Map<string, string[]>();
+  for (const row of beforeRes.data!.staffRows) {
+    snapshotOffDates.set(
+      row.userId,
+      row.cells.filter(c => c.code === 'OFF').map(c => c.date)
+    );
+  }
+
+  // Add alphabetically FIRST user with no group ("Adi") -> list order shifts, existing groups MUST NOT shift
+  ctx.localUsers!.push({
+    id: 'inst-new',
+    name: 'Adi Baru',
+    username: 'adi_baru',
+    role: 'installer',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta',
+    leaveGroup: null,
+    active: true,
+    isDeleted: false
+  });
+
+  const afterAddRes = await getLeaveRosterMatrix(ctx, adminActor, {
+    month: '2026-12',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  });
+  assert.equal(afterAddRes.success, true);
+  assert.equal(afterAddRes.data!.staffRows[0].userId, 'inst-new');
+  assert.equal(afterAddRes.data!.staffRows[0].leaveGroup, null);
+  assert.equal(afterAddRes.data!.staffRows[0].cells.every(c => c.code === 'WORK'), true);
+
+  for (const [uid, prevDates] of snapshotOffDates.entries()) {
+    const row = afterAddRes.data!.staffRows.find(r => r.userId === uid)!;
+    assert.deepEqual(
+      row.cells.filter(c => c.code === 'OFF').map(c => c.date),
+      prevDates
+    );
+  }
+
+  // Assign group via updateLeaveRoster without shifting existing staff
+  const setGrp = await updateLeaveRoster(ctx, adminActor, { targetUserId: 'inst-new', leaveGroup: 2 });
+  assert.equal(setGrp.success, true);
+  assert.equal(setGrp.data?.leaveGroup, 2);
+
+  const afterAssignRes = await getLeaveRosterMatrix(ctx, adminActor, {
+    month: '2026-12',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  });
+  const newRow = afterAssignRes.data!.staffRows.find(r => r.userId === 'inst-new')!;
+  assert.equal(newRow.leaveGroup, 2);
+  assert.equal(newRow.cells.find(c => c.date === '2026-12-07')?.code, 'OFF');
+});
+
+test('Tabel Libur manual edit does NOT overwrite APPROVED CUTI, supports WORK/OFF/RESET overrides, and enforces leader scope', async () => {
+  const ctx = buildLocalCtx();
+  ctx.localUsers![2].leaveGroup = 3; // inst-1 (PT Alpha / Jakarta) -> off Dec 1-2, 9-10, 17-18...
+  ctx.localUsers![3].leaveGroup = 1; // inst-2 (PT Beta / Bandung)
+  const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
+  const leaderJakarta = {
+    id: 'leader-1',
+    role: 'leader',
+    name: 'Leader Jakarta',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  };
+  const inst1Actor = { id: 'inst-1', role: 'installer', name: 'Teknisi Budi' };
+
+  // Approve CUTI for inst-1 on 2026-12-15
+  const cutiRes = await submitLeaveRequest(ctx, inst1Actor, {
+    leaveType: 'CUTI',
+    startDate: '2026-12-15',
+    endDate: '2026-12-15',
+    reason: 'Keperluan keluarga'
+  });
+  assert.equal(cutiRes.success, true);
+  const appRes = await approveLeaveRequest(ctx, leaderJakarta, cutiRes.data!.request.id);
+  assert.equal(appRes.success, true);
+
+  // Manual edit on 2026-12-15 MUST NOT overwrite CUTI
+  const tryWorkOnCuti = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'inst-1',
+    date: '2026-12-15',
+    status: 'WORK'
+  });
+  assert.equal(tryWorkOnCuti.success, false);
+  assert.equal(tryWorkOnCuti.statusCode, 409);
+  assert.equal(tryWorkOnCuti.code, 'PROTECTED_LEAVE_CELL');
+
+  const tryOffOnCuti = await updateLeaveRoster(ctx, adminActor, {
+    targetUserId: 'inst-1',
+    date: '2026-12-15',
+    status: 'OFF'
+  });
+  assert.equal(tryOffOnCuti.success, false);
+  assert.equal(tryOffOnCuti.statusCode, 409);
+  assert.equal(tryOffOnCuti.code, 'PROTECTED_LEAVE_CELL');
+
+  // Leader can manually override inst-1 cycle OFF on 2026-12-01 -> WORK (green line) -> RESET back to OFF
+  const overrideWork = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'inst-1',
+    date: '2026-12-01',
+    status: 'WORK',
+    reason: 'Masuk darurat tanggal 1 Des'
+  });
+  assert.equal(overrideWork.success, true);
+  assert.equal(overrideWork.data?.cell?.code, 'WORK');
+  assert.equal(overrideWork.data?.cell?.isManualOverride, true);
+
+  // Leader can manually set OFF on 2026-12-03 (normally WORK for G3)
+  const overrideOff = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'inst-1',
+    date: '2026-12-03',
+    status: 'OFF',
+    reason: 'Tukar libur ke tanggal 3 Des'
+  });
+  assert.equal(overrideOff.success, true);
+  assert.equal(overrideOff.data?.cell?.code, 'OFF');
+  assert.equal(overrideOff.data?.cell?.isManualOverride, true);
+
+  const rosterForLeader = await getLeaveRosterMatrix(ctx, leaderJakarta, { month: '2026-12' });
+  assert.equal(rosterForLeader.success, true);
+  // Leader only sees PT Alpha / Jakarta installer (inst-1), never inst-2 (PT Beta / Bandung)
+  assert.equal(rosterForLeader.data!.staffRows.length, 1);
+  assert.equal(rosterForLeader.data!.staffRows[0].userId, 'inst-1');
+  const inst1Cells = rosterForLeader.data!.staffRows[0].cells;
+  assert.equal(inst1Cells.find(c => c.date === '2026-12-01')?.code, 'WORK');
+  assert.equal(inst1Cells.find(c => c.date === '2026-12-01')?.isManualOverride, true);
+  assert.equal(inst1Cells.find(c => c.date === '2026-12-03')?.code, 'OFF');
+  assert.equal(inst1Cells.find(c => c.date === '2026-12-03')?.isManualOverride, true);
+  assert.equal(inst1Cells.find(c => c.date === '2026-12-15')?.code, 'CUTI');
+  assert.equal(inst1Cells.find(c => c.date === '2026-12-15')?.isProtected, true);
+
+  // Reset 2026-12-01 back to 8-day cycle (OFF without manual override flag)
+  const resetRes = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'inst-1',
+    date: '2026-12-01',
+    status: 'RESET'
+  });
+  assert.equal(resetRes.success, true);
+  assert.equal(resetRes.data?.cell?.code, 'OFF');
+  assert.equal(resetRes.data?.cell?.isManualOverride, false);
+
+  // Leader CANNOT edit out-of-scope inst-2 (PT Beta / Bandung) or non-installer (leader-1)
+  const outScopeEdit = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'inst-2',
+    date: '2026-12-04',
+    status: 'OFF'
+  });
+  assert.equal(outScopeEdit.success, false);
+  assert.equal(outScopeEdit.statusCode, 403);
+  assert.equal(outScopeEdit.code, 'OUT_OF_APPROVER_SCOPE');
+
+  const nonInstallerEdit = await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'leader-1',
+    date: '2026-12-04',
+    status: 'OFF'
+  });
+  assert.equal(nonInstallerEdit.success, false);
+  assert.equal(nonInstallerEdit.statusCode, 403);
+  assert.equal(nonInstallerEdit.code, 'TARGET_ROLE_OUT_OF_POLICY');
+
+  // Installer sees 1-row self view only and cannot edit
+  const instRoster = await getLeaveRosterMatrix(ctx, inst1Actor, { month: '2026-12' });
+  assert.equal(instRoster.success, true);
+  assert.equal(instRoster.data!.isSelfOnly, true);
+  assert.equal(instRoster.data!.canEdit, false);
+  assert.equal(instRoster.data!.staffRows.length, 1);
+  assert.equal(instRoster.data!.staffRows[0].userId, 'inst-1');
+
+  const instForbiddenEdit = await updateLeaveRoster(ctx, inst1Actor, {
+    targetUserId: 'inst-1',
+    date: '2026-12-04',
+    status: 'OFF'
+  });
+  assert.equal(instForbiddenEdit.success, false);
+  assert.equal(instForbiddenEdit.statusCode, 403);
+  assert.equal(instForbiddenEdit.code, 'FORBIDDEN_ROLE');
+});
+

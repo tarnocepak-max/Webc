@@ -225,6 +225,7 @@ import {
   deleteScheduleRule,
   dismissStaffNotification,
   getJakartaYearWib,
+  getLeaveRosterMatrix,
   getLeaveRolePolicyForRole,
   getLeaveStatistics,
   getStaffNotificationsDelta,
@@ -244,6 +245,7 @@ import {
   rejectLeaveRequest,
   submitLeaveRequest,
   updateLeaveRolePolicy,
+  updateLeaveRoster,
   upsertNationalHoliday,
   upsertScheduleRule,
   upsertStaffQuota,
@@ -1100,6 +1102,8 @@ export interface ServerUser {
   deletedAt?: string;
   deletedBy?: string;
   deletionReason?: string;
+  leaveGroup?: 1 | 2 | 3 | 4 | null;
+  payload?: Record<string, any>;
   createdAt: string;
 }
 
@@ -26903,6 +26907,37 @@ export async function createExpressApp(options?: {
       contractor: typeof req.query.contractor === 'string' ? req.query.contractor.trim() : undefined,
       area: typeof req.query.area === 'string' ? req.query.area.trim() : undefined
     });
+    return sendLeaveServiceResult(res, result);
+  });
+
+  app.get('/api/leave/roster', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const result = await getLeaveRosterMatrix(getLeaveCtx(), toLeaveActor(req.user!), {
+      month: typeof req.query.month === 'string' ? req.query.month.trim() : undefined,
+      contractor: typeof req.query.contractor === 'string' ? req.query.contractor.trim() : undefined,
+      area: typeof req.query.area === 'string' ? req.query.area.trim() : undefined,
+      selfOnly: req.query.selfOnly === 'true'
+    });
+    return sendLeaveServiceResult(res, result);
+  });
+
+  app.put('/api/leave/roster', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const result = await updateLeaveRoster(getLeaveCtx(), toLeaveActor(req.user!), req.body || {});
+    if (result.success && result.data) {
+      if (result.data.action === 'SET_GROUP' && Array.isArray(db.users)) {
+        const memUser = db.users.find((u: any) => u && u.id === result.data!.targetUserId);
+        if (memUser) {
+          memUser.leaveGroup = result.data.leaveGroup ?? null;
+          memUser.payload = { ...(memUser.payload || {}), leaveGroup: result.data.leaveGroup ?? null };
+        }
+      }
+      const actionType =
+        result.data.action === 'SET_GROUP' ? 'STAFF_ROSTER_GROUP_UPDATED' : 'STAFF_ROSTER_CELL_UPDATED';
+      const detailMsg =
+        result.data.action === 'SET_GROUP'
+          ? `${req.user!.name} menetapkan grup Tabel Libur user ${result.data.targetUserId} ke ${result.data.leaveGroup ? `G${result.data.leaveGroup}` : 'tanpa grup'}`
+          : `${req.user!.name} mengubah sel Tabel Libur user ${result.data.targetUserId} tanggal ${result.data.date} (${result.data.action})`;
+      await logServerAuditAsync(actionType, 'staff_leave', result.data.targetUserId, detailMsg, req.user);
+    }
     return sendLeaveServiceResult(res, result);
   });
 

@@ -2,20 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as XLSX from 'xlsx';
 import {
   buildMonthlyScheduleCalendarGrid,
   calculatePreviewCutiDays,
   computeCoverageAlerts,
   extractInstallerLeaveConflict,
+  formatRosterTeamTitle,
+  getRosterOffGroupForDateClient,
   mapStaffNotificationToNotificationItem,
   validateOverrideReason,
   validateProfileAccountForm
 } from '../src/utils/staffLeaveHelpers.ts';
+import { buildRosterExcelBuffer } from '../src/utils/rosterExcelExport.ts';
 import { DEFAULT_NAVIGATION_CONFIG } from '../src/constants/defaultNavigationConfig.ts';
 import { DEFAULT_STANDALONE_MENUS, DEFAULT_SUBMENU_ITEMS } from '../src/constants/defaultConfig.ts';
 import { resolveNavCategoryPalette } from '../src/components/layout/sidebar/navIconPalette.ts';
 import { canRoleNavigateToTab } from '../src/components/notification/useNotificationCenter.ts';
 import type {
+  LeaveRosterResponse,
   StaffLeaveScheduleRule,
   StaffNationalHoliday,
   StaffNotification,
@@ -394,4 +399,129 @@ test('Structural invariants: staff_leave_schedule IDs, nav counts, super_admin-o
 
   // Migration 026 MUST NOT be executed or registered in migrationRunner.ts
   assert.doesNotMatch(migrationRunnerSrc, /026_staff_leave_and_schedule_system/);
+
+  // Tabel Libur tab and PersonalRosterStrip must be wired cleanly
+  const scheduleViewSrc = readRepoFile('src/components/leave/StaffLeaveScheduleView.tsx');
+  const myProfileSrc = readRepoFile('src/components/profile/MyProfileView.tsx');
+  assert.match(scheduleViewSrc, /Tabel Libur/);
+  assert.match(scheduleViewSrc, /LeaveRosterTab/);
+  assert.match(myProfileSrc, /PersonalRosterStrip/);
 });
+
+test('Client roster cycle helper & styled .xlsx export round-trip parse cleanly', () => {
+  assert.equal(getRosterOffGroupForDateClient('2026-12-01'), 3);
+  assert.equal(getRosterOffGroupForDateClient('2026-12-02'), 3);
+  assert.equal(getRosterOffGroupForDateClient('2026-12-03'), 4);
+  assert.equal(getRosterOffGroupForDateClient('2026-12-05'), 1);
+  assert.equal(getRosterOffGroupForDateClient('2026-12-07'), 2);
+  assert.equal(
+    formatRosterTeamTitle('PT Alpha - Jakarta', '2026-12'),
+    'TEAM DEDICATED PT ALPHA - JAKARTA DESEMBER 2026'
+  );
+
+  const sampleRoster: LeaveRosterResponse = {
+    month: '2026-12',
+    year: 2026,
+    monthNumber: 12,
+    monthLabel: 'DESEMBER',
+    teamLabel: 'PT ALPHA - JAKARTA',
+    selectedContractor: 'PT Alpha',
+    selectedArea: 'Jakarta',
+    minActiveStaff: 2,
+    canEdit: true,
+    isSelfOnly: false,
+    dates: [
+      {
+        dateStr: '2026-12-01',
+        dayOfMonth: 1,
+        weekday: 2,
+        dayNameShort: 'Sel',
+        offGroup: 3,
+        isHoliday: false,
+        holidayName: null,
+        holidayType: null
+      },
+      {
+        dateStr: '2026-12-02',
+        dayOfMonth: 2,
+        weekday: 3,
+        dayNameShort: 'Rab',
+        offGroup: 3,
+        isHoliday: false,
+        holidayName: null,
+        holidayType: null
+      }
+    ],
+    holidays: [],
+    staffRows: [
+      {
+        userId: 'u1',
+        name: 'Budi Santoso',
+        username: 'budi',
+        role: 'installer',
+        contractorId: 'ctr-1',
+        contractor: 'PT Alpha',
+        area: 'Jakarta',
+        leaveGroup: 3,
+        cells: [
+          {
+            date: '2026-12-01',
+            code: 'OFF',
+            isManualOverride: false,
+            isProtected: false,
+            isHoliday: false,
+            holidayName: null,
+            source: 'cycle'
+          },
+          {
+            date: '2026-12-02',
+            code: 'CUTI',
+            isManualOverride: false,
+            isProtected: true,
+            isHoliday: false,
+            holidayName: null,
+            source: 'leave_request'
+          }
+        ]
+      }
+    ],
+    dailySummary: [
+      {
+        date: '2026-12-01',
+        totalStaff: 1,
+        offCount: 1,
+        activeCount: 0,
+        activePercentage: 0,
+        minActiveStaff: 2,
+        isBelowMinActive: true
+      },
+      {
+        date: '2026-12-02',
+        totalStaff: 1,
+        offCount: 1,
+        activeCount: 0,
+        activePercentage: 0,
+        minActiveStaff: 2,
+        isBelowMinActive: true
+      }
+    ],
+    availableTeams: []
+  };
+
+  const xlsxBytes = buildRosterExcelBuffer(sampleRoster);
+  assert.ok(xlsxBytes.byteLength > 500);
+  const workbook = XLSX.read(xlsxBytes, { type: 'array', cellStyles: true });
+  assert.ok(workbook.SheetNames.includes('Tabel Libur'));
+  const sheet = workbook.Sheets['Tabel Libur'];
+  assert.equal(sheet['A1']?.v, 'TEAM DEDICATED PT ALPHA - JAKARTA DESEMBER 2026');
+  assert.equal(sheet['A3']?.v, 'NO');
+  assert.equal(sheet['B3']?.v, 'NAMA');
+  assert.equal(sheet['C3']?.v, 'GRUP');
+  assert.equal(sheet['D3']?.v, 'Sel');
+  assert.equal(sheet['D4']?.v, 1);
+  assert.equal(sheet['B5']?.v, 'Budi Santoso');
+  assert.equal(sheet['C5']?.v, 'G3');
+  assert.equal(sheet['D5']?.v, 'OFF');
+  assert.equal(sheet['E5']?.v, 'CUTI');
+});
+

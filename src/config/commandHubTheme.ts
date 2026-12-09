@@ -83,12 +83,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'indigo',
     rgb: '99 102 241',
     actionCardClass:
-      'border-indigo-500/40 dark:border-indigo-400/40 bg-gradient-to-br from-indigo-500/[0.16] via-indigo-500/[0.08] to-white/75 dark:from-indigo-500/[0.22] dark:via-indigo-500/[0.10] dark:to-[#160B34]/75 hover:border-indigo-500/65 dark:hover:border-indigo-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-indigo-500/40 dark:border-indigo-400/40 bg-gradient-to-br from-indigo-500/[0.16] via-indigo-500/[0.08] to-white/75 dark:from-indigo-500/[0.22] dark:via-indigo-500/[0.10] dark:to-[#1E1238]/80 hover:border-indigo-500/65 dark:hover:border-indigo-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-indigo-600 text-white shadow-[0_6px_14px_-5px_rgba(79,70,229,0.75)]',
     badgeSolidClass: 'bg-indigo-600 text-white',
     metricCardClass:
-      'border-indigo-500/35 dark:border-indigo-400/40 bg-gradient-to-b from-indigo-500/[0.15] to-white/85 dark:from-indigo-500/[0.18] dark:to-[#160B34]/70',
+      'border-indigo-500/35 dark:border-indigo-400/40 bg-gradient-to-b from-indigo-500/[0.15] to-white/85 dark:from-indigo-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-indigo-600 dark:bg-indigo-400',
     metricValueClass: 'text-indigo-700 dark:text-indigo-300',
     tabActiveClass:
@@ -102,12 +102,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'amber',
     rgb: '245 158 11',
     actionCardClass:
-      'border-amber-500/45 dark:border-amber-400/40 bg-gradient-to-br from-amber-500/[0.17] via-amber-500/[0.08] to-white/75 dark:from-amber-500/[0.22] dark:via-amber-500/[0.10] dark:to-[#160B34]/75 hover:border-amber-600/65 dark:hover:border-amber-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-amber-500/45 dark:border-amber-400/40 bg-gradient-to-br from-amber-500/[0.17] via-amber-500/[0.08] to-white/75 dark:from-amber-500/[0.22] dark:via-amber-500/[0.10] dark:to-[#1E1238]/80 hover:border-amber-600/65 dark:hover:border-amber-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-amber-700 text-white shadow-[0_6px_14px_-5px_rgba(180,83,9,0.72)]',
     badgeSolidClass: 'bg-amber-700 text-white',
     metricCardClass:
-      'border-amber-500/40 dark:border-amber-400/40 bg-gradient-to-b from-amber-500/[0.15] to-white/85 dark:from-amber-500/[0.18] dark:to-[#160B34]/70',
+      'border-amber-500/40 dark:border-amber-400/40 bg-gradient-to-b from-amber-500/[0.15] to-white/85 dark:from-amber-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-amber-600 dark:bg-amber-400',
     metricValueClass: 'text-amber-800 dark:text-amber-300',
     tabActiveClass:
@@ -121,12 +121,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'sky',
     rgb: '14 165 233',
     actionCardClass:
-      'border-sky-500/40 dark:border-sky-400/40 bg-gradient-to-br from-sky-500/[0.16] via-sky-500/[0.08] to-white/75 dark:from-sky-500/[0.22] dark:via-sky-500/[0.10] dark:to-[#160B34]/75 hover:border-sky-600/65 dark:hover:border-sky-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-sky-500/40 dark:border-sky-400/40 bg-gradient-to-br from-sky-500/[0.16] via-sky-500/[0.08] to-white/75 dark:from-sky-500/[0.22] dark:via-sky-500/[0.10] dark:to-[#1E1238]/80 hover:border-sky-600/65 dark:hover:border-sky-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-sky-700 text-white shadow-[0_6px_14px_-5px_rgba(3,105,161,0.75)]',
     badgeSolidClass: 'bg-sky-700 text-white',
     metricCardClass:
-      'border-sky-500/35 dark:border-sky-400/40 bg-gradient-to-b from-sky-500/[0.15] to-white/85 dark:from-sky-500/[0.18] dark:to-[#160B34]/70',
+      'border-sky-500/35 dark:border-sky-400/40 bg-gradient-to-b from-sky-500/[0.15] to-white/85 dark:from-sky-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-sky-600 dark:bg-sky-400',
     metricValueClass: 'text-sky-800 dark:text-sky-300',
     tabActiveClass:
@@ -140,12 +140,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'teal',
     rgb: '20 184 166',
     actionCardClass:
-      'border-teal-500/40 dark:border-teal-400/40 bg-gradient-to-br from-teal-500/[0.16] via-teal-500/[0.08] to-white/75 dark:from-teal-500/[0.22] dark:via-teal-500/[0.10] dark:to-[#160B34]/75 hover:border-teal-600/65 dark:hover:border-teal-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-teal-500/40 dark:border-teal-400/40 bg-gradient-to-br from-teal-500/[0.16] via-teal-500/[0.08] to-white/75 dark:from-teal-500/[0.22] dark:via-teal-500/[0.10] dark:to-[#1E1238]/80 hover:border-teal-600/65 dark:hover:border-teal-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-teal-700 text-white shadow-[0_6px_14px_-5px_rgba(15,118,110,0.75)]',
     badgeSolidClass: 'bg-teal-700 text-white',
     metricCardClass:
-      'border-teal-500/35 dark:border-teal-400/40 bg-gradient-to-b from-teal-500/[0.15] to-white/85 dark:from-teal-500/[0.18] dark:to-[#160B34]/70',
+      'border-teal-500/35 dark:border-teal-400/40 bg-gradient-to-b from-teal-500/[0.15] to-white/85 dark:from-teal-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-teal-600 dark:bg-teal-400',
     metricValueClass: 'text-teal-800 dark:text-teal-300',
     tabActiveClass:
@@ -159,12 +159,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'orange',
     rgb: '249 115 22',
     actionCardClass:
-      'border-orange-500/40 dark:border-orange-400/40 bg-gradient-to-br from-orange-500/[0.16] via-orange-500/[0.08] to-white/75 dark:from-orange-500/[0.22] dark:via-orange-500/[0.10] dark:to-[#160B34]/75 hover:border-orange-600/65 dark:hover:border-orange-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-orange-500/40 dark:border-orange-400/40 bg-gradient-to-br from-orange-500/[0.16] via-orange-500/[0.08] to-white/75 dark:from-orange-500/[0.22] dark:via-orange-500/[0.10] dark:to-[#1E1238]/80 hover:border-orange-600/65 dark:hover:border-orange-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-orange-700 text-white shadow-[0_6px_14px_-5px_rgba(194,65,12,0.75)]',
     badgeSolidClass: 'bg-orange-700 text-white',
     metricCardClass:
-      'border-orange-500/35 dark:border-orange-400/40 bg-gradient-to-b from-orange-500/[0.15] to-white/85 dark:from-orange-500/[0.18] dark:to-[#160B34]/70',
+      'border-orange-500/35 dark:border-orange-400/40 bg-gradient-to-b from-orange-500/[0.15] to-white/85 dark:from-orange-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-orange-600 dark:bg-orange-400',
     metricValueClass: 'text-orange-800 dark:text-orange-300',
     tabActiveClass:
@@ -178,12 +178,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'rose',
     rgb: '244 63 94',
     actionCardClass:
-      'border-rose-500/40 dark:border-rose-400/40 bg-gradient-to-br from-rose-500/[0.16] via-rose-500/[0.08] to-white/75 dark:from-rose-500/[0.22] dark:via-rose-500/[0.10] dark:to-[#160B34]/75 hover:border-rose-600/65 dark:hover:border-rose-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-rose-500/40 dark:border-rose-400/40 bg-gradient-to-br from-rose-500/[0.16] via-rose-500/[0.08] to-white/75 dark:from-rose-500/[0.22] dark:via-rose-500/[0.10] dark:to-[#1E1238]/80 hover:border-rose-600/65 dark:hover:border-rose-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-rose-600 text-white shadow-[0_6px_14px_-5px_rgba(225,29,72,0.75)]',
     badgeSolidClass: 'bg-rose-600 text-white',
     metricCardClass:
-      'border-rose-500/35 dark:border-rose-400/40 bg-gradient-to-b from-rose-500/[0.15] to-white/85 dark:from-rose-500/[0.18] dark:to-[#160B34]/70',
+      'border-rose-500/35 dark:border-rose-400/40 bg-gradient-to-b from-rose-500/[0.15] to-white/85 dark:from-rose-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-rose-600 dark:bg-rose-400',
     metricValueClass: 'text-rose-700 dark:text-rose-300',
     tabActiveClass:
@@ -197,12 +197,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'emerald',
     rgb: '16 185 129',
     actionCardClass:
-      'border-emerald-500/40 dark:border-emerald-400/40 bg-gradient-to-br from-emerald-500/[0.16] via-emerald-500/[0.08] to-white/75 dark:from-emerald-500/[0.22] dark:via-emerald-500/[0.10] dark:to-[#160B34]/75 hover:border-emerald-600/65 dark:hover:border-emerald-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-emerald-500/40 dark:border-emerald-400/40 bg-gradient-to-br from-emerald-500/[0.16] via-emerald-500/[0.08] to-white/75 dark:from-emerald-500/[0.22] dark:via-emerald-500/[0.10] dark:to-[#1E1238]/80 hover:border-emerald-600/65 dark:hover:border-emerald-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-emerald-700 text-white shadow-[0_6px_14px_-5px_rgba(4,120,87,0.75)]',
     badgeSolidClass: 'bg-emerald-700 text-white',
     metricCardClass:
-      'border-emerald-500/35 dark:border-emerald-400/40 bg-gradient-to-b from-emerald-500/[0.15] to-white/85 dark:from-emerald-500/[0.18] dark:to-[#160B34]/70',
+      'border-emerald-500/35 dark:border-emerald-400/40 bg-gradient-to-b from-emerald-500/[0.15] to-white/85 dark:from-emerald-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-emerald-600 dark:bg-emerald-400',
     metricValueClass: 'text-emerald-800 dark:text-emerald-300',
     tabActiveClass:
@@ -216,12 +216,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'pink',
     rgb: '236 72 153',
     actionCardClass:
-      'border-pink-500/40 dark:border-pink-400/40 bg-gradient-to-br from-pink-500/[0.16] via-pink-500/[0.08] to-white/75 dark:from-pink-500/[0.22] dark:via-pink-500/[0.10] dark:to-[#160B34]/75 hover:border-pink-600/65 dark:hover:border-pink-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-pink-500/40 dark:border-pink-400/40 bg-gradient-to-br from-pink-500/[0.16] via-pink-500/[0.08] to-white/75 dark:from-pink-500/[0.22] dark:via-pink-500/[0.10] dark:to-[#1E1238]/80 hover:border-pink-600/65 dark:hover:border-pink-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-pink-600 text-white shadow-[0_6px_14px_-5px_rgba(219,39,119,0.75)]',
     badgeSolidClass: 'bg-pink-600 text-white',
     metricCardClass:
-      'border-pink-500/35 dark:border-pink-400/40 bg-gradient-to-b from-pink-500/[0.15] to-white/85 dark:from-pink-500/[0.18] dark:to-[#160B34]/70',
+      'border-pink-500/35 dark:border-pink-400/40 bg-gradient-to-b from-pink-500/[0.15] to-white/85 dark:from-pink-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-pink-600 dark:bg-pink-400',
     metricValueClass: 'text-pink-700 dark:text-pink-300',
     tabActiveClass:
@@ -235,12 +235,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'violet',
     rgb: '139 92 246',
     actionCardClass:
-      'border-violet-500/40 dark:border-violet-400/40 bg-gradient-to-br from-violet-500/[0.16] via-violet-500/[0.08] to-white/75 dark:from-violet-500/[0.22] dark:via-violet-500/[0.10] dark:to-[#160B34]/75 hover:border-violet-600/65 dark:hover:border-violet-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-violet-500/40 dark:border-violet-400/40 bg-gradient-to-br from-violet-500/[0.16] via-violet-500/[0.08] to-white/75 dark:from-violet-500/[0.22] dark:via-violet-500/[0.10] dark:to-[#1E1238]/80 hover:border-violet-600/65 dark:hover:border-violet-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-violet-600 text-white shadow-[0_6px_14px_-5px_rgba(124,58,237,0.75)]',
     badgeSolidClass: 'bg-violet-600 text-white',
     metricCardClass:
-      'border-violet-500/35 dark:border-violet-400/40 bg-gradient-to-b from-violet-500/[0.15] to-white/85 dark:from-violet-500/[0.18] dark:to-[#160B34]/70',
+      'border-violet-500/35 dark:border-violet-400/40 bg-gradient-to-b from-violet-500/[0.15] to-white/85 dark:from-violet-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-violet-600 dark:bg-violet-400',
     metricValueClass: 'text-violet-700 dark:text-violet-300',
     tabActiveClass:
@@ -254,12 +254,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'blue',
     rgb: '59 130 246',
     actionCardClass:
-      'border-blue-500/40 dark:border-blue-400/40 bg-gradient-to-br from-blue-500/[0.16] via-blue-500/[0.08] to-white/75 dark:from-blue-500/[0.22] dark:via-blue-500/[0.10] dark:to-[#160B34]/75 hover:border-blue-600/65 dark:hover:border-blue-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-blue-500/40 dark:border-blue-400/40 bg-gradient-to-br from-blue-500/[0.16] via-blue-500/[0.08] to-white/75 dark:from-blue-500/[0.22] dark:via-blue-500/[0.10] dark:to-[#1E1238]/80 hover:border-blue-600/65 dark:hover:border-blue-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-blue-600 text-white shadow-[0_6px_14px_-5px_rgba(37,99,235,0.75)]',
     badgeSolidClass: 'bg-blue-600 text-white',
     metricCardClass:
-      'border-blue-500/35 dark:border-blue-400/40 bg-gradient-to-b from-blue-500/[0.15] to-white/85 dark:from-blue-500/[0.18] dark:to-[#160B34]/70',
+      'border-blue-500/35 dark:border-blue-400/40 bg-gradient-to-b from-blue-500/[0.15] to-white/85 dark:from-blue-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-blue-600 dark:bg-blue-400',
     metricValueClass: 'text-blue-700 dark:text-blue-300',
     tabActiveClass:
@@ -273,12 +273,12 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
     tone: 'cyan',
     rgb: '6 182 212',
     actionCardClass:
-      'border-cyan-500/40 dark:border-cyan-400/40 bg-gradient-to-br from-cyan-500/[0.16] via-cyan-500/[0.08] to-white/75 dark:from-cyan-500/[0.22] dark:via-cyan-500/[0.10] dark:to-[#160B34]/75 hover:border-cyan-600/65 dark:hover:border-cyan-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
+      'border-cyan-500/40 dark:border-cyan-400/40 bg-gradient-to-br from-cyan-500/[0.16] via-cyan-500/[0.08] to-white/75 dark:from-cyan-500/[0.22] dark:via-cyan-500/[0.10] dark:to-[#1E1238]/80 hover:border-cyan-600/65 dark:hover:border-cyan-300/65 text-[var(--theme-text-primary)] dark:text-[#F5F3FF]',
     actionIconBoxClass:
       'bg-cyan-700 text-white shadow-[0_6px_14px_-5px_rgba(14,116,144,0.75)]',
     badgeSolidClass: 'bg-cyan-700 text-white',
     metricCardClass:
-      'border-cyan-500/35 dark:border-cyan-400/40 bg-gradient-to-b from-cyan-500/[0.15] to-white/85 dark:from-cyan-500/[0.18] dark:to-[#160B34]/70',
+      'border-cyan-500/35 dark:border-cyan-400/40 bg-gradient-to-b from-cyan-500/[0.15] to-white/85 dark:from-cyan-500/[0.18] dark:to-[#160D29]/78',
     metricTopBarClass: 'bg-cyan-600 dark:bg-cyan-400',
     metricValueClass: 'text-cyan-800 dark:text-cyan-300',
     tabActiveClass:
@@ -328,7 +328,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
       soft: '#C4B5FD'
     },
     containerClass:
-      'bg-[var(--theme-surface)]/92 dark:bg-[#0E0630]/92 border border-[var(--theme-border)] dark:border-white/12 shadow-[0_24px_60px_-24px_rgba(70,30,150,0.30)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
+      'bg-[var(--theme-surface)]/92 dark:bg-[#160D29]/92 border border-[var(--theme-border)] dark:border-[#4B386B]/70 shadow-[0_24px_60px_-24px_rgba(70,30,150,0.30)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
     topAccentGradientStyle:
       'linear-gradient(125deg, rgb(139 92 246 / 0.14) 0%, rgb(236 72 153 / 0.08) 52%, transparent 100%)',
     iconBoxClass:
@@ -355,7 +355,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
       soft: '#93C5FD'
     },
     containerClass:
-      'bg-[var(--theme-surface)]/92 dark:bg-[#0E0630]/92 border border-[var(--theme-border)] dark:border-white/12 shadow-[0_24px_60px_-24px_rgba(37,99,235,0.28)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
+      'bg-[var(--theme-surface)]/92 dark:bg-[#160D29]/92 border border-[var(--theme-border)] dark:border-[#4B386B]/70 shadow-[0_24px_60px_-24px_rgba(37,99,235,0.28)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
     topAccentGradientStyle:
       'linear-gradient(125deg, rgb(59 130 246 / 0.14) 0%, rgb(139 92 246 / 0.08) 52%, transparent 100%)',
     iconBoxClass:
@@ -382,7 +382,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
       soft: '#6EE7B7'
     },
     containerClass:
-      'bg-[var(--theme-surface)]/92 dark:bg-[#0E0630]/92 border border-[var(--theme-border)] dark:border-white/12 shadow-[0_24px_60px_-24px_rgba(5,150,105,0.26)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
+      'bg-[var(--theme-surface)]/92 dark:bg-[#160D29]/92 border border-[var(--theme-border)] dark:border-[#4B386B]/70 shadow-[0_24px_60px_-24px_rgba(5,150,105,0.26)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
     topAccentGradientStyle:
       'linear-gradient(125deg, rgb(16 185 129 / 0.14) 0%, rgb(6 182 212 / 0.08) 52%, transparent 100%)',
     iconBoxClass:
@@ -409,7 +409,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
       soft: '#67E8F9'
     },
     containerClass:
-      'bg-[var(--theme-surface)]/92 dark:bg-[#0E0630]/92 border border-[var(--theme-border)] dark:border-white/12 shadow-[0_24px_60px_-24px_rgba(6,182,212,0.28)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
+      'bg-[var(--theme-surface)]/92 dark:bg-[#160D29]/92 border border-[var(--theme-border)] dark:border-[#4B386B]/70 shadow-[0_24px_60px_-24px_rgba(6,182,212,0.28)] dark:shadow-[0_30px_70px_-24px_rgba(0,0,0,0.75)]',
     topAccentGradientStyle:
       'linear-gradient(125deg, rgb(6 182 212 / 0.14) 0%, rgb(99 102 241 / 0.08) 52%, transparent 100%)',
     iconBoxClass:

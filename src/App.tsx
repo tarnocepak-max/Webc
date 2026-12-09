@@ -204,12 +204,12 @@ const AccessDeniedRedirectView: React.FC<AccessDeniedRedirectViewProps> = ({
   }, [redirectTarget, onRedirect, delayMs]);
 
   return (
-    <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border-2 border-rose-300 dark:border-rose-900 shadow-md max-w-lg mx-auto my-12 space-y-3">
-      <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto font-bold text-lg">
+    <div className="p-8 text-center bg-white dark:bg-[#1E1238] rounded-2xl border-2 border-rose-300 dark:border-[#BA1A1A]/60 shadow-md max-w-lg mx-auto my-12 space-y-3">
+      <div className="w-12 h-12 bg-rose-100 dark:bg-[#480123]/80 text-rose-600 dark:text-[#FFDAD6] rounded-full flex items-center justify-center mx-auto font-bold text-lg">
         ✕
       </div>
-      <h3 className="font-bold text-slate-900 dark:text-white text-base">{title}</h3>
-      <p className="text-xs text-slate-500 dark:text-slate-400">{description}</p>
+      <h3 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-base">{title}</h3>
+      <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{description}</p>
     </div>
   );
 };
@@ -1002,14 +1002,14 @@ const MainLayout: React.FC = () => {
 
     if (attendanceGate.key === attendanceKey && attendanceGate.status === 'error') {
       return (
-        <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
+        <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#160D29] flex items-center justify-center p-4 relative overflow-hidden">
           <ThemeBrandBackground variant="login" />
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="mj-attendance-error-title"
             data-testid="attendance-verification-error-dialog"
-            className="relative z-10 w-full max-w-sm rounded-2xl bg-white/95 dark:bg-[#0F0B2E]/95 border border-rose-200 dark:border-rose-500/35 shadow-2xl backdrop-blur-xl p-5 space-y-3 text-center"
+            className="relative z-10 w-full max-w-sm rounded-2xl bg-white/95 dark:bg-[#1E1238]/95 border border-rose-200 dark:border-[#BA1A1A]/50 shadow-2xl backdrop-blur-xl p-5 space-y-3 text-center"
           >
             <h2
               id="mj-attendance-error-title"
@@ -1051,7 +1051,7 @@ const MainLayout: React.FC = () => {
 
     return (
       <div
-        className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] relative overflow-hidden"
+        className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#160D29] relative overflow-hidden"
         aria-busy="true"
         aria-label="Memuat portal MoraJaws"
       >

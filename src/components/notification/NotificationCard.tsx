@@ -60,8 +60,8 @@ const CATEGORY_STYLES: Record<
   system_database: {
     icon: Database,
     iconBoxClass:
-      'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] border-[var(--theme-primary-border)] dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-700/60',
-    labelClass: 'text-[#2E7D8B] dark:text-indigo-300'
+      'bg-[var(--theme-secondary-soft)] text-[var(--theme-primary)] border-[var(--theme-primary-border)] dark:bg-[#2A194B] dark:text-[#DAB9FF] dark:border-[#6A35C7]',
+    labelClass: 'text-[var(--theme-primary)] dark:text-[#DAB9FF]'
   },
   success: {
     icon: CheckCircle2,

@@ -42,8 +42,8 @@ export const WorkOrderAddressBlock: React.FC<WorkOrderAddressBlockProps> = ({
     : isCamera
     ? 'text-[11px] text-[#cbc3d7] leading-[1.35]'
     : isDetail
-    ? 'text-[11.5px] text-[#4A5D73] dark:text-[#C4B5D6] leading-[1.35]'
-    : 'text-[11px] text-[#4A5D73] dark:text-[#C4B5D6] leading-[1.35]';
+    ? 'text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-[1.35]'
+    : 'text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-[1.35]';
 
   const additionalRowClass = isBanner
     ? 'mt-1 pt-1 border-t border-white/20 text-[10.5px] text-[var(--theme-secondary-soft)] leading-[1.35] flex items-start gap-1'
@@ -55,7 +55,7 @@ export const WorkOrderAddressBlock: React.FC<WorkOrderAddressBlockProps> = ({
     ? 'text-[var(--theme-secondary-soft)]'
     : isCamera
     ? 'text-[#d0bcff]'
-    : 'text-[#2E7D8B] dark:text-[#A380FE]';
+    : 'text-[var(--theme-primary)] dark:text-[#A380FE]';
 
   if (!formatted.hasAddress) {
     return (

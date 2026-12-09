@@ -240,7 +240,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
             {cleanMeta.map((item, index) => (
               <span
                 key={`${item}-${index}`}
-                className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#B3A8D6] px-2.5 py-1 rounded-full border border-[var(--theme-border)] dark:border-white/12 bg-white/75 dark:bg-[#160B34]/65 tabular-nums max-w-full break-words"
+                className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] px-2.5 py-1 rounded-full border border-[var(--theme-border)] dark:border-[#4B386B]/70 bg-white/75 dark:bg-[#1E1238]/75 tabular-nums max-w-full break-words"
               >
                 {item}
               </span>
@@ -411,7 +411,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
           <div
             role="tablist"
             aria-label={tabsAriaLabel || 'Tampilan dashboard'}
-            className="flex items-center gap-1.5 p-1.5 rounded-[20px] border border-[var(--theme-border)] dark:border-white/12 bg-white/75 dark:bg-[#160B34]/70 backdrop-blur-md overflow-x-auto no-scrollbar max-w-full"
+            className="flex items-center gap-1.5 p-1.5 rounded-[20px] border border-[var(--theme-border)] dark:border-[#4B386B]/70 bg-white/75 dark:bg-[#1E1238]/75 backdrop-blur-md overflow-x-auto no-scrollbar max-w-full"
           >
             {visibleTabs.map(tabItem => {
               const tabTone = resolveCommandHubTone({

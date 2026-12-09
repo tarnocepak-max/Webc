@@ -226,7 +226,7 @@ export async function createRocketScene3D(
   const keyLight = new T.DirectionalLight(0xffffff, 3.1);
   keyLight.position.set(4, 6, 8);
   scene.add(keyLight);
-  const rimLight = new T.DirectionalLight(0x38bdf8, 1.9);
+  const rimLight = new T.DirectionalLight(0xa380fe, 1.9);
   rimLight.position.set(-6, 2, -4);
   scene.add(rimLight);
 
@@ -541,14 +541,14 @@ export async function createRocketScene3D(
   const seedStars = () => {
     const palette: ReadonlyArray<[number, number, number]> = isDarkTheme
       ? [
-          [0.49, 0.83, 0.99],
+          [0.64, 0.50, 1],
           [0.85, 0.71, 1],
           [1, 1, 1]
         ]
       : [
-          [0.45, 0.3, 0.9],
-          [0.3, 0.35, 0.8],
-          [0.55, 0.35, 0.95]
+          [0.44, 0.21, 0.71],
+          [0.55, 0.36, 0.96],
+          [0.64, 0.50, 1]
         ];
     for (let i = 0; i < starCount; i++) {
       starCoords[i * 3] = (Math.random() * 2 - 1) * xRange;

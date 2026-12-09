@@ -463,9 +463,9 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
           <svg className="mj-it-ring" viewBox="0 0 100 100" aria-hidden="true">
             <defs>
               <linearGradient id={ringGradId} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#7c3aed" />
-                <stop offset="0.52" stopColor="#8b5cf6" />
-                <stop offset="1" stopColor="#38bdf8" />
+                <stop offset="0" stopColor="#7135B5" />
+                <stop offset="0.52" stopColor="#A380FE" />
+                <stop offset="1" stopColor="#DAB9FF" />
               </linearGradient>
             </defs>
             <circle className="mj-it-ring-tr" cx="50" cy="50" r="44" />

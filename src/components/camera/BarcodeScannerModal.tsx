@@ -693,7 +693,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       </header>
 
       {/* GPS Status Bar */}
-      <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#0F172A]/95 border-b border-[var(--theme-border)] dark:border-white/10 flex items-center justify-between gap-2 text-[11px] font-mono shrink-0">
+      <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29]/95 border-b border-[var(--theme-border)] dark:border-white/10 flex items-center justify-between gap-2 text-[11px] font-mono shrink-0">
         <div className="flex items-center gap-1.5 text-[var(--theme-primary-deep)] dark:text-emerald-300 font-bold">
           <Satellite className={`w-3.5 h-3.5 ${gpsState === 'WAITING_GPS' ? 'animate-pulse' : ''}`} />
           <span>{gpsStatusLabel}</span>

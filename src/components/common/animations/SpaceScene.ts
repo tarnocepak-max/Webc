@@ -139,7 +139,7 @@ export interface SpacePaletteSpec {
 }
 
 const LIGHT_BG_VARIANTS: Record<LightThemeAccentId, [string, string, string]> = {
-  indigo: ['#F6F1FF', '#EBE3FF', '#E2EEFF'],
+  indigo: ['#FDF7FF', '#F3EAFF', '#E8DBFF'],
   blue: ['#F0F6FF', '#E3EEFF', '#EDE8FF'],
   emerald: ['#F1FBF7', '#E3F4FB', '#EDE9FE'],
   slate: ['#F3F5FA', '#E9E6F8', '#E2ECFA'],
@@ -154,53 +154,53 @@ export function getSpacePalette(theme: SpaceThemeState): SpacePaletteSpec {
       bgStops: ['#09031C', '#1B0A47', '#10062F'],
       nebulae: [
         { x: 0.92, y: 0.06, rFactor: 0.48, rgb: '147,51,234', alpha: 0.34 },
-        { x: 0.05, y: 0.95, rFactor: 0.5, rgb: '37,99,235', alpha: 0.3 },
+        { x: 0.05, y: 0.95, rFactor: 0.5, rgb: '113,53,181', alpha: 0.32 },
         { x: 0.5, y: 0.42, rFactor: 0.36, rgb: '91,33,182', alpha: 0.25 },
-        { x: 0.08, y: 0.08, rFactor: 0.28, rgb: '168,85,247', alpha: 0.12 }
+        { x: 0.08, y: 0.08, rFactor: 0.28, rgb: '163,128,254', alpha: 0.16 }
       ],
       waves: [
-        { flipX: false, flipY: true, rgb: '99,102,241', glowAlpha: 0.12, strokeAlpha: 0.2 },
+        { flipX: false, flipY: true, rgb: '163,128,254', glowAlpha: 0.12, strokeAlpha: 0.2 },
         { flipX: true, flipY: false, rgb: '168,85,247', glowAlpha: 0.12, strokeAlpha: 0.2 }
       ],
       glowRgb: {
         white: '255,255,255',
-        cyan: '56,189,248',
-        blue: '59,130,246',
+        cyan: '163,128,254',
+        blue: '139,92,246',
         violet: '168,85,247',
-        lilac: '192,132,252',
-        magenta: '236,72,153',
+        lilac: '218,185,255',
+        magenta: '192,132,252',
         amber: '251,146,120',
         coreWhite: '255,255,255'
       },
-      sparkColors: ['125,211,252', '216,180,254'],
-      orbitColors: ['168,85,247', '56,189,248', '99,102,241'],
+      sparkColors: ['163,128,254', '218,185,255'],
+      orbitColors: ['168,85,247', '163,128,254', '218,185,255'],
       orbitTrackAlpha: 0.2,
       orbitCometAlphaMul: 1,
       shootingHeadRgb: '255,255,255',
-      shootingMidRgb: '125,211,252',
-      shootingTailRgb: '168,85,247',
+      shootingMidRgb: '218,185,255',
+      shootingTailRgb: '163,128,254',
       rocketAuraAlpha: 0.32,
       flame: {
         outer: [
           [0, 'rgba(192,132,252,.95)'],
-          [0.45, 'rgba(236,72,153,.6)'],
-          [1, 'rgba(236,72,153,0)']
+          [0.45, 'rgba(163,128,254,.62)'],
+          [1, 'rgba(113,53,181,0)']
         ],
         mid: [
-          [0, 'rgba(186,230,253,1)'],
-          [0.5, 'rgba(56,189,248,.7)'],
-          [1, 'rgba(168,85,247,0)']
+          [0, 'rgba(233,213,255,1)'],
+          [0.5, 'rgba(168,85,247,.72)'],
+          [1, 'rgba(113,53,181,0)']
         ],
         core: [
           [0, 'rgba(255,255,255,1)'],
-          [0.6, 'rgba(255,237,250,.8)'],
-          [1, 'rgba(255,200,230,0)']
+          [0.6, 'rgba(245,238,255,.85)'],
+          [1, 'rgba(218,185,255,0)']
         ]
       }
     };
   }
 
-  // Soft Lavender -> Pale Violet -> Light Blue atmospheric space palette
+  // Soft Lilac -> Lavender -> Deep Amethyst atmospheric space palette
   // Uses crisp jewel pigments + source-over compositing so stars, dust, bokeh,
   // 3 orbits, and the MoraJaws rocket stay high-contrast without washing out.
   const bgStops = LIGHT_BG_VARIANTS[theme.accent] || LIGHT_BG_VARIANTS.indigo;
@@ -210,46 +210,46 @@ export function getSpacePalette(theme: SpaceThemeState): SpacePaletteSpec {
     bgStops,
     nebulae: [
       { x: 0.92, y: 0.06, rFactor: 0.48, rgb: '139,92,246', alpha: 0.16 },
-      { x: 0.05, y: 0.95, rFactor: 0.5, rgb: '59,130,246', alpha: 0.14 },
+      { x: 0.05, y: 0.95, rFactor: 0.5, rgb: '113,53,181', alpha: 0.14 },
       { x: 0.5, y: 0.42, rFactor: 0.36, rgb: '124,58,237', alpha: 0.11 },
-      { x: 0.08, y: 0.08, rFactor: 0.28, rgb: '56,189,248', alpha: 0.12 }
+      { x: 0.08, y: 0.08, rFactor: 0.28, rgb: '163,128,254', alpha: 0.12 }
     ],
     waves: [
-      { flipX: false, flipY: true, rgb: '99,102,241', glowAlpha: 0.08, strokeAlpha: 0.24 },
-      { flipX: true, flipY: false, rgb: '124,58,237', glowAlpha: 0.08, strokeAlpha: 0.24 }
+      { flipX: false, flipY: true, rgb: '139,92,246', glowAlpha: 0.08, strokeAlpha: 0.24 },
+      { flipX: true, flipY: false, rgb: '113,53,181', glowAlpha: 0.08, strokeAlpha: 0.24 }
     ],
     glowRgb: {
       white: '109,40,217', // rich amethyst star sparkle on pale lavender
-      cyan: '14,165,233',
-      blue: '37,99,235',
+      cyan: '163,128,254',
+      blue: '113,53,181',
       violet: '124,58,237',
       lilac: '147,51,234',
-      magenta: '219,39,119',
+      magenta: '192,132,252',
       amber: '234,88,12',
       coreWhite: '255,255,255'
     },
-    sparkColors: ['14,165,233', '124,58,237'],
-    orbitColors: ['124,58,237', '2,132,199', '79,70,229'],
+    sparkColors: ['163,128,254', '113,53,181'],
+    orbitColors: ['124,58,237', '163,128,254', '88,20,156'],
     orbitTrackAlpha: 0.26,
     orbitCometAlphaMul: 0.92,
-    shootingHeadRgb: '91,33,182',
-    shootingMidRgb: '14,165,233',
-    shootingTailRgb: '124,58,237',
+    shootingHeadRgb: '88,20,156',
+    shootingMidRgb: '163,128,254',
+    shootingTailRgb: '113,53,181',
     rocketAuraAlpha: 0.22,
     flame: {
       outer: [
         [0, 'rgba(139,92,246,.92)'],
-        [0.45, 'rgba(219,39,119,.62)'],
-        [1, 'rgba(219,39,119,0)']
+        [0.45, 'rgba(163,128,254,.62)'],
+        [1, 'rgba(113,53,181,0)']
       ],
       mid: [
-        [0, 'rgba(56,189,248,.96)'],
-        [0.5, 'rgba(37,99,235,.68)'],
-        [1, 'rgba(124,58,237,0)']
+        [0, 'rgba(218,185,255,.96)'],
+        [0.5, 'rgba(124,58,237,.68)'],
+        [1, 'rgba(88,20,156,0)']
       ],
       core: [
         [0, 'rgba(255,255,255,1)'],
-        [0.6, 'rgba(224,242,254,.9)'],
+        [0.6, 'rgba(243,234,255,.9)'],
         [1, 'rgba(192,132,252,0)']
       ]
     }
@@ -437,7 +437,7 @@ function getRocketSprite(isDark: boolean): RocketSprite {
   g.beginPath();
   g.moveTo(-45, -57);
   g.quadraticCurveTo(0, -44, 45, -57);
-  g.strokeStyle = isDark ? '#38BDF8' : '#0284C7';
+  g.strokeStyle = isDark ? '#DAB9FF' : '#7135B5';
   g.lineWidth = 2.4;
   g.stroke();
 
@@ -457,13 +457,13 @@ function getRocketSprite(isDark: boolean): RocketSprite {
 
   // Neon edge reflections
   g.fillStyle = grad(20, 0, 40, 0, [
-    [0, 'rgba(56,189,248,0)'],
-    [1, 'rgba(56,189,248,.65)']
+    [0, 'rgba(163,128,254,0)'],
+    [1, 'rgba(163,128,254,.65)']
   ]);
   g.fillRect(18, -105, 26, 190);
   g.fillStyle = grad(-40, 0, -24, 0, [
-    [0, 'rgba(192,132,252,.6)'],
-    [1, 'rgba(192,132,252,0)']
+    [0, 'rgba(218,185,255,.6)'],
+    [1, 'rgba(218,185,255,0)']
   ]);
   g.fillRect(-42, -105, 20, 190);
   g.restore();
@@ -487,9 +487,9 @@ function getRocketSprite(isDark: boolean): RocketSprite {
   g.beginPath();
   g.arc(0, -8, 23, 0, TAU);
   g.fillStyle = grad(-23, -31, 23, 15, [
-    [0, '#C084FC'],
-    [0.5, '#7C3AED'],
-    [1, '#2563EB']
+    [0, '#DAB9FF'],
+    [0.5, '#A380FE'],
+    [1, '#7135B5']
   ]);
   g.fill();
   g.beginPath();

@@ -55,7 +55,7 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
     <div
       role="presentation"
       style={{ zIndex }}
-      className="fixed inset-0 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 flex items-center justify-center bg-[#0B041B]/75 backdrop-blur-sm p-4 animate-in fade-in duration-150"
     >
       <div
         role="dialog"
@@ -64,7 +64,7 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
         aria-describedby="installer-gps-failure-desc"
         data-testid="installer-gps-failure-dialog"
         onClick={e => e.stopPropagation()}
-        className="relative w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#0D0A28]/95 border border-amber-300/70 dark:border-amber-400/30 shadow-[0_24px_60px_-12px_rgba(67,56,202,0.3)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] backdrop-blur-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#160D29]/95 border border-amber-300/70 dark:border-amber-400/30 shadow-[0_24px_60px_-12px_rgba(113,53,181,0.3)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] backdrop-blur-2xl overflow-hidden animate-in zoom-in-95 duration-150"
       >
         <div className="h-1 w-full bg-gradient-to-r from-amber-500 via-[#7135B5] to-rose-500" />
 

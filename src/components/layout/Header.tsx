@@ -334,7 +334,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               {userMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-                  <div className="absolute right-0 mt-3 w-72 max-w-[calc(100vw-1.5rem)] bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-[var(--theme-border)] dark:border-white/15 py-2 z-50 text-xs">
+                  <div className="absolute right-0 mt-3 w-72 max-w-[calc(100vw-1.5rem)] bg-white/95 dark:bg-[#1E1238]/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-[var(--theme-border)] dark:border-[#4B386B] py-2 z-50 text-xs">
                     <div className="px-4 py-2.5 border-b border-[var(--theme-border)] dark:border-white/10 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{currentUser.name}</span>
@@ -539,7 +539,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
         {!isMobileView && (
           <div ref={quickSearchRef} className="hidden lg:block flex-1 max-w-xs xl:max-w-sm mx-2 relative">
             <div className="relative flex items-center w-full">
-              <Search className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#27B9D9] absolute left-3.5 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A380FE] absolute left-3.5 pointer-events-none" />
               <input
                 ref={quickSearchInputRef}
                 type="text"
@@ -561,7 +561,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                     : 'Cari Work Order hari ini...'
                 }
                 aria-label="Quick Cross-Date Search"
-                className="w-full pl-9 pr-14 py-1.5 mj-search-inset-well rounded-full text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-slate-400 focus:outline-none focus:border-[var(--theme-primary)] dark:focus:border-purple-400 focus:ring-2 focus:ring-[rgba(var(--theme-primary-rgb),0.25)] dark:focus:ring-purple-500/30 transition-all"
+                className="w-full pl-9 pr-14 py-1.5 mj-search-inset-well rounded-full text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#9D8EC0] focus:outline-none focus:border-[var(--theme-primary)] dark:focus:border-[#A380FE] focus:ring-2 focus:ring-[rgba(var(--theme-primary-rgb),0.25)] dark:focus:ring-[#A380FE]/30 transition-all"
               />
               {quickSearch ? (
                 <button
@@ -576,14 +576,14 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                   <X className="w-3.5 h-3.5" />
                 </button>
               ) : (
-                <div className="absolute right-2 px-2 py-0.5 rounded-full bg-white/95 dark:bg-white/10 font-mono text-[10px] font-bold text-[var(--theme-primary)] dark:text-slate-200 pointer-events-none border border-[var(--theme-border)] dark:border-white/15">
+                <div className="absolute right-2 px-2 py-0.5 rounded-full bg-white/95 dark:bg-[#22123F] font-mono text-[10px] font-bold text-[var(--theme-primary)] dark:text-[#DAB9FF] pointer-events-none border border-[var(--theme-border)] dark:border-[#4B386B]">
                   /
                 </div>
               )}
             </div>
 
             {quickSearchOpen && quickSearch.trim().length > 0 && (
-              <div className="absolute left-0 right-0 mt-2.5 bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-2xl border border-[var(--theme-border)] dark:border-white/15 rounded-2xl shadow-2xl z-50 overflow-hidden text-xs">
+              <div className="absolute left-0 right-0 mt-2.5 bg-white/95 dark:bg-[#1E1238]/95 backdrop-blur-2xl border border-[var(--theme-border)] dark:border-[#4B386B] rounded-2xl shadow-2xl z-50 overflow-hidden text-xs">
                 <div className="px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#22123F] border-b border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A78BFA] uppercase">
                   <span>{canCrossDateSearch ? 'Hasil Pencarian Lintas Tanggal' : 'Hasil Work Order'}</span>
                   {isQuickSearching ? (
@@ -727,7 +727,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               }}
               className="flex items-center gap-2 px-0.5 sm:px-1.5 py-1 rounded-full hover:bg-white/75 dark:hover:bg-white/10 transition-colors cursor-pointer group"
             >
-              <div className="relative w-8 h-8 rounded-full bg-gradient-to-tr from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#8b5cf6] dark:to-[#6366f1] p-0.5 shadow-md shadow-[rgba(var(--theme-primary-rgb),0.25)] dark:shadow-purple-900/35 shrink-0">
+              <div className="relative w-8 h-8 rounded-full bg-gradient-to-tr from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#A380FE] dark:to-[#58149C] p-0.5 shadow-md shadow-[rgba(var(--theme-primary-rgb),0.25)] dark:shadow-purple-900/35 shrink-0">
                 <div className="w-full h-full rounded-full bg-[var(--theme-primary-deep)] dark:bg-[#1b1238] text-white font-display font-bold text-xs flex items-center justify-center border border-white/40 dark:border-white/30">
                   {getInitials(currentUser.name)}
                 </div>
@@ -747,7 +747,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             {userMenuOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-                <div className="absolute right-0 mt-3 w-72 max-w-[calc(100vw-1.5rem)] bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-[var(--theme-border)] dark:border-white/15 py-2 z-50 text-xs">
+                <div className="absolute right-0 mt-3 w-72 max-w-[calc(100vw-1.5rem)] bg-white/95 dark:bg-[#1E1238]/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-[var(--theme-border)] dark:border-[#4B386B] py-2 z-50 text-xs">
                   <div className="px-4 py-2.5 border-b border-[var(--theme-border)] dark:border-white/10 space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{currentUser.name}</span>

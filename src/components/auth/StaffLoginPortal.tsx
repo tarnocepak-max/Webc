@@ -511,7 +511,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         onClick={() => {
           if (!isConfirmingPortal) handleCancelInstallerConfirmation();
         }}
-        className="fixed inset-0 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+        className="fixed inset-0 flex items-center justify-center bg-[#0B041B]/75 backdrop-blur-sm p-4 animate-in fade-in duration-150"
       >
         <div
           role="dialog"
@@ -520,9 +520,9 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           aria-describedby="installer-login-confirm-desc"
           data-testid="installer-login-confirmation-dialog"
           onClick={e => e.stopPropagation()}
-          className="relative w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#0D0A28]/95 border border-[var(--theme-primary-border)] dark:border-white/[0.16] shadow-[0_24px_60px_-12px_rgba(67,56,202,0.3)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] backdrop-blur-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+          className="relative w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#160D29]/95 border border-[var(--theme-primary-border)] dark:border-[#A380FE]/25 shadow-[0_24px_60px_-12px_rgba(88,20,156,0.3)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] backdrop-blur-2xl overflow-hidden animate-in zoom-in-95 duration-150"
         >
-          <div className="h-1 w-full bg-gradient-to-r from-[#7135B5] via-[#A380FE] to-[#10B981]" />
+          <div className="h-1 w-full bg-gradient-to-r from-[#7135B5] via-[#A380FE] to-[#DAB9FF]" />
 
           <div className="p-5 sm:p-6 space-y-4">
             <div className="flex items-start gap-3.5">
@@ -555,9 +555,9 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             {isConfirmingPortal && confirmStageLabel && (
               <div
                 data-testid="installer-confirm-inline-loading"
-                className="px-3.5 py-2.5 rounded-xl bg-[#F4F1FF] dark:bg-[#19123B]/90 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center gap-2.5 text-xs text-[#4C1D95] dark:text-cyan-100"
+                className="px-3.5 py-2.5 rounded-xl bg-[#F4F1FF] dark:bg-[#22123F]/90 border border-[#DDD6FE] dark:border-[#A380FE]/30 flex items-center gap-2.5 text-xs text-[#4C1D95] dark:text-[#F5EEFF]"
               >
-                <Loader2 className="w-4 h-4 text-[#7C3AED] dark:text-cyan-300 animate-spin shrink-0" />
+                <Loader2 className="w-4 h-4 text-[#7135B5] dark:text-[#A380FE] animate-spin shrink-0" />
                 <span className="font-semibold truncate">{confirmStageLabel}</span>
               </div>
             )}
@@ -596,7 +596,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                 data-testid="installer-confirm-continue-btn"
                 disabled={isConfirmingPortal}
                 onClick={handleConfirmAndContinueInstaller}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#4F46E5] hover:brightness-110 border border-purple-300/40 shadow-[0_3px_0_#4C1D95,0_8px_18px_-4px_rgba(109,40,217,0.45)] flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7135B5] via-[#6D28D9] to-[#58149C] hover:brightness-110 border border-[#DAB9FF]/40 shadow-[0_3px_0_#35105E,0_8px_18px_-4px_rgba(88,20,156,0.48)] flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isConfirmingPortal ? (
                   <>
@@ -622,7 +622,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
     ) : null;
 
   return (
-    <div className="min-h-screen bg-[var(--theme-bg)] dark:bg-[#070B24] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden transition-colors selection:bg-purple-500/30 selection:text-white pt-safe pb-safe">
+    <div className="min-h-screen bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden transition-colors selection:bg-purple-500/30 selection:text-white pt-safe pb-safe">
       <ThemeBrandBackground variant="login" />
 
       <div
@@ -648,7 +648,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         </div>
 
         {/* Login Card */}
-        <div className="w-full bg-white/85 dark:bg-[#0D0A28]/78 border border-white/95 dark:border-white/[0.16] rounded-2xl shadow-[0_24px_60px_-14px_rgba(67,56,202,0.18),0_0_0_1px_rgba(216,204,243,0.7)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] p-5 sm:p-8 backdrop-blur-2xl relative overflow-hidden">
+        <div className="w-full bg-white/88 dark:bg-[#1E1238]/84 border border-white/95 dark:border-[#A380FE]/24 rounded-2xl shadow-[0_24px_60px_-14px_rgba(88,20,156,0.20),0_0_0_1px_rgba(216,204,243,0.7)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(233,213,255,0.20)] p-5 sm:p-8 backdrop-blur-2xl relative overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#7135B5]/80 via-[#A380FE] to-[#DAB9FF]/80" />
           {(error || loginFlashError?.message) && (
             <div
@@ -740,9 +740,9 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             {loading && activeStageLabel && (
               <div
                 data-testid="login-compact-stage-indicator"
-                className="px-3.5 py-2.5 rounded-xl bg-[#F4F1FF] dark:bg-[#19123B]/90 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center gap-2.5 text-xs text-[#4C1D95] dark:text-cyan-100 shadow-xs"
+                className="px-3.5 py-2.5 rounded-xl bg-[#F4F1FF] dark:bg-[#22123F]/90 border border-[#DDD6FE] dark:border-[#A380FE]/30 flex items-center gap-2.5 text-xs text-[#4C1D95] dark:text-[#F5EEFF] shadow-xs"
               >
-                <Navigation className="w-3.5 h-3.5 text-[#7C3AED] dark:text-cyan-300 animate-pulse shrink-0" />
+                <Navigation className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#A380FE] animate-pulse shrink-0" />
                 <span className="font-semibold truncate">{activeStageLabel}</span>
               </div>
             )}
@@ -751,7 +751,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 min-h-[48px] py-3 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#4F46E5] hover:brightness-110 border border-purple-300/40 shadow-[0_4px_0_#4C1D95,0_10px_22px_-4px_rgba(109,40,217,0.45)] flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+              className="w-full mt-2 min-h-[48px] py-3 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7135B5] via-[#6D28D9] to-[#58149C] hover:brightness-110 border border-[#DAB9FF]/40 shadow-[0_4px_0_#35105E,0_10px_22px_-4px_rgba(88,20,156,0.48)] flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {loading ? (
                 <>
@@ -784,7 +784,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   setTokenSuccess(null);
                   setTokenMode(true);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--theme-primary-deep)] hover:text-[#6D28D9] dark:text-cyan-200/90 dark:hover:text-cyan-100 underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--theme-primary-deep)] hover:text-[#6D28D9] dark:text-[#DAB9FF] dark:hover:text-white underline underline-offset-4 cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Punya Token Reset Sandi? Atur Ulang Kata Sandi</span>
@@ -794,7 +794,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             <form onSubmit={handleTokenResetSubmit} className="mt-5 pt-5 border-t border-[var(--theme-border)] dark:border-white/15 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#1E1B3A] dark:text-white flex items-center gap-1.5">
-                  <KeyRound className="w-4 h-4 text-[#6D28D9] dark:text-[#5de6ff]" />
+                  <KeyRound className="w-4 h-4 text-[#7135B5] dark:text-[#A380FE]" />
                   <span>Pemulihan Sandi dengan Token Satu-Kali</span>
                 </span>
                 <button
@@ -884,8 +884,8 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
 
           {/* Security footnote */}
           <div className="mt-6 pt-5 border-t border-[var(--theme-border)] dark:border-white/10 text-center">
-            <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-white/60">
-              <Lock className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#5de6ff]" />
+            <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+              <Lock className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#A380FE]" />
               <span>Akses dibatasi hanya untuk staf berwenang. Semua aktivitas diaudit.</span>
             </div>
           </div>

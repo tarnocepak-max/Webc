@@ -811,7 +811,7 @@ export const ManagementInstallerView: React.FC = () => {
           <div
             role="tablist"
             aria-label="Submenu Management Installer"
-            className="inline-flex p-1 rounded-xl bg-[var(--theme-bg)] dark:bg-[#140A28] border border-[var(--theme-border)] dark:border-[#3b1d78] self-start lg:self-auto shrink-0"
+            className="mj-tactile-tab-bar inline-flex p-1 rounded-xl self-start lg:self-auto shrink-0"
           >
             <button
               type="button"
@@ -820,7 +820,7 @@ export const ManagementInstallerView: React.FC = () => {
               onClick={() => setActiveSubTab('data')}
               className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
                 activeSubTab === 'data'
-                  ? 'bg-gradient-to-r from-[#58149C] to-[#7135B5] text-white shadow-sm'
+                  ? 'btn-3d-primary text-white'
                   : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >
@@ -834,7 +834,7 @@ export const ManagementInstallerView: React.FC = () => {
               onClick={() => setActiveSubTab('attendance')}
               className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
                 activeSubTab === 'attendance'
-                  ? 'bg-gradient-to-r from-[#0D9488] to-[#0891B2] text-white shadow-sm'
+                  ? 'btn-3d-primary text-white'
                   : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >

@@ -110,14 +110,14 @@
   --mj-rim-installer: inset 0 1px 0 0 #eedbff;
 
   /* Lumina Aurora Layered Background Tokens (Light Mode Harmonized) */
-  --mj-aurora-bg-color: #fbf6ff;
+  --mj-aurora-bg-color: #fdf7ff;
   --mj-aurora-text-color: #1f1638;
   --mj-aurora-gradient:
-    radial-gradient(ellipse 90% 42% at 50% 0%, rgba(255, 255, 255, 0.72) 0%, transparent 65%),
-    radial-gradient(circle clamp(320px, 56vmax, 850px) at 88% 8%, rgba(184, 98, 255, 0.14) 0%, rgba(255, 93, 177, 0.09) 38%, transparent 72%),
-    radial-gradient(circle clamp(250px, 42vmax, 620px) at 96% 42%, rgba(56, 189, 248, 0.13) 0%, rgba(129, 140, 248, 0.09) 42%, transparent 72%),
-    radial-gradient(circle clamp(300px, 52vmax, 780px) at 8% 92%, rgba(99, 102, 241, 0.13) 0%, rgba(168, 85, 247, 0.10) 42%, transparent 74%),
-    linear-gradient(135deg, #fbf6ff 0%, #f4ebff 50%, #f8f5ff 100%);
+    radial-gradient(ellipse 90% 42% at 50% 0%, rgba(255, 255, 255, 0.82) 0%, transparent 65%),
+    radial-gradient(circle clamp(320px, 56vmax, 850px) at 88% 8%, rgba(163, 128, 254, 0.16) 0%, rgba(113, 53, 181, 0.08) 42%, transparent 72%),
+    radial-gradient(circle clamp(250px, 42vmax, 620px) at 96% 42%, rgba(218, 185, 255, 0.24) 0%, rgba(163, 128, 254, 0.10) 44%, transparent 72%),
+    radial-gradient(circle clamp(300px, 52vmax, 780px) at 8% 92%, rgba(238, 219, 255, 0.55) 0%, rgba(113, 53, 181, 0.09) 44%, transparent 74%),
+    linear-gradient(135deg, #fdf7ff 0%, #f5ecff 50%, #f9f3ff 100%);
   --mj-glass-bg: rgba(255, 255, 255, 0.80);
   --mj-glass-bg-subtle: rgba(248, 241, 255, 0.72);
   --mj-glass-border: rgba(216, 180, 254, 0.48);
@@ -144,11 +144,11 @@ html.dark {
 @media (max-width: 1023px) {
   :root {
     --mj-aurora-gradient:
-      radial-gradient(ellipse 95% 40% at 50% 0%, rgba(255, 255, 255, 0.72) 0%, transparent 64%),
-      radial-gradient(circle 58vmax at 86% 9%, rgba(184, 98, 255, 0.14) 0%, rgba(255, 93, 177, 0.09) 38%, transparent 72%),
-      radial-gradient(circle 46vmax at 94% 44%, rgba(56, 189, 248, 0.13) 0%, rgba(129, 140, 248, 0.09) 42%, transparent 72%),
-      radial-gradient(circle 54vmax at 10% 90%, rgba(99, 102, 241, 0.13) 0%, rgba(168, 85, 247, 0.10) 42%, transparent 74%),
-      linear-gradient(135deg, #fbf6ff 0%, #f4ebff 50%, #f8f5ff 100%);
+      radial-gradient(ellipse 95% 40% at 50% 0%, rgba(255, 255, 255, 0.82) 0%, transparent 64%),
+      radial-gradient(circle 58vmax at 86% 9%, rgba(163, 128, 254, 0.16) 0%, rgba(113, 53, 181, 0.08) 42%, transparent 72%),
+      radial-gradient(circle 46vmax at 94% 44%, rgba(218, 185, 255, 0.22) 0%, rgba(163, 128, 254, 0.10) 44%, transparent 72%),
+      radial-gradient(circle 54vmax at 10% 90%, rgba(238, 219, 255, 0.50) 0%, rgba(113, 53, 181, 0.09) 44%, transparent 74%),
+      linear-gradient(135deg, #fdf7ff 0%, #f5ecff 50%, #f9f3ff 100%);
   }
   html.dark {
     --mj-aurora-gradient:
@@ -163,11 +163,11 @@ html.dark {
 @media (max-width: 639px) {
   :root {
     --mj-aurora-gradient:
-      radial-gradient(ellipse 100% 36% at 50% 0%, rgba(255, 255, 255, 0.72) 0%, transparent 62%),
-      radial-gradient(circle 62vmax at 84% 7%, rgba(184, 98, 255, 0.15) 0%, rgba(255, 93, 177, 0.09) 38%, transparent 72%),
-      radial-gradient(circle 50vmax at 95% 42%, rgba(56, 189, 248, 0.13) 0%, rgba(129, 140, 248, 0.09) 42%, transparent 72%),
-      radial-gradient(circle 56vmax at 10% 92%, rgba(99, 102, 241, 0.14) 0%, rgba(168, 85, 247, 0.10) 42%, transparent 74%),
-      linear-gradient(135deg, #fbf6ff 0%, #f4ebff 50%, #f8f5ff 100%);
+      radial-gradient(ellipse 100% 36% at 50% 0%, rgba(255, 255, 255, 0.82) 0%, transparent 62%),
+      radial-gradient(circle 62vmax at 84% 7%, rgba(163, 128, 254, 0.16) 0%, rgba(113, 53, 181, 0.08) 42%, transparent 72%),
+      radial-gradient(circle 50vmax at 95% 42%, rgba(218, 185, 255, 0.20) 0%, rgba(163, 128, 254, 0.09) 44%, transparent 72%),
+      radial-gradient(circle 56vmax at 10% 92%, rgba(238, 219, 255, 0.48) 0%, rgba(113, 53, 181, 0.09) 44%, transparent 74%),
+      linear-gradient(135deg, #fdf7ff 0%, #f5ecff 50%, #f9f3ff 100%);
   }
   html.dark {
     --mj-aurora-gradient:
@@ -2432,62 +2432,62 @@ html.dark .mj-ios-toast-loading {
 :root:not(.dark),
 html:not(.dark),
 html:not(.dark)[data-mj-accent="indigo"] {
-  --theme-primary: #6657C8;
-  --theme-primary-hover: #7769D6;
-  --theme-primary-hover-top: #8678EA;
-  --theme-primary-hover-bottom: #6D5ED1;
-  --theme-primary-top: #7A6CE0;
-  --theme-primary-deep: #5145A6;
-  --theme-primary-soft: #EAE8FF;
-  --theme-primary-softer: #F0EDFF;
-  --theme-primary-border: #C5BEEF;
-  --theme-secondary: #65B8C4;
-  --theme-secondary-soft: #DDF4F4;
-  --theme-primary-rgb: 102, 87, 200;
-  --theme-primary-deep-rgb: 81, 69, 166;
-  --theme-secondary-rgb: 101, 184, 196;
-  --theme-text-rgb: 38, 54, 74;
+  --theme-primary: #7135B5;
+  --theme-primary-hover: #8246C7;
+  --theme-primary-hover-top: #9359D8;
+  --theme-primary-hover-bottom: #7135B5;
+  --theme-primary-top: #844AC9;
+  --theme-primary-deep: #35105E;
+  --theme-primary-soft: #EEDBFF;
+  --theme-primary-softer: #F8F1FF;
+  --theme-primary-border: #D4C2F8;
+  --theme-secondary: #A380FE;
+  --theme-secondary-soft: #F3EAFF;
+  --theme-primary-rgb: 113, 53, 181;
+  --theme-primary-deep-rgb: 53, 16, 94;
+  --theme-secondary-rgb: 163, 128, 254;
+  --theme-text-rgb: 31, 22, 56;
 
-  --theme-bg: #F4F7FB;
-  --theme-bg-secondary: #EDF3F8;
+  --theme-bg: #FDF7FF;
+  --theme-bg-secondary: #F5ECFF;
   --theme-surface: #FFFFFF;
-  --theme-surface-soft: #F8FAFD;
-  --theme-surface-glass: rgba(255, 255, 255, 0.84);
-  --theme-surface-glass-subtle: rgba(248, 250, 253, 0.80);
-  --theme-border: #DDE6F0;
-  --theme-border-strong: #CFDCE8;
-  --theme-border-glass: rgba(255, 255, 255, 0.95);
-  --theme-text-primary: #26364A;
-  --theme-text-secondary: #52647A;
-  --theme-text-muted: #8492A5;
-  --theme-text-disabled: #AAB5C2;
-  --theme-btn-soft-border: #C7C3EA;
-  --theme-banner-bottom-shadow: #D6E1F0;
-  --theme-focus-ring: rgba(101, 184, 196, 0.28);
+  --theme-surface-soft: #FAF5FF;
+  --theme-surface-glass: rgba(255, 255, 255, 0.86);
+  --theme-surface-glass-subtle: rgba(248, 241, 255, 0.82);
+  --theme-border: #E8DDFF;
+  --theme-border-strong: #D4C2F8;
+  --theme-border-glass: rgba(255, 255, 255, 0.96);
+  --theme-text-primary: #1F1638;
+  --theme-text-secondary: #4B4452;
+  --theme-text-muted: #7D7484;
+  --theme-text-disabled: #A79BB6;
+  --theme-btn-soft-border: #C9B6EA;
+  --theme-banner-bottom-shadow: #DFCFF9;
+  --theme-focus-ring: rgba(163, 128, 254, 0.30);
 
   --theme-aurora-gradient:
-    radial-gradient(ellipse 92% 42% at 50% 0%, rgba(255, 255, 255, 0.88) 0%, transparent 65%),
-    radial-gradient(circle clamp(300px, 50vmax, 760px) at 88% 8%, rgba(101, 184, 196, 0.14) 0%, rgba(102, 87, 200, 0.06) 44%, transparent 74%),
-    radial-gradient(circle clamp(240px, 40vmax, 600px) at 96% 44%, rgba(221, 244, 244, 0.45) 0%, rgba(234, 232, 255, 0.25) 45%, transparent 75%),
-    radial-gradient(circle clamp(280px, 48vmax, 720px) at 8% 90%, rgba(234, 232, 255, 0.52) 0%, rgba(101, 184, 196, 0.10) 44%, transparent 76%),
-    linear-gradient(145deg, #F4F7FB 0%, #EDF3F8 52%, #F6F9FC 100%);
+    radial-gradient(ellipse 92% 42% at 50% 0%, rgba(255, 255, 255, 0.90) 0%, transparent 65%),
+    radial-gradient(circle clamp(300px, 50vmax, 760px) at 88% 8%, rgba(163, 128, 254, 0.16) 0%, rgba(113, 53, 181, 0.07) 44%, transparent 74%),
+    radial-gradient(circle clamp(240px, 40vmax, 600px) at 96% 44%, rgba(243, 234, 255, 0.62) 0%, rgba(238, 219, 255, 0.34) 45%, transparent 75%),
+    radial-gradient(circle clamp(280px, 48vmax, 720px) at 8% 90%, rgba(238, 219, 255, 0.62) 0%, rgba(163, 128, 254, 0.12) 44%, transparent 76%),
+    linear-gradient(145deg, #FDF7FF 0%, #F5ECFF 52%, #FAF5FF 100%);
   --theme-aurora-gradient-tablet:
-    radial-gradient(ellipse 95% 40% at 50% 0%, rgba(255, 255, 255, 0.88) 0%, transparent 64%),
-    radial-gradient(circle 54vmax at 86% 9%, rgba(101, 184, 196, 0.14) 0%, rgba(102, 87, 200, 0.06) 44%, transparent 74%),
-    radial-gradient(circle 48vmax at 10% 90%, rgba(234, 232, 255, 0.48) 0%, rgba(101, 184, 196, 0.09) 44%, transparent 76%),
-    linear-gradient(145deg, #F4F7FB 0%, #EDF3F8 52%, #F6F9FC 100%);
+    radial-gradient(ellipse 95% 40% at 50% 0%, rgba(255, 255, 255, 0.90) 0%, transparent 64%),
+    radial-gradient(circle 54vmax at 86% 9%, rgba(163, 128, 254, 0.15) 0%, rgba(113, 53, 181, 0.07) 44%, transparent 74%),
+    radial-gradient(circle 48vmax at 10% 90%, rgba(238, 219, 255, 0.56) 0%, rgba(163, 128, 254, 0.11) 44%, transparent 76%),
+    linear-gradient(145deg, #FDF7FF 0%, #F5ECFF 52%, #FAF5FF 100%);
   --theme-aurora-gradient-mobile:
-    radial-gradient(ellipse 100% 36% at 50% 0%, rgba(255, 255, 255, 0.88) 0%, transparent 62%),
-    radial-gradient(circle 58vmax at 84% 7%, rgba(101, 184, 196, 0.13) 0%, rgba(102, 87, 200, 0.06) 44%, transparent 74%),
-    radial-gradient(circle 52vmax at 10% 92%, rgba(234, 232, 255, 0.45) 0%, rgba(101, 184, 196, 0.09) 44%, transparent 76%),
-    linear-gradient(145deg, #F4F7FB 0%, #EDF3F8 52%, #F6F9FC 100%);
+    radial-gradient(ellipse 100% 36% at 50% 0%, rgba(255, 255, 255, 0.90) 0%, transparent 62%),
+    radial-gradient(circle 58vmax at 84% 7%, rgba(163, 128, 254, 0.14) 0%, rgba(113, 53, 181, 0.06) 44%, transparent 74%),
+    radial-gradient(circle 52vmax at 10% 92%, rgba(238, 219, 255, 0.52) 0%, rgba(163, 128, 254, 0.10) 44%, transparent 76%),
+    linear-gradient(145deg, #FDF7FF 0%, #F5ECFF 52%, #FAF5FF 100%);
 
   --theme-bg-fallback-gradient:
-    radial-gradient(circle at 82% 18%, rgba(34, 211, 238, 0.16) 0%, transparent 45%),
-    radial-gradient(circle at 18% 85%, rgba(139, 92, 246, 0.18) 0%, transparent 50%),
-    linear-gradient(145deg, #F5F7FC 0%, #ECE9FE 52%, #E4F0F8 100%);
-  --theme-scrim-login: linear-gradient(135deg, rgba(246, 248, 252, 0.65) 0%, rgba(244, 242, 254, 0.42) 52%, transparent 100%);
-  --theme-scrim-app: linear-gradient(135deg, rgba(244, 247, 251, 0.88) 0%, rgba(244, 247, 251, 0.74) 52%, rgba(240, 237, 255, 0.46) 100%);
+    radial-gradient(circle at 82% 18%, rgba(163, 128, 254, 0.20) 0%, transparent 45%),
+    radial-gradient(circle at 18% 85%, rgba(113, 53, 181, 0.16) 0%, transparent 50%),
+    linear-gradient(145deg, #FDF7FF 0%, #F3EAFF 52%, #EEDBFF 100%);
+  --theme-scrim-login: linear-gradient(135deg, rgba(253, 247, 255, 0.70) 0%, rgba(243, 234, 255, 0.48) 52%, transparent 100%);
+  --theme-scrim-app: linear-gradient(135deg, rgba(253, 247, 255, 0.90) 0%, rgba(253, 247, 255, 0.76) 52%, rgba(243, 234, 255, 0.50) 100%);
 
   /* Sidebar Chrome Tokens */
   --theme-sb-deep: #261442;
@@ -3106,17 +3106,14 @@ html:not(.dark) .mj-floating-nav-pill-idle:hover {
 
 /* ============================================================================
  * REFINED CRYSTAL BEVEL — UNIFIED 3D BUTTON SYSTEM (LIGHT MODE ONLY)
+ * Primary CTA follows active theme config; Maroon & Dark Purple preserve distinct brand roles.
  * ============================================================================ */
 html:not(.dark) .btn-3d-primary,
 html:not(.dark) .mj-tactile-btn-primary,
 html:not(.dark) .mj-btn-primary,
 html:not(.dark) .tactile-btn-primary,
 html:not(.dark) .mj-btn-leader-primary,
-html:not(.dark) .mj-btn-leader-secondary,
 html:not(.dark) .mj-btn-superadmin-primary,
-html:not(.dark) .btn-3d-darkpurple,
-html:not(.dark) .btn-3d-maroon,
-html:not(.dark) .mj-btn-superadmin-maroon,
 html:not(.dark) .tactile-micro-key,
 html:not(.dark) .tactile-chip-active,
 html:not(.dark) .mj-notif-btn-3d {
@@ -3133,11 +3130,7 @@ html:not(.dark) .mj-tactile-btn-primary:hover:not(:disabled),
 html:not(.dark) .mj-btn-primary:hover:not(:disabled),
 html:not(.dark) .tactile-btn-primary:hover:not(:disabled),
 html:not(.dark) .mj-btn-leader-primary:hover:not(:disabled):not(.mj-btn-loading),
-html:not(.dark) .mj-btn-leader-secondary:hover:not(:disabled):not(.mj-btn-loading),
 html:not(.dark) .mj-btn-superadmin-primary:hover:not(:disabled):not(.mj-btn-loading),
-html:not(.dark) .btn-3d-darkpurple:hover:not(:disabled),
-html:not(.dark) .btn-3d-maroon:hover:not(:disabled),
-html:not(.dark) .mj-btn-superadmin-maroon:hover:not(:disabled):not(.mj-btn-loading),
 html:not(.dark) .mj-notif-btn-3d:hover:not(:disabled) {
   background: linear-gradient(180deg, var(--theme-primary-hover-top) 0%, var(--theme-primary-hover-bottom) 100%);
   transform: translateY(-1px);
@@ -3151,11 +3144,7 @@ html:not(.dark) .mj-tactile-btn-primary:active:not(:disabled),
 html:not(.dark) .mj-btn-primary:active:not(:disabled),
 html:not(.dark) .tactile-btn-primary:active:not(:disabled),
 html:not(.dark) .mj-btn-leader-primary:active:not(:disabled),
-html:not(.dark) .mj-btn-leader-secondary:active:not(:disabled),
 html:not(.dark) .mj-btn-superadmin-primary:active:not(:disabled),
-html:not(.dark) .btn-3d-darkpurple:active:not(:disabled),
-html:not(.dark) .btn-3d-maroon:active:not(:disabled),
-html:not(.dark) .mj-btn-superadmin-maroon:active:not(:disabled),
 html:not(.dark) .tactile-micro-key:active:not(:disabled),
 html:not(.dark) .mj-notif-btn-3d:active:not(:disabled) {
   transform: translateY(2px);
@@ -3164,13 +3153,98 @@ html:not(.dark) .mj-notif-btn-3d:active:not(:disabled) {
     0 1px 0 0 var(--theme-primary-deep);
 }
 
-html:not(.dark) .mj-btn-installer-primary,
-html:not(.dark) .mj-btn-installer-secondary {
+/* Distinct Deep Brand CTA Variants (Light Mode — Dark Purple & Maroon preserved) */
+html:not(.dark) .btn-3d-darkpurple {
+  background: linear-gradient(180deg, #4B1D84 0%, #261442 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(218, 185, 255, 0.35);
+  box-shadow:
+    inset 0 1px 0 0 rgba(238, 219, 255, 0.34),
+    0 3.5px 0 0 #160D29,
+    0 7px 15px -4px rgba(22, 13, 41, 0.34);
+}
+html:not(.dark) .btn-3d-darkpurple:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5C249F 0%, #35105E 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 0 rgba(238, 219, 255, 0.44),
+    0 4.5px 0 0 #160D29,
+    0 10px 18px -4px rgba(22, 13, 41, 0.40);
+}
+html:not(.dark) .btn-3d-darkpurple:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 3px rgba(10, 4, 22, 0.45),
+    0 1px 0 0 #160D29;
+}
+
+html:not(.dark) .btn-3d-maroon,
+html:not(.dark) .mj-btn-superadmin-maroon {
+  background: linear-gradient(180deg, #BA1A1A 0%, #93000A 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 218, 214, 0.32);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 235, 233, 0.36),
+    0 3.5px 0 0 #5C0006,
+    0 7px 15px -4px rgba(147, 0, 10, 0.34);
+}
+html:not(.dark) .btn-3d-maroon:hover:not(:disabled),
+html:not(.dark) .mj-btn-superadmin-maroon:hover:not(:disabled):not(.mj-btn-loading) {
+  background: linear-gradient(180deg, #CE2323 0%, #A40812 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 240, 238, 0.44),
+    0 4.5px 0 0 #5C0006,
+    0 10px 18px -4px rgba(147, 0, 10, 0.40);
+}
+html:not(.dark) .btn-3d-maroon:active:not(:disabled),
+html:not(.dark) .mj-btn-superadmin-maroon:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgba(60, 0, 4, 0.48),
+    0 1px 0 0 #5C0006;
+}
+
+/* Secondary Role Accent Buttons retain distinct tonal weight from Primary */
+html:not(.dark) .mj-btn-leader-secondary {
+  background: linear-gradient(180deg, var(--theme-primary) 0%, var(--theme-primary-deep) 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+    0 3px 0 0 var(--theme-primary-deep),
+    0 6px 14px -4px rgba(var(--theme-primary-deep-rgb), 0.28);
+}
+html:not(.dark) .mj-btn-leader-secondary:hover:not(:disabled):not(.mj-btn-loading) {
+  background: linear-gradient(180deg, var(--theme-primary-hover) 0%, var(--theme-primary) 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.52),
+    0 4px 0 0 var(--theme-primary-deep),
+    0 9px 18px -4px rgba(var(--theme-primary-deep-rgb), 0.34);
+}
+html:not(.dark) .mj-btn-leader-secondary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1.5px 3px rgba(var(--theme-text-rgb), 0.25),
+    0 1px 0 0 var(--theme-primary-deep);
+}
+
+html:not(.dark) .mj-btn-installer-primary {
   background: linear-gradient(180deg, var(--theme-primary-top) 0%, var(--theme-primary) 100%);
   color: #FFFFFF;
   border: 1px solid rgba(255, 255, 255, 0.42);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.52),
+    0 4px 0 0 var(--theme-primary-deep),
+    0 8px 18px -4px rgba(var(--theme-primary-deep-rgb), 0.30);
+}
+html:not(.dark) .mj-btn-installer-secondary {
+  background: linear-gradient(180deg, var(--theme-primary) 0%, var(--theme-primary-deep) 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.46),
     0 4px 0 0 var(--theme-primary-deep),
     0 8px 18px -4px rgba(var(--theme-primary-deep-rgb), 0.30);
 }
@@ -4249,13 +4323,13 @@ html.dark {
 :root {
   --mj-load-bg-0: #f6f1ff;
   --mj-load-bg-1: #ebe3ff;
-  --mj-load-bg-2: #e2eeff;
+  --mj-load-bg-2: #f1e6ff;
   --mj-load-nebula-opacity: 0.4;
-  --mj-load-violet: #7c3aed;
+  --mj-load-violet: #7135b5;
   --mj-load-violet-2: #8b5cf6;
-  --mj-load-cyan: #0ea5e9;
-  --mj-load-blue: #2563eb;
-  --mj-load-magenta: #db2777;
+  --mj-load-cyan: #a380fe;
+  --mj-load-blue: #58149c;
+  --mj-load-magenta: #dab9ff;
   --mj-load-text: #1e1338;
   --mj-load-muted: #5b4e7a;
   --mj-load-ok: #059669;
@@ -4314,9 +4388,9 @@ html[data-mj-theme-mode="dark"] {
   --mj-load-nebula-opacity: 1;
   --mj-load-violet: #a855f7;
   --mj-load-violet-2: #c084fc;
-  --mj-load-cyan: #38bdf8;
-  --mj-load-blue: #3b82f6;
-  --mj-load-magenta: #ec4899;
+  --mj-load-cyan: #a380fe;
+  --mj-load-blue: #7135b5;
+  --mj-load-magenta: #dab9ff;
   --mj-load-text: #f5f3ff;
   --mj-load-muted: #a99fd1;
   --mj-load-ok: #34d399;

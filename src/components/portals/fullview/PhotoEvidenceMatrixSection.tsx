@@ -289,9 +289,9 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
   return (
     <div ref={sectionRef as React.RefObject<HTMLDivElement | null>} className="space-y-3">
       {/* Progress Summary Bar */}
-      <div className="bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#e8ddff] space-y-2">
+      <div className="bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638]">
+          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">
             Bukti Foto Fisik Pekerjaan ({requiredMandatoryCount} Wajib Completed · Min.{' '}
             {MIN_UNSUCCESS_PHOTO_EVIDENCE} Valid Unsuccess)
           </span>
@@ -299,48 +299,48 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
             <span
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
                 mandatoryReady
-                  ? 'bg-[#E4F5EC] dark:bg-emerald-50 text-[#218A63] dark:text-emerald-700 border-[#B7E4CC] dark:border-emerald-200'
-                  : 'bg-[#FCE9EB] dark:bg-rose-50 text-[#9B2C37] dark:text-[#ba1a1a] border-[#F3C5CA] dark:border-rose-200'
+                  ? 'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
+                  : 'bg-[#FCE9EB] dark:bg-[#480123]/75 text-[#9B2C37] dark:text-[#FFDAD6] border-[#F3C5CA] dark:border-[#BA1A1A]/60'
               }`}
             >
               Wajib: {mandatoryCount} / {requiredMandatoryCount}
             </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[var(--theme-primary-soft)] dark:bg-[#f3eaff] text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-[#d8ccf3]">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#58149C]/70">
               Foto Valid: {verifiedCount} / {totalSlots} ({progressPct.toFixed(0)}%)
             </span>
             {evaluation.uploadingCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[var(--theme-primary-soft)] dark:bg-violet-50 text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-violet-200">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[var(--theme-primary-soft)] dark:bg-[#35105E]/70 text-[var(--theme-primary-deep)] dark:text-[#EEDBFF] border-[var(--theme-border)] dark:border-[#7135B5]/70">
                 Upload: {evaluation.uploadingCount}
               </span>
             )}
             {evaluation.failedCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#FCE9EB] dark:bg-rose-50 text-[#9B2C37] dark:text-[#ba1a1a] border-[#F3C5CA] dark:border-rose-200">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#FCE9EB] dark:bg-[#480123]/75 text-[#9B2C37] dark:text-[#FFDAD6] border-[#F3C5CA] dark:border-[#BA1A1A]/60">
                 Gagal: {evaluation.failedCount}
               </span>
             )}
           </div>
         </div>
 
-        <div className="w-full h-2 rounded-full bg-[var(--theme-bg-secondary)] dark:bg-[#e8ddff] overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-[var(--theme-bg-secondary)] dark:bg-[#110824] overflow-hidden">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[var(--theme-secondary)] to-[var(--theme-primary)] dark:bg-none dark:bg-[#7135b5] transition-all duration-300"
+            className="h-full rounded-full bg-gradient-to-r from-[var(--theme-secondary)] to-[var(--theme-primary)] dark:from-[#A380FE] dark:to-[#7135B5] transition-all duration-300"
             style={{ width: `${Math.max(verifiedCount > 0 ? 5 : 0, Math.min(100, progressPct))}%` }}
           />
         </div>
 
-        <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-snug">
+        <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-snug">
           {mandatoryReady ? (
-            <span className="font-semibold text-[#218A63] dark:text-emerald-700">
+            <span className="font-semibold text-[#218A63] dark:text-emerald-300">
               Syarat {requiredMandatoryCount}/{requiredMandatoryCount} foto wajib terpenuhi (Foto Valid:{' '}
               {verifiedCount}/{totalSlots}).
             </span>
           ) : (
-            <span className="font-semibold text-[#9B2C37] dark:text-[#ba1a1a]">
+            <span className="font-semibold text-[#9B2C37] dark:text-[#FFDAD6]">
               Kurang {Math.max(0, requiredMandatoryCount - mandatoryCount)} foto wajib:{' '}
               {evaluation.missingMandatorySummary}.
             </span>
           )}{' '}
-          <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#58149c]">
+          <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
             Unsuccess (Pending/Reschedule/Cancel) membutuhkan minimal {MIN_UNSUCCESS_PHOTO_EVIDENCE} foto
             valid termasuk {requiredMandatoryCount} foto wajib.
           </span>
@@ -401,32 +401,32 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
           if (slotData?.url) {
             const overlayBadgeText = resolveOverlayBadge(slotDef, slotData);
             const statusSummary = isDeleting
-              ? { cls: 'text-[#9B2C37] dark:text-[#ba1a1a]', text: 'Menghapus...', icon: 'busy' as const }
+              ? { cls: 'text-[#9B2C37] dark:text-[#FFDAD6]', text: 'Menghapus...', icon: 'busy' as const }
               : uploadMeta?.status === 'uploading' || slotData.uploadStatus === 'uploading'
-              ? { cls: 'text-[var(--theme-primary-deep)] dark:text-[#58149c]', text: 'Mengunggah...', icon: 'busy' as const }
+              ? { cls: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]', text: 'Mengunggah...', icon: 'busy' as const }
               : isFailed
-              ? { cls: 'text-[#9B2C37] dark:text-[#ba1a1a]', text: 'Upload Gagal', icon: 'error' as const }
+              ? { cls: 'text-[#9B2C37] dark:text-[#FFDAD6]', text: 'Upload Gagal', icon: 'error' as const }
               : isPendingOffline
-              ? { cls: 'text-[#9D661F] dark:text-amber-700', text: 'Menunggu Koneksi', icon: 'warn' as const }
+              ? { cls: 'text-[#9D661F] dark:text-amber-300', text: 'Menunggu Koneksi', icon: 'warn' as const }
               : !isSlotVerified
-              ? { cls: 'text-[#9D661F] dark:text-amber-700', text: 'Belum Tersimpan di Server', icon: 'warn' as const }
+              ? { cls: 'text-[#9D661F] dark:text-amber-300', text: 'Belum Tersimpan di Server', icon: 'warn' as const }
               : hasValidCoords && slotData.geotagStatus === 'weak'
-              ? { cls: 'text-[#9D661F] dark:text-amber-700', text: 'Berhasil Diunggah (Weak GPS)', icon: 'warn' as const }
-              : { cls: 'text-[#218A63] dark:text-emerald-700', text: 'Berhasil Diunggah', icon: 'ok' as const };
+              ? { cls: 'text-[#9D661F] dark:text-amber-300', text: 'Berhasil Diunggah (Weak GPS)', icon: 'warn' as const }
+              : { cls: 'text-[#218A63] dark:text-emerald-300', text: 'Berhasil Diunggah', icon: 'ok' as const };
 
             return (
               <div
                 key={slotDef.slotKey}
                 data-testid={`photo-slot-card-${slotDef.slotKey}`}
-                className={`bg-white/95 dark:bg-white rounded-xl overflow-hidden flex flex-col border transition-colors shadow-xs ${
+                className={`bg-white/95 dark:bg-[#1E1238] rounded-xl overflow-hidden flex flex-col border transition-colors shadow-xs ${
                   isFailed
-                    ? 'border-[#F3C5CA] dark:border-rose-300'
-                    : 'border-[var(--theme-border)] dark:border-[#e8ddff]'
+                    ? 'border-[#F3C5CA] dark:border-[#BA1A1A]/70'
+                    : 'border-[var(--theme-border)] dark:border-[#35105E]'
                 }`}
               >
                 {hiddenGalleryInput}
                 {/* 4:3 Photo Thumbnail */}
-                <div className="relative w-full aspect-[4/3] bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] overflow-hidden">
+                <div className="relative w-full aspect-[4/3] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] overflow-hidden">
                   {safeUrl && !imageBroken ? (
                     <img
                       src={safeUrl}
@@ -442,7 +442,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                       type="button"
                       onClick={() => onOpenCamera(slotDef)}
                       disabled={ticketClosed || isBusy}
-                      className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-2 text-[var(--theme-text-muted)] dark:text-[#7d7484] hover:text-[var(--theme-primary-deep)] dark:hover:text-[#58149c] cursor-pointer"
+                      className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-2 text-[var(--theme-text-muted)] dark:text-[#A79BC0] hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                     >
                       {slotDef.slotKey === 'barcode_sn' ? (
                         <QrCode className="w-6 h-6" />
@@ -461,8 +461,8 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                   <span
                     className={`absolute top-2 left-2 max-w-[calc(100%-1rem)] px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold tracking-wide border shadow-2xs leading-tight whitespace-normal break-words ${
                       slotDef.badgeMode === 'requirement' && !slotDef.required
-                        ? 'bg-white/95 text-[#2E7D8B] dark:text-[#58149c] border-[var(--theme-border)] dark:border-[#d8ccf3]'
-                        : 'bg-white/95 text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-[#e8ddff]'
+                        ? 'bg-white/95 dark:bg-[#160D29]/90 text-[var(--theme-primary)] dark:text-[#EEDBFF] border-[var(--theme-border)] dark:border-[#58149C]/70'
+                        : 'bg-white/95 dark:bg-[#160D29]/90 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#58149C]/70'
                     }`}
                   >
                     {requirementBadgeLabel}
@@ -470,9 +470,9 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
 
                   {/* Telemetry Tag Bottom Left */}
                   <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1 pointer-events-none">
-                    <span className="px-1.5 py-0.5 rounded bg-white/95 text-[var(--theme-text-primary)] dark:text-[#1f1638] border border-[var(--theme-border)] dark:border-[#e8ddff] font-mono text-[9.5px] font-semibold max-w-full inline-flex items-center gap-1 shadow-2xs leading-tight whitespace-normal break-words">
+                    <span className="px-1.5 py-0.5 rounded bg-white/95 dark:bg-[#160D29]/90 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] border border-[var(--theme-border)] dark:border-[#58149C]/70 font-mono text-[9.5px] font-semibold max-w-full inline-flex items-center gap-1 shadow-2xs leading-tight whitespace-normal break-words">
                       {(slotDef.slotKey === 'customer_house' || slotDef.slotKey === 'speedtest') && (
-                        <LocateFixed className="w-3 h-3 text-[#2E7D8B] dark:text-[#58149c] shrink-0" />
+                        <LocateFixed className="w-3 h-3 text-[#2E7D8B] dark:text-[#38BDF8] shrink-0" />
                       )}
                       <span>{overlayBadgeText}</span>
                     </span>
@@ -482,7 +482,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                 {/* Metadata + SpeedTest Inputs + Actions */}
                 <div className="p-2.5 flex flex-col justify-between flex-1 gap-2">
                   <div className="min-w-0 space-y-1">
-                    <h4 className="text-[11.5px] text-[var(--theme-text-primary)] dark:text-[#1f1638] font-bold leading-tight whitespace-normal break-words">
+                    <h4 className="text-[11.5px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold leading-tight whitespace-normal break-words">
                       {slotDef.mandatoryLabel && slotDef.badgeMode !== 'requirement'
                         ? `${slotDef.mandatoryLabel} · ${slotDef.title}`
                         : slotDef.title}
@@ -502,7 +502,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                         <button
                           type="button"
                           onClick={() => onToggleMapSlot(isMapExpanded ? null : slotDef.slotKey)}
-                          className="text-[10px] font-mono font-bold text-[#2E7D8B] dark:text-[#58149c] hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                          className="text-[10px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
                           title={isMapExpanded ? 'Tutup Mini Map' : 'Lihat Titik GPS'}
                         >
                           <MapPin className="w-3 h-3" />
@@ -521,7 +521,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                           <div>
                             <label
                               htmlFor={`st-dl-${slotDef.slotKey}`}
-                              className="block font-mono text-[9px] font-bold text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-tight mb-0.5"
+                              className="block font-mono text-[9px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-tight mb-0.5"
                             >
                               Download (Mbps)
                             </label>
@@ -537,13 +537,13 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                                 handleSpeedTestInputChange(slotDef, 'download', e.target.value)
                               }
                               placeholder="0"
-                              className="w-full min-w-0 px-1.5 py-1 rounded-md bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#d8ccf3] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] focus:outline-none focus:ring-1 focus:ring-[var(--theme-primary)] dark:focus:ring-[#58149c] tabular-nums disabled:opacity-60"
+                              className="w-full min-w-0 px-1.5 py-1 rounded-md bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] placeholder:text-[#7D7484] dark:placeholder:text-[#A79BC0]/70 focus:outline-none focus:ring-1 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE] tabular-nums disabled:opacity-60"
                             />
                           </div>
                           <div>
                             <label
                               htmlFor={`st-ul-${slotDef.slotKey}`}
-                              className="block font-mono text-[9px] font-bold text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-tight mb-0.5"
+                              className="block font-mono text-[9px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-tight mb-0.5"
                             >
                               Upload (Mbps)
                             </label>
@@ -559,13 +559,13 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                                 handleSpeedTestInputChange(slotDef, 'upload', e.target.value)
                               }
                               placeholder="0"
-                              className="w-full min-w-0 px-1.5 py-1 rounded-md bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#d8ccf3] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] focus:outline-none focus:ring-1 focus:ring-[var(--theme-primary)] dark:focus:ring-[#58149c] tabular-nums disabled:opacity-60"
+                              className="w-full min-w-0 px-1.5 py-1 rounded-md bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] placeholder:text-[#7D7484] dark:placeholder:text-[#A79BC0]/70 focus:outline-none focus:ring-1 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE] tabular-nums disabled:opacity-60"
                             />
                           </div>
                           <div>
                             <label
                               htmlFor={`st-ping-${slotDef.slotKey}`}
-                              className="block font-mono text-[9px] font-bold text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-tight mb-0.5"
+                              className="block font-mono text-[9px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-tight mb-0.5"
                             >
                               Ping (ms)
                             </label>
@@ -581,12 +581,12 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                                 handleSpeedTestInputChange(slotDef, 'ping', e.target.value)
                               }
                               placeholder="0"
-                              className="w-full min-w-0 px-1.5 py-1 rounded-md bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#d8ccf3] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] focus:outline-none focus:ring-1 focus:ring-[var(--theme-primary)] dark:focus:ring-[#58149c] tabular-nums disabled:opacity-60"
+                              className="w-full min-w-0 px-1.5 py-1 rounded-md bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] placeholder:text-[#7D7484] dark:placeholder:text-[#A79BC0]/70 focus:outline-none focus:ring-1 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE] tabular-nums disabled:opacity-60"
                             />
                           </div>
                         </div>
                         {speedTestError && (
-                          <p className="text-[9.5px] text-[#9B2C37] dark:text-[#ba1a1a] font-semibold leading-tight">
+                          <p className="text-[9.5px] text-[#9B2C37] dark:text-[#FFDAD6] font-semibold leading-tight">
                             {speedTestError}
                           </p>
                         )}
@@ -594,14 +594,14 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                     )}
 
                     {isFailed && uploadMeta?.error && (
-                      <p className="text-[10px] text-[#9B2C37] dark:text-[#ba1a1a] leading-tight whitespace-normal break-words pt-0.5">
+                      <p className="text-[10px] text-[#9B2C37] dark:text-[#FFDAD6] leading-tight whitespace-normal break-words pt-0.5">
                         {uploadMeta.error}
                       </p>
                     )}
 
                     {isMapExpanded && hasValidCoords && (
                       <div className="pt-1.5 space-y-1">
-                        <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono text-[var(--theme-text-primary)] dark:text-[#1f1638] bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#e8ddff] px-2 py-1 rounded">
+                        <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono text-[var(--theme-text-primary)] dark:text-[#F5EEFF] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-2 py-1 rounded">
                           <span className="break-all">
                             {formatCoordinates(slotData.latitude!, slotData.longitude!)}
                           </span>
@@ -609,7 +609,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                             href={buildGoogleMapsCoordinateUrl(slotData.latitude!, slotData.longitude!)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[var(--theme-primary-deep)] dark:text-[#58149c] font-bold hover:underline shrink-0"
+                            className="inline-flex items-center gap-0.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold hover:underline shrink-0"
                           >
                             <span>Maps</span>
                             <ExternalLink className="w-2.5 h-2.5" />
@@ -693,91 +693,91 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                             onClick={() => onDeletePhoto(slotDef)}
                             aria-label={`Hapus ${slotDef.title}`}
                             title={`Hapus Foto ${slotDef.title}`}
-                            className="w-9 h-9 rounded-lg border border-[#F3C5CA] dark:border-rose-300 bg-[#FCE9EB] dark:bg-rose-50 text-[#9B2C37] dark:text-[#ba1a1a] hover:bg-rose-100 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          }
-
-          // EMPTY SLOT STATE CARD
-          return (
-            <div
-              key={slotDef.slotKey}
-              data-testid={`photo-slot-card-${slotDef.slotKey}`}
-              className="bg-white/95 dark:bg-white rounded-xl p-2.5 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#e8ddff] shadow-xs"
-            >
-              {hiddenGalleryInput}
-              <div className="flex items-start justify-between gap-1 flex-wrap">
-                <span
-                  className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold tracking-wide leading-tight whitespace-normal break-words ${
-                    slotDef.badgeMode === 'requirement' && !slotDef.required
-                      ? 'bg-[var(--theme-secondary-soft)] dark:bg-[#eef9f8] text-[#2E7D8B] dark:text-[#58149c] border border-[var(--theme-border)] dark:border-[#d8ccf3]'
-                      : 'bg-[var(--theme-primary-soft)] dark:bg-[#f3eaff] text-[var(--theme-primary-deep)] dark:text-[#58149c]'
-                  }`}
-                >
-                  {requirementBadgeLabel}
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-[#FCE9EB] dark:bg-rose-50 text-[#9B2C37] dark:text-[#ba1a1a] border border-[#F3C5CA] dark:border-rose-200 font-mono text-[9.5px] font-bold leading-tight whitespace-normal break-words">
-                  Belum Diunggah
-                </span>
-              </div>
-
-              <div className="my-2 py-2.5 px-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#e8ddff]/80 flex flex-col items-center justify-center text-center min-h-[96px]">
-                <div className="w-9 h-9 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#eedbff] text-[#2E7D8B] dark:text-[#58149c] flex items-center justify-center mb-1.5 shrink-0">
-                  {getEmptySlotIcon(slotDef)}
-                </div>
-                <div className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] leading-tight mb-0.5 whitespace-normal break-words">
-                  {slotDef.mandatoryLabel && slotDef.badgeMode !== 'requirement'
-                    ? `${slotDef.mandatoryLabel} · ${slotDef.title}`
-                    : slotDef.title}
-                </div>
-                <p className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-tight whitespace-normal break-words">
-                  {isBusy ? 'Mengunggah foto...' : slotDef.emptyHint}
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  disabled={ticketClosed || isBusy}
-                  onClick={() => onOpenCamera(slotDef)}
-                  className={`mj-btn-installer-primary mj-btn-compact w-full py-2 px-2.5 text-[11px] gap-1.5 cursor-pointer ${
-                    isBusy ? 'mj-btn-loading' : ''
-                  }`}
-                >
-                  {slotDef.slotKey === 'barcode_sn' ? (
-                    <>
-                      <QrCode className="w-3.5 h-3.5 shrink-0" />
-                      <span>{ticketClosed ? 'Terkunci' : 'Scan Barcode'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Camera className="w-3.5 h-3.5 shrink-0" />
-                      <span>{ticketClosed ? 'Terkunci' : 'Ambil Foto'}</span>
+                          className="w-9 h-9 rounded-lg border border-[#F3C5CA] dark:border-[#BA1A1A]/60 bg-[#FCE9EB] dark:bg-[#480123]/75 text-[#9B2C37] dark:text-[#FFDAD6] hover:bg-rose-100 dark:hover:bg-[#6A0A35]/85 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </>
                   )}
-                </button>
-
-                {slotDef.allowGallery && onPickFromGallery && !ticketClosed && (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => galleryInputsRef.current[slotDef.slotKey]?.click()}
-                    data-testid={`slot-gallery-btn-${slotDef.slotKey}`}
-                    className="mj-btn-installer-neutral mj-btn-compact w-full py-1.5 px-2 text-[10.5px] gap-1 cursor-pointer border border-[var(--theme-border)] dark:border-[#d8ccf3] text-[var(--theme-primary-deep)] dark:text-[#58149c]"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                    <span>Pilih dari Galeri</span>
-                  </button>
-                )}
+                </div>
               </div>
+            </div>
+          );
+        }
+
+        // EMPTY SLOT STATE CARD
+        return (
+          <div
+            key={slotDef.slotKey}
+            data-testid={`photo-slot-card-${slotDef.slotKey}`}
+            className="bg-white/95 dark:bg-[#1E1238] rounded-xl p-2.5 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs"
+          >
+            {hiddenGalleryInput}
+            <div className="flex items-start justify-between gap-1 flex-wrap">
+              <span
+                className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold tracking-wide leading-tight whitespace-normal break-words ${
+                  slotDef.badgeMode === 'requirement' && !slotDef.required
+                    ? 'bg-[var(--theme-secondary-soft)] dark:bg-[#241345] text-[var(--theme-primary)] dark:text-[#EEDBFF] border border-[var(--theme-border)] dark:border-[#58149C]/60'
+                    : 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+                }`}
+              >
+                {requirementBadgeLabel}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-[#FCE9EB] dark:bg-[#480123]/75 text-[#9B2C37] dark:text-[#FFDAD6] border border-[#F3C5CA] dark:border-[#BA1A1A]/60 font-mono text-[9.5px] font-bold leading-tight whitespace-normal break-words">
+                Belum Diunggah
+              </span>
+            </div>
+
+            <div className="my-2 py-2.5 px-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex flex-col items-center justify-center text-center min-h-[96px]">
+              <div className="w-9 h-9 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary)] dark:text-[#DAB9FF] flex items-center justify-center mb-1.5 shrink-0">
+                {getEmptySlotIcon(slotDef)}
+              </div>
+              <div className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] leading-tight mb-0.5 whitespace-normal break-words">
+                {slotDef.mandatoryLabel && slotDef.badgeMode !== 'requirement'
+                  ? `${slotDef.mandatoryLabel} · ${slotDef.title}`
+                  : slotDef.title}
+              </div>
+              <p className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-tight whitespace-normal break-words">
+                {isBusy ? 'Mengunggah foto...' : slotDef.emptyHint}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={ticketClosed || isBusy}
+                onClick={() => onOpenCamera(slotDef)}
+                className={`mj-btn-installer-primary mj-btn-compact w-full py-2 px-2.5 text-[11px] gap-1.5 cursor-pointer ${
+                  isBusy ? 'mj-btn-loading' : ''
+                }`}
+              >
+                {slotDef.slotKey === 'barcode_sn' ? (
+                  <>
+                    <QrCode className="w-3.5 h-3.5 shrink-0" />
+                    <span>{ticketClosed ? 'Terkunci' : 'Scan Barcode'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                    <span>{ticketClosed ? 'Terkunci' : 'Ambil Foto'}</span>
+                  </>
+                )}
+              </button>
+
+              {slotDef.allowGallery && onPickFromGallery && !ticketClosed && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => galleryInputsRef.current[slotDef.slotKey]?.click()}
+                  data-testid={`slot-gallery-btn-${slotDef.slotKey}`}
+                  className="mj-btn-installer-neutral mj-btn-compact w-full py-1.5 px-2 text-[10.5px] gap-1 cursor-pointer border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Pilih dari Galeri</span>
+                </button>
+              )}
+            </div>
             </div>
           );
         })}

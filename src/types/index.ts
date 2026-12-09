@@ -1865,4 +1865,128 @@ export interface ImportHistoryRecord {
   createdAt: string;
 }
 
+export type StaffLeaveRequestType = 'CUTI' | 'SAKIT' | 'IZIN' | 'LIBUR';
 
+export type StaffLeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export type StaffScheduleShiftStatus =
+  | 'WORK'
+  | 'OFF_WEEKLY'
+  | 'HOLIDAY'
+  | 'CUTI'
+  | 'SAKIT'
+  | 'IZIN'
+  | 'LIBUR';
+
+export type StaffNotificationType =
+  | 'LEAVE_REQUEST_SUBMITTED'
+  | 'LEAVE_REQUEST_APPROVED'
+  | 'LEAVE_REQUEST_REJECTED'
+  | 'LEAVE_REQUEST_CANCELLED'
+  | 'SCHEDULE_PUBLISHED'
+  | 'WO_ASSIGNMENT_OVERRIDE'
+  | 'GENERAL';
+
+export interface StaffLeaveRolePolicy {
+  role: UserRole;
+  canRequestLeave: boolean;
+  canApproveRoles: UserRole[];
+  annualCutiQuota: number;
+  minNoticeDays: number;
+  maxConsecutiveDays: number;
+  autoApproveSelf: boolean;
+  requireAttachmentForSakit: boolean;
+  weeklyOffDays: number[]; // 0=Sunday .. 6=Saturday
+  requireAttendanceCheckIn: boolean;
+  allowScheduleAutoGenerate: boolean;
+  description?: string | null;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
+export interface StaffHoliday {
+  holidayDate: string; // YYYY-MM-DD
+  name: string;
+  holidayType: 'national' | 'company' | 'joint_leave';
+  isActive: boolean;
+  createdBy?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StaffLeaveQuota {
+  id?: string;
+  userId: string;
+  quotaYear: number;
+  annualQuota: number;
+  carriedOverDays: number;
+  usedCutiDays: number;
+  pendingCutiDays: number;
+  remainingCutiDays: number;
+  updatedAt?: string;
+}
+
+export interface StaffLeaveRequest {
+  id: string;
+  userId: string;
+  requesterName: string;
+  requesterRole: UserRole;
+  contractor?: string | null;
+  contractorId?: string | null;
+  area?: string | null;
+  requestType: StaffLeaveRequestType;
+  startDate: string;
+  endDate: string;
+  totalCalendarDays: number;
+  effectiveLeaveDays: number;
+  quotaDeductedDays: number;
+  reason: string;
+  attachmentUrl?: string | null;
+  status: StaffLeaveRequestStatus;
+  approverId?: string | null;
+  approverName?: string | null;
+  approverRole?: UserRole | string | null;
+  decisionNotes?: string | null;
+  decidedAt?: string | null;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffScheduleEntry {
+  id: string;
+  userId: string;
+  userName?: string;
+  userRole?: UserRole | string;
+  scheduleDate: string; // YYYY-MM-DD
+  shiftStatus: StaffScheduleShiftStatus;
+  shiftCode: string;
+  source: 'manual' | 'auto_generate' | 'leave_approval' | 'holiday_sync';
+  publishStatus: 'draft' | 'published';
+  leaveRequestId?: string | null;
+  contractor?: string | null;
+  contractorId?: string | null;
+  area?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+  publishedBy?: string | null;
+  publishedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StaffNotification {
+  id: string;
+  userId: string;
+  notificationType: StaffNotificationType;
+  title: string;
+  message: string;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  metadata?: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
+}

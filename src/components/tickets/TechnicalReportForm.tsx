@@ -226,26 +226,26 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
 
       {/* Submitted Report Summary Card */}
       {existingReport && !isEditing && (
-        <div className="bg-white/95 dark:bg-[#0F172A] border border-[var(--theme-border)] dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-slate-800">
+        <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-950/70 dark:text-emerald-300 border border-[#B7E4CC] dark:border-emerald-700/50">
                   {existingReport.workResult}
                 </span>
                 {existingReport.verifiedByDispatch && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-blue-950/60 dark:text-[#38BDF8] border border-[var(--theme-primary-border)] dark:border-blue-800">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2A194B] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#58149C]/70">
                     <ShieldCheck className="w-3.5 h-3.5" /> Terverifikasi Dispatch
                   </span>
                 )}
               </div>
-              <div className="text-[var(--theme-text-secondary)] dark:text-slate-400 text-[11px] mt-1.5">
+              <div className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8] text-[11px] mt-1.5">
                 Diserahkan oleh: <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{existingReport.submittedBy}</span> pada{' '}
                 {new Date(existingReport.submittedAt).toLocaleString('id-ID')}
               </div>
               {existingReport.verifiedByDispatch && existingReport.verificationNotes && (
-                <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-[var(--theme-secondary-soft)]/60 dark:bg-blue-950/40 border border-[var(--theme-primary-border)] dark:border-blue-800/50 text-[11px] text-[var(--theme-text-primary)] dark:text-slate-200">
-                  <span className="font-bold text-[#2E7D8B] dark:text-[#38BDF8]">Remarks Verifikasi ({existingReport.verifiedBy || 'Dispatch'}):</span>{' '}
+                <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-[var(--theme-secondary-soft)]/60 dark:bg-[#241345]/80 border border-[var(--theme-primary-border)] dark:border-[#4B386B] text-[11px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">
+                  <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Remarks Verifikasi ({existingReport.verifiedBy || 'Dispatch'}):</span>{' '}
                   {existingReport.verificationNotes}
                 </div>
               )}
@@ -279,18 +279,18 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
           </div>
 
           {/* Optical Telemetry Summary */}
-          <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-bg-secondary)] via-[var(--theme-primary-softer)]/75 to-[var(--theme-secondary-soft)]/70 dark:bg-none dark:bg-[#0B1220] border border-[var(--theme-border)] dark:border-slate-700/80 p-3.5 text-[var(--theme-text-primary)] dark:text-white">
+          <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-bg-secondary)] via-[var(--theme-primary-softer)]/75 to-[var(--theme-secondary-soft)]/70 dark:from-[#1E1238] dark:via-[#261442] dark:to-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3.5 text-[var(--theme-text-primary)] dark:text-white">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="rounded-xl bg-white/90 dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 p-3">
-                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300">Optical Power (Redaman OPM)</div>
+              <div className="rounded-xl bg-white/90 dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#4B386B] p-3">
+                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">Optical Power (Redaman OPM)</div>
                 <div className="mt-1 font-mono text-[18px] font-bold text-[#218A63] dark:text-emerald-400 tabular-nums">
                   {existingReport.opticalPowerDbm || '-'}
                 </div>
               </div>
-              <div className="rounded-xl bg-white/90 dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 p-3">
-                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300">Serial Number ONT / CPE</div>
+              <div className="rounded-xl bg-white/90 dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#4B386B] p-3">
+                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">Serial Number ONT / CPE</div>
                 <div className="mt-1 font-mono text-[15px] font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
-                  <Radio className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#38BDF8]" />
+                  <Radio className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A380FE]" />
                   <span>{existingReport.deviceSerialNumber || '-'}</span>
                 </div>
               </div>
@@ -298,20 +298,20 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="md:col-span-2 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] rounded-xl border border-[var(--theme-border)] dark:border-slate-700 space-y-1">
-              <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-slate-400 uppercase font-mono block">Deskripsi Teknis Kendala</span>
-              <p className="text-[var(--theme-text-primary)] dark:text-slate-200 leading-relaxed whitespace-pre-wrap">{existingReport.technicalDescription}</p>
+            <div className="md:col-span-2 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-1">
+              <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] uppercase font-mono block">Deskripsi Teknis Kendala</span>
+              <p className="text-[var(--theme-text-primary)] dark:text-[#F5EEFF] leading-relaxed whitespace-pre-wrap">{existingReport.technicalDescription}</p>
             </div>
 
-            <div className="md:col-span-2 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] rounded-xl border border-[var(--theme-border)] dark:border-slate-700 space-y-1">
-              <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-slate-400 uppercase font-mono block">Tindakan Perbaikan / Langkah Kerja</span>
-              <p className="text-[var(--theme-text-primary)] dark:text-slate-200 leading-relaxed whitespace-pre-wrap">{existingReport.correctiveAction}</p>
+            <div className="md:col-span-2 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-1">
+              <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] uppercase font-mono block">Tindakan Perbaikan / Langkah Kerja</span>
+              <p className="text-[var(--theme-text-primary)] dark:text-[#F5EEFF] leading-relaxed whitespace-pre-wrap">{existingReport.correctiveAction}</p>
             </div>
 
             {existingReport.usedMaterials && (
-              <div className="md:col-span-2 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] rounded-xl border border-[var(--theme-border)] dark:border-slate-700 space-y-1">
-                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-slate-400 uppercase font-mono flex items-center gap-1">
-                  <Package className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#38BDF8]" />
+              <div className="md:col-span-2 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-1">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] uppercase font-mono flex items-center gap-1">
+                  <Package className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#A380FE]" />
                   <span>Material &amp; Spare Part Terpakai</span>
                 </span>
                 <p className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{existingReport.usedMaterials}</p>
@@ -319,42 +319,42 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
             )}
           </div>
 
-          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-slate-800">
+          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
             <h5 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white text-xs mb-3">Foto Bukti Pengerjaan</h5>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400 mb-1 block">Foto Kondisi Awal (Before):</span>
+                <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mb-1 block">Foto Kondisi Awal (Before):</span>
                 {existingReport.photoBeforeUrl ? (
                   <div
                     onClick={() => setZoomImage(existingReport.photoBeforeUrl!)}
-                    className="cursor-pointer group relative rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-slate-700 h-40 bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B]"
+                    className="cursor-pointer group relative rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#4B386B] h-40 bg-[var(--theme-bg-secondary)] dark:bg-[#1E1238]"
                   >
                     <img src={getSafePreviewUrl(existingReport.photoBeforeUrl)} alt="Foto Sebelum" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                    <div className="absolute inset-0 bg-[var(--theme-text-primary)]/45 dark:bg-[#0B1220]/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                    <div className="absolute inset-0 bg-[#160D29]/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
                       <Maximize2 className="w-5 h-5" />
                     </div>
                   </div>
                 ) : (
-                  <div className="h-40 rounded-xl border border-dashed border-[var(--theme-border-strong)] dark:border-slate-700 flex items-center justify-center text-[var(--theme-text-muted)] dark:text-slate-400 text-xs">
+                  <div className="h-40 rounded-xl border border-dashed border-[var(--theme-border-strong)] dark:border-[#4B386B] flex items-center justify-center text-[var(--theme-text-muted)] dark:text-[#A79BC0] text-xs">
                     Tidak ada foto awal
                   </div>
                 )}
               </div>
 
               <div>
-                <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400 mb-1 block">Foto Kondisi Akhir (After &amp; OPM):</span>
+                <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mb-1 block">Foto Kondisi Akhir (After &amp; OPM):</span>
                 {existingReport.photoAfterUrl ? (
                   <div
                     onClick={() => setZoomImage(existingReport.photoAfterUrl!)}
-                    className="cursor-pointer group relative rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-slate-700 h-40 bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B]"
+                    className="cursor-pointer group relative rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#4B386B] h-40 bg-[var(--theme-bg-secondary)] dark:bg-[#1E1238]"
                   >
                     <img src={getSafePreviewUrl(existingReport.photoAfterUrl)} alt="Foto Sesudah" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                    <div className="absolute inset-0 bg-[var(--theme-text-primary)]/45 dark:bg-[#0B1220]/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                    <div className="absolute inset-0 bg-[#160D29]/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
                       <Maximize2 className="w-5 h-5" />
                     </div>
                   </div>
                 ) : (
-                  <div className="h-40 rounded-xl border border-dashed border-[var(--theme-border-strong)] dark:border-slate-700 flex items-center justify-center text-[var(--theme-text-muted)] dark:text-slate-400 text-xs">
+                  <div className="h-40 rounded-xl border border-dashed border-[var(--theme-border-strong)] dark:border-[#4B386B] flex items-center justify-center text-[var(--theme-text-muted)] dark:text-[#A79BC0] text-xs">
                     Tidak ada foto akhir
                   </div>
                 )}
@@ -366,10 +366,10 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
 
       {/* Editing / New Form */}
       {isEditing && (
-        <form onSubmit={handleSubmit} className="bg-white/95 dark:bg-[#0F172A] border border-[var(--theme-border)] dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--theme-border)] dark:border-slate-800">
+        <form onSubmit={handleSubmit} className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:bg-none dark:bg-[#2563EB] text-white flex items-center justify-center shadow-xs shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#7135B5] dark:to-[#35105E] text-white flex items-center justify-center shadow-xs shrink-0">
                 <Wrench className="w-4 h-4" />
               </div>
               <div>
@@ -410,13 +410,13 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
             <div>
-              <label className="block text-[var(--theme-text-primary)] dark:text-slate-300 font-bold mb-1">
+              <label className="block text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold mb-1">
                 Hasil Pengerjaan Lapangan <span className="text-[#D45B66]">*</span>
               </label>
               <select
                 value={workResult}
                 onChange={e => setWorkResult(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 rounded-xl text-[var(--theme-text-primary)] dark:text-white font-semibold focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#2563EB]"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl text-[var(--theme-text-primary)] dark:text-white font-semibold focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
               >
                 {workResultsList.map(res => (
                   <option key={res} value={res}>{res}</option>
@@ -425,7 +425,7 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
             </div>
 
             <div>
-              <label className="block text-[var(--theme-text-primary)] dark:text-slate-300 font-bold mb-1">
+              <label className="block text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold mb-1">
                 Redaman Fiber Optik (OPM dBm)
               </label>
               <input
@@ -433,12 +433,12 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 placeholder="Contoh: -18.5 dBm"
                 value={opticalPowerDbm}
                 onChange={e => setOpticalPowerDbm(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 rounded-xl font-mono font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#2563EB]"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl font-mono font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
               />
             </div>
 
             <div>
-              <label className="block text-[var(--theme-text-primary)] dark:text-slate-300 font-bold mb-1">
+              <label className="block text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold mb-1">
                 Serial Number Perangkat (ONT / Router)
               </label>
               <input
@@ -446,12 +446,12 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 placeholder="Contoh: HWTC12345678"
                 value={deviceSerialNumber}
                 onChange={e => setDeviceSerialNumber(e.target.value.toUpperCase())}
-                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 rounded-xl font-mono font-bold text-[var(--theme-text-primary)] dark:text-white uppercase focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#2563EB]"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl font-mono font-bold text-[var(--theme-text-primary)] dark:text-white uppercase focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
               />
             </div>
 
             <div>
-              <label className="block text-[var(--theme-text-primary)] dark:text-slate-300 font-bold mb-1">
+              <label className="block text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold mb-1">
                 Material / Spare Part Terpakai
               </label>
               <input
@@ -459,12 +459,12 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 placeholder="Contoh: Dropcore 120m, Fast Connector 2 pcs, Roset 1 port"
                 value={usedMaterials}
                 onChange={e => setUsedMaterials(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#2563EB]"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-[var(--theme-text-primary)] dark:text-slate-300 font-bold mb-1">
+              <label className="block text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold mb-1">
                 Deskripsi Teknis Kendala / Kondisi Lapangan <span className="text-[#D45B66]">*</span>
               </label>
               <textarea
@@ -472,12 +472,12 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 placeholder="Jelaskan kondisi sebelum diperbaiki, posisi kabel, titik redaman tinggi, atau kendala akses..."
                 value={technicalDescription}
                 onChange={e => setTechnicalDescription(e.target.value)}
-                className="w-full px-3 py-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#2563EB]"
+                className="w-full px-3 py-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-[var(--theme-text-primary)] dark:text-slate-300 font-bold mb-1">
+              <label className="block text-[var(--theme-text-primary)] dark:text-[#F5EEFF] font-bold mb-1">
                 Tindakan Perbaikan / Langkah Solusi <span className="text-[#D45B66]">*</span>
               </label>
               <textarea
@@ -485,29 +485,29 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 placeholder="Jelaskan tindakan yang dilakukan: penarikan ulang kabel, pembersihan konektor, splicing ulang, atau penggantian ONT..."
                 value={correctiveAction}
                 onChange={e => setCorrectiveAction(e.target.value)}
-                className="w-full px-3 py-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] border border-[var(--theme-border)] dark:border-slate-700 rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#2563EB]"
+                className="w-full px-3 py-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
               />
             </div>
 
-            <div className="p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] rounded-xl border border-[var(--theme-border)] dark:border-slate-700 space-y-2">
+            <div className="p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
               <label className="font-bold text-[var(--theme-text-primary)] dark:text-white block">
                 Foto Sebelum Perbaikan
               </label>
               {photoBeforeUrl ? (
-                <div className="relative group rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-slate-700 h-32">
+                <div className="relative group rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#4B386B] h-32">
                   <img src={getSafePreviewUrl(photoBeforeUrl)} alt="Foto Sebelum" className="w-full h-full object-cover" />
                   <button
                     type="button"
                     onClick={() => setPhotoBeforeUrl('')}
-                    className="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center bg-[var(--theme-text-primary)]/80 dark:bg-[#0B1220]/80 text-white rounded-full hover:bg-[#D45B66] cursor-pointer"
+                    className="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center bg-[#160D29]/85 text-white rounded-full hover:bg-[#BA1A1A] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
-                <label className="h-32 border-2 border-dashed border-[var(--theme-border-strong)] dark:border-slate-600 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--theme-primary-soft)]/45 dark:hover:bg-slate-800 transition-colors">
-                  <Camera className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#38BDF8] mb-1" />
-                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400">
+                <label className="h-32 border-2 border-dashed border-[var(--theme-border-strong)] dark:border-[#4B386B] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--theme-primary-soft)]/45 dark:hover:bg-[#261442] transition-colors">
+                  <Camera className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#DAB9FF] mb-1" />
+                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     {uploadingTarget === 'before' ? 'Mengunggah foto...' : 'Klik untuk upload foto awal'}
                   </span>
                   <input
@@ -521,25 +521,25 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
               )}
             </div>
 
-            <div className="p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] rounded-xl border border-[var(--theme-border)] dark:border-slate-700 space-y-2">
+            <div className="p-3 bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
               <label className="font-bold text-[var(--theme-text-primary)] dark:text-white block">
                 Foto Sesudah Perbaikan / Redaman OPM
               </label>
               {photoAfterUrl ? (
-                <div className="relative group rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-slate-700 h-32">
+                <div className="relative group rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#4B386B] h-32">
                   <img src={getSafePreviewUrl(photoAfterUrl)} alt="Foto Sesudah" className="w-full h-full object-cover" />
                   <button
                     type="button"
                     onClick={() => setPhotoAfterUrl('')}
-                    className="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center bg-[var(--theme-text-primary)]/80 dark:bg-[#0B1220]/80 text-white rounded-full hover:bg-[#D45B66] cursor-pointer"
+                    className="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center bg-[#160D29]/85 text-white rounded-full hover:bg-[#BA1A1A] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
-                <label className="h-32 border-2 border-dashed border-[var(--theme-border-strong)] dark:border-slate-600 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--theme-primary-soft)]/45 dark:hover:bg-slate-800 transition-colors">
-                  <Camera className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#38BDF8] mb-1" />
-                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400">
+                <label className="h-32 border-2 border-dashed border-[var(--theme-border-strong)] dark:border-[#4B386B] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--theme-primary-soft)]/45 dark:hover:bg-[#261442] transition-colors">
+                  <Camera className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#DAB9FF] mb-1" />
+                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     {uploadingTarget === 'after' ? 'Mengunggah foto...' : 'Klik untuk upload foto hasil & OPM'}
                   </span>
                   <input
@@ -554,7 +554,7 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--theme-border)] dark:border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E]">
             <button
               type="submit"
               disabled={requiresCheckIn || isSubmitting || uploadingTarget !== null}
@@ -586,7 +586,7 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
               role="dialog"
               aria-modal="true"
               style={{ zIndex: lightboxZ }}
-              className="fixed inset-0 bg-[#0B1220]/85 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs"
+              className="fixed inset-0 bg-[#0B041B]/85 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs"
               onClick={() => setZoomImage(null)}
             >
               <div
@@ -597,7 +597,7 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                   type="button"
                   onClick={() => setZoomImage(null)}
                   aria-label="Tutup preview foto"
-                  className="absolute top-2.5 right-2.5 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#0F172A]/90 text-white rounded-full hover:bg-rose-600 transition-colors z-10 cursor-pointer"
+                  className="absolute top-2.5 right-2.5 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center bg-[#160D29]/90 border border-[#58149C]/60 text-white rounded-full hover:bg-[#BA1A1A] transition-colors z-10 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>

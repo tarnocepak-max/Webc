@@ -128,14 +128,14 @@ export const ThemeBrandBackground: React.FC<ThemeBrandBackgroundProps> = ({
         className="absolute inset-0 block dark:hidden"
         style={{
           background:
-            'var(--theme-bg-fallback-gradient, radial-gradient(circle at 82% 18%, rgba(34,211,238,0.16) 0%, transparent 45%), radial-gradient(circle at 18% 85%, rgba(139,92,246,0.18) 0%, transparent 50%), linear-gradient(145deg, #F5F7FC 0%, #ECE9FE 52%, #E4F0F8 100%))'
+            'var(--theme-bg-fallback-gradient, radial-gradient(circle at 82% 18%, rgba(163,128,254,0.20) 0%, transparent 46%), radial-gradient(circle at 18% 85%, rgba(113,53,181,0.16) 0%, transparent 50%), linear-gradient(145deg, #FDF7FF 0%, #F3EAFF 52%, #EDE3FE 100%))'
         }}
       />
       <div
         className="absolute inset-0 hidden dark:block"
         style={{
           background:
-            'radial-gradient(circle at 82% 20%, rgba(139,92,246,0.28) 0%, transparent 48%), radial-gradient(circle at 16% 88%, rgba(34,211,238,0.16) 0%, transparent 50%), linear-gradient(145deg, #070B24 0%, #110C32 52%, #05081E 100%)'
+            'radial-gradient(circle at 82% 20%, rgba(163,128,254,0.28) 0%, transparent 48%), radial-gradient(circle at 16% 88%, rgba(113,53,181,0.24) 0%, transparent 50%), linear-gradient(145deg, #160D29 0%, #261442 52%, #110824 100%)'
         }}
       />
 
@@ -180,10 +180,10 @@ export const ThemeBrandBackground: React.FC<ThemeBrandBackgroundProps> = ({
             className="block dark:hidden absolute inset-0"
             style={{
               background:
-                'var(--theme-scrim-login, linear-gradient(135deg, rgba(246,248,252,0.65) 0%, rgba(244,242,254,0.42) 52%, transparent 100%))'
+                'var(--theme-scrim-login, linear-gradient(135deg, rgba(253,247,255,0.68) 0%, rgba(243,234,255,0.44) 52%, transparent 100%))'
             }}
           />
-          <div className="hidden dark:block absolute inset-0 bg-gradient-to-br from-[#070B24]/65 via-[#0F0B30]/48 to-[#070A22]/35" />
+          <div className="hidden dark:block absolute inset-0 bg-gradient-to-br from-[#160D29]/68 via-[#261442]/48 to-[#110824]/36" />
         </>
       ) : (
         <>
@@ -191,10 +191,10 @@ export const ThemeBrandBackground: React.FC<ThemeBrandBackgroundProps> = ({
             className="block dark:hidden absolute inset-0"
             style={{
               background:
-                'var(--theme-scrim-app, linear-gradient(135deg, rgba(244,247,251,0.88) 0%, rgba(244,247,251,0.74) 52%, rgba(240,237,255,0.46) 100%))'
+                'var(--theme-scrim-app, linear-gradient(135deg, rgba(253,247,255,0.90) 0%, rgba(246,238,255,0.78) 52%, rgba(236,225,254,0.52) 100%))'
             }}
           />
-          <div className="hidden dark:block absolute inset-0 bg-gradient-to-br from-[#0A0D28]/88 via-[#110D33]/82 to-[#140D2D]/70" />
+          <div className="hidden dark:block absolute inset-0 bg-gradient-to-br from-[#160D29]/90 via-[#1E1238]/84 to-[#261442]/72" />
         </>
       )}
 

@@ -532,8 +532,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           aria-label="Pekerjaan Aktif"
           className="card-3d-lavender rounded-2xl overflow-hidden"
         >
-          {/* Crystal Aqua-Violet / Dark Purple Header Strip */}
-          <div className="bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#2E7D8B] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#35105E] text-white px-4 py-3 flex items-center justify-between gap-2">
+          {/* Crystal Violet / Dark Purple Header Strip */}
+          <div className="bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[var(--theme-secondary)] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#35105E] text-white px-4 py-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#DAB9FF] animate-pulse shrink-0" />
               <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-secondary-soft)] dark:text-[#EEDBFF]">

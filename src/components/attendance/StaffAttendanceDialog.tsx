@@ -562,7 +562,7 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   const leaveBadgeMeta = LEAVE_BADGE_LABELS[normalizedLeaveType] || null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#070B24] px-3 pt-4 pb-28 sm:px-5 sm:py-6 sm:pb-24 flex justify-center items-start sm:items-center">
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#160D29] px-3 pt-4 pb-28 sm:px-5 sm:py-6 sm:pb-24 flex justify-center items-start sm:items-center">
       <ThemeBrandBackground variant="login" />
 
       <div

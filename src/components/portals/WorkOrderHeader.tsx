@@ -59,7 +59,7 @@ export const WorkOrderHeader: React.FC<WorkOrderHeaderProps> = ({
       label: 'Semua',
       count: counts.all,
       badgeCls:
-        'bg-slate-200/80 dark:bg-white/10 text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border-[var(--theme-border)] dark:border-white/15'
+        'bg-[var(--theme-bg-secondary)] dark:bg-white/10 text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border-[var(--theme-border)] dark:border-white/15'
     },
     {
       key: 'requested',
@@ -93,7 +93,7 @@ export const WorkOrderHeader: React.FC<WorkOrderHeaderProps> = ({
         <div
           data-testid="installer-realtime-status"
           title={syncTitle}
-          className="inline-flex items-center gap-1.5 min-w-0 max-w-full px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-gradient-to-r dark:from-[#160D29] dark:to-[#35105E] text-[#2E7D8B] dark:text-[#EEDBFF] font-mono text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-[#58149C]/40"
+          className="inline-flex items-center gap-1.5 min-w-0 max-w-full px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-gradient-to-r dark:from-[#160D29] dark:to-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#EEDBFF] font-mono text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-[#58149C]/40"
         >
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />
           <span className="truncate">

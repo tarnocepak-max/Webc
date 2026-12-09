@@ -358,10 +358,10 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
       {/* Header Profil Ringkas */}
-      <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-6 shadow-sm">
+      <section className="card-3d-lavender rounded-2xl p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#7342FF] to-[#B069FF] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center shrink-0 shadow-md">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#58149C] via-[#7135B5] to-[#A380FE] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center shrink-0 shadow-[0_3px_0_#3A0C6E,0_8px_18px_-6px_rgba(113,53,181,0.45)] border border-white/25">
               {(currentUser?.name || currentUser?.username || 'MJ').slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -389,7 +389,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 overflow-x-auto">
+          <div className="mj-tactile-tab-bar flex items-center gap-1 p-1 rounded-xl overflow-x-auto">
             {subTabs.map(tab => {
               const active = activeSubTab === tab.id;
               return (
@@ -397,10 +397,10 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => handleSelectSubTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                     active
-                      ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
-                      : 'text-slate-600 dark:text-[#C4B5FD] hover:text-slate-900 dark:hover:text-white'
+                      ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-white font-bold'
+                      : 'text-[var(--theme-text-secondary)] dark:text-[#C4B5FD] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                   }`}
                 >
                   {tab.icon}
@@ -414,7 +414,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
 
       {/* TAB 1: AKUN */}
       {activeSubTab === 'akun' && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-6 shadow-sm">
+        <section className="card-3d-lavender rounded-2xl p-4 sm:p-6">
           <div className="mb-5">
             <h2 className="text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
               Informasi Akun Mandiri
@@ -450,7 +450,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   onChange={e => setName(e.target.value)}
                   required
                   maxLength={100}
-                  className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7342FF]/50"
+                  className="tactile-debossed-input w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/45"
                   placeholder="Nama lengkap staf"
                 />
               </div>
@@ -464,7 +464,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
                   maxLength={20}
-                  className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7342FF]/50"
+                  className="tactile-debossed-input w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/45"
                   placeholder="08xxxxxxxxxx"
                 />
               </div>
@@ -477,7 +477,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7342FF]/50"
+                  className="tactile-debossed-input w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/45"
                   placeholder="nama@domain.com"
                 />
               </div>
@@ -492,13 +492,13 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   onChange={e => setUsername(e.target.value)}
                   required
                   maxLength={40}
-                  className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm font-mono bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7342FF]/50"
+                  className="tactile-debossed-input w-full px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm font-mono bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/45"
                   placeholder="username"
                 />
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-200/80 dark:border-white/10">
+            <div className="pt-2 border-t border-[var(--theme-border)]/80 dark:border-white/10">
               <label className="block text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] mb-1.5">
                 Konfirmasi Kata Sandi Saat Ini
               </label>
@@ -509,7 +509,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   onChange={e => setCurrentPassword(e.target.value)}
                   required
                   autoComplete="current-password"
-                  className="w-full pl-3.5 pr-11 py-2.5 min-h-[44px] rounded-xl text-sm bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7342FF]/50"
+                  className="tactile-debossed-input w-full pl-3.5 pr-11 py-2.5 min-h-[44px] rounded-xl text-sm bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/45"
                   placeholder="Masukkan kata sandi aktif Anda"
                 />
                 <button
@@ -530,7 +530,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               <button
                 type="submit"
                 disabled={savingAccount || !hasAccountChanges}
-                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="btn-3d-primary px-5 py-2.5 min-h-[44px] rounded-xl disabled:opacity-50 text-xs font-bold cursor-pointer whitespace-nowrap"
               >
                 {savingAccount ? 'Menyimpan...' : 'Simpan Perubahan Akun'}
               </button>
@@ -541,7 +541,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
 
       {/* TAB 2: KEAMANAN */}
       {activeSubTab === 'keamanan' && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-6 shadow-sm space-y-4">
+        <section className="card-3d-lavender rounded-2xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
@@ -554,29 +554,29 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             <button
               type="button"
               onClick={() => setIsChangePasswordModalOpen(true)}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="btn-3d-primary flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
             >
               <KeyRound className="w-4 h-4 shrink-0" />
               <span>Ubah Kata Sandi</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/80 dark:border-white/10 text-xs">
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-              <div className="text-slate-500 dark:text-[#A78BFA]">Status Autentikasi</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[var(--theme-border)]/80 dark:border-white/10 text-xs">
+            <div className="mj-tactile-well p-3.5 rounded-xl border border-[var(--theme-border)]/80 dark:border-white/10">
+              <div className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Status Autentikasi</div>
               <div className="mt-1 font-bold text-emerald-600 dark:text-emerald-300">Sesi Terproteksi</div>
             </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-              <div className="text-slate-500 dark:text-[#A78BFA]">Perubahan Sandi Terakhir</div>
-              <div className="mt-1 font-semibold text-slate-800 dark:text-white tabular-nums">
+            <div className="mj-tactile-well p-3.5 rounded-xl border border-[var(--theme-border)]/80 dark:border-white/10">
+              <div className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Perubahan Sandi Terakhir</div>
+              <div className="mt-1 font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {currentUser?.passwordChangedAt
                   ? new Date(currentUser.passwordChangedAt).toLocaleString('id-ID')
                   : 'Belum tercatat'}
               </div>
             </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-              <div className="text-slate-500 dark:text-[#A78BFA]">Login Terakhir</div>
-              <div className="mt-1 font-semibold text-slate-800 dark:text-white tabular-nums">
+            <div className="mj-tactile-well p-3.5 rounded-xl border border-[var(--theme-border)]/80 dark:border-white/10">
+              <div className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Login Terakhir</div>
+              <div className="mt-1 font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {currentUser?.lastLoginAt
                   ? new Date(currentUser.lastLoginAt).toLocaleString('id-ID')
                   : 'Sesi Aktif Saat Ini'}
@@ -602,7 +602,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               type="button"
               onClick={() => void loadProfileSummary()}
               disabled={summaryLoading}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] hover:bg-slate-50 dark:hover:bg-[#2B194D] cursor-pointer whitespace-nowrap shrink-0"
+              className="btn-3d-lilac flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${summaryLoading ? 'animate-spin' : ''}`} />
               <span>Muat Ulang</span>
@@ -612,7 +612,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
           {summaryLoading && !summaryData && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {[1, 2, 3, 4].map(n => (
-                <div key={n} className="h-24 rounded-2xl bg-slate-200/60 dark:bg-white/5 animate-pulse" />
+                <div key={n} className="h-24 rounded-2xl bg-[var(--theme-primary-soft)]/50 dark:bg-white/5 animate-pulse" />
               ))}
             </div>
           )}
@@ -623,7 +623,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               <button
                 type="button"
                 onClick={() => void loadProfileSummary()}
-                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold cursor-pointer whitespace-nowrap"
+                className="btn-3d-danger px-3 py-1.5 rounded-lg text-white font-semibold cursor-pointer whitespace-nowrap"
               >
                 Coba Lagi
               </button>
@@ -642,51 +642,51 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               )}
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="p-4 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10">
-                  <div className="text-xs text-slate-500 dark:text-[#A78BFA]">Sisa Kuota Cuti ({summaryData.year})</div>
-                  <div className="mt-1.5 text-2xl font-bold text-[#7342FF] dark:text-[#D8B4FE] tabular-nums">
+                <div className="card-3d-lavender p-4 rounded-2xl">
+                  <div className="text-xs text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Sisa Kuota Cuti ({summaryData.year})</div>
+                  <div className="mt-1.5 text-2xl font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] tabular-nums">
                     {summaryData.quota?.remainingDays ?? 0} hari
                   </div>
-                  <div className="mt-1 text-[11px] text-slate-500 dark:text-[#CEC0E8] tabular-nums">
+                  <div className="mt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                     Terpakai {summaryData.quota?.usedDays ?? 0} / {summaryData.quota?.totalAllowedDays ?? 12} hari
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10">
-                  <div className="text-xs text-slate-500 dark:text-[#A78BFA]">Kehadiran Bulan Ini</div>
+                <div className="card-3d-lavender p-4 rounded-2xl">
+                  <div className="text-xs text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Kehadiran Bulan Ini</div>
                   <div className="mt-1.5 text-2xl font-bold text-emerald-600 dark:text-emerald-300 tabular-nums">
                     {summaryData.attendanceThisMonth.presentDays} hari
                   </div>
-                  <div className="mt-1 text-[11px] text-slate-500 dark:text-[#CEC0E8]">
+                  <div className="mt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                     Hari ini: {summaryData.attendanceThisMonth.checkedInToday ? 'Sudah Check-In' : 'Belum Check-In'}
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10">
-                  <div className="text-xs text-slate-500 dark:text-[#A78BFA]">Pengajuan Menunggu</div>
+                <div className="card-3d-lavender p-4 rounded-2xl">
+                  <div className="text-xs text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Pengajuan Menunggu</div>
                   <div className="mt-1.5 text-2xl font-bold text-amber-600 dark:text-amber-300 tabular-nums">
                     {summaryData.requestsByStatus.PENDING}
                   </div>
-                  <div className="mt-1 text-[11px] text-slate-500 dark:text-[#CEC0E8] tabular-nums">
+                  <div className="mt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                     Disetujui: {summaryData.requestsByStatus.APPROVED} · Ditolak: {summaryData.requestsByStatus.REJECTED}
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10">
-                  <div className="text-xs text-slate-500 dark:text-[#A78BFA]">Jadwal Libur Terdekat</div>
-                  <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                <div className="card-3d-lavender p-4 rounded-2xl">
+                  <div className="text-xs text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Jadwal Libur Terdekat</div>
+                  <div className="mt-1.5 text-2xl font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                     {summaryData.upcomingSchedules.length}
                   </div>
-                  <div className="mt-1 text-[11px] text-slate-500 dark:text-[#CEC0E8]">
+                  <div className="mt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                     60 hari ke depan
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+                <div className="card-3d-lavender rounded-2xl p-4 sm:p-5">
+                  <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white mb-3 flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
                     <span>Jadwal Libur / Cuti Terdekat</span>
                   </h3>
                   {summaryData.upcomingSchedules.length === 0 ? (
@@ -694,14 +694,14 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                       Belum ada jadwal libur/cuti disetujui dalam 60 hari ke depan.
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-100 dark:divide-white/10">
+                    <div className="divide-y divide-[var(--theme-border)]/60 dark:divide-white/10">
                       {summaryData.upcomingSchedules.map(sch => (
                         <div key={sch.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                           <div>
-                            <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                               {formatIndonesianDateShort(sch.scheduleDate)}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+                            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                               {sch.leaveType} · {sch.source === 'auto' ? 'Jadwal Otomatis' : sch.notes || 'Jadwal Disetujui'}
                             </div>
                           </div>
@@ -714,9 +714,9 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+                <div className="card-3d-lavender rounded-2xl p-4 sm:p-5">
+                  <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white mb-3 flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
                     <span>Hari Libur Nasional Mendatang</span>
                   </h3>
                   {summaryData.upcomingHolidays.length === 0 ? (
@@ -772,10 +772,10 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
           )}
 
           {/* Kuota Ringkas */}
-          <div className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1 text-xs">
-              <div className="text-slate-500 dark:text-[#A78BFA]">Kuota Cuti Tahunan Anda</div>
-              <div className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+              <div className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Kuota Cuti Tahunan Anda</div>
+              <div className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 Sisa {remainingCuti} hari · Terpakai {usedCuti} hari · Total {totalCuti} hari
               </div>
             </div>
@@ -783,7 +783,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               type="button"
               onClick={() => void loadMyLeaveSummary()}
               disabled={leaveLoading}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] cursor-pointer whitespace-nowrap"
+              className="btn-3d-lilac flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${leaveLoading ? 'animate-spin' : ''}`} />
               <span>Segarkan</span>
@@ -799,11 +799,11 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             {/* Form Pengajuan */}
             <form
               onSubmit={handleSubmitLeaveRequest}
-              className="lg:col-span-5 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4"
+              className="lg:col-span-5 card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4"
             >
               <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">Ajukan Libur / Izin / Cuti</h2>
-                <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+                <h2 className="text-base font-bold text-[var(--theme-text-primary)] dark:text-white">Ajukan Libur / Izin / Cuti</h2>
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                   Hanya pengajuan bertipe <strong>CUTI</strong> yang memotong jatah cuti tahunan.
                 </p>
               </div>
@@ -826,10 +826,10 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                         key={opt.value}
                         type="button"
                         onClick={() => setLeaveType(opt.value)}
-                        className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           selected
-                            ? 'bg-[#7342FF]/15 dark:bg-[#7342FF]/30 border-[#7342FF] text-[#4C1D95] dark:text-white'
-                            : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8] hover:border-[#7342FF]/50'
+                            ? 'bg-[var(--theme-primary-soft)] dark:bg-[#7135B5]/35 border-[var(--theme-primary)] dark:border-[#A380FE] text-[var(--theme-primary-deep)] dark:text-white shadow-[0_2px_0_rgba(113,53,181,0.28)]'
+                            : 'bg-[var(--theme-surface-soft)] dark:bg-[#140B29] border-[var(--theme-border)] dark:border-white/10 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:border-[var(--theme-primary)]/50'
                         }`}
                       >
                         <div className="text-xs font-bold">{opt.value}</div>
@@ -842,7 +842,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                  <label className="block text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] mb-1">
                     Tanggal Mulai
                   </label>
                   <input
@@ -854,11 +854,11 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                       if (val > endDate) setEndDate(val);
                     }}
                     required
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    className="tactile-debossed-input w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                  <label className="block text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] mb-1">
                     Tanggal Selesai
                   </label>
                   <input
@@ -867,15 +867,15 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                     min={startDate}
                     onChange={e => setEndDate(e.target.value)}
                     required
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    className="tactile-debossed-input w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white"
                   />
                 </div>
               </div>
 
               {/* Preview Potongan Kuota */}
               {cutiPreview && (
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 text-xs space-y-1">
-                  <div className="flex items-center justify-between font-semibold text-slate-900 dark:text-white tabular-nums">
+                <div className="mj-tactile-well p-3 rounded-xl border border-[var(--theme-border)]/80 dark:border-white/10 text-xs space-y-1">
+                  <div className="flex items-center justify-between font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                     <span>Estimasi Durasi Kalender: {cutiPreview.totalCalendarDays} hari</span>
                     <span>Potong Kuota: {cutiPreview.deductibleDays} hari</span>
                   </div>
@@ -885,7 +885,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   {(cutiPreview.excludedHolidayDates.length > 0 ||
                     cutiPreview.excludedAutoScheduleDates.length > 0 ||
                     cutiPreview.excludedWeeklyOffDates.length > 0) && (
-                    <div className="text-[11px] text-slate-600 dark:text-[#CEC0E8] space-y-0.5 pt-1">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-0.5 pt-1">
                       {cutiPreview.excludedHolidayDates.length > 0 && (
                         <div>· {cutiPreview.excludedHolidayDates.length} hari tidak memotong kuota (Libur Nasional)</div>
                       )}
@@ -901,7 +901,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                <label className="block text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] mb-1">
                   Alasan Pengajuan
                 </label>
                 <textarea
@@ -911,14 +911,14 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   required
                   minLength={3}
                   placeholder="Jelaskan alasan pengajuan Anda..."
-                  className="w-full px-3 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#7342FF]/50"
+                  className="tactile-debossed-input w-full px-3 py-2.5 rounded-xl text-xs bg-[var(--theme-surface-soft)] dark:bg-[#140B29] text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/45"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={submittingLeave || leaveSchemaMissing || !canRequestOwnLeave}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
+                className="btn-3d-primary w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl disabled:opacity-50 text-xs font-bold cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{submittingLeave ? 'Mengirim Pengajuan...' : 'Kirim Pengajuan'}</span>
@@ -926,19 +926,19 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             </form>
 
             {/* Riwayat Pengajuan */}
-            <div className="lg:col-span-7 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
+            <div className="lg:col-span-7 card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">Riwayat Pengajuan Saya</h2>
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#140B29] overflow-x-auto">
+                <h2 className="text-base font-bold text-[var(--theme-text-primary)] dark:text-white">Riwayat Pengajuan Saya</h2>
+                <div className="mj-tactile-tab-bar flex items-center gap-1 p-1 rounded-lg overflow-x-auto">
                   {(['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map(st => (
                     <button
                       key={st}
                       type="button"
                       onClick={() => setStatusFilter(st)}
-                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-all ${
                         statusFilter === st
-                          ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
-                          : 'text-slate-600 dark:text-[#CEC0E8]'
+                          ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-white font-bold'
+                          : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
                       }`}
                     >
                       {st === 'ALL' ? 'Semua' : st}
@@ -998,7 +998,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                           type="button"
                           disabled={cancellingId === reqItem.id}
                           onClick={() => void handleCancelPending(reqItem.id)}
-                          className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-200 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                          className="btn-3d-danger flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>{cancellingId === reqItem.id ? 'Membatalkan...' : 'Batalkan'}</span>

@@ -251,7 +251,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         value: c.checkedInProgress,
         icon: Activity,
         accentBg: 'bg-[var(--theme-secondary-soft)] dark:bg-[#35105E]',
-        accentText: 'text-[#2E7D8B] dark:text-[#D8B4FE]',
+        accentText: 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]',
         borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
       },
       {
@@ -1688,7 +1688,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       <Activity className="w-3.5 h-3.5" />
                       <span>WO Lifecycle Live KPI</span>
                     </span>
-                    <span className="text-xs font-mono font-semibold tabular-nums text-[#2E7D8B] dark:text-[#D8B4FE]">
+                    <span className="text-xs font-mono font-semibold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
                       WIB: {todayWIB}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">

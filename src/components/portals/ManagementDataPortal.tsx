@@ -347,17 +347,17 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Header Banner */}
-      <div className={`bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-4 ${isCompactUI ? '' : 'md:flex-row md:items-center'}`}>
+      <div className={`card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 ${isCompactUI ? '' : 'md:flex-row md:items-center'}`}>
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 dark:bg-sky-950/50 border border-blue-200 dark:border-sky-800/60 rounded-full text-[#2563EB] dark:text-[#38BDF8] text-[11px] font-bold mb-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#38BDF8]" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]/70 rounded-full text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] text-[11px] font-bold mb-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
             <span>Portal Pengelolaan &amp; Validasi Data (Superadmin)</span>
           </div>
-          <h2 className="text-lg sm:text-2xl font-extrabold text-[#0F172A] dark:text-white tracking-tight flex items-center gap-2">
-            <FileCheck className="w-5 h-5 sm:w-6 sm:h-6 text-[#2563EB] dark:text-[#38BDF8] shrink-0" />
+          <h2 className="text-lg sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight flex items-center gap-2">
+            <FileCheck className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
             <span>Manajemen &amp; Validasi Data Operasional</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1 max-w-2xl">
             Pusat kendali kualitas data, validasi ID 7-digit, audit duplikasi, verifikasi jadwal appointment, dan audit impor Work Order.
           </p>
         </div>
@@ -368,7 +368,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
               type="button"
               onClick={handleDownloadBackup}
               disabled={isDownloadingBackup}
-              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 active:scale-[0.98] shrink-0"
+              className="btn-3d-emerald min-h-[44px] sm:min-h-[38px] px-4 py-2 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
               title="Unduh arsip cadangan produksi historis (JSON)"
             >
               {isDownloadingBackup ? (
@@ -386,14 +386,14 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
           )}
 
           {/* Tab Switcher */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 bg-slate-100 dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+          <div className="mj-tactile-tab-bar flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-xl text-xs font-semibold">
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                 activeTab === 'dashboard'
-                  ? 'bg-white dark:bg-[#0F172A] text-[#2563EB] dark:text-[#38BDF8] shadow-xs font-bold border border-slate-200/80 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-white font-bold'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >
               Dashboard Data
@@ -401,10 +401,10 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('wo_data')}
-              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                 activeTab === 'wo_data'
-                  ? 'bg-white dark:bg-[#0F172A] text-[#2563EB] dark:text-[#38BDF8] shadow-xs font-bold border border-slate-200/80 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-white font-bold'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >
               Data WO ({filteredTickets.length})
@@ -412,10 +412,10 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('import_validation')}
-              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                 activeTab === 'import_validation'
-                  ? 'bg-white dark:bg-[#0F172A] text-[#2563EB] dark:text-[#38BDF8] shadow-xs font-bold border border-slate-200/80 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-white font-bold'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >
               Import &amp; Validasi
@@ -423,10 +423,10 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('quality_monitoring')}
-              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`shrink-0 min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                 activeTab === 'quality_monitoring'
-                  ? 'bg-white dark:bg-[#0F172A] text-[#2563EB] dark:text-[#38BDF8] shadow-xs font-bold border border-slate-200/80 dark:border-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-white font-bold'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >
               Kualitas Data
@@ -443,21 +443,21 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
             <button
               type="button"
               onClick={() => handleQualityKpiDrillDown('ALL')}
-              className="p-3.5 sm:p-4 bg-white dark:bg-[#0F172A] hover:border-[#2563EB]/60 dark:hover:border-[#38BDF8]/60 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              className="card-3d-lavender p-3.5 sm:p-4 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A380FE]/70 rounded-2xl text-left transition-all hover:-translate-y-0.5 cursor-pointer active:scale-[0.985]"
               title="Lihat seluruh WO pada Data WO"
             >
-              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase flex items-center justify-between gap-1">
+              <div className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase flex items-center justify-between gap-1">
                 <span>Total WO</span>
-                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-70 shrink-0 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
               </div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F172A] dark:text-white mt-1">{metrics.total}</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Seluruh master record</div>
+              <div className="text-2xl font-extrabold font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white mt-1">{metrics.total}</div>
+              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5">Seluruh master record</div>
             </button>
 
             <button
               type="button"
               onClick={() => handleQualityKpiDrillDown('VALID')}
-              className="p-3.5 sm:p-4 bg-emerald-50/70 dark:bg-emerald-950/30 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              className="card-3d-lavender p-3.5 sm:p-4 !bg-emerald-50/85 dark:!bg-emerald-950/35 hover:!border-emerald-400 dark:hover:!border-emerald-500 rounded-2xl !border-emerald-200/90 dark:!border-emerald-800/70 text-left transition-all hover:-translate-y-0.5 cursor-pointer active:scale-[0.985]"
               title="Filter Data WO dengan status Valid"
             >
               <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase flex items-center justify-between gap-1">
@@ -465,13 +465,13 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
               </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-1">{metrics.validCount}</div>
-              <div className="text-[10px] text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">Sesuai aturan data</div>
+              <div className="text-[10px] text-emerald-600/85 dark:text-emerald-400/85 mt-0.5">Sesuai aturan data</div>
             </button>
 
             <button
               type="button"
               onClick={() => handleQualityKpiDrillDown('PROBLEMATIC')}
-              className="p-3.5 sm:p-4 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-400 dark:hover:border-amber-600 rounded-2xl border border-amber-200 dark:border-amber-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              className="card-3d-lavender p-3.5 sm:p-4 !bg-amber-50/85 dark:!bg-amber-950/35 hover:!border-amber-400 dark:hover:!border-amber-500 rounded-2xl !border-amber-200/90 dark:!border-amber-800/70 text-left transition-all hover:-translate-y-0.5 cursor-pointer active:scale-[0.985]"
               title="Filter Data WO yang Bermasalah"
             >
               <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 uppercase flex items-center justify-between gap-1">
@@ -479,13 +479,13 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
               </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-1">{metrics.problematicCount}</div>
-              <div className="text-[10px] text-amber-600/80 dark:text-amber-400/80 mt-0.5">Perlu koreksi staf</div>
+              <div className="text-[10px] text-amber-600/85 dark:text-amber-400/85 mt-0.5">Perlu koreksi staf</div>
             </button>
 
             <button
               type="button"
               onClick={() => handleQualityKpiDrillDown('DUPLICATE')}
-              className="p-3.5 sm:p-4 bg-rose-50/70 dark:bg-rose-950/30 hover:border-rose-400 dark:hover:border-rose-600 rounded-2xl border border-rose-200 dark:border-rose-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              className="card-3d-lavender p-3.5 sm:p-4 !bg-rose-50/85 dark:!bg-rose-950/35 hover:!border-rose-400 dark:hover:!border-rose-500 rounded-2xl !border-rose-200/90 dark:!border-rose-800/70 text-left transition-all hover:-translate-y-0.5 cursor-pointer active:scale-[0.985]"
               title="Filter Data WO Duplikat"
             >
               <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300 uppercase flex items-center justify-between gap-1">
@@ -493,13 +493,13 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
               </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-rose-700 dark:text-rose-300 mt-1">{metrics.duplicateCount}</div>
-              <div className="text-[10px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">Nomor WO ganda</div>
+              <div className="text-[10px] text-rose-600/85 dark:text-rose-400/85 mt-0.5">Nomor WO ganda</div>
             </button>
 
             <button
               type="button"
               onClick={() => handleQualityKpiDrillDown('MISSING_DATE')}
-              className="p-3.5 sm:p-4 bg-sky-50/70 dark:bg-sky-950/30 hover:border-sky-400 dark:hover:border-sky-600 rounded-2xl border border-sky-200 dark:border-sky-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              className="card-3d-lavender p-3.5 sm:p-4 !bg-sky-50/85 dark:!bg-sky-950/35 hover:!border-sky-400 dark:hover:!border-sky-500 rounded-2xl !border-sky-200/90 dark:!border-sky-800/70 text-left transition-all hover:-translate-y-0.5 cursor-pointer active:scale-[0.985]"
               title="Filter Data WO Tanpa Jadwal"
             >
               <div className="text-[11px] font-bold text-sky-700 dark:text-sky-300 uppercase flex items-center justify-between gap-1">
@@ -507,21 +507,21 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
               </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-1">{metrics.missingAppointmentDateCount}</div>
-              <div className="text-[10px] text-sky-600/80 dark:text-sky-400/80 mt-0.5">Appointment kosong</div>
+              <div className="text-[10px] text-sky-600/85 dark:text-sky-400/85 mt-0.5">Appointment kosong</div>
             </button>
 
             <button
               type="button"
               onClick={() => handleQualityKpiDrillDown('AWAITING_VALIDATION')}
-              className="p-3.5 sm:p-4 bg-blue-50/70 dark:bg-blue-950/30 hover:border-blue-400 dark:hover:border-sky-600 rounded-2xl border border-blue-200 dark:border-blue-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              className="card-3d-lavender p-3.5 sm:p-4 !bg-[var(--theme-primary-soft)]/85 dark:!bg-[#241145]/90 hover:!border-[var(--theme-primary)] dark:hover:!border-[#A380FE] rounded-2xl !border-[var(--theme-primary-border)] dark:!border-[#5B35B1]/75 text-left transition-all hover:-translate-y-0.5 cursor-pointer active:scale-[0.985]"
               title="Filter Data WO Menunggu Validasi"
             >
-              <div className="text-[11px] font-bold text-[#2563EB] dark:text-[#38BDF8] uppercase flex items-center justify-between gap-1">
+              <div className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] uppercase flex items-center justify-between gap-1">
                 <span className="truncate">Menunggu Validasi</span>
-                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-70 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold font-mono tabular-nums text-[#2563EB] dark:text-[#38BDF8] mt-1">{metrics.awaitingValidationCount}</div>
-              <div className="text-[10px] text-blue-600/80 dark:text-sky-400/80 mt-0.5">Pending penugasan</div>
+              <div className="text-2xl font-extrabold font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mt-1">{metrics.awaitingValidationCount}</div>
+              <div className="text-[10px] text-[var(--theme-primary)] dark:text-[#C5B3DF] mt-0.5">Pending penugasan</div>
             </button>
           </div>
         </div>
@@ -529,24 +529,24 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
 
       {/* 2. TAB: DATA WO */}
       {activeTab === 'wo_data' && (
-        <div className="bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-xs space-y-4">
+        <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 space-y-4">
           {(qualityFilter !== 'ALL' || isQualityKpiBannerActive) && (
-            <div className="rounded-xl bg-blue-50/90 dark:bg-sky-950/40 border border-blue-200 dark:border-sky-800/70 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="rounded-xl bg-[var(--theme-primary-soft)]/90 dark:bg-[#241145] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]/75 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full bg-[#2563EB] dark:bg-sky-600 text-white font-bold text-[10.5px]">
+                <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
                   Filter KPI Dashboard
                 </span>
-                <span className="font-bold text-[#0F172A] dark:text-white">
+                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
                   {MANAGEMENT_QUALITY_LABELS[qualityFilter]}
                 </span>
-                <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8] tabular-nums">
+                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
                   ({filteredTickets.length} WO ditemukan)
                 </span>
               </div>
               <button
                 type="button"
                 onClick={resetWoFilters}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white dark:bg-[#1E293B] border border-blue-200 dark:border-sky-700 text-[#0F172A] dark:text-white font-bold hover:bg-blue-100/60 dark:hover:bg-sky-900/50 cursor-pointer transition-colors"
+                className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Tampilkan Semua Data</span>
@@ -610,8 +610,8 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
               });
             }}
             mobileTitle={t => (
-              <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">
-                {t.woNumber} — <span className="font-sans text-[#0F172A] dark:text-white">{t.customerName}</span>
+              <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+                {t.woNumber} — <span className="font-sans text-[var(--theme-text-primary)] dark:text-white">{t.customerName}</span>
               </span>
             )}
             mobileSubtitle={t => {
@@ -661,7 +661,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                   onChange: setSearchWo,
                   placeholder: 'Cari WO Number...'
                 },
-                render: t => <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">{t.woNumber}</span>
+                render: t => <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{t.woNumber}</span>
               },
               {
                 key: 'customerId',
@@ -841,13 +841,13 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
 
       {/* 3. TAB: IMPORT & VALIDASI */}
       {activeTab === 'import_validation' && (
-        <div className="bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-xs space-y-4">
-          <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
-            <h3 className="text-sm font-bold text-[#0F172A] dark:text-white flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-[#2563EB] dark:text-[#38BDF8]" />
+        <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="border-b border-[var(--theme-border)] dark:border-[#35105E] pb-3">
+            <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
               <span>Pemeriksaan Mapping Header &amp; Kolom Terdaftar</span>
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
               Daftar canonical field standard MoraJaws ({canonicalFields.length} field) yang digunakan untuk memvalidasi setiap baris impor.
             </p>
           </div>
@@ -869,7 +869,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
               setCanonicalSearch('');
               setCanonicalCategoryFilter('ALL');
             }}
-            mobileTitle={f => <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">{f.canonicalField}</span>}
+            mobileTitle={f => <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{f.canonicalField}</span>}
             mobileSubtitle={f => f.displayLabel}
             mobileStatus={f =>
               f.required ? (
@@ -877,7 +877,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                   Wajib
                 </span>
               ) : (
-                <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 rounded text-[10px]">
+                <span className="px-1.5 py-0.5 bg-[var(--theme-primary-soft)] text-[var(--theme-text-secondary)] dark:bg-[#2E1459] dark:text-[#CEC0E8] rounded text-[10px]">
                   Opsional
                 </span>
               )
@@ -894,7 +894,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                   onChange: setCanonicalSearch,
                   placeholder: 'Cari field / alias...'
                 },
-                render: f => <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">{f.canonicalField}</span>
+                render: f => <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{f.canonicalField}</span>
               },
               {
                 key: 'displayLabel',
@@ -962,13 +962,13 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
 
       {/* 4. TAB: MONITORING KUALITAS DATA */}
       {activeTab === 'quality_monitoring' && (
-        <div className="bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-xs space-y-4">
-          <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
-            <h3 className="text-sm font-bold text-[#0F172A] dark:text-white flex items-center gap-2">
+        <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="border-b border-[var(--theme-border)] dark:border-[#35105E] pb-3">
+            <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               <span>Antrean Peninjauan Data Bermasalah ({metrics.problematicCount})</span>
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
               Daftar tiket yang terdeteksi memiliki ketidaklengkapan field, nomor Customer ID non-7 digit, atau tanggal appointment bermasalah.
             </p>
           </div>
@@ -977,7 +977,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
             <div className="p-8 text-center text-xs text-emerald-600 dark:text-emerald-400 space-y-1">
               <CheckCircle2 className="w-8 h-8 mx-auto" />
               <div className="font-bold text-sm">Semua Data Memenuhi Standar Kualitas!</div>
-              <div className="text-slate-500 text-xs">Tidak ada anomali duplikasi atau format tidak valid yang terdeteksi.</div>
+              <div className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] text-xs">Tidak ada anomali duplikasi atau format tidak valid yang terdeteksi.</div>
             </div>
           ) : (
             <div className="space-y-3">
@@ -991,16 +991,16 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 const appDate = parseAppointmentDate(t.appointmentDate);
 
                 return (
-                  <div key={t.id} className="p-3.5 sm:p-4 bg-amber-50/50 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div key={t.id} className="p-3.5 sm:p-4 bg-amber-50/70 dark:bg-amber-950/25 rounded-xl border border-amber-200 dark:border-amber-800/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2 font-mono font-bold text-slate-900 dark:text-white">
+                      <div className="flex items-center gap-2 font-mono font-bold text-[var(--theme-text-primary)] dark:text-white">
                         <span>{t.woNumber}</span>
-                        <span className="text-slate-400">·</span>
-                        <span className="font-sans font-semibold text-slate-700 dark:text-slate-300">{t.customerName}</span>
+                        <span className="text-[var(--theme-text-muted)]">·</span>
+                        <span className="font-sans font-semibold text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]">{t.customerName}</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                         <span>ID Customer: <strong className={isCid7 ? 'text-emerald-600' : 'text-rose-600 font-bold'}>{cid || 'KOSONG'}</strong> ({isCid7 ? 'Valid' : 'Bukan 7 digit'})</span>
-                        <span>Appointment Date: <strong className="text-slate-700 dark:text-slate-300">{t.appointmentDate || 'Belum diisi'}</strong> {appDate.error && `(${appDate.error})`}</span>
+                        <span>Appointment Date: <strong className="text-[var(--theme-text-primary)] dark:text-white">{t.appointmentDate || 'Belum diisi'}</strong> {appDate.error && `(${appDate.error})`}</span>
                       </div>
                     </div>
 
@@ -1014,7 +1014,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                             updateTicket(t.id, { idCustomer: digits, customerId: digits });
                             toast.success(`Customer ID diperbaiki menjadi ${digits}`, 'ID Disesuaikan');
                           }}
-                          className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs cursor-pointer transition-colors"
+                          className="btn-3d-emerald w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-2 font-bold rounded-xl text-xs cursor-pointer"
                         >
                           Auto-Fix 7 Digit
                         </button>

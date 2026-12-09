@@ -365,7 +365,7 @@ export const InstallerAttendanceTab: React.FC<InstallerAttendanceTabProps> = ({
               .join('') || 'IN'}
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white group-hover/inst:text-[var(--theme-primary)] dark:group-hover/inst:text-[#22D3EE] transition-colors truncate">
+            <div className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white group-hover/inst:text-[var(--theme-primary)] dark:group-hover/inst:text-[#D8B4FE] transition-colors truncate">
               {r.name}
             </div>
             <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
@@ -616,7 +616,7 @@ export const InstallerAttendanceTab: React.FC<InstallerAttendanceTabProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[var(--theme-border)]/70 dark:border-[#35105E]">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mr-1 inline-flex items-center gap-1">
-              <CalendarRange className="w-3.5 h-3.5 text-cyan-500" />
+              <CalendarRange className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
               Periode:
             </span>
             {[
@@ -635,8 +635,8 @@ export const InstallerAttendanceTab: React.FC<InstallerAttendanceTabProps> = ({
                   }}
                   className={`px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
                     active
-                      ? 'bg-gradient-to-r from-[#58149C] to-[#0891B2] text-white shadow-sm'
-                      : 'bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:border-cyan-400/50'
+                      ? 'btn-3d-primary text-white'
+                      : 'bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:border-[var(--theme-primary)]/50'
                   }`}
                 >
                   {preset.label}

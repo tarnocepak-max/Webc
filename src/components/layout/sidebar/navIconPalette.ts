@@ -254,51 +254,51 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeChipShadow: '0 4px 12px -2px rgba(217, 119, 6, 0.45), inset 0 1px 0 rgba(255,255,255,0.45)'
   },
 
-  // 7a. Settings & Database Integrity: Slate / Lavender
+  // 7a. Settings & Database Integrity: Plum / Lavender
   database: {
     key: 'database',
     gradId: 'mj-nav-grad-database',
     activeGradId: 'mj-nav-grad-database-active',
-    strokeFrom: '#475569',
-    strokeTo: '#7C3AED',
-    activeStrokeFrom: '#CBD5E1',
-    activeStrokeTo: '#C4B5FD',
+    strokeFrom: '#58149C',
+    strokeTo: '#7135B5',
+    activeStrokeFrom: '#DAB9FF',
+    activeStrokeTo: '#A380FE',
     chipClass:
-      'bg-gradient-to-br from-[#F1F5F9] via-[#F5F3FF] to-[#E2E8F0] border border-[#CBD5E1]/85 dark:from-[#211B3B]/90 dark:via-[#1B1633]/90 dark:to-[#2B224B]/80 dark:border-[#A78BFA]/25 dark:group-hover:border-[#C4B5FD]/45',
+      'bg-gradient-to-br from-[#F3EAFF] via-[#FDF7FF] to-[#E9D5FF] border border-[#C4B5FD]/85 dark:from-[#261442]/90 dark:via-[#1E1238]/90 dark:to-[#35105E]/80 dark:border-[#A380FE]/30 dark:group-hover:border-[#DAB9FF]/50',
     activeChipClass:
-      'bg-gradient-to-br from-[#475569] via-[#6366F1] to-[#7C3AED] border border-white/35 dark:from-[#64748B] dark:to-[#8B5CF6]',
+      'bg-gradient-to-br from-[#58149C] via-[#7135B5] to-[#8B5CF6] border border-white/35 dark:from-[#7135B5] dark:to-[#A380FE]',
     activeRowClass:
-      'bg-gradient-to-r from-[#F1F5F9]/95 via-[#F5F3FF]/82 to-[#E2E8F0]/80 border border-[#94A3B8]/50 text-[#1E293B] dark:from-[#475569]/32 dark:to-[#7C3AED]/26 dark:border-[#A78BFA]/45 dark:text-white',
+      'bg-gradient-to-r from-[#F3EAFF]/95 via-[#FDF7FF]/85 to-[#E9D5FF]/80 border border-[#A380FE]/55 text-[#261442] dark:from-[#58149C]/34 dark:to-[#7135B5]/28 dark:border-[#A380FE]/45 dark:text-white',
     hoverRowClass:
-      'hover:bg-[#F1F5F9]/75 hover:border-[#CBD5E1]/75 dark:hover:bg-[#475569]/22 dark:hover:border-[#A78BFA]/35',
-    accordionAccentDotClass: 'bg-gradient-to-r from-[#64748B] to-[#8B5CF6]',
+      'hover:bg-[#F3EAFF]/75 hover:border-[#C4B5FD]/75 dark:hover:bg-[#58149C]/22 dark:hover:border-[#A380FE]/35',
+    accordionAccentDotClass: 'bg-gradient-to-r from-[#58149C] to-[#A380FE]',
     accordionActiveTriggerClass:
-      'bg-[#F1F5F9]/85 border-[#CBD5E1]/90 text-[#334155] dark:bg-[#332759]/45 dark:border-[#A78BFA]/40 dark:text-[#E2E8F0]',
-    activeGlowShadow: '0 4px 14px -4px rgba(100, 116, 139, 0.30), inset 0 1px 0 rgba(255,255,255,0.75)',
-    activeChipShadow: '0 4px 12px -2px rgba(99, 102, 241, 0.42), inset 0 1px 0 rgba(255,255,255,0.45)'
+      'bg-[#F3EAFF]/85 border-[#C4B5FD]/90 text-[#58149C] dark:bg-[#35105E]/50 dark:border-[#A380FE]/45 dark:text-[#E9D5FF]',
+    activeGlowShadow: '0 4px 14px -4px rgba(113, 53, 181, 0.32), inset 0 1px 0 rgba(255,255,255,0.75)',
+    activeChipShadow: '0 4px 12px -2px rgba(113, 53, 181, 0.42), inset 0 1px 0 rgba(255,255,255,0.45)'
   },
 
-  // 7b. Settings & Configuration (System Admin): Slate / Lavender
+  // 7b. Settings & Configuration (System Admin): Amethyst / Lilac
   admin: {
     key: 'admin',
     gradId: 'mj-nav-grad-admin',
     activeGradId: 'mj-nav-grad-admin-active',
-    strokeFrom: '#475569',
+    strokeFrom: '#4B386B',
     strokeTo: '#7135B5',
-    activeStrokeFrom: '#CBD5E1',
+    activeStrokeFrom: '#E9D5FF',
     activeStrokeTo: '#DAB9FF',
     chipClass:
-      'bg-gradient-to-br from-[#F1F5F9] via-[#F8FAFC] to-[#EDE9FE] border border-[#CBD5E1]/85 dark:from-[#211B3B]/90 dark:via-[#1B1633]/90 dark:to-[#2B224B]/80 dark:border-[#A78BFA]/25 dark:group-hover:border-[#C4B5FD]/45',
+      'bg-gradient-to-br from-[#F5EEFF] via-[#FDF7FF] to-[#EDE9FE] border border-[#D8CCF3]/85 dark:from-[#22123F]/90 dark:via-[#1B1033]/90 dark:to-[#35105E]/80 dark:border-[#A380FE]/28 dark:group-hover:border-[#DAB9FF]/48',
     activeChipClass:
-      'bg-gradient-to-br from-[#475569] via-[#6D28D9] to-[#7C3AED] border border-white/35 dark:from-[#64748B] dark:to-[#8B5CF6]',
+      'bg-gradient-to-br from-[#4B386B] via-[#7135B5] to-[#7C3AED] border border-white/35 dark:from-[#58149C] dark:to-[#A380FE]',
     activeRowClass:
-      'bg-gradient-to-r from-[#F1F5F9]/95 via-[#F5F3FF]/82 to-[#EDE9FE]/80 border border-[#94A3B8]/50 text-[#1E293B] dark:from-[#475569]/32 dark:to-[#7C3AED]/26 dark:border-[#A78BFA]/45 dark:text-white',
+      'bg-gradient-to-r from-[#F5EEFF]/95 via-[#FDF7FF]/85 to-[#EDE9FE]/80 border border-[#A380FE]/50 text-[#261442] dark:from-[#4B386B]/34 dark:to-[#7135B5]/28 dark:border-[#A380FE]/45 dark:text-white',
     hoverRowClass:
-      'hover:bg-[#F1F5F9]/75 hover:border-[#CBD5E1]/75 dark:hover:bg-[#475569]/22 dark:hover:border-[#A78BFA]/35',
-    accordionAccentDotClass: 'bg-gradient-to-r from-[#64748B] to-[#A380FE]',
+      'hover:bg-[#F5EEFF]/75 hover:border-[#D8CCF3]/75 dark:hover:bg-[#4B386B]/22 dark:hover:border-[#A380FE]/35',
+    accordionAccentDotClass: 'bg-gradient-to-r from-[#58149C] to-[#A380FE]',
     accordionActiveTriggerClass:
-      'bg-[#F1F5F9]/85 border-[#CBD5E1]/90 text-[#334155] dark:bg-[#332759]/45 dark:border-[#A78BFA]/40 dark:text-[#E2E8F0]',
-    activeGlowShadow: '0 4px 14px -4px rgba(100, 116, 139, 0.28), inset 0 1px 0 rgba(255,255,255,0.75)',
+      'bg-[#F5EEFF]/85 border-[#D8CCF3]/90 text-[#4B386B] dark:bg-[#35105E]/48 dark:border-[#A380FE]/40 dark:text-[#E9D5FF]',
+    activeGlowShadow: '0 4px 14px -4px rgba(113, 53, 181, 0.28), inset 0 1px 0 rgba(255,255,255,0.75)',
     activeChipShadow: '0 4px 12px -2px rgba(113, 53, 181, 0.40), inset 0 1px 0 rgba(255,255,255,0.45)'
   }
 };

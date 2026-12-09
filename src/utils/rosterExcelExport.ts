@@ -1,5 +1,5 @@
 import type { LeaveRosterResponse } from '../types/staffLeave';
-import { formatRosterTeamTitle } from './staffLeaveHelpers';
+import { formatRosterTeamTitle, getStaffRoleBadgeMeta } from './staffLeaveHelpers';
 
 function escapeXml(str: string): string {
   return String(str ?? '')
@@ -230,15 +230,18 @@ function cellNumber(colIdx: number, rowNum: number, val: number, styleIdx: numbe
 }
 
 export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array {
-  const totalCols = 3 + roster.dates.length; // NO, NAMA, GRUP, dates...
+  const roleColIdx = 3 + roster.dates.length;
+  const totalCols = roleColIdx + 1; // NO, NAMA, GRUP, dates..., ROLE
   const lastColLetter = colIndexToLetter(totalCols - 1);
+  const roleColLetter = colIndexToLetter(roleColIdx);
   const title = formatRosterTeamTitle(roster.teamLabel, roster.month);
 
   const colsXml = [
     `<col min="1" max="1" width="5" customWidth="1"/>`,
     `<col min="2" max="2" width="26" customWidth="1"/>`,
     `<col min="3" max="3" width="12" customWidth="1"/>`,
-    `<col min="4" max="${totalCols}" width="6" customWidth="1"/>`
+    roster.dates.length > 0 ? `<col min="4" max="${roleColIdx}" width="6" customWidth="1"/>` : '',
+    `<col min="${totalCols}" max="${totalCols}" width="16" customWidth="1"/>`
   ].join('');
 
   const rowsXml: string[] = [];
@@ -259,7 +262,7 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
     rowsXml.push(`<row r="2" ht="20" customHeight="1">${cells.join('')}</row>`);
   }
 
-  // Row 3: Header Row 1 (NO, NAMA, GRUP, Indonesian day names) - Green fill
+  // Row 3: Header Row 1 (NO, NAMA, GRUP, Indonesian day names, ROLE) - Green fill
   {
     const cells: string[] = [
       cellInlineStr(0, 3, 'NO', 3),
@@ -269,6 +272,7 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
     roster.dates.forEach((d, idx) => {
       cells.push(cellInlineStr(3 + idx, 3, d.dayNameShort, d.isHoliday ? 5 : 3));
     });
+    cells.push(cellInlineStr(roleColIdx, 3, 'ROLE', 3));
     rowsXml.push(`<row r="3" ht="22" customHeight="1">${cells.join('')}</row>`);
   }
 
@@ -282,6 +286,7 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
     roster.dates.forEach((d, idx) => {
       cells.push(cellNumber(3 + idx, 4, d.dayOfMonth, d.isHoliday ? 5 : 4));
     });
+    cells.push(cellInlineStr(roleColIdx, 4, '', 4));
     rowsXml.push(`<row r="4" ht="20" customHeight="1">${cells.join('')}</row>`);
   }
 
@@ -318,6 +323,7 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
       }
       cells.push(cellInlineStr(3 + dIdx, rowNum, text, style));
     });
+    cells.push(cellInlineStr(roleColIdx, rowNum, getStaffRoleBadgeMeta(staff.role).label, 6));
     rowsXml.push(`<row r="${rowNum}" ht="20" customHeight="1">${cells.join('')}</row>`);
     rowNum += 1;
   });
@@ -332,6 +338,7 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
     roster.dailySummary.forEach((sum, dIdx) => {
       cells.push(cellNumber(3 + dIdx, rowNum, sum.offCount, sum.isBelowMinActive ? 17 : 16));
     });
+    cells.push(cellInlineStr(roleColIdx, rowNum, '', 16));
     rowsXml.push(`<row r="${rowNum}" ht="20" customHeight="1">${cells.join('')}</row>`);
     rowNum += 1;
   }
@@ -346,6 +353,7 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
     roster.dailySummary.forEach((sum, dIdx) => {
       cells.push(cellInlineStr(3 + dIdx, rowNum, `${sum.activePercentage}%`, sum.isBelowMinActive ? 17 : 16));
     });
+    cells.push(cellInlineStr(roleColIdx, rowNum, '', 16));
     rowsXml.push(`<row r="${rowNum}" ht="20" customHeight="1">${cells.join('')}</row>`);
   }
 
@@ -354,7 +362,8 @@ export function buildRosterExcelBuffer(roster: LeaveRosterResponse): Uint8Array 
     `<mergeCell ref="A2:${lastColLetter}2"/>`,
     `<mergeCell ref="A3:A4"/>`,
     `<mergeCell ref="B3:B4"/>`,
-    `<mergeCell ref="C3:C4"/>`
+    `<mergeCell ref="C3:C4"/>`,
+    `<mergeCell ref="${roleColLetter}3:${roleColLetter}4"/>`
   ];
 
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

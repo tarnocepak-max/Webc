@@ -461,10 +461,46 @@ export interface UpdateLeaveRosterInput {
 }
 
 export interface UpdateLeaveRosterResponse {
-  targetUserId: string;
+  targetUserId?: string;
   leaveGroup?: LeaveGroup | null;
   date?: string;
   cell?: RosterCell;
-  action: 'SET_GROUP' | 'SET_OFF' | 'SET_WORK' | 'RESET';
+  action: 'SET_GROUP' | 'SET_OFF' | 'SET_WORK' | 'RESET' | 'RESET_ROSTER';
+}
+
+export interface ResetRosterInput {
+  month: string;
+  targetUserId?: string;
+  contractor?: string;
+  area?: string;
+  dryRun?: boolean;
+  reason?: string;
+}
+
+export interface ResetRosterItemSummary {
+  userId: string;
+  userName: string;
+  scheduleDate: string;
+  sourceKind: 'manual_off' | 'manual_work' | 'auto_off';
+}
+
+export interface ResetRosterResponse {
+  action: 'RESET_ROSTER';
+  month: string;
+  monthLabel: string;
+  year: number;
+  dateFrom: string;
+  dateTo: string;
+  dryRun: boolean;
+  batchId: string | null;
+  targetUserId: string | null;
+  scopeStaffCount: number;
+  resettableCount: number;
+  resetCount: number;
+  resetManualCount: number;
+  resetAutoCount: number;
+  skippedProtectedCount: number;
+  failedCount: number;
+  items: ResetRosterItemSummary[];
 }
 

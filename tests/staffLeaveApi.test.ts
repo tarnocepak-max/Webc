@@ -1068,3 +1068,199 @@ test('HTTP API pre-migration resilience: ONLY /api/leave/*, /api/staff-leave/*, 
     await fx.cleanup();
   }
 });
+
+test('HTTP API: Superadmin global scope sees all active roles, Leader fail-closed rejects spoofing, and PUT /api/leave/roster RESET_ROSTER preserves history + writes audit log', async () => {
+  const fx = await setupServerFixture();
+  try {
+    // Seed a dispatch user and an unverified leader (blank area) to test global vs fail-closed rules
+    const pwHash = fx.mock.tables.users[0].payload.passwordHash;
+    fx.mock.tables.users.push(
+      {
+        id: 'disp-api-1',
+        name: 'Dispatch API',
+        username: 'disp_api',
+        email: 'disp@morajaws.id',
+        phone: '081234567890',
+        role: 'dispatch',
+        contractor_id: 'ctr-alpha',
+        contractor: 'PT Alpha',
+        area: 'Jakarta',
+        active: true,
+        is_deleted: false,
+        is_archived: false,
+        session_version: 1,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        payload: {
+          id: 'disp-api-1',
+          name: 'Dispatch API',
+          username: 'disp_api',
+          email: 'disp@morajaws.id',
+          role: 'dispatch',
+          contractorId: 'ctr-alpha',
+          contractor: 'PT Alpha',
+          area: 'Jakarta',
+          active: true,
+          isDeleted: false,
+          sessionVersion: 1,
+          passwordHash: pwHash,
+          leaveGroup: null
+        }
+      },
+      {
+        id: 'leader-noarea-1',
+        name: 'Leader Tanpa Area',
+        username: 'leader_noarea',
+        email: 'lno@morajaws.id',
+        phone: '081234567890',
+        role: 'leader',
+        contractor_id: 'ctr-alpha',
+        contractor: 'PT Alpha',
+        area: '',
+        active: true,
+        is_deleted: false,
+        is_archived: false,
+        session_version: 1,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        payload: {
+          id: 'leader-noarea-1',
+          name: 'Leader Tanpa Area',
+          username: 'leader_noarea',
+          email: 'lno@morajaws.id',
+          role: 'leader',
+          contractorId: 'ctr-alpha',
+          contractor: 'PT Alpha',
+          area: '',
+          active: true,
+          isDeleted: false,
+          sessionVersion: 1,
+          passwordHash: pwHash
+        }
+      }
+    );
+    SERVER_SESSIONS.push({
+      sessionId: 'sess_leader_noarea',
+      token: 'tok-leader-noarea',
+      userId: 'leader-noarea-1',
+      username: 'leader_noarea',
+      name: 'Leader Tanpa Area',
+      role: 'leader',
+      contractor: 'PT Alpha',
+      sessionVersion: 1,
+      loginAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      status: 'active'
+    });
+
+    // 1. Superadmin roster returns ALL active roles (super_admin, leader, dispatch, installer)
+    const adminRoster = await httpJson(
+      fx.baseUrl,
+      'GET',
+      `/api/leave/roster?month=${encodeURIComponent(fx.currentMonth)}`,
+      'tok-admin'
+    );
+    assert.equal(adminRoster.status, 200);
+    const roles = new Set((adminRoster.json.data.staffRows || []).map((r: any) => r.role));
+    assert.equal(roles.has('super_admin'), true);
+    assert.equal(roles.has('leader'), true);
+    assert.equal(roles.has('dispatch'), true);
+    assert.equal(roles.has('installer'), true);
+
+    // 2. Leader with missing area fails closed (empty staff list, cannot reset)
+    const noAreaRoster = await httpJson(
+      fx.baseUrl,
+      'GET',
+      `/api/leave/roster?month=${encodeURIComponent(fx.currentMonth)}`,
+      'tok-leader-noarea'
+    );
+    assert.equal(noAreaRoster.status, 200);
+    assert.equal(noAreaRoster.json.data.canEdit, false);
+    assert.equal(noAreaRoster.json.data.staffRows.length, 0);
+
+    const noAreaReset = await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-leader-noarea', {
+      action: 'RESET_ROSTER',
+      month: fx.currentMonth,
+      dryRun: true
+    });
+    assert.equal(noAreaReset.status, 403);
+
+    // 3. Leader Jakarta auto-preview spoofing userIds or contractor -> 403
+    const spoofPreview = await httpJson(
+      fx.baseUrl,
+      'POST',
+      '/api/staff-leave/schedules/auto-preview',
+      'tok-leader-jkt',
+      {
+        startDate: `${fx.currentMonth}-01`,
+        endDate: `${fx.currentMonth}-07`,
+        userIds: ['inst-bdg-1']
+      }
+    );
+    assert.equal(spoofPreview.status, 403);
+
+    // 4. Publish cycle OFF + manual edit on inst-jkt-1, plus protected CUTI on a distinct date
+    const day05 = `${fx.currentMonth}-05`;
+    const day06 = `${fx.currentMonth}-06`;
+    await httpJson(fx.baseUrl, 'POST', '/api/leave/roster/publish', 'tok-admin', { month: fx.currentMonth });
+    await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-leader-jkt', {
+      targetUserId: 'inst-jkt-1',
+      date: day05,
+      status: 'OFF',
+      reason: 'Manual override untuk test reset HTTP'
+    });
+    await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/direct-schedule', 'tok-admin', {
+      targetUserId: 'inst-jkt-1',
+      leaveType: 'CUTI',
+      startDate: day06,
+      endDate: day06,
+      reason: 'Cuti terlindungi test reset HTTP'
+    });
+
+    const auditCountBeforeDry = fx.mock.tables.audit_logs.length;
+
+    // 5. Dry-run RESET_ROSTER via PUT /api/leave/roster -> 200, does NOT mutate DB or write audit log
+    const dryRes = await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-leader-jkt', {
+      action: 'RESET_ROSTER',
+      month: fx.currentMonth,
+      targetUserId: 'inst-jkt-1',
+      dryRun: true
+    });
+    assert.equal(dryRes.status, 200);
+    assert.equal(dryRes.json.data.action, 'RESET_ROSTER');
+    assert.equal(dryRes.json.data.dryRun, true);
+    assert.ok(dryRes.json.data.resettableCount >= 1);
+    assert.equal(dryRes.json.data.skippedProtectedCount, 1);
+    assert.equal(fx.mock.tables.audit_logs.length, auditCountBeforeDry);
+
+    // 6. Execute committed RESET_ROSTER -> 200, writes STAFF_ROSTER_RESET audit log, preserves CUTI and cancelled history
+    const execRes = await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-leader-jkt', {
+      action: 'RESET_ROSTER',
+      month: fx.currentMonth,
+      targetUserId: 'inst-jkt-1',
+      dryRun: false,
+      reason: 'Reset test HTTP single staff'
+    });
+    assert.equal(execRes.status, 200);
+    assert.equal(execRes.json.data.action, 'RESET_ROSTER');
+    assert.equal(execRes.json.data.dryRun, false);
+    assert.equal(execRes.json.data.resetCount, dryRes.json.data.resettableCount);
+    assert.equal(execRes.json.data.skippedProtectedCount, 1);
+
+    const cutiSched = fx.mock.tables.staff_work_schedules.find(
+      s => s.user_id === 'inst-jkt-1' && s.schedule_date === day06 && s.leave_type === 'CUTI'
+    );
+    assert.equal(cutiSched?.status, 'APPROVED');
+
+    const cancelledHistory = fx.mock.tables.staff_work_schedules.filter(
+      s => s.user_id === 'inst-jkt-1' && s.status === 'CANCELLED'
+    );
+    assert.ok(cancelledHistory.length >= 1);
+
+    const resetAudit = fx.mock.tables.audit_logs.find(a => a.action === 'STAFF_ROSTER_RESET');
+    assert.ok(resetAudit, 'Expected STAFF_ROSTER_RESET audit log entry after committed reset');
+  } finally {
+    await fx.cleanup();
+  }
+});

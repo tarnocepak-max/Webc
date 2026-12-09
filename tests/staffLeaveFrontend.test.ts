@@ -10,6 +10,7 @@ import {
   extractInstallerLeaveConflict,
   formatRosterTeamTitle,
   getRosterOffGroupForDateClient,
+  getStaffRoleBadgeMeta,
   mapStaffNotificationToNotificationItem,
   validateOverrideReason,
   validateProfileAccountForm
@@ -544,5 +545,19 @@ test('Client roster cycle helper & styled .xlsx export round-trip parse cleanly'
   assert.equal(sheet['C5']?.v, 'G3');
   assert.equal(sheet['D5']?.v, 'OFF');
   assert.equal(sheet['E5']?.v, 'CUTI');
+  // Trailing ROLE column (col index 3 + 2 = 5 -> F)
+  assert.equal(sheet['F3']?.v, 'ROLE');
+  assert.equal(sheet['F5']?.v, 'INSTALLER');
+});
+
+test('getStaffRoleBadgeMeta maps primary MoraJaws roles and unknown roles cleanly without throwing', () => {
+  assert.equal(getStaffRoleBadgeMeta('super_admin').label, 'SUPER ADMIN');
+  assert.equal(getStaffRoleBadgeMeta('leader').label, 'LEADER');
+  assert.equal(getStaffRoleBadgeMeta('dispatch').label, 'DISPATCH');
+  assert.equal(getStaffRoleBadgeMeta('installer').label, 'INSTALLER');
+  assert.equal(getStaffRoleBadgeMeta('management_data').label, 'MANAGEMENT DATA');
+  assert.equal(getStaffRoleBadgeMeta('it_support').label, 'IT SUPPORT');
+  assert.equal(getStaffRoleBadgeMeta('custom_supervisor').label, 'CUSTOM SUPERVISOR');
+  assert.equal(getStaffRoleBadgeMeta('').label, 'STAFF');
 });
 

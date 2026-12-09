@@ -22,6 +22,8 @@ import type {
   StaffProfileUpdateResponse,
   PublishRosterMonthInput,
   PublishRosterMonthResponse,
+  ResetRosterInput,
+  ResetRosterResponse,
   StaffWorkSchedule,
   UpdateLeaveRosterInput,
   UpdateLeaveRosterResponse
@@ -496,6 +498,27 @@ export async function publishLeaveRosterMonth(
     {
       method: 'POST',
       body: JSON.stringify(input)
+    },
+    30_000
+  );
+}
+
+export async function resetLeaveRoster(
+  input: ResetRosterInput
+): Promise<ResetRosterResponse> {
+  return requestLeaveApi<ResetRosterResponse>(
+    '/api/leave/roster',
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        action: 'RESET_ROSTER',
+        month: input.month,
+        targetUserId: input.targetUserId || undefined,
+        contractor: input.contractor || undefined,
+        area: input.area || undefined,
+        dryRun: Boolean(input.dryRun),
+        reason: input.reason || undefined
+      })
     },
     30_000
   );

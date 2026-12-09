@@ -26947,20 +26947,35 @@ export async function createExpressApp(options?: {
   app.put('/api/leave/roster', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const result = await updateLeaveRoster(getLeaveCtx(), toLeaveActor(req.user!), req.body || {});
     if (result.success && result.data) {
-      if (result.data.action === 'SET_GROUP' && Array.isArray(db.users)) {
-        const memUser = db.users.find((u: any) => u && u.id === result.data!.targetUserId);
-        if (memUser) {
-          memUser.leaveGroup = result.data.leaveGroup ?? null;
-          memUser.payload = { ...(memUser.payload || {}), leaveGroup: result.data.leaveGroup ?? null };
+      if (result.data.action === 'RESET_ROSTER') {
+        if (!result.data.dryRun) {
+          const targetScopeLabel = result.data.targetUserId
+            ? `staf ${result.data.targetUserId}`
+            : `seluruh staf cakupan (${result.data.scopeStaffCount || 0} staf)`;
+          await logServerAuditAsync(
+            'STAFF_ROSTER_RESET',
+            'staff_leave',
+            result.data.batchId || result.data.targetUserId || result.data.month || '',
+            `${req.user!.name} mereset Tabel Jadwal ${result.data.month} untuk ${targetScopeLabel}: ${result.data.resetCount || 0} jadwal direset (manual=${result.data.resetManualCount || 0}, auto=${result.data.resetAutoCount || 0}, dilindungi dilewati=${result.data.skippedProtectedCount || 0}, gagal=${result.data.failedCount || 0})`,
+            req.user
+          );
         }
+      } else {
+        if (result.data.action === 'SET_GROUP' && Array.isArray(db.users)) {
+          const memUser = db.users.find((u: any) => u && u.id === result.data!.targetUserId);
+          if (memUser) {
+            memUser.leaveGroup = result.data.leaveGroup ?? null;
+            memUser.payload = { ...(memUser.payload || {}), leaveGroup: result.data.leaveGroup ?? null };
+          }
+        }
+        const actionType =
+          result.data.action === 'SET_GROUP' ? 'STAFF_ROSTER_GROUP_UPDATED' : 'STAFF_ROSTER_CELL_UPDATED';
+        const detailMsg =
+          result.data.action === 'SET_GROUP'
+            ? `${req.user!.name} menetapkan grup Tabel Libur user ${result.data.targetUserId} ke ${result.data.leaveGroup ? `G${result.data.leaveGroup}` : 'tanpa grup'}`
+            : `${req.user!.name} mengubah sel Tabel Libur user ${result.data.targetUserId} tanggal ${result.data.date} (${result.data.action})`;
+        await logServerAuditAsync(actionType, 'staff_leave', result.data.targetUserId || '', detailMsg, req.user);
       }
-      const actionType =
-        result.data.action === 'SET_GROUP' ? 'STAFF_ROSTER_GROUP_UPDATED' : 'STAFF_ROSTER_CELL_UPDATED';
-      const detailMsg =
-        result.data.action === 'SET_GROUP'
-          ? `${req.user!.name} menetapkan grup Tabel Libur user ${result.data.targetUserId} ke ${result.data.leaveGroup ? `G${result.data.leaveGroup}` : 'tanpa grup'}`
-          : `${req.user!.name} mengubah sel Tabel Libur user ${result.data.targetUserId} tanggal ${result.data.date} (${result.data.action})`;
-      await logServerAuditAsync(actionType, 'staff_leave', result.data.targetUserId, detailMsg, req.user);
     }
     return sendLeaveServiceResult(res, result);
   });

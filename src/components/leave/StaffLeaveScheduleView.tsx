@@ -46,6 +46,7 @@ import {
   buildMonthlyScheduleCalendarGrid,
   computeCoverageAlerts,
   formatIndonesianDateShort,
+  getStaffRoleBadgeMeta,
   getTodayWibDateClient
 } from '../../utils/staffLeaveHelpers';
 import { isContractorScopeMatchClient, isScopeStringMatch } from '../../services/assignmentClientHelpers';
@@ -142,13 +143,18 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
         .sort((a, b) => a.name.localeCompare(b.name, 'id-ID'));
     }
     if (isLeader) {
+      const hasLeaderContractor = Boolean(String(currentUser?.contractorId || currentUser?.contractor || '').trim());
+      const hasLeaderArea = Boolean(String(currentUser?.area || '').trim());
+      if (!hasLeaderContractor || !hasLeaderArea) {
+        return [];
+      }
       return activeUsers
         .filter(u => {
-          if (u.role !== 'installer') return false;
+          if (String(u.role || '').toLowerCase() !== 'installer') return false;
           if (!isContractorScopeMatchClient(currentUser.contractorId, currentUser.contractor, u.contractorId, u.contractor)) {
             return false;
           }
-          if (currentUser.area && u.area && !isScopeStringMatch(currentUser.area, u.area)) {
+          if (!u.area || !isScopeStringMatch(currentUser.area, u.area)) {
             return false;
           }
           return true;
@@ -157,6 +163,17 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
     }
     return activeUsers.filter(u => u.id === currentUser?.id);
   }, [users, isSuperAdmin, isLeader, filterContractor, filterArea, currentUser]);
+
+  const availableAutoRoleOptions = useMemo(() => {
+    const baseRoles = ['installer', 'leader', 'dispatch', 'super_admin'];
+    const roleSet = new Set<string>(baseRoles);
+    for (const u of users || []) {
+      if (u && u.active !== false && !u.isDeleted && !u.isArchived && u.role) {
+        roleSet.add(String(u.role).trim().toLowerCase());
+      }
+    }
+    return Array.from(roleSet).map(code => getStaffRoleBadgeMeta(code));
+  }, [users]);
 
   const monthRange = useMemo(() => {
     const [y, m] = yearMonth.split('-').map(Number);
@@ -1056,6 +1073,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
           onOpenLeaveSettings={handleOpenLeaveSettings}
           onTriggerGenerateSchedule={() => void handleAutoPreview()}
           generatingSchedule={autoPreviewing}
+          onRosterMutated={() => void loadWorkspaceData()}
         />
       )}
 
@@ -1900,9 +1918,11 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
                         className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                       >
                         <option value="">Semua Role Terjadwal</option>
-                        <option value="installer">Installer</option>
-                        <option value="leader">Leader</option>
-                        <option value="dispatch">Dispatch</option>
+                        {availableAutoRoleOptions.map(opt => (
+                          <option key={opt.code} value={opt.code}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     ) : (
                       <div className="px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8] flex items-center">

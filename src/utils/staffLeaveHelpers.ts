@@ -573,3 +573,70 @@ export function formatRosterTeamTitle(teamLabel: string, yearMonth: string): str
   return `TEAM DEDICATED ${teamClean} ${mName} ${y}`;
 }
 
+export interface StaffRoleBadgeMeta {
+  code: string;
+  label: string;
+  className: string;
+}
+
+export function getStaffRoleBadgeMeta(role?: string | null): StaffRoleBadgeMeta {
+  const code = String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_');
+
+  switch (code) {
+    case 'super_admin':
+      return {
+        code: 'super_admin',
+        label: 'SUPER ADMIN',
+        className:
+          'bg-purple-100 text-purple-900 border-purple-200 dark:bg-purple-500/25 dark:text-purple-100 dark:border-purple-400/35'
+      };
+    case 'leader':
+      return {
+        code: 'leader',
+        label: 'LEADER',
+        className:
+          'bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-500/25 dark:text-amber-100 dark:border-amber-400/35'
+      };
+    case 'dispatch':
+      return {
+        code: 'dispatch',
+        label: 'DISPATCH',
+        className:
+          'bg-cyan-100 text-cyan-900 border-cyan-200 dark:bg-cyan-500/25 dark:text-cyan-100 dark:border-cyan-400/35'
+      };
+    case 'installer':
+      return {
+        code: 'installer',
+        label: 'INSTALLER',
+        className:
+          'bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-500/25 dark:text-emerald-100 dark:border-emerald-400/35'
+      };
+    case 'management_data':
+      return {
+        code: 'management_data',
+        label: 'MANAGEMENT DATA',
+        className:
+          'bg-indigo-100 text-indigo-900 border-indigo-200 dark:bg-indigo-500/25 dark:text-indigo-100 dark:border-indigo-400/35'
+      };
+    case 'it_support':
+      return {
+        code: 'it_support',
+        label: 'IT SUPPORT',
+        className:
+          'bg-slate-200 text-slate-800 border-slate-300 dark:bg-slate-500/25 dark:text-slate-100 dark:border-slate-400/35'
+      };
+    default: {
+      const fallbackLabel = code ? code.replace(/_/g, ' ').toUpperCase() : 'STAFF';
+      return {
+        code: code || 'staff',
+        label: fallbackLabel,
+        className:
+          'bg-slate-100 text-slate-700 border-slate-200 dark:bg-white/10 dark:text-slate-200 dark:border-white/20'
+      };
+    }
+  }
+}
+

@@ -21,7 +21,9 @@ import {
   formatIndonesianDateShort,
   formatRosterTeamTitle,
   getLeaveRoster,
+  getStaffRoleBadgeMeta,
   publishLeaveRosterMonth,
+  resetLeaveRoster,
   StaffLeaveApiError,
   updateLeaveRoster
 } from '../../services/staffLeaveClient';
@@ -29,6 +31,7 @@ import { downloadRosterExcelFile } from '../../utils/rosterExcelExport';
 import type {
   LeaveGroup,
   LeaveRosterResponse,
+  ResetRosterResponse,
   RosterCell,
   RosterStaffRow
 } from '../../types/staffLeave';
@@ -46,6 +49,7 @@ interface LeaveRosterTabProps {
   onOpenLeaveSettings?: () => void;
   onTriggerGenerateSchedule?: () => void;
   generatingSchedule?: boolean;
+  onRosterMutated?: () => void;
 }
 
 const CELL_STYLES: Record<RosterCell['code'], string> = {
@@ -68,7 +72,8 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   canManageSchedule = false,
   onOpenLeaveSettings,
   onTriggerGenerateSchedule,
-  generatingSchedule = false
+  generatingSchedule = false,
+  onRosterMutated
 }) => {
   const { toast } = useToast();
 
@@ -89,6 +94,13 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
   const [editingGroupStaff, setEditingGroupStaff] = useState<RosterStaffRow | null>(null);
   const [savingGroup, setSavingGroup] = useState<boolean>(false);
+
+  const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [resetTargetUserId, setResetTargetUserId] = useState<string>('');
+  const [resetReason, setResetReason] = useState<string>('');
+  const [resetPreview, setResetPreview] = useState<ResetRosterResponse | null>(null);
+  const [loadingResetPreview, setLoadingResetPreview] = useState<boolean>(false);
+  const [resettingRoster, setResettingRoster] = useState<boolean>(false);
 
   const loadRoster = useCallback(async () => {
     setLoading(true);
@@ -171,6 +183,72 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
     window.print();
   };
 
+  const loadResetPreview = useCallback(
+    async (targetUid: string) => {
+      if (!roster) return;
+      setLoadingResetPreview(true);
+      try {
+        const preview = await resetLeaveRoster({
+          month: roster.month,
+          targetUserId: targetUid || undefined,
+          contractor: isSuperAdmin && filterContractor ? filterContractor : undefined,
+          area: isSuperAdmin && filterArea ? filterArea : undefined,
+          dryRun: true
+        });
+        setResetPreview(preview);
+      } catch (err: any) {
+        if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
+          setSchemaMissing(true);
+        }
+        setResetPreview(null);
+        toast.error(err?.message || 'Gagal menghitung pratinjau reset jadwal.', 'Gagal Pratinjau');
+      } finally {
+        setLoadingResetPreview(false);
+      }
+    },
+    [roster, isSuperAdmin, filterContractor, filterArea, toast]
+  );
+
+  const handleOpenResetModal = (targetUid = '') => {
+    if (!roster || !roster.canEdit || roster.isSelfOnly) return;
+    setResetTargetUserId(targetUid);
+    setResetReason('');
+    setResetPreview(null);
+    setShowResetModal(true);
+    void loadResetPreview(targetUid);
+  };
+
+  const handleConfirmReset = async () => {
+    if (!roster || resettingRoster) return;
+    setResettingRoster(true);
+    try {
+      const res = await resetLeaveRoster({
+        month: roster.month,
+        targetUserId: resetTargetUserId || undefined,
+        contractor: isSuperAdmin && filterContractor ? filterContractor : undefined,
+        area: isSuperAdmin && filterArea ? filterArea : undefined,
+        dryRun: false,
+        reason: resetReason.trim() || undefined
+      });
+      toast.success(
+        `Reset ${res.monthLabel} ${res.year}: ${res.resetCount} jadwal direset (manual=${res.resetManualCount}, otomatis=${res.resetAutoCount}, terlindungi aman=${res.skippedProtectedCount}, gagal=${res.failedCount}).`,
+        'Reset Jadwal Berhasil'
+      );
+      setShowResetModal(false);
+      setResetPreview(null);
+      setResetReason('');
+      await loadRoster();
+      onRosterMutated?.();
+    } catch (err: any) {
+      if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
+        setSchemaMissing(true);
+      }
+      toast.error(err?.message || 'Gagal mereset jadwal staf.', 'Gagal Reset');
+    } finally {
+      setResettingRoster(false);
+    }
+  };
+
   const handlePublishMonth = async () => {
     if (!roster || publishingMonth) return;
     setPublishingMonth(true);
@@ -185,6 +263,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
         'Jadwal Bulan Dipublikasikan'
       );
       await loadRoster();
+      onRosterMutated?.();
     } catch (err: any) {
       if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
         setSchemaMissing(true);
@@ -211,6 +290,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
       );
       setEditingGroupStaff(null);
       await loadRoster();
+      onRosterMutated?.();
     } catch (err: any) {
       if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
         setSchemaMissing(true);
@@ -242,6 +322,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
       setEditingCell(null);
       setCellReason('');
       await loadRoster();
+      onRosterMutated?.();
     } catch (err: any) {
       if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
         setSchemaMissing(true);
@@ -296,6 +377,18 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               >
                 <Sparkles className={`w-3.5 h-3.5 ${generatingSchedule ? 'animate-spin' : ''}`} />
                 <span>{generatingSchedule ? 'Menyiapkan Preview...' : 'Generate Jadwal'}</span>
+              </button>
+            )}
+
+            {canManageSchedule && roster?.canEdit && !roster.isSelfOnly && (
+              <button
+                type="button"
+                onClick={() => handleOpenResetModal('')}
+                disabled={loading || resettingRoster || schemaMissing}
+                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 disabled:opacity-50 text-rose-700 dark:text-rose-200 text-xs font-bold cursor-pointer whitespace-nowrap border border-rose-200 dark:border-rose-400/35"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Jadwal</span>
               </button>
             )}
 
@@ -590,7 +683,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 </th>
                 <th
                   scope="col"
-                  className="sticky top-0 left-[40px] z-30 min-w-[185px] max-w-[220px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-3 border-b border-r border-emerald-600 dark:border-emerald-700 text-left"
+                  className="sticky top-0 left-[40px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-3 border-b border-r border-emerald-600 dark:border-emerald-700 text-left"
                 >
                   NAMA / GRUP
                 </th>
@@ -621,7 +714,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 </th>
                 <th
                   scope="col"
-                  className="sticky top-8 left-[40px] z-30 min-w-[185px] max-w-[220px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 border-b border-r border-amber-400 text-left text-[11px]"
+                  className="sticky top-8 left-[40px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 border-b border-r border-amber-400 text-left text-[11px]"
                 >
                   Tanggal ({roster.month})
                 </th>
@@ -648,7 +741,10 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             </thead>
 
             <tbody>
-              {filteredStaffRows.map((staff, idx) => (
+              {filteredStaffRows.map((staff, idx) => {
+                const roleMeta = getStaffRoleBadgeMeta(staff.role);
+                const subLocation = [staff.contractor, staff.area].filter(Boolean).join(' · ') || '-';
+                return (
                 <tr
                   key={staff.userId}
                   className="border-b border-slate-200/80 dark:border-white/10 hover:bg-slate-50/70 dark:hover:bg-white/[0.03]"
@@ -656,14 +752,22 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 text-center font-semibold text-slate-600 dark:text-[#CEC0E8] tabular-nums py-2">
                     {idx + 1}
                   </td>
-                  <td className="sticky left-[40px] z-10 min-w-[185px] max-w-[220px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 px-2.5 py-1.5">
+                  <td className="sticky left-[40px] z-10 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 px-2.5 py-1.5">
                     <div className="flex items-center justify-between gap-1.5">
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 dark:text-white truncate" title={staff.name}>
-                          {staff.name}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-bold text-slate-900 dark:text-white truncate" title={staff.name}>
+                            {staff.name}
+                          </span>
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded border text-[9px] font-extrabold tracking-wide uppercase leading-none ${roleMeta.className}`}
+                            title={`Role: ${roleMeta.label}`}
+                          >
+                            {roleMeta.label}
+                          </span>
                         </div>
-                        <div className="text-[10px] text-slate-500 dark:text-[#A78BFA] truncate">
-                          {staff.area || staff.contractor || staff.role}
+                        <div className="text-[10px] text-slate-500 dark:text-[#A78BFA] truncate" title={subLocation}>
+                          {subLocation}
                         </div>
                       </div>
                       <div className="shrink-0 flex items-center gap-1">
@@ -778,7 +882,8 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                     );
                   })}
                 </tr>
-              ))}
+              );
+              })}
             </tbody>
 
             {/* Baris Ringkasan Harian */}
@@ -787,7 +892,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 py-2 text-center font-bold text-slate-600 dark:text-[#CEC0E8]">
                   Σ
                 </td>
-                <td className="sticky left-[40px] z-10 min-w-[185px] max-w-[220px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 px-2.5 py-2 text-left">
+                <td className="sticky left-[40px] z-10 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 px-2.5 py-2 text-left">
                   <div className="font-bold text-slate-900 dark:text-white">Jumlah Staff Libur</div>
                   <div className="text-[10px] text-slate-500 dark:text-[#CEC0E8] tabular-nums">
                     Min aktif aturan tim: {roster.minActiveStaff}
@@ -812,7 +917,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 py-2 text-center font-bold text-slate-600 dark:text-[#CEC0E8]">
                   %
                 </td>
-                <td className="sticky left-[40px] z-10 min-w-[185px] max-w-[220px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 px-2.5 py-2 text-left font-bold text-slate-900 dark:text-white">
+                <td className="sticky left-[40px] z-10 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-slate-100 dark:bg-[#241645] border-r border-slate-200 dark:border-white/10 px-2.5 py-2 text-left font-bold text-slate-900 dark:text-white">
                   Persentase Masuk
                 </td>
                 {roster.dailySummary.map(sum => (
@@ -1015,6 +1120,165 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             >
               Kosongkan Grup (tanpa grup)
             </button>
+
+            {roster?.canEdit && !roster.isSelfOnly && (
+              <button
+                type="button"
+                disabled={savingGroup}
+                onClick={() => {
+                  const targetUid = editingGroupStaff.userId;
+                  setEditingGroupStaff(null);
+                  handleOpenResetModal(targetUid);
+                }}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 border border-rose-200 dark:border-rose-400/35 text-rose-700 dark:text-rose-200 text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Jadwal Bulan Ini (1 Staf)</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI: RESET JADWAL STAFF */}
+      {showResetModal && roster && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-rose-600 dark:text-rose-300" />
+                  <span>Reset Jadwal Staff?</span>
+                </h3>
+                <p className="text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
+                  Periode: <strong>{roster.monthLabel} {roster.year}</strong> ({roster.month})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                aria-label="Tutup modal reset jadwal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                Cakupan Reset
+              </label>
+              <select
+                value={resetTargetUserId}
+                onChange={e => {
+                  const uid = e.target.value;
+                  setResetTargetUserId(uid);
+                  void loadResetPreview(uid);
+                }}
+                disabled={resettingRoster}
+                className="w-full px-3 py-2.5 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+              >
+                <option value="">
+                  Seluruh Staf dalam Cakupan ({roster.staffRows.length} staf)
+                </option>
+                {roster.staffRows.map(s => (
+                  <option key={s.userId} value={s.userId}>
+                    {s.name} ({getStaffRoleBadgeMeta(s.role).label}{s.contractor ? ` · ${s.contractor}` : ''}{s.area ? ` / ${s.area}` : ''})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {loadingResetPreview ? (
+              <div className="grid grid-cols-3 gap-2">
+                {[1, 2, 3].map(n => (
+                  <div key={n} className="h-16 rounded-xl bg-slate-200/70 dark:bg-white/5 animate-pulse" />
+                ))}
+              </div>
+            ) : resetPreview ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+                    <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Staf Cakupan</div>
+                    <div className="text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                      {resetPreview.scopeStaffCount}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-500/30">
+                    <div className="text-[11px] text-rose-700 dark:text-rose-200">Akan Direset</div>
+                    <div className="text-lg font-bold text-rose-700 dark:text-rose-200 tabular-nums mt-0.5">
+                      {resetPreview.resettableCount}
+                    </div>
+                    <div className="text-[10px] text-rose-600/90 dark:text-rose-300/90 tabular-nums">
+                      {resetPreview.resetManualCount} manual · {resetPreview.resetAutoCount} auto
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-500/30">
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-200">Terlindungi</div>
+                    <div className="text-lg font-bold text-emerald-700 dark:text-emerald-200 tabular-nums mt-0.5">
+                      {resetPreview.skippedProtectedCount}
+                    </div>
+                    <div className="text-[10px] text-emerald-600/90 dark:text-emerald-300/90">
+                      Tetap aman
+                    </div>
+                  </div>
+                </div>
+
+                {resetPreview.resettableCount === 0 && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/10 text-slate-600 dark:text-[#CEC0E8]">
+                    Tidak ada edit manual atau jadwal OFF otomatis yang perlu di-reset pada periode dan cakupan ini.
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-100 space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>Jadwal Dilindungi Tidak Akan Diubah</span>
+              </div>
+              <p className="text-[11px] opacity-95">
+                Pengajuan <strong>CUTI</strong>, <strong>IZIN</strong>, <strong>SAKIT</strong>, serta jadwal approved non-otomatis tetap aman, riwayat tidak dihapus (non-destructive), dan tindakan ini dicatat ke Audit Log. Jadwal yang di-reset kembali ke pola rotasi 8 hari.
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                Alasan Reset (Opsional, masuk Audit Log)
+              </label>
+              <input
+                type="text"
+                value={resetReason}
+                onChange={e => setResetReason(e.target.value)}
+                disabled={resettingRoster}
+                placeholder="Contoh: Kembalikan roster ke pola rotasi awal bulan"
+                className="w-full px-3 py-2.5 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                disabled={resettingRoster}
+                onClick={() => setShowResetModal(false)}
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-white font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={
+                  resettingRoster ||
+                  loadingResetPreview ||
+                  !resetPreview ||
+                  resetPreview.resettableCount === 0
+                }
+                onClick={() => void handleConfirmReset()}
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+              >
+                {resettingRoster ? 'Mereset...' : 'Konfirmasi Reset'}
+              </button>
+            </div>
           </div>
         </div>
       )}

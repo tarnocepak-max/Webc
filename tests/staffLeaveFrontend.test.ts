@@ -400,10 +400,26 @@ test('Structural invariants: staff_leave_schedule IDs, nav counts, super_admin-o
   // Migration 026 MUST NOT be executed or registered in migrationRunner.ts
   assert.doesNotMatch(migrationRunnerSrc, /026_staff_leave_and_schedule_system/);
 
-  // Tabel Libur tab and PersonalRosterStrip must be wired cleanly
+  // Tabel Jadwal tab (first/default), 4-tab nav order, toolbar actions, and PersonalRosterStrip must be wired cleanly
   const scheduleViewSrc = readRepoFile('src/components/leave/StaffLeaveScheduleView.tsx');
+  const rosterTabSrc = readRepoFile('src/components/leave/LeaveRosterTab.tsx');
   const myProfileSrc = readRepoFile('src/components/profile/MyProfileView.tsx');
-  assert.match(scheduleViewSrc, /Tabel Libur/);
+
+  assert.match(scheduleViewSrc, /useState<WorkspaceTab>\('roster'\)/);
+  assert.doesNotMatch(scheduleViewSrc, /Atur & Auto-Generate/);
+  assert.doesNotMatch(scheduleViewSrc, /'direct_auto'/);
+
+  const idxRoster = scheduleViewSrc.indexOf("label: 'Tabel Jadwal'");
+  const idxApprovals = scheduleViewSrc.indexOf("label: 'Persetujuan'");
+  const idxCalendar = scheduleViewSrc.indexOf("label: 'Kalender & Coverage'");
+  const idxSettings = scheduleViewSrc.indexOf("label: 'Pengaturan'");
+  assert.ok(idxRoster > 0 && idxApprovals > idxRoster && idxCalendar > idxApprovals && idxSettings > idxCalendar);
+
+  assert.match(rosterTabSrc, /Pengaturan Libur Staff/);
+  assert.match(rosterTabSrc, /Generate Jadwal/);
+  assert.match(scheduleViewSrc, /autoPreviewSchedules/);
+  assert.match(scheduleViewSrc, /AutoSchedulePreviewResponse/);
+  assert.match(scheduleViewSrc, /autoPublishSchedules/);
   assert.match(scheduleViewSrc, /LeaveRosterTab/);
   assert.match(myProfileSrc, /PersonalRosterStrip/);
 });

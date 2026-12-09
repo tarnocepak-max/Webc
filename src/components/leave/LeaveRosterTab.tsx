@@ -9,7 +9,10 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
+  SlidersHorizontal,
+  Sparkles,
   Users,
   X
 } from 'lucide-react';
@@ -39,6 +42,10 @@ interface LeaveRosterTabProps {
   filterArea: string;
   onChangeTeam?: (contractor: string, area: string) => void;
   refreshSignal?: number;
+  canManageSchedule?: boolean;
+  onOpenLeaveSettings?: () => void;
+  onTriggerGenerateSchedule?: () => void;
+  generatingSchedule?: boolean;
 }
 
 const CELL_STYLES: Record<RosterCell['code'], string> = {
@@ -57,7 +64,11 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   filterContractor,
   filterArea,
   onChangeTeam,
-  refreshSignal
+  refreshSignal,
+  canManageSchedule = false,
+  onOpenLeaveSettings,
+  onTriggerGenerateSchedule,
+  generatingSchedule = false
 }) => {
   const { toast } = useToast();
 
@@ -66,6 +77,8 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   const [publishingMonth, setPublishingMonth] = useState<boolean>(false);
   const [schemaMissing, setSchemaMissing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [staffSearch, setStaffSearch] = useState<string>('');
+  const [groupFilter, setGroupFilter] = useState<'ALL' | '1' | '2' | '3' | '4' | 'NONE'>('ALL');
 
   const [editingCell, setEditingCell] = useState<{
     staff: RosterStaffRow;
@@ -92,7 +105,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
       if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
         setSchemaMissing(true);
       }
-      setErrorMsg(err?.message || 'Gagal memuat Tabel Libur staf.');
+      setErrorMsg(err?.message || 'Gagal memuat Tabel Jadwal staf.');
     } finally {
       setLoading(false);
     }
@@ -101,6 +114,25 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   useEffect(() => {
     void loadRoster();
   }, [loadRoster, refreshSignal]);
+
+  const filteredStaffRows = useMemo(() => {
+    const rows = roster?.staffRows || [];
+    const q = staffSearch.trim().toLowerCase();
+    return rows.filter(staff => {
+      if (groupFilter === 'NONE' && staff.leaveGroup !== null) return false;
+      if (groupFilter !== 'ALL' && groupFilter !== 'NONE' && String(staff.leaveGroup || '') !== groupFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        staff.name.toLowerCase().includes(q) ||
+        staff.username.toLowerCase().includes(q) ||
+        (staff.contractor || '').toLowerCase().includes(q) ||
+        (staff.area || '').toLowerCase().includes(q) ||
+        (staff.role || '').toLowerCase().includes(q)
+      );
+    });
+  }, [roster?.staffRows, staffSearch, groupFilter]);
 
   const titleText = useMemo(() => {
     if (roster) return formatRosterTeamTitle(roster.teamLabel, roster.month);
@@ -227,67 +259,153 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
   return (
     <section className="mj-roster-print-area rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 shadow-sm space-y-4">
-      {/* Header Judul + Kontrol Bulan, Tim & Ekspor */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
-            {titleText}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
-            Pola siklus 8 hari (2 hari libur berurutan per grup G1–G4, acuan 1 Des 2026 = G3).{' '}
-            {roster?.canEdit
-              ? 'Ketuk sel untuk mengubah status OFF/MASUK (CUTI/IZIN/SAKIT disetujui tidak dapat ditimpa).'
-              : 'Mode baca saja.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
-          {/* Pemilih Bulan */}
-          <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 p-1">
-            <button
-              type="button"
-              onClick={() => onShiftMonth(-1)}
-              className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
-              aria-label="Bulan sebelumnya"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="px-2.5 text-xs font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
-              {roster ? `${roster.monthLabel} ${roster.year}` : yearMonth}
-            </span>
-            <button
-              type="button"
-              onClick={() => onShiftMonth(1)}
-              className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
-              aria-label="Bulan berikutnya"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+      {/* Header Judul + Kontrol Bulan, Tim, Pengaturan Libur, Generate & Ekspor */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+              {titleText}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+              Pola siklus 8 hari (2 hari libur berurutan per grup G1–G4, acuan 1 Des 2026 = G3).{' '}
+              {roster?.canEdit
+                ? 'Ketuk sel untuk mengubah status OFF/MASUK (CUTI/IZIN/SAKIT disetujui tidak dapat ditimpa).'
+                : 'Mode baca saja.'}
+            </p>
           </div>
 
-          {/* Pemilih Tim (Superadmin) */}
-          {isSuperAdmin && roster && roster.availableTeams.length > 0 && onChangeTeam && (
-            <select
-              value={selectedTeamKey}
-              onChange={e => handleTeamSelect(e.target.value)}
-              aria-label="Pilih Tim Kontraktor dan Area"
-              className="px-3 py-2 min-h-[40px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white max-w-[230px]"
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {canManageSchedule && onOpenLeaveSettings && (
+              <button
+                type="button"
+                onClick={onOpenLeaveSettings}
+                disabled={schemaMissing}
+                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#3A2268] disabled:opacity-50 text-slate-800 dark:text-white text-xs font-bold cursor-pointer whitespace-nowrap border border-slate-200 dark:border-white/15"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#7342FF] dark:text-[#D8B4FE]" />
+                <span>Pengaturan Libur Staff</span>
+              </button>
+            )}
+
+            {canManageSchedule && onTriggerGenerateSchedule && (
+              <button
+                type="button"
+                onClick={onTriggerGenerateSchedule}
+                disabled={generatingSchedule || schemaMissing}
+                className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-sm"
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${generatingSchedule ? 'animate-spin' : ''}`} />
+                <span>{generatingSchedule ? 'Menyiapkan Preview...' : 'Generate Jadwal'}</span>
+              </button>
+            )}
+
+            {/* Pemilih Bulan */}
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 p-1">
+              <button
+                type="button"
+                onClick={() => onShiftMonth(-1)}
+                className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Bulan sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="px-2.5 text-xs font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                {roster ? `${roster.monthLabel} ${roster.year}` : yearMonth}
+              </span>
+              <button
+                type="button"
+                onClick={() => onShiftMonth(1)}
+                className="p-2 min-h-[36px] min-w-[36px] rounded-lg hover:bg-white dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Bulan berikutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={!roster || loading}
+              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <option value="">Semua Tim ({roster.availableTeams.reduce((s, t) => s + t.staffCount, 0)} staf)</option>
-              {roster.availableTeams.map(team => (
-                <option key={team.key} value={team.key}>
-                  {team.label} ({team.staffCount})
-                </option>
-              ))}
+              <Download className="w-3.5 h-3.5" />
+              <span>Ekspor Excel (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrint}
+              disabled={!roster || loading}
+              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#382264] disabled:opacity-50 text-slate-800 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Cetak / PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadRoster()}
+              disabled={loading}
+              className="p-2 min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
+              aria-label="Muat ulang Tabel Jadwal"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Bar Pencarian, Filter Tim, Filter Grup & Publikasi Siklus Bulan */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 print:hidden">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
+            <div className="relative flex-1 min-w-[190px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#A78BFA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={staffSearch}
+                onChange={e => setStaffSearch(e.target.value)}
+                placeholder="Cari nama staf, area, atau vendor..."
+                aria-label="Cari staf di Tabel Jadwal"
+                className="w-full pl-8 pr-3 py-2 min-h-[40px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-[#A78BFA]/70"
+              />
+            </div>
+
+            <select
+              value={groupFilter}
+              onChange={e => setGroupFilter(e.target.value as typeof groupFilter)}
+              aria-label="Filter Grup Jadwal"
+              className="px-3 py-2 min-h-[40px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white"
+            >
+              <option value="ALL">Semua Grup ({roster?.staffRows.length ?? 0})</option>
+              <option value="1">Grup G1</option>
+              <option value="2">Grup G2</option>
+              <option value="3">Grup G3</option>
+              <option value="4">Grup G4</option>
+              <option value="NONE">Tanpa Grup</option>
             </select>
-          )}
+
+            {isSuperAdmin && roster && roster.availableTeams.length > 0 && onChangeTeam && (
+              <select
+                value={selectedTeamKey}
+                onChange={e => handleTeamSelect(e.target.value)}
+                aria-label="Pilih Tim Kontraktor dan Area"
+                className="px-3 py-2 min-h-[40px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white max-w-[240px]"
+              >
+                <option value="">Semua Tim ({roster.availableTeams.reduce((s, t) => s + t.staffCount, 0)} staf)</option>
+                {roster.availableTeams.map(team => (
+                  <option key={team.key} value={team.key}>
+                    {team.label} ({team.staffCount})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
           {roster?.canEdit && !roster.isSelfOnly && roster.expectedCycleOffCount > 0 && (
             <button
               type="button"
               onClick={() => void handlePublishMonth()}
               disabled={publishingMonth || loading || roster.publicationStatus === 'PUBLISHED'}
-              className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
                 roster.publicationStatus === 'PUBLISHED'
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200 cursor-default'
                   : 'bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white cursor-pointer'
@@ -306,36 +424,6 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               )}
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={!roster || loading}
-            className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Ekspor Excel (.xlsx)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePrint}
-            disabled={!roster || loading}
-            className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#382264] disabled:opacity-50 text-slate-800 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak / PDF</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void loadRoster()}
-            disabled={loading}
-            className="p-2 min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#140B29] dark:hover:bg-[#2B194D] text-slate-700 dark:text-white flex items-center justify-center cursor-pointer"
-            aria-label="Muat ulang Tabel Libur"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
         </div>
       </div>
 
@@ -414,7 +502,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             <div>
               <div className="font-bold">Tabel Jadwal &amp; Cuti Belum Diinisialisasi (503)</div>
               <p className="mt-0.5">
-                Tabel cuti &amp; jadwal kerja staf (Migrasi 026) belum tersedia di database. Tabel Libur belum dapat dimuat atau diubah sampai tabel dibuat.
+                Tabel cuti &amp; jadwal kerja staf (Migrasi 026) belum tersedia di database. Tabel Jadwal belum dapat dimuat atau diubah sampai tabel dibuat.
               </p>
             </div>
           </div>
@@ -465,8 +553,30 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
         </div>
       )}
 
-      {/* Matriks Tabel Libur */}
-      {roster && roster.staffRows.length > 0 && (
+      {/* Filtered Empty State */}
+      {!loading && roster && roster.staffRows.length > 0 && filteredStaffRows.length === 0 && (
+        <div className="py-10 px-4 text-center rounded-2xl bg-slate-50 dark:bg-[#140B29]/70 border border-dashed border-slate-200 dark:border-white/15 space-y-2">
+          <div className="text-sm font-bold text-slate-800 dark:text-white">
+            Tidak Ada Staf yang Cocok dengan Filter
+          </div>
+          <p className="text-xs text-slate-500 dark:text-[#CEC0E8]">
+            Ubah kata kunci pencarian atau pilih "Semua Grup" untuk melihat seluruh staf.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setStaffSearch('');
+              setGroupFilter('ALL');
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#7342FF] text-white text-xs font-semibold cursor-pointer"
+          >
+            Reset Filter Pencarian
+          </button>
+        </div>
+      )}
+
+      {/* Matriks Tabel Jadwal */}
+      {roster && filteredStaffRows.length > 0 && (
         <div className="rounded-xl border border-slate-200 dark:border-white/15 overflow-x-auto max-h-[68vh] print:max-h-none print:overflow-visible bg-white dark:bg-[#140B29]">
           <table className="w-max min-w-full border-collapse text-xs">
             <thead>
@@ -538,7 +648,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             </thead>
 
             <tbody>
-              {roster.staffRows.map((staff, idx) => (
+              {filteredStaffRows.map((staff, idx) => (
                 <tr
                   key={staff.userId}
                   className="border-b border-slate-200/80 dark:border-white/10 hover:bg-slate-50/70 dark:hover:bg-white/[0.03]"
@@ -743,7 +853,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
         </div>
       )}
 
-      {/* MODAL: UBAH SEL TABEL LIBUR */}
+      {/* MODAL: UBAH SEL TABEL JADWAL */}
       {editingCell && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
@@ -780,7 +890,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   <span>Sel Terproteksi ({editingCell.cell.code} APPROVED)</span>
                 </div>
                 <p>
-                  Pengajuan <strong>{editingCell.cell.code}</strong> yang sudah disetujui tidak dapat ditimpa dari Tabel Libur. Gunakan tab Antrean Approval jika ingin membatalkan pengajuan terkait.
+                  Pengajuan <strong>{editingCell.cell.code}</strong> yang sudah disetujui tidak dapat ditimpa dari Tabel Jadwal. Gunakan tab Persetujuan jika ingin membatalkan pengajuan terkait.
                 </p>
                 {editingCell.cell.notes && (
                   <p className="text-[11px] opacity-85">Catatan: {editingCell.cell.notes}</p>

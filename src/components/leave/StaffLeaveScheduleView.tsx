@@ -4,11 +4,13 @@ import {
   Calendar,
   CalendarPlus,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   RefreshCw,
   Settings2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Users,
@@ -65,16 +67,8 @@ import type {
 
 import { LeaveRosterTab } from './LeaveRosterTab';
 
-type WorkspaceTab =
-  | 'approvals'
-  | 'roster'
-  | 'calendar'
-  | 'direct_auto'
-  | 'policies'
-  | 'quotas'
-  | 'rules'
-  | 'holidays'
-  | 'statistics';
+type WorkspaceTab = 'roster' | 'approvals' | 'calendar' | 'settings';
+type SettingsSubTab = 'rules' | 'holidays' | 'quotas' | 'policies' | 'statistics';
 
 interface StaffLeaveScheduleViewProps {
   onOpenMyProfileLeave?: () => void;
@@ -111,9 +105,9 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
   const todayDate = useMemo(() => todayWIB || getTodayWibDateClient(), [todayWIB]);
   const [yearMonth, setYearMonth] = useState(() => (todayWIB || getTodayWibDateClient()).slice(0, 7));
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
-    isDispatch ? 'calendar' : 'approvals'
-  );
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('roster');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('rules');
+  const [rosterRefreshSignal, setRosterRefreshSignal] = useState<number>(0);
 
   // Filters (Superadmin & Leader)
   const [filterContractor, setFilterContractor] = useState<string>('');
@@ -248,6 +242,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
     try {
       await approveLeaveRequest(reqItem.id);
       toast.success(`Pengajuan ${reqItem.leaveType} milik ${reqItem.userNameSnapshot} disetujui.`, 'Disetujui');
+      setRosterRefreshSignal(s => s + 1);
       await loadWorkspaceData();
     } catch (err: any) {
       toast.error(err?.message || 'Gagal menyetujui pengajuan.', 'Gagal');
@@ -288,6 +283,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
           : 'Pengajuan/jadwal berhasil dibatalkan.',
         'Dibatalkan'
       );
+      setRosterRefreshSignal(s => s + 1);
       await loadWorkspaceData();
     } catch (err: any) {
       toast.error(err?.message || 'Gagal membatalkan jadwal.', 'Gagal');
@@ -397,6 +393,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
       });
       toast.success('Jadwal langsung berhasil ditetapkan.', 'Jadwal Tersimpan');
       setDirectReason('');
+      setRosterRefreshSignal(s => s + 1);
       await loadWorkspaceData();
     } catch (err: any) {
       toast.error(err?.message || 'Gagal menetapkan jadwal langsung.', 'Gagal');
@@ -418,6 +415,144 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
   const [autoPreviewing, setAutoPreviewing] = useState(false);
   const [autoPublishing, setAutoPublishing] = useState(false);
 
+  // Modal Pengaturan Libur Staff & Preview Generate Jadwal (terpusat di Tabel Jadwal)
+  const [showLeaveSettingsModal, setShowLeaveSettingsModal] = useState(false);
+  const [leaveSettingsSection, setLeaveSettingsSection] = useState<'auto_config' | 'direct_schedule'>('auto_config');
+  const [selectedConfigRuleId, setSelectedConfigRuleId] = useState<string>('');
+  const [persistConfigAsRule, setPersistConfigAsRule] = useState<boolean>(false);
+  const [savingLeaveSettings, setSavingLeaveSettings] = useState<boolean>(false);
+  const [showAutoPreviewModal, setShowAutoPreviewModal] = useState<boolean>(false);
+
+  // Sinkronkan periode default auto-generate saat user mengganti bulan di Tabel Jadwal
+  useEffect(() => {
+    setAutoStartDate(monthRange.dateFrom);
+    setAutoEndDate(monthRange.dateTo);
+  }, [monthRange.dateFrom, monthRange.dateTo]);
+
+  const activeRules = useMemo(() => (rules || []).filter(r => r.isActive), [rules]);
+
+  const handleApplyRulePreset = (ruleId: string) => {
+    setSelectedConfigRuleId(ruleId);
+    const chosen = activeRules.find(r => r.id === ruleId);
+    if (!chosen) return;
+    setAutoRotationMode(chosen.rotationMode);
+    setAutoWeeklyOffDays(chosen.weeklyOffDays || 1);
+    setAutoFixedWeekdays(chosen.fixedWeekdays && chosen.fixedWeekdays.length > 0 ? chosen.fixedWeekdays : [0]);
+    setAutoMinActive(chosen.minActiveStaff ?? 1);
+    setAutoMaxOff(chosen.maxConcurrentOff ?? 2);
+    setAutoRespectHolidays(Boolean(chosen.respectNationalHolidays));
+    if (isSuperAdmin && chosen.roleCode) {
+      setAutoRoleFilter(chosen.roleCode);
+    }
+  };
+
+  const handleOpenLeaveSettings = () => {
+    if (!selectedConfigRuleId && activeRules.length > 0) {
+      const matching = activeRules.find(
+        r =>
+          (!filterContractor || isScopeStringMatch(filterContractor, r.contractorName)) &&
+          (!filterArea || isScopeStringMatch(filterArea, r.area))
+      ) || activeRules[0];
+      if (matching) {
+        setSelectedConfigRuleId(matching.id);
+      }
+    }
+    setLeaveSettingsSection('auto_config');
+    setShowLeaveSettingsModal(true);
+  };
+
+  const handleSaveLeaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!autoStartDate || !autoEndDate || autoStartDate > autoEndDate) {
+      toast.warning('Tanggal mulai harus lebih kecil atau sama dengan tanggal selesai.', 'Validasi Periode');
+      return;
+    }
+    if (autoRotationMode === 'fixed' && autoFixedWeekdays.length === 0) {
+      toast.warning('Pilih minimal satu hari libur tetap saat mode Fixed aktif.', 'Validasi Hari OFF');
+      return;
+    }
+
+    setSavingLeaveSettings(true);
+    try {
+      if (isSuperAdmin && persistConfigAsRule) {
+        const targetRule = activeRules.find(r => r.id === selectedConfigRuleId);
+        const scopeType: ScheduleRuleScopeType =
+          filterContractor && filterArea
+            ? 'contractor_area'
+            : filterContractor
+            ? 'contractor'
+            : autoRoleFilter
+            ? 'role'
+            : 'global';
+        const payload = {
+          ruleName:
+            targetRule?.ruleName ||
+            `Aturan ${[filterContractor, filterArea, autoRoleFilter].filter(Boolean).join(' - ') || 'Standar Tim'}`,
+          scopeType,
+          roleCode: (isSuperAdmin ? autoRoleFilter : 'installer') || null,
+          contractorName: filterContractor || null,
+          area: filterArea || null,
+          weeklyOffDays: Number(autoWeeklyOffDays),
+          rotationMode: autoRotationMode,
+          fixedWeekdays: autoFixedWeekdays,
+          minActiveStaff: Number(autoMinActive),
+          maxConcurrentOff: Number(autoMaxOff),
+          respectNationalHolidays: autoRespectHolidays,
+          priority: targetRule?.priority ?? 100
+        };
+        if (targetRule) {
+          await updateScheduleRule(targetRule.id, payload);
+        } else {
+          await createScheduleRule(payload);
+        }
+        await loadWorkspaceData();
+        setRosterRefreshSignal(s => s + 1);
+      }
+
+      toast.success(
+        isSuperAdmin && persistConfigAsRule
+          ? 'Pengaturan libur staff dan aturan jadwal berhasil disimpan ke database.'
+          : 'Pengaturan libur staff diterapkan untuk periode dan generate jadwal.',
+        'Pengaturan Tersimpan'
+      );
+      setPersistConfigAsRule(false);
+      setShowLeaveSettingsModal(false);
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal menyimpan pengaturan libur staff.', 'Gagal Simpan');
+    } finally {
+      setSavingLeaveSettings(false);
+    }
+  };
+
+  const autoPreviewDailyCoverage = useMemo(() => {
+    if (!autoPreviewResult) return [];
+    const byDate = new Map<
+      string,
+      { date: string; offProposed: number; minActiveRemaining: number; maxPoolSize: number; hasWarning: boolean }
+    >();
+    const warningDates = new Set(autoPreviewResult.warnings.map(w => w.date));
+    for (const item of autoPreviewResult.items) {
+      const existing = byDate.get(item.scheduleDate);
+      if (!existing) {
+        byDate.set(item.scheduleDate, {
+          date: item.scheduleDate,
+          offProposed: 1,
+          minActiveRemaining: item.activeAfterAssign,
+          maxPoolSize: item.poolSize,
+          hasWarning: warningDates.has(item.scheduleDate) || item.activeAfterAssign < autoMinActive
+        });
+      } else {
+        existing.offProposed += 1;
+        existing.minActiveRemaining = Math.min(existing.minActiveRemaining, item.activeAfterAssign);
+        existing.maxPoolSize = Math.max(existing.maxPoolSize, item.poolSize);
+        if (item.activeAfterAssign < autoMinActive) {
+          existing.hasWarning = true;
+        }
+      }
+    }
+    return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }, [autoPreviewResult, autoMinActive]);
+
   const handleAutoPreview = async () => {
     setAutoPreviewing(true);
     try {
@@ -435,6 +570,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
         respectNationalHolidays: autoRespectHolidays
       });
       setAutoPreviewResult(res);
+      setShowAutoPreviewModal(true);
       if (res.proposedCount === 0) {
         toast.info('Tidak ada slot jadwal baru yang diusulkan pada rentang & aturan tersebut.', 'Preview Selesai');
       }
@@ -458,10 +594,12 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
         batchNote: `Jadwal libur otomatis (${autoPreviewResult.dateFrom} s.d. ${autoPreviewResult.dateTo})`
       });
       toast.success(
-        `${res.publishedCount} jadwal libur berhasil diterbitkan${res.skippedCount > 0 ? ` (${res.skippedCount} dilewati)` : ''}.`,
+        `${res.publishedCount} jadwal libur berhasil diterbitkan${res.skippedCount > 0 ? ` (${res.skippedCount} jadwal terlindungi dilewati)` : ''}.`,
         'Jadwal Diterbitkan'
       );
       setAutoPreviewResult(null);
+      setShowAutoPreviewModal(false);
+      setRosterRefreshSignal(s => s + 1);
       await loadWorkspaceData();
     } catch (err: any) {
       toast.error(err?.message || 'Gagal menerbitkan jadwal otomatis.', 'Gagal Publish');
@@ -648,15 +786,10 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
   };
 
   const tabs: Array<{ id: WorkspaceTab; label: string; show: boolean }> = [
-    { id: 'approvals', label: 'Antrean Approval', show: isLeader || isSuperAdmin },
-    { id: 'roster', label: 'Tabel Libur', show: true },
-    { id: 'calendar', label: isDispatch ? 'Jadwal & Libur Nasional' : 'Kalender & Coverage', show: true },
-    { id: 'direct_auto', label: 'Atur & Auto-Generate', show: isLeader || isSuperAdmin },
-    { id: 'policies', label: 'Kebijakan Role', show: isSuperAdmin },
-    { id: 'quotas', label: 'Jatah Cuti', show: isSuperAdmin },
-    { id: 'rules', label: 'Aturan Otomatis', show: isSuperAdmin },
-    { id: 'holidays', label: 'Libur Nasional', show: isSuperAdmin },
-    { id: 'statistics', label: 'Statistik', show: isSuperAdmin }
+    { id: 'roster', label: 'Tabel Jadwal', show: true },
+    { id: 'approvals', label: 'Persetujuan', show: isLeader || isSuperAdmin },
+    { id: 'calendar', label: 'Kalender & Coverage', show: true },
+    { id: 'settings', label: 'Pengaturan', show: isSuperAdmin }
   ];
 
   const selectedDaySchedules = schedulesByDate.get(selectedCalendarDate) || [];
@@ -719,7 +852,10 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
 
             <button
               type="button"
-              onClick={() => void loadWorkspaceData()}
+              onClick={() => {
+                setRosterRefreshSignal(s => s + 1);
+                void loadWorkspaceData();
+              }}
               disabled={loading}
               className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
@@ -902,7 +1038,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
         </section>
       )}
 
-      {/* TAB: TABEL LIBUR */}
+      {/* TAB: TABEL JADWAL */}
       {activeTab === 'roster' && (
         <LeaveRosterTab
           yearMonth={yearMonth}
@@ -915,6 +1051,11 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
             setFilterContractor(contractor);
             setFilterArea(area);
           }}
+          refreshSignal={rosterRefreshSignal}
+          canManageSchedule={isLeader || isSuperAdmin}
+          onOpenLeaveSettings={handleOpenLeaveSettings}
+          onTriggerGenerateSchedule={() => void handleAutoPreview()}
+          generatingSchedule={autoPreviewing}
         />
       )}
 
@@ -1078,299 +1219,37 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
         </section>
       )}
 
-      {/* TAB: ATUR LANGSUNG & AUTO-GENERATE */}
-      {activeTab === 'direct_auto' && (isLeader || isSuperAdmin) && (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Atur Jadwal Langsung */}
-          <form
-            onSubmit={handleDirectScheduleSubmit}
-            className="lg:col-span-5 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4"
-          >
-            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <CalendarPlus className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
-              <span>Atur Jadwal Langsung</span>
-            </h2>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                Pilih Staf ({manageableStaff.length} tersedia)
-              </label>
-              <select
-                value={directUserId}
-                onChange={e => setDirectUserId(e.target.value)}
-                required
-                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-              >
-                <option value="">-- Pilih Staf --</option>
-                {manageableStaff.map(u => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.role}) {u.contractor ? `- ${u.contractor}` : ''} {u.area ? `/ ${u.area}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                Jenis Jadwal
-              </label>
-              <select
-                value={directLeaveType}
-                onChange={e => setDirectLeaveType(e.target.value as LeaveType)}
-                className="w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-              >
-                <option value="LIBUR">LIBUR (Non-Kuota)</option>
-                <option value="IZIN">IZIN (Non-Kuota)</option>
-                <option value="CUTI">CUTI (Potong Kuota)</option>
-                <option value="SAKIT">SAKIT (Non-Kuota)</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Mulai</label>
-                <input
-                  type="date"
-                  value={directStartDate}
-                  onChange={e => {
-                    setDirectStartDate(e.target.value);
-                    if (e.target.value > directEndDate) setDirectEndDate(e.target.value);
-                  }}
-                  required
-                  className="w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Selesai</label>
-                <input
-                  type="date"
-                  value={directEndDate}
-                  min={directStartDate}
-                  onChange={e => setDirectEndDate(e.target.value)}
-                  required
-                  className="w-full px-3 py-2.5 min-h-[44px] rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Catatan / Alasan</label>
-              <textarea
-                rows={2}
-                value={directReason}
-                onChange={e => setDirectReason(e.target.value)}
-                required
-                minLength={3}
-                placeholder="Alasan penjadwalan langsung..."
-                className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={directSubmitting || schemaMissing}
-              className="w-full px-4 py-2.5 min-h-[44px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-            >
-              {directSubmitting ? 'Menyimpan...' : 'Tetapkan Jadwal Langsung'}
-            </button>
-          </form>
-
-          {/* Auto-Generate Preview & Publish */}
-          <div className="lg:col-span-7 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
-                <span>Auto-Generate Jadwal Libur (Preview &rarr; Publish)</span>
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
-                Simulasikan jadwal libur otomatis dengan penjagaan batas staf aktif minimum sebelum diterbitkan ke kalender.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Dari Tanggal</label>
-                <input
-                  type="date"
-                  value={autoStartDate}
-                  onChange={e => setAutoStartDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Sampai Tanggal</label>
-                <input
-                  type="date"
-                  value={autoEndDate}
-                  min={autoStartDate}
-                  onChange={e => setAutoEndDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Mode Rotasi</label>
-                <select
-                  value={autoRotationMode}
-                  onChange={e => setAutoRotationMode(e.target.value as RotationMode)}
-                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                >
-                  <option value="rotating">Rotating (Giliran)</option>
-                  <option value="fixed">Fixed (Hari Tetap)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Libur / Minggu</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={3}
-                  value={autoWeeklyOffDays}
-                  onChange={e => setAutoWeeklyOffDays(Number(e.target.value))}
-                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Min Staf Aktif</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={autoMinActive}
-                  onChange={e => setAutoMinActive(Number(e.target.value))}
-                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Maks Libur Bersamaan</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={autoMaxOff}
-                  onChange={e => setAutoMaxOff(Number(e.target.value))}
-                  className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
-                />
-              </div>
-            </div>
-
-            {isSuperAdmin && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Filter Role Target</label>
-                  <select
-                    value={autoRoleFilter}
-                    onChange={e => setAutoRoleFilter(e.target.value)}
-                    className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                  >
-                    <option value="">Semua Role Terjadwal</option>
-                    <option value="installer">Installer</option>
-                    <option value="leader">Leader</option>
-                    <option value="dispatch">Dispatch</option>
-                  </select>
-                </div>
-                <label className="flex items-center gap-2 pt-5 cursor-pointer text-slate-700 dark:text-[#E9D5FF]">
-                  <input
-                    type="checkbox"
-                    checked={autoRespectHolidays}
-                    onChange={e => setAutoRespectHolidays(e.target.checked)}
-                    className="w-4 h-4 accent-[#7342FF]"
-                  />
-                  <span>Lewati Hari Libur Nasional</span>
-                </label>
-              </div>
-            )}
-
-            {autoRotationMode === 'fixed' && (
-              <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                <span className="font-semibold text-slate-700 dark:text-[#E9D5FF] mr-1">Hari Tetap:</span>
-                {WEEKDAY_OPTIONS.map(wd => {
-                  const checked = autoFixedWeekdays.includes(wd.value);
-                  return (
-                    <button
-                      key={wd.value}
-                      type="button"
-                      onClick={() =>
-                        setAutoFixedWeekdays(prev =>
-                          checked ? prev.filter(x => x !== wd.value) : [...prev, wd.value]
-                        )
-                      }
-                      className={`px-2.5 py-1.5 rounded-lg border cursor-pointer ${
-                        checked
-                          ? 'bg-[#7342FF] text-white border-[#7342FF]'
-                          : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
-                      }`}
-                    >
-                      {wd.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
+      {/* TAB: PENGATURAN (SUPERADMIN) */}
+      {activeTab === 'settings' && isSuperAdmin && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-1.5 p-1.5 rounded-xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 overflow-x-auto">
+            {(
+              [
+                { id: 'rules', label: 'Aturan Otomatis' },
+                { id: 'holidays', label: 'Libur Nasional' },
+                { id: 'quotas', label: 'Jatah Cuti' },
+                { id: 'policies', label: 'Kebijakan Role' },
+                { id: 'statistics', label: 'Statistik' }
+              ] as const
+            ).map(sub => (
               <button
+                key={sub.id}
                 type="button"
-                disabled={autoPreviewing || schemaMissing}
-                onClick={() => void handleAutoPreview()}
-                className="px-4 py-2.5 min-h-[42px] rounded-xl bg-slate-900 dark:bg-[#2B194D] hover:bg-slate-800 dark:hover:bg-[#3A2268] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                onClick={() => setSettingsSubTab(sub.id)}
+                className={`px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  settingsSubTab === sub.id
+                    ? 'bg-[#7342FF] text-white shadow-sm'
+                    : 'text-slate-600 dark:text-[#C4B5FD] hover:bg-slate-100 dark:hover:bg-[#2B194D]'
+                }`}
               >
-                {autoPreviewing ? 'Membuat Preview...' : 'Buat Preview Jadwal'}
+                {sub.label}
               </button>
-
-              {autoPreviewResult && autoPreviewResult.items.length > 0 && (
-                <button
-                  type="button"
-                  disabled={autoPublishing}
-                  onClick={() => void handleAutoPublish()}
-                  className="px-4 py-2.5 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-                >
-                  {autoPublishing
-                    ? 'Menerbitkan...'
-                    : `Terbitkan ${autoPreviewResult.proposedCount} Jadwal Libur`}
-                </button>
-              )}
-            </div>
-
-            {autoPreviewResult && (
-              <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-white/10 text-xs">
-                <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
-                  Evaluasi: {autoPreviewResult.totalStaffEvaluated} staf · Usulan baru: {autoPreviewResult.proposedCount} entri · Peringatan: {autoPreviewResult.warnings.length}
-                </div>
-
-                {autoPreviewResult.warnings.length > 0 && (
-                  <div className="max-h-36 overflow-y-auto p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 space-y-1 text-amber-800 dark:text-amber-200">
-                    {autoPreviewResult.warnings.slice(0, 20).map((w, idx) => (
-                      <div key={idx}>· {w.message}</div>
-                    ))}
-                  </div>
-                )}
-
-                {autoPreviewResult.items.length > 0 && (
-                  <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-white/10">
-                    {autoPreviewResult.items.slice(0, 60).map((it, idx) => (
-                      <div key={`${it.userId}-${it.scheduleDate}-${idx}`} className="py-2 flex items-center justify-between gap-2">
-                        <div>
-                          <span className="font-semibold text-slate-900 dark:text-white">{it.userName}</span>
-                          <span className="text-slate-500 dark:text-[#CEC0E8] ml-2">
-                            ({it.contractor || '-'} / {it.area || '-'})
-                          </span>
-                        </div>
-                        <div className="tabular-nums text-slate-700 dark:text-[#E9D5FF]">
-                          {formatIndonesianDateShort(it.scheduleDate)} · Aktif tersisa: {it.activeAfterAssign}/{it.poolSize}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            ))}
           </div>
-        </section>
-      )}
 
-      {/* TAB: KEBIJAKAN ROLE (SUPERADMIN) */}
-      {activeTab === 'policies' && isSuperAdmin && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
+          {/* SUBTAB: KEBIJAKAN ROLE (SUPERADMIN) */}
+          {settingsSubTab === 'policies' && (
+            <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
           <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Settings2 className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
             <span>Kebijakan Cuti & Absensi per Role</span>
@@ -1410,12 +1289,12 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               </div>
             ))}
           </div>
-        </section>
-      )}
+            </section>
+          )}
 
-      {/* TAB: JATAH CUTI (SUPERADMIN) */}
-      {activeTab === 'quotas' && isSuperAdmin && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
+          {/* SUBTAB: JATAH CUTI (SUPERADMIN) */}
+          {settingsSubTab === 'quotas' && (
+            <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
           <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
             <span>Jatah Cuti Tahunan Staf ({monthRange.year})</span>
@@ -1528,12 +1407,12 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+            </section>
+          )}
 
-      {/* TAB: ATURAN OTOMATIS (SUPERADMIN) */}
-      {activeTab === 'rules' && isSuperAdmin && (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* SUBTAB: ATURAN OTOMATIS (SUPERADMIN) */}
+          {settingsSubTab === 'rules' && (
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <form
             onSubmit={handleSaveRule}
             className="lg:col-span-5 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-3 text-xs"
@@ -1696,12 +1575,12 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               ))}
             </div>
           </div>
-        </section>
-      )}
+            </section>
+          )}
 
-      {/* TAB: HARI LIBUR NASIONAL (SUPERADMIN) */}
-      {activeTab === 'holidays' && isSuperAdmin && (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* SUBTAB: HARI LIBUR NASIONAL (SUPERADMIN) */}
+          {settingsSubTab === 'holidays' && (
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <form
             onSubmit={handleSaveHoliday}
             className="lg:col-span-5 rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-3 text-xs"
@@ -1801,12 +1680,12 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               ))}
             </div>
           </div>
-        </section>
-      )}
+            </section>
+          )}
 
-      {/* TAB: STATISTIK (SUPERADMIN) */}
-      {activeTab === 'statistics' && isSuperAdmin && statistics && (
-        <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
+          {/* SUBTAB: STATISTIK (SUPERADMIN) */}
+          {settingsSubTab === 'statistics' && statistics && (
+            <section className="rounded-2xl bg-white/95 dark:bg-[#1E1238]/90 border border-[var(--theme-border)] dark:border-white/10 p-4 sm:p-5 space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29]">
               <div className="text-slate-500 dark:text-[#A78BFA]">Total Staf</div>
@@ -1856,7 +1735,616 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               </tbody>
             </table>
           </div>
-        </section>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* MODAL PENGATURAN LIBUR STAFF (DIBUKA DARI TOOLBAR TABEL JADWAL) */}
+      {showLeaveSettingsModal && (isLeader || isSuperAdmin) && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+                  <span>Pengaturan Libur Staff</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+                  Atur periode, cakupan tim, rotasi G1–G4, aturan hari OFF, kuota aktif minimum, dan ketentuan libur nasional.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLeaveSettingsModal(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                aria-label="Tutup Pengaturan Libur Staff"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Pemilih Bagian Modal */}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setLeaveSettingsSection('auto_config')}
+                className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  leaveSettingsSection === 'auto_config'
+                    ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-[#C4B5FD]'
+                }`}
+              >
+                Aturan Jadwal &amp; Rotasi
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaveSettingsSection('direct_schedule')}
+                className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  leaveSettingsSection === 'direct_schedule'
+                    ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-[#C4B5FD]'
+                }`}
+              >
+                Atur Jadwal Langsung (1 Staf)
+              </button>
+            </div>
+
+            {leaveSettingsSection === 'auto_config' ? (
+              <form onSubmit={handleSaveLeaveSettings} className="space-y-4 text-xs">
+                {/* Preset Aturan Tersedia */}
+                {activeRules.length > 0 && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/10 space-y-1.5">
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF]">
+                      Aturan Jadwal Terdaftar
+                    </label>
+                    <select
+                      value={selectedConfigRuleId}
+                      onChange={e => handleApplyRulePreset(e.target.value)}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    >
+                      <option value="">-- Gunakan Konfigurasi Aktif Saat Ini --</option>
+                      {activeRules.map(r => (
+                        <option key={r.id} value={r.id}>
+                          {r.ruleName} ({r.rotationMode} · min aktif {r.minActiveStaff} · maks off {r.maxConcurrentOff})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Periode Jadwal */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Periode Mulai
+                    </label>
+                    <input
+                      type="date"
+                      value={autoStartDate}
+                      onChange={e => {
+                        setAutoStartDate(e.target.value);
+                        if (e.target.value > autoEndDate) setAutoEndDate(e.target.value);
+                      }}
+                      required
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Periode Selesai
+                    </label>
+                    <input
+                      type="date"
+                      value={autoEndDate}
+                      min={autoStartDate}
+                      onChange={e => setAutoEndDate(e.target.value)}
+                      required
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Contractor, Area & Pemilihan Staff/Role */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Contractor
+                    </label>
+                    {isSuperAdmin ? (
+                      <select
+                        value={filterContractor}
+                        onChange={e => setFilterContractor(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Semua Kontraktor</option>
+                        {contractorsList.map(c => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8] flex items-center">
+                        {currentUser.contractor || '-'}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Area
+                    </label>
+                    {isSuperAdmin ? (
+                      <select
+                        value={filterArea}
+                        onChange={e => setFilterArea(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Semua Area</option>
+                        {areasList.map(a => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8] flex items-center">
+                        {currentUser.area || 'Semua Area Cakupan'}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Target Staf ({manageableStaff.length} staf)
+                    </label>
+                    {isSuperAdmin ? (
+                      <select
+                        value={autoRoleFilter}
+                        onChange={e => setAutoRoleFilter(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Semua Role Terjadwal</option>
+                        <option value="installer">Installer</option>
+                        <option value="leader">Leader</option>
+                        <option value="dispatch">Dispatch</option>
+                      </select>
+                    ) : (
+                      <div className="px-3 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8] flex items-center">
+                        Installer Cakupan ({manageableStaff.length})
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Info Siklus Rotasi G1–G4 */}
+                <div className="p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-100 space-y-1">
+                  <div className="font-bold">Rotasi Grup G1–G4 (Siklus 8 Hari)</div>
+                  <p className="text-[11px] opacity-90">
+                    Acuan 1 Des 2026: G3 (1–2), G4 (3–4), G1 (5–6), G2 (7–8). Penetapan grup per staf dilakukan langsung dari kolom{' '}
+                    <strong>NAMA / GRUP</strong> di Tabel Jadwal (klik badge G1–G4 atau tombol <strong>Atur</strong>).
+                  </p>
+                </div>
+
+                {/* Aturan Rotasi, Libur/Minggu, Min Aktif, Maks Off */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Mode Rotasi
+                    </label>
+                    <select
+                      value={autoRotationMode}
+                      onChange={e => setAutoRotationMode(e.target.value as RotationMode)}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    >
+                      <option value="rotating">Rotating (Giliran)</option>
+                      <option value="fixed">Fixed (Hari Tetap)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Hari OFF / Minggu
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3}
+                      value={autoWeeklyOffDays}
+                      onChange={e => setAutoWeeklyOffDays(Number(e.target.value))}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Min Staf Aktif
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={autoMinActive}
+                      onChange={e => setAutoMinActive(Number(e.target.value))}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Maks Libur Bersamaan
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={autoMaxOff}
+                      onChange={e => setAutoMaxOff(Number(e.target.value))}
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {autoRotationMode === 'fixed' && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-slate-700 dark:text-[#E9D5FF] mr-1">Hari OFF Tetap:</span>
+                    {WEEKDAY_OPTIONS.map(wd => {
+                      const checked = autoFixedWeekdays.includes(wd.value);
+                      return (
+                        <button
+                          key={wd.value}
+                          type="button"
+                          onClick={() =>
+                            setAutoFixedWeekdays(prev =>
+                              checked ? prev.filter(x => x !== wd.value) : [...prev, wd.value]
+                            )
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                            checked
+                              ? 'bg-[#7342FF] text-white border-[#7342FF]'
+                              : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
+                          }`}
+                        >
+                          {wd.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-[#E9D5FF]">
+                    <input
+                      type="checkbox"
+                      checked={autoRespectHolidays}
+                      onChange={e => setAutoRespectHolidays(e.target.checked)}
+                      className="w-4 h-4 accent-[#7342FF]"
+                    />
+                    <span>Lewati Hari Libur Nasional saat Generate Jadwal</span>
+                  </label>
+
+                  {isSuperAdmin && (
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-[#E9D5FF]">
+                      <input
+                        type="checkbox"
+                        checked={persistConfigAsRule}
+                        onChange={e => setPersistConfigAsRule(e.target.checked)}
+                        className="w-4 h-4 accent-[#7342FF]"
+                      />
+                      <span>
+                        Simpan juga perubahan aturan ini ke database ({selectedConfigRuleId ? 'Perbarui aturan terpilih' : 'Buat aturan baru'})
+                      </span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaveSettingsModal(false)}
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingLeaveSettings || schemaMissing}
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {savingLeaveSettings ? 'Menyimpan...' : 'Simpan'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleDirectScheduleSubmit} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                    Pilih Staf ({manageableStaff.length} tersedia)
+                  </label>
+                  <select
+                    value={directUserId}
+                    onChange={e => setDirectUserId(e.target.value)}
+                    required
+                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                  >
+                    <option value="">-- Pilih Staf --</option>
+                    {manageableStaff.map(u => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.role}) {u.contractor ? `- ${u.contractor}` : ''} {u.area ? `/ ${u.area}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                    Jenis Jadwal
+                  </label>
+                  <select
+                    value={directLeaveType}
+                    onChange={e => setDirectLeaveType(e.target.value as LeaveType)}
+                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                  >
+                    <option value="LIBUR">LIBUR (Non-Kuota)</option>
+                    <option value="IZIN">IZIN (Non-Kuota)</option>
+                    <option value="CUTI">CUTI (Potong Kuota)</option>
+                    <option value="SAKIT">SAKIT (Non-Kuota)</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Mulai</label>
+                    <input
+                      type="date"
+                      value={directStartDate}
+                      onChange={e => {
+                        setDirectStartDate(e.target.value);
+                        if (e.target.value > directEndDate) setDirectEndDate(e.target.value);
+                      }}
+                      required
+                      className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Selesai</label>
+                    <input
+                      type="date"
+                      value={directEndDate}
+                      min={directStartDate}
+                      onChange={e => setDirectEndDate(e.target.value)}
+                      required
+                      className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">Catatan / Alasan</label>
+                  <textarea
+                    rows={2}
+                    value={directReason}
+                    onChange={e => setDirectReason(e.target.value)}
+                    required
+                    minLength={3}
+                    placeholder="Alasan penjadwalan langsung..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setShowLeaveSettingsModal(false)}
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-white font-semibold cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={directSubmitting || schemaMissing}
+                    className="flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white font-bold cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>{directSubmitting ? 'Menyimpan...' : 'Tetapkan Jadwal Langsung'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PREVIEW & PUBLISH GENERATE JADWAL */}
+      {showAutoPreviewModal && autoPreviewResult && (isLeader || isSuperAdmin) && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+                  <span>Preview Generate Jadwal</span>
+                </h3>
+                <p className="text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
+                  Periode {formatIndonesianDateShort(autoPreviewResult.dateFrom)} s.d.{' '}
+                  {formatIndonesianDateShort(autoPreviewResult.dateTo)} · Mode: {autoRotationMode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAutoPreviewModal(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer"
+                aria-label="Tutup Preview Jadwal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Status Validasi & Ringkasan */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Staf Dievaluasi</div>
+                <div className="text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {autoPreviewResult.totalStaffEvaluated}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Jadwal OFF Usulan</div>
+                <div className="text-lg font-bold text-sky-600 dark:text-sky-300 tabular-nums mt-0.5">
+                  {autoPreviewResult.proposedCount}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Konflik / Peringatan</div>
+                <div
+                  className={`text-lg font-bold tabular-nums mt-0.5 ${
+                    autoPreviewResult.warnings.length > 0
+                      ? 'text-amber-600 dark:text-amber-300'
+                      : 'text-emerald-600 dark:text-emerald-300'
+                  }`}
+                >
+                  {autoPreviewResult.warnings.length}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Status Validasi</div>
+                <div className="mt-1 flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {autoPreviewResult.proposedCount === 0
+                      ? 'Kosong'
+                      : autoPreviewResult.warnings.length > 0
+                      ? 'Ada Catatan'
+                      : 'Siap Publish'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-100">
+              Publikasi menggunakan jalur resmi sistem dan <strong>tidak akan menimpa</strong> CUTI, IZIN, SAKIT, atau edit manual terlindungi yang sudah tersimpan.
+            </div>
+
+            {/* Konflik & Peringatan Kekurangan Staff */}
+            {autoPreviewResult.warnings.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Konflik &amp; Peringatan Coverage ({autoPreviewResult.warnings.length})</span>
+                </div>
+                <div className="max-h-36 overflow-y-auto p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 space-y-1 text-amber-900 dark:text-amber-100">
+                  {autoPreviewResult.warnings.map((w, idx) => (
+                    <div key={idx} className="flex items-start gap-2">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-500/30 text-[10px] font-bold shrink-0">
+                        {w.reasonCode === 'EXISTING_SCHEDULE_CONFLICT'
+                          ? 'TERLINDUNGI'
+                          : w.reasonCode === 'MIN_ACTIVE_STAFF_GUARD'
+                          ? 'MIN AKTIF'
+                          : w.reasonCode === 'MAX_CONCURRENT_OFF_GUARD'
+                          ? 'MAKS OFF'
+                          : 'LIBUR NASIONAL'}
+                      </span>
+                      <span>{w.message}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Coverage per Tanggal */}
+            {autoPreviewDailyCoverage.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-bold text-slate-900 dark:text-white">
+                  Coverage per Tanggal ({autoPreviewDailyCoverage.length} hari)
+                </div>
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/10">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 dark:bg-[#140B29] text-slate-500 dark:text-[#A78BFA]">
+                      <tr>
+                        <th className="py-2 px-3">Tanggal</th>
+                        <th className="py-2 px-3 text-right">Slot OFF</th>
+                        <th className="py-2 px-3 text-right">Min Staf Aktif</th>
+                        <th className="py-2 px-3 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                      {autoPreviewDailyCoverage.map(cov => (
+                        <tr key={cov.date}>
+                          <td className="py-1.5 px-3 font-semibold tabular-nums text-slate-900 dark:text-white">
+                            {formatIndonesianDateShort(cov.date)}
+                          </td>
+                          <td className="py-1.5 px-3 text-right tabular-nums">{cov.offProposed} staf</td>
+                          <td className="py-1.5 px-3 text-right tabular-nums">
+                            {cov.minActiveRemaining}/{cov.maxPoolSize} aktif
+                          </td>
+                          <td className="py-1.5 px-3 text-right">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                cov.hasWarning
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200'
+                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200'
+                              }`}
+                            >
+                              {cov.hasWarning ? 'Perlu Cek' : 'Aman'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Distribusi Jadwal Staff */}
+            {autoPreviewResult.items.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="font-bold text-slate-900 dark:text-white">
+                  Distribusi Jadwal OFF Staff ({autoPreviewResult.items.length} slot)
+                </div>
+                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-white/10 rounded-xl border border-slate-200 dark:border-white/10 px-3">
+                  {autoPreviewResult.items.map((it, idx) => (
+                    <div key={`${it.userId}-${it.scheduleDate}-${idx}`} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-900 dark:text-white">{it.userName}</span>
+                        <span className="text-slate-500 dark:text-[#CEC0E8] ml-1.5">
+                          ({it.contractor || '-'} / {it.area || '-'})
+                        </span>
+                      </div>
+                      <div className="tabular-nums text-slate-700 dark:text-[#E9D5FF] shrink-0">
+                        {formatIndonesianDateShort(it.scheduleDate)} · Aktif: {it.activeAfterAssign}/{it.poolSize}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAutoPreviewModal(false);
+                  handleOpenLeaveSettings();
+                }}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2B194D] dark:hover:bg-[#3A2268] text-slate-800 dark:text-white font-semibold cursor-pointer"
+              >
+                Ubah Pengaturan Libur
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAutoPreviewModal(false)}
+                className="px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-white font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+              {autoPreviewResult.items.length > 0 && (
+                <button
+                  type="button"
+                  disabled={autoPublishing}
+                  onClick={() => void handleAutoPublish()}
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+                >
+                  {autoPublishing
+                    ? 'Mempublikasikan...'
+                    : `Publish ${autoPreviewResult.proposedCount} Jadwal Libur`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* MODAL TOLAK PENGAJUAN */}

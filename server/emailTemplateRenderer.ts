@@ -674,7 +674,7 @@ export function renderEmailTemplate(
     ? `
       <tr>
         <td style="background-color:#58149C;padding:8px 20px;text-align:center;border-bottom:1px solid #8648F5;">
-          <span style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:800;letter-spacing:1.2px;color:#00E5FF;text-transform:uppercase;">
+          <span style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:800;letter-spacing:1.2px;color:#F5EEFF;text-transform:uppercase;">
             DEMO PREVIEW — TEMPLATE SIMULASI (TIDAK DIKIRIM KE PENGGUNA LAPANGAN)
           </span>
         </td>
@@ -701,7 +701,7 @@ export function renderEmailTemplate(
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:800;letter-spacing:1.6px;color:#00E5FF;text-transform:uppercase;">
+                    <div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:800;letter-spacing:1.6px;color:#DAB9FF;text-transform:uppercase;">
                       MORAJAWS · FIELD OPS DISPATCH
                     </div>
                     <div style="font-family:Arial,Helvetica,sans-serif;font-size:20px;font-weight:800;color:#FFFFFF;margin-top:6px;line-height:26px;">

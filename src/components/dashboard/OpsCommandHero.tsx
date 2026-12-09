@@ -549,11 +549,11 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('checked_in_progress');
                 }
               }}
-              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 flex flex-col justify-between hover:border-[#2E7D8B]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 flex flex-col justify-between hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-teal-300">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     FIELD EXECUTION
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">

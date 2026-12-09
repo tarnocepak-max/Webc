@@ -1397,7 +1397,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold bg-cyan-50 text-cyan-700 border border-cyan-200 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-700">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]">
                         DEMO PREVIEW
                       </span>
                       <span className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">

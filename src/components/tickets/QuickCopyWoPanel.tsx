@@ -113,14 +113,14 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
       key: 'idCustomer',
       label: 'ID Customer',
       value: data.idCustomer,
-      icon: <IdCard className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#7DD3FC]" />,
+      icon: <IdCard className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A380FE]" />,
       isMono: true
     },
     {
       key: 'address',
       label: 'Alamat',
       value: data.address,
-      icon: <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#5EEAD4]" />,
+      icon: <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />,
       isAddress: true
     }
   ];
@@ -133,18 +133,18 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
       aria-label="Quick Copy Information"
       className={`relative overflow-hidden border transition-colors ${
         variant === 'fullview' ? 'rounded-2xl' : 'rounded-xl'
-      } bg-white/88 backdrop-blur-md border-[#CBE3F0] ring-1 ring-[var(--theme-primary)]/12 shadow-[0_6px_22px_-8px_rgba(38,57,78,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:bg-[#1E1238]/92 dark:border-[#4B386B] dark:ring-[#A380FE]/20 dark:shadow-[0_0_22px_-8px_rgba(163,128,254,0.32),inset_0_1px_0_rgba(255,255,255,0.06)] p-3 sm:p-3.5 ${className}`}
+      } bg-white/88 backdrop-blur-md border-[var(--theme-primary-border)] ring-1 ring-[var(--theme-primary)]/12 shadow-[0_6px_22px_-8px_rgba(var(--theme-primary-deep-rgb),0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:bg-[#1E1238]/92 dark:border-[#4B386B] dark:ring-[#A380FE]/20 dark:shadow-[0_0_22px_-8px_rgba(163,128,254,0.32),inset_0_1px_0_rgba(255,255,255,0.06)] p-3 sm:p-3.5 ${className}`}
     >
       {/* Subtle Top Crystal / Neon Accent Hairline */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#2E7D8B]/70 via-[var(--theme-primary)]/75 to-[#2E7D8B]/70 dark:from-[#5EEAD4]/60 dark:via-[#A380FE]/85 dark:to-[#38BDF8]/60"
+        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[var(--theme-secondary)]/70 via-[var(--theme-primary)]/80 to-[var(--theme-secondary)]/70 dark:from-[#7135B5]/70 dark:via-[#A380FE]/85 dark:to-[#DAB9FF]/70"
       />
 
       {/* Panel Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[#E3EEF6] dark:border-[#35105E]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#EAF5FA] border border-[#CBE3F0] text-[#2E7D8B] dark:bg-[#2A174D] dark:border-[#4B386B] dark:text-[#DAB9FF]">
+          <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#2A174D] dark:border-[#4B386B] dark:text-[#DAB9FF]">
             <ClipboardList className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
@@ -162,7 +162,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
           className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-bold transition-all cursor-pointer shrink-0 border ${
             isAllCopied
               ? 'bg-[#E4F5EC] text-[#218A63] border-[#9CD9BA] dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-500/60 shadow-xs'
-              : 'bg-[var(--theme-bg)] hover:bg-[var(--theme-bg-secondary)] active:scale-[0.98] text-[var(--theme-text-primary)] border-[#C6DCEB] shadow-[0_2px_6px_-2px_rgba(38,57,78,0.12)] dark:bg-[#2B174D] dark:hover:bg-[#381F63] dark:text-[#EDE3FF] dark:border-[#5D418A]'
+              : 'bg-[var(--theme-bg)] hover:bg-[var(--theme-bg-secondary)] active:scale-[0.98] text-[var(--theme-text-primary)] border-[var(--theme-primary-border)] shadow-[0_2px_6px_-2px_rgba(var(--theme-primary-deep-rgb),0.12)] dark:bg-[#2B174D] dark:hover:bg-[#381F63] dark:text-[#EDE3FF] dark:border-[#5D418A]'
           }`}
           title="Salin WO Number, Customer Name, ID Customer, dan Alamat lengkap"
         >
@@ -194,14 +194,14 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
                 item.isAddress ? 'md:col-span-3' : ''
               } ${
                 item.isPrimaryWo
-                  ? 'bg-[#F4F7FC]/95 border-[#C9D8EC] dark:bg-[#170D2C]/90 dark:border-[#533880]'
-                  : 'bg-[#F8FBFD]/90 border-[#E0ECF4] dark:bg-[#160C2A]/75 dark:border-[#371D63]'
+                  ? 'bg-[var(--theme-primary-softer)]/95 border-[var(--theme-primary-border)] dark:bg-[#170D2C]/90 dark:border-[#533880]'
+                  : 'bg-[var(--theme-surface-soft)]/90 border-[var(--theme-border)] dark:bg-[#160C2A]/75 dark:border-[#371D63]'
               }`}
             >
               <div className="flex items-start gap-2 min-w-0 flex-1">
                 <span className="mt-0.5 shrink-0">{item.icon}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#64788E] dark:text-[#A79BC0] leading-none mb-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#A79BC0] leading-none mb-1">
                     {item.label}
                   </div>
                   {isEmpty ? (
@@ -239,7 +239,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
                     ? 'opacity-40 cursor-not-allowed bg-[#F1F5F9] text-[#94A3B8] border-[var(--theme-border)] dark:bg-[#21143B] dark:text-[#7E6B9E] dark:border-[#35105E]'
                     : isCopied
                     ? 'cursor-pointer bg-[#E4F5EC] text-[#218A63] border-[#9CD9BA] dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-500/60'
-                    : 'cursor-pointer bg-white hover:bg-[#EAF4FB] active:scale-[0.97] text-[#3B5168] border-[#CFE0ED] shadow-xs dark:bg-[#251547] dark:hover:bg-[#331E5F] dark:text-[#D9C7FF] dark:border-[#4B386B]'
+                    : 'cursor-pointer bg-white hover:bg-[var(--theme-primary-softer)] active:scale-[0.97] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] shadow-xs dark:bg-[#251547] dark:hover:bg-[#331E5F] dark:text-[#D9C7FF] dark:border-[#4B386B]'
                 }`}
               >
                 {isCopied ? (

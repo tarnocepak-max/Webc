@@ -767,7 +767,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
             {cameraState === 'initializing' ? (
               <>
                 <div className="w-14 h-14 rounded-2xl bg-[var(--theme-surface)] dark:bg-[#161D2E] border border-[var(--theme-border-strong)] dark:border-white/15 flex items-center justify-center shadow-lg">
-                  <Loader2 className="w-7 h-7 text-[var(--theme-primary)] dark:text-cyan-400 animate-spin" />
+                  <Loader2 className="w-7 h-7 text-[var(--theme-primary)] dark:text-[#A380FE] animate-spin" />
                 </div>
                 <div className="space-y-1">
                   <p className="font-display text-sm font-semibold text-[var(--theme-text-primary)] dark:text-white">

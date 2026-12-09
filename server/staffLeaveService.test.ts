@@ -7,11 +7,13 @@ import {
   createDirectStaffSchedule,
   cancelLeaveRequest,
   publishAutoGenerateSchedules,
+  publishMonthlyRosterSchedules,
   validateSelfProfileUpdatePayload,
   getJakartaDateWib,
   getRosterOffGroupForDate,
   getLeaveRosterMatrix,
   updateLeaveRoster,
+  mergeUserLeaveGroupInSupabase,
   type LeaveBackendContext,
   type StaffLeaveScheduleRule,
   type StaffNationalHoliday
@@ -701,4 +703,143 @@ test('Tabel Libur manual edit does NOT overwrite APPROVED CUTI, supports WORK/OF
   assert.equal(instForbiddenEdit.statusCode, 403);
   assert.equal(instForbiddenEdit.code, 'FORBIDDEN_ROLE');
 });
+
+test('mergeUserLeaveGroupInSupabase merges ONLY users.payload.leaveGroup and keeps all other payload keys intact', async () => {
+  const usersTable: Record<string, any> = {
+    'inst-payload-1': {
+      id: 'inst-payload-1',
+      payload: {
+        id: 'inst-payload-1',
+        username: 'budi_p',
+        passwordHash: '$2a$10$hashshouldstayintact',
+        sessionVersion: 7,
+        fcmToken: 'fcm_tok_999',
+        customPreferences: { theme: 'night', compact: true },
+        leaveGroup: 1
+      },
+      updated_at: '2026-01-01T00:00:00Z'
+    }
+  };
+
+  let lastUpdatePayload: any = null;
+  const mockClient: any = {
+    from(table: string) {
+      assert.equal(table, 'users');
+      let filterId = '';
+      const chain: any = {
+        select: () => chain,
+        eq: (col: string, val: any) => {
+          if (col === 'id') filterId = val;
+          return chain;
+        },
+        maybeSingle: async () => ({
+          data: usersTable[filterId] ? { id: usersTable[filterId].id, payload: structuredClone(usersTable[filterId].payload) } : null,
+          error: null
+        }),
+        update: (vals: any) => {
+          lastUpdatePayload = vals;
+          return {
+            eq: async (_col: string, idVal: string) => {
+              usersTable[idVal] = {
+                ...usersTable[idVal],
+                payload: vals.payload,
+                updated_at: vals.updated_at
+              };
+              return { error: null };
+            }
+          };
+        }
+      };
+      return chain;
+    }
+  };
+
+  const assignRes = await mergeUserLeaveGroupInSupabase(mockClient, 'inst-payload-1', 4);
+  assert.equal(assignRes.success, true);
+  assert.equal(assignRes.data?.leaveGroup, 4);
+  assert.equal(lastUpdatePayload.payload.leaveGroup, 4);
+  assert.equal(usersTable['inst-payload-1'].payload.passwordHash, '$2a$10$hashshouldstayintact');
+  assert.equal(usersTable['inst-payload-1'].payload.sessionVersion, 7);
+  assert.equal(usersTable['inst-payload-1'].payload.fcmToken, 'fcm_tok_999');
+  assert.deepEqual(usersTable['inst-payload-1'].payload.customPreferences, { theme: 'night', compact: true });
+
+  // Clear group -> null, all other payload keys still intact
+  const clearRes = await mergeUserLeaveGroupInSupabase(mockClient, 'inst-payload-1', null);
+  assert.equal(clearRes.success, true);
+  assert.equal(clearRes.data?.leaveGroup, null);
+  assert.equal(usersTable['inst-payload-1'].payload.leaveGroup, null);
+  assert.equal(usersTable['inst-payload-1'].payload.passwordHash, '$2a$10$hashshouldstayintact');
+  assert.equal(usersTable['inst-payload-1'].payload.sessionVersion, 7);
+});
+
+test('publishMonthlyRosterSchedules persists cycle OFF into staff_work_schedules (source auto) without overwriting APPROVED CUTI or SET_WORK', async () => {
+  const ctx = buildLocalCtx();
+  ctx.localUsers![2].leaveGroup = 3; // inst-1 (PT Alpha / Jakarta) cycle OFF Dec 1-2, 9-10, 17-18, 25-26
+  const adminActor = { id: 'admin-1', role: 'super_admin', name: 'Super Admin' };
+  const leaderJakarta = {
+    id: 'leader-1',
+    role: 'leader',
+    name: 'Leader Jakarta',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  };
+  const inst1Actor = { id: 'inst-1', role: 'installer', name: 'Teknisi Budi' };
+
+  // Approve CUTI on Dec 1 (overlapping cycle OFF date)
+  const cutiRes = await submitLeaveRequest(ctx, inst1Actor, {
+    leaveType: 'CUTI',
+    startDate: '2026-12-01',
+    endDate: '2026-12-01',
+    reason: 'Urusan keluarga tanggal 1 Des'
+  });
+  assert.equal(cutiRes.success, true);
+  await approveLeaveRequest(ctx, leaderJakarta, cutiRes.data!.request.id);
+
+  // Manual SET_WORK on Dec 9 (overlapping another cycle OFF date)
+  await updateLeaveRoster(ctx, leaderJakarta, {
+    targetUserId: 'inst-1',
+    date: '2026-12-09',
+    status: 'WORK',
+    reason: 'Masuk khusus 9 Des'
+  });
+
+  // Before publish: Dec 2 has NOT been written to staff_work_schedules -> attendance/WO sees NO active leave
+  const preRoster = await getLeaveRosterMatrix(ctx, leaderJakarta, { month: '2026-12' });
+  assert.equal(preRoster.success, true);
+  assert.equal(preRoster.data!.publicationStatus, 'NOT_PUBLISHED');
+  assert.equal(preRoster.data!.staffRows[0].cells.find(c => c.date === '2026-12-02')?.isPublished, false);
+  assert.equal(ctx.localWorkSchedules!.some(s => s.userId === 'inst-1' && s.scheduleDate === '2026-12-02' && s.status === 'APPROVED'), false);
+
+  // Publish month via leaderJakarta
+  const pubRes = await publishMonthlyRosterSchedules(ctx, leaderJakarta, { month: '2026-12' });
+  assert.equal(pubRes.success, true);
+  assert.equal(pubRes.data!.publicationStatus, 'PUBLISHED');
+  assert.equal(pubRes.data!.skippedProtectedCount, 1); // Dec 1 CUTI protected
+  assert.equal(pubRes.data!.skippedManualWorkCount, 1); // Dec 9 SET_WORK preserved
+  assert.ok(pubRes.data!.publishedCount >= 6); // Dec 2, 10, 17, 18, 25, 26
+
+  // Verify staff_work_schedules now has source='auto' on Dec 2, CUTI stays intact on Dec 1, and Dec 9 stays without LIBUR
+  const dec2Sched = ctx.localWorkSchedules!.find(s => s.userId === 'inst-1' && s.scheduleDate === '2026-12-02' && s.status === 'APPROVED');
+  assert.ok(dec2Sched);
+  assert.equal(dec2Sched.source, 'auto');
+  assert.equal(dec2Sched.leaveType, 'LIBUR');
+
+  const dec1Sched = ctx.localWorkSchedules!.find(s => s.userId === 'inst-1' && s.scheduleDate === '2026-12-01' && s.status === 'APPROVED');
+  assert.equal(dec1Sched?.leaveType, 'CUTI');
+
+  const dec9Sched = ctx.localWorkSchedules!.find(s => s.userId === 'inst-1' && s.scheduleDate === '2026-12-09' && s.status === 'APPROVED');
+  assert.equal(dec9Sched, undefined);
+
+  // Idempotent second publish does not duplicate rows
+  const pubRes2 = await publishMonthlyRosterSchedules(ctx, adminActor, {
+    month: '2026-12',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  });
+  assert.equal(pubRes2.success, true);
+  assert.equal(pubRes2.data!.publishedCount, 0);
+  assert.equal(pubRes2.data!.alreadyPublishedCount, pubRes.data!.publishedCount);
+});
+
 

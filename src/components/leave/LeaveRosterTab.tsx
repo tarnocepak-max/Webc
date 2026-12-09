@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -8,6 +9,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Send,
   Users,
   X
 } from 'lucide-react';
@@ -16,6 +18,7 @@ import {
   formatIndonesianDateShort,
   formatRosterTeamTitle,
   getLeaveRoster,
+  publishLeaveRosterMonth,
   StaffLeaveApiError,
   updateLeaveRoster
 } from '../../services/staffLeaveClient';
@@ -60,6 +63,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
   const [roster, setRoster] = useState<LeaveRosterResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [publishingMonth, setPublishingMonth] = useState<boolean>(false);
   const [schemaMissing, setSchemaMissing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -133,6 +137,30 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handlePublishMonth = async () => {
+    if (!roster || publishingMonth) return;
+    setPublishingMonth(true);
+    try {
+      const res = await publishLeaveRosterMonth({
+        month: roster.month,
+        contractor: isSuperAdmin && filterContractor ? filterContractor : undefined,
+        area: isSuperAdmin && filterArea ? filterArea : undefined
+      });
+      toast.success(
+        `Jadwal ${roster.monthLabel} ${roster.year}: ${res.publishedCount} slot OFF baru dipublikasikan (${res.alreadyPublishedCount} sudah aktif, ${res.skippedProtectedCount} CUTI/IZIN/SAKIT aman).`,
+        'Jadwal Bulan Dipublikasikan'
+      );
+      await loadRoster();
+    } catch (err: any) {
+      if (err instanceof StaffLeaveApiError && err.isSchemaMissing) {
+        setSchemaMissing(true);
+      }
+      toast.error(err?.message || 'Gagal mempublikasikan jadwal bulan ini.', 'Gagal Publikasi');
+    } finally {
+      setPublishingMonth(false);
+    }
   };
 
   const handleSaveGroup = async (groupVal: LeaveGroup | null) => {
@@ -254,6 +282,31 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
             </select>
           )}
 
+          {roster?.canEdit && !roster.isSelfOnly && roster.expectedCycleOffCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void handlePublishMonth()}
+              disabled={publishingMonth || loading || roster.publicationStatus === 'PUBLISHED'}
+              className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
+                roster.publicationStatus === 'PUBLISHED'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200 cursor-default'
+                  : 'bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white cursor-pointer'
+              }`}
+            >
+              {roster.publicationStatus === 'PUBLISHED' ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Sudah Dipublikasikan</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{publishingMonth ? 'Mempublikasikan...' : 'Publikasikan Jadwal Bulan Ini'}</span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportExcel}
@@ -286,10 +339,55 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
         </div>
       </div>
 
+      {/* Status Publikasi Satu Sumber Kebenaran (staff_work_schedules) */}
+      {roster && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            roster.publicationStatus === 'PUBLISHED'
+              ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-100'
+              : roster.publicationStatus === 'PARTIAL' || roster.publicationStatus === 'NOT_PUBLISHED'
+              ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-100'
+              : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8]'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2">
+            {roster.publicationStatus === 'PUBLISHED' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-300 mt-0.5 sm:mt-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-300 mt-0.5 sm:mt-0" />
+            )}
+            <div>
+              <span className="font-bold">
+                {roster.publicationStatus === 'PUBLISHED'
+                  ? 'Status Bulan: Sudah Dipublikasikan'
+                  : roster.publicationStatus === 'PARTIAL'
+                  ? 'Status Bulan: Sebagian Dipublikasikan'
+                  : roster.publicationStatus === 'NOT_PUBLISHED'
+                  ? 'Status Bulan: Belum Dipublikasikan (Draf Siklus)'
+                  : 'Status Bulan: Belum Ada Staf Bergrup (G1–G4)'}
+              </span>
+              <span className="ml-1.5 opacity-90">
+                {roster.publicationStatus === 'PUBLISHED'
+                  ? `Semua ${roster.publishedAutoOffCount} slot OFF otomatis sudah tersimpan di jadwal kerja dan dipakai oleh gate Absensi & blokir WO.`
+                  : roster.publicationStatus === 'NO_GROUPED_CYCLE'
+                  ? 'Tetapkan grup G1–G4 pada staf untuk mengaktifkan publikasi siklus otomatis.'
+                  : `${roster.unpublishedCycleOffCount} slot OFF siklus masih berupa draf dan belum mengunci gate Absensi maupun blokir WO 409. Klik "Publikasikan Jadwal Bulan Ini" untuk menulis ke jadwal kerja.`}
+              </span>
+            </div>
+          </div>
+          <span className="text-[11px] font-bold tabular-nums shrink-0">
+            {roster.publishedAutoOffCount}/{roster.expectedCycleOffCount} slot OFF terpublikasi
+          </span>
+        </div>
+      )}
+
       {/* Legenda Status Sel */}
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-100 font-semibold">
-          OFF · Libur
+          OFF · Dipublikasikan
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-50/70 text-sky-900 dark:bg-sky-500/15 dark:text-sky-100 border border-dashed border-sky-500 font-semibold">
+          OFF · Draf (Belum Dipublikasikan)
         </span>
         <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-violet-100 text-violet-900 dark:bg-violet-500/35 dark:text-violet-100 font-semibold">
           CUTI · Disetujui
@@ -494,7 +592,10 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   </td>
 
                   {staff.cells.map(cell => {
-                    const baseStyle = CELL_STYLES[cell.code];
+                    const isDraftOff = cell.code === 'OFF' && cell.isPublished === false;
+                    const baseStyle = isDraftOff
+                      ? 'bg-sky-50/75 text-sky-800 dark:bg-sky-500/15 dark:text-sky-200 font-semibold border border-dashed border-sky-500/80 dark:border-sky-400/70'
+                      : CELL_STYLES[cell.code];
                     const holidayTint =
                       cell.isHoliday && cell.code === 'WORK'
                         ? 'bg-rose-50/80 dark:bg-rose-950/30'
@@ -525,6 +626,11 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                           title={[
                             `${staff.name} (${cell.date})`,
                             `Status: ${cell.code === 'WORK' ? 'MASUK' : cell.code}`,
+                            isDraftOff
+                              ? 'Draf Siklus (belum dipublikasikan ke jadwal kerja)'
+                              : cell.code === 'OFF'
+                              ? 'Dipublikasikan (mengunci Absensi & Assign WO)'
+                              : '',
                             cell.isManualOverride ? 'Edit Manual' : '',
                             cell.isProtected ? 'Pengajuan Disetujui (Terkunci)' : '',
                             cell.holidayName ? `Libur Nasional: ${cell.holidayName}` : ''

@@ -3094,6 +3094,7 @@ function buildCustomerMergePreviewStats(params) {
 
 // server/staffLeaveService.ts
 import crypto2 from "crypto";
+import { Pool as Pool2 } from "pg";
 var VALID_LEAVE_TYPES = /* @__PURE__ */ new Set(["LIBUR", "IZIN", "CUTI", "SAKIT"]);
 var VALID_LEAVE_STATUSES = /* @__PURE__ */ new Set(["PENDING", "APPROVED", "REJECTED", "CANCELLED"]);
 var VALID_HOLIDAY_TYPES = /* @__PURE__ */ new Set(["national_holiday", "joint_leave", "company_holiday"]);
@@ -4468,6 +4469,11 @@ async function getStaffNotificationsDelta(ctx, userId, sinceIso) {
     ]);
     if (deltaRes.error) {
       if (isLeaveSchemaMissingError(deltaRes.error)) {
+        console.warn("[StaffNotifications][Fail-Open] Tabel staff_notifications (Migrasi 026) belum tersedia; delta notifikasi dilewati.", {
+          userId,
+          code: deltaRes.error.code,
+          message: deltaRes.error.message
+        });
         return { notifications: [], unreadCount: 0, schemaMissing: true };
       }
       return { notifications: [], unreadCount: 0 };
@@ -4630,7 +4636,21 @@ async function getUserActiveLeaveForDate(ctx, userId, dateWIB, userRole) {
       client.from("staff_national_holidays").select("*").eq("holiday_date", dateWIB).eq("is_active", true).maybeSingle()
     ]);
     if (schedRes.error && isLeaveSchemaMissingError(schedRes.error)) {
+      console.warn("[StaffLeave][Fail-Open] Tabel staff_work_schedules (Migrasi 026) belum tersedia; pengecekan libur/cuti dilewati.", {
+        userId,
+        dateWIB,
+        code: schedRes.error.code,
+        message: schedRes.error.message
+      });
       return { schemaMissing: true, schedule: null, nationalHoliday: null };
+    }
+    if (holRes.error && isLeaveSchemaMissingError(holRes.error)) {
+      console.warn("[StaffLeave][Fail-Open] Tabel staff_national_holidays (Migrasi 026) belum tersedia; libur nasional dilewati.", {
+        userId,
+        dateWIB,
+        code: holRes.error.code,
+        message: holRes.error.message
+      });
     }
     const schedule = !schedRes.error && schedRes.data ? mapWorkScheduleRow(schedRes.data) : null;
     let nationalHoliday = null;
@@ -6239,6 +6259,59 @@ function getRosterOffGroupForDate(dateStr) {
   const cyclePos = (delta % 8 + 8) % 8;
   return ROSTER_OFF_GROUP_ORDER[Math.floor(cyclePos / 2)];
 }
+var rosterPgPool = null;
+function getRosterPgPoolIfConfigured() {
+  const dbUrl = (process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL || "").trim();
+  if (!dbUrl) return null;
+  if (!rosterPgPool) {
+    rosterPgPool = new Pool2({
+      connectionString: dbUrl,
+      max: 2,
+      idleTimeoutMillis: 15e3,
+      ssl: /localhost|127\.0\.0\.1/i.test(dbUrl) ? false : { rejectUnauthorized: false }
+    });
+  }
+  return rosterPgPool;
+}
+async function mergeUserLeaveGroupInSupabase(client, userId, parsedGroup) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const isDefaultSupabaseClient = Boolean(client?.rest || client?.supabaseUrl);
+  const pool = isDefaultSupabaseClient ? getRosterPgPoolIfConfigured() : null;
+  if (pool) {
+    const res = await pool.query(
+      `UPDATE public.users
+          SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{leaveGroup}', $1::jsonb, true),
+              updated_at = $2
+        WHERE id = $3
+        RETURNING id`,
+      [JSON.stringify(parsedGroup), nowIso, userId]
+    );
+    if (res.rowCount === 0) {
+      return { success: false, statusCode: 404, code: "NOT_FOUND", error: "User tidak ditemukan." };
+    }
+    return { success: true, data: { leaveGroup: parsedGroup } };
+  }
+  const { data: existingRow, error: fetchErr } = await client.from("users").select("id, payload").eq("id", userId).maybeSingle();
+  if (fetchErr) {
+    return { success: false, statusCode: 503, code: "USER_FETCH_FAILED", error: fetchErr.message };
+  }
+  if (!existingRow) {
+    return { success: false, statusCode: 404, code: "NOT_FOUND", error: "User tidak ditemukan." };
+  }
+  const prevPayload = existingRow.payload && typeof existingRow.payload === "object" && !Array.isArray(existingRow.payload) ? existingRow.payload : {};
+  const mergedPayload = {
+    ...prevPayload,
+    leaveGroup: parsedGroup
+  };
+  const { error: updErr } = await client.from("users").update({
+    payload: mergedPayload,
+    updated_at: nowIso
+  }).eq("id", userId);
+  if (updErr) {
+    return { success: false, statusCode: 503, code: "USER_GROUP_UPDATE_FAILED", error: updErr.message };
+  }
+  return { success: true, data: { leaveGroup: parsedGroup } };
+}
 function buildRosterCellForStaffDate(params) {
   const {
     user,
@@ -6257,6 +6330,7 @@ function buildRosterCellForStaffDate(params) {
       code: approvedSchedule.leaveType,
       isManualOverride: false,
       isProtected: true,
+      isPublished: true,
       isHoliday: isHolidayForRole,
       holidayName,
       source: approvedSchedule.source,
@@ -6270,6 +6344,7 @@ function buildRosterCellForStaffDate(params) {
       code: approvedProtectedRequest.leaveType,
       isManualOverride: false,
       isProtected: true,
+      isPublished: true,
       isHoliday: isHolidayForRole,
       holidayName,
       source: approvedProtectedRequest.entrySource === "self_request" ? "leave_request" : approvedProtectedRequest.entrySource,
@@ -6284,6 +6359,7 @@ function buildRosterCellForStaffDate(params) {
       code: "OFF",
       isManualOverride: isManual,
       isProtected: false,
+      isPublished: true,
       isHoliday: isHolidayForRole,
       holidayName,
       source: approvedSchedule.source,
@@ -6297,6 +6373,7 @@ function buildRosterCellForStaffDate(params) {
       code: "WORK",
       isManualOverride: true,
       isProtected: false,
+      isPublished: true,
       isHoliday: isHolidayForRole,
       holidayName,
       source: "manual_work",
@@ -6311,6 +6388,7 @@ function buildRosterCellForStaffDate(params) {
     code: isCycleOff ? "OFF" : "WORK",
     isManualOverride: false,
     isProtected: false,
+    isPublished: !isCycleOff,
     isHoliday: isHolidayForRole,
     holidayName,
     source: "cycle",
@@ -6546,6 +6624,31 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
       isBelowMinActive
     };
   });
+  let expectedCycleOffCount = 0;
+  let publishedAutoOffCount = 0;
+  let unpublishedCycleOffCount = 0;
+  for (let rIdx = 0; rIdx < staffRows.length; rIdx++) {
+    const row = staffRows[rIdx];
+    if (row.leaveGroup === null) continue;
+    for (let cIdx = 0; cIdx < dates.length; cIdx++) {
+      const col = dates[cIdx];
+      if (col.offGroup !== row.leaveGroup) continue;
+      const cell = row.cells[cIdx];
+      if (!cell || cell.isProtected || cell.code === "WORK" && cell.isManualOverride) {
+        continue;
+      }
+      if (cell.code === "OFF") {
+        expectedCycleOffCount += 1;
+        if (cell.isPublished) {
+          publishedAutoOffCount += 1;
+        } else {
+          unpublishedCycleOffCount += 1;
+        }
+      }
+    }
+  }
+  const publicationStatus = expectedCycleOffCount === 0 ? "NO_GROUPED_CYCLE" : unpublishedCycleOffCount === 0 ? "PUBLISHED" : publishedAutoOffCount === 0 ? "NOT_PUBLISHED" : "PARTIAL";
+  const isMonthPublished = expectedCycleOffCount > 0 && unpublishedCycleOffCount === 0;
   const monthLabel = ROSTER_MONTH_NAMES_ID[monthNumber - 1] || monthRaw;
   const teamParts = [requestedContractor, requestedArea].filter(Boolean);
   const teamLabel = forceSelfOnly ? String(actorUser.name || "PRIBADI").toUpperCase() : teamParts.length > 0 ? teamParts.join(" - ").toUpperCase() : "SEMUA TIM";
@@ -6562,11 +6665,148 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
       minActiveStaff,
       canEdit: !forceSelfOnly && (isSuperAdmin || isLeader),
       isSelfOnly: forceSelfOnly,
+      publicationStatus,
+      expectedCycleOffCount,
+      publishedAutoOffCount,
+      unpublishedCycleOffCount,
+      isMonthPublished,
       dates,
       holidays,
       staffRows,
       dailySummary,
       availableTeams
+    }
+  };
+}
+async function publishMonthlyRosterSchedules(ctx, actor, input) {
+  const actorRole = normStr(actor.role);
+  if (actorRole !== "super_admin" && actorRole !== "leader") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Hanya Leader atau Superadmin yang berwenang mempublikasikan jadwal Tabel Libur."
+    };
+  }
+  const monthRaw = String(input?.month || getJakartaDateWib().slice(0, 7)).trim();
+  const monthMatch = /^(\d{4})-(\d{2})$/.exec(monthRaw);
+  if (!monthMatch) {
+    return { success: false, statusCode: 400, code: "INVALID_MONTH", error: "Parameter month wajib berformat YYYY-MM." };
+  }
+  const usersRes = await fetchActiveUsers(ctx);
+  if (!usersRes.success) return usersRes;
+  const allActiveUsers = (usersRes.data || []).filter((u) => u && u.active && !u.isDeleted && !u.isArchived);
+  const actorUser = allActiveUsers.find((u) => u.id === actor.id);
+  if (!actorUser) {
+    return { success: false, statusCode: 403, code: "ACTOR_NOT_FOUND_OR_INACTIVE", error: "Akun operator tidak ditemukan atau tidak aktif." };
+  }
+  if (actorRole === "leader") {
+    if (input?.contractor && !doesContractorScopeMatch({
+      userContractorId: actorUser.contractorId,
+      userContractorName: actorUser.contractor,
+      targetContractorName: input.contractor
+    })) {
+      return {
+        success: false,
+        statusCode: 403,
+        code: "OUT_OF_APPROVER_SCOPE",
+        error: "Anda tidak berwenang mempublikasikan jadwal untuk kontraktor di luar cakupan Anda."
+      };
+    }
+    if (input?.area && !doesAreaScopeMatch(actorUser.area || "", input.area)) {
+      return {
+        success: false,
+        statusCode: 403,
+        code: "OUT_OF_APPROVER_SCOPE",
+        error: "Anda tidak berwenang mempublikasikan jadwal untuk area di luar cakupan Anda."
+      };
+    }
+  }
+  const matrixRes = await getLeaveRosterMatrix(ctx, actor, {
+    month: monthRaw,
+    contractor: input?.contractor,
+    area: input?.area
+  });
+  if (!matrixRes.success || !matrixRes.data) {
+    return matrixRes;
+  }
+  const batchId = `autosh_${monthRaw.replace("-", "")}_${Date.now().toString(36)}_${crypto2.randomBytes(3).toString("hex")}`;
+  const cleanReason = String(input?.reason || "").trim() || `Publikasi jadwal libur otomatis Tabel Libur bulan ${matrixRes.data.monthLabel} ${matrixRes.data.year}`;
+  let publishedCount = 0;
+  let alreadyPublishedCount = 0;
+  let skippedProtectedCount = 0;
+  let skippedManualWorkCount = 0;
+  let skippedUngroupedCount = 0;
+  const skipped = [];
+  for (const row of matrixRes.data.staffRows) {
+    if (row.leaveGroup === null) {
+      skippedUngroupedCount += 1;
+      continue;
+    }
+    for (const cell of row.cells) {
+      const col = matrixRes.data.dates.find((d) => d.dateStr === cell.date);
+      if (!col || col.offGroup !== row.leaveGroup) {
+        continue;
+      }
+      if (cell.isProtected) {
+        skippedProtectedCount += 1;
+        continue;
+      }
+      if (cell.code === "WORK" && cell.isManualOverride) {
+        skippedManualWorkCount += 1;
+        continue;
+      }
+      if (cell.code === "OFF" && cell.isPublished) {
+        alreadyPublishedCount += 1;
+        continue;
+      }
+      const createRes = await createDirectStaffSchedule(ctx, actor, {
+        targetUserId: row.userId,
+        leaveType: "LIBUR",
+        startDate: cell.date,
+        endDate: cell.date,
+        reason: cleanReason,
+        metadata: {
+          autoGenerated: true,
+          scheduleSource: "auto",
+          batchId,
+          rosterMonth: monthRaw,
+          leaveGroup: row.leaveGroup
+        }
+      });
+      if (createRes.success) {
+        publishedCount += 1;
+      } else {
+        if (createRes.code === "SCHEMA_NOT_INITIALIZED") {
+          return schemaNotInitializedResult();
+        }
+        skipped.push({
+          userId: row.userId,
+          scheduleDate: cell.date,
+          code: createRes.code,
+          error: createRes.error || "Gagal mempublikasikan slot libur."
+        });
+      }
+    }
+  }
+  const afterRes = await getLeaveRosterMatrix(ctx, actor, {
+    month: monthRaw,
+    contractor: input?.contractor,
+    area: input?.area
+  });
+  const finalStatus = afterRes.success && afterRes.data ? afterRes.data.publicationStatus : publishedCount > 0 || alreadyPublishedCount > 0 ? "PUBLISHED" : "NO_GROUPED_CYCLE";
+  return {
+    success: true,
+    data: {
+      month: monthRaw,
+      batchId,
+      publishedCount,
+      alreadyPublishedCount,
+      skippedProtectedCount,
+      skippedManualWorkCount,
+      skippedUngroupedCount,
+      publicationStatus: finalStatus,
+      skipped
     }
   };
 }
@@ -6631,26 +6871,14 @@ async function updateLeaveRoster(ctx, actor, input) {
     if (ctx.isSupabaseMode) {
       const client = getSupabaseBackendClient();
       if (!client) return dbUnavailableResult();
-      const { data: existingRow, error: fetchErr } = await client.from("users").select("id, payload").eq("id", targetUser.id).maybeSingle();
-      if (fetchErr) {
-        return { success: false, statusCode: 503, code: "USER_FETCH_FAILED", error: fetchErr.message };
-      }
-      if (!existingRow) {
-        return { success: false, statusCode: 404, code: "NOT_FOUND", error: "User tidak ditemukan." };
-      }
-      const prevPayload = existingRow.payload && typeof existingRow.payload === "object" ? existingRow.payload : {};
-      const { error: updErr } = await client.from("users").update({
-        payload: { ...prevPayload, leaveGroup: parsedGroup },
-        updated_at: (/* @__PURE__ */ new Date()).toISOString()
-      }).eq("id", targetUser.id);
-      if (updErr) {
-        return { success: false, statusCode: 503, code: "USER_GROUP_UPDATE_FAILED", error: updErr.message };
-      }
+      const mergeRes = await mergeUserLeaveGroupInSupabase(client, targetUser.id, parsedGroup);
+      if (!mergeRes.success) return mergeRes;
     } else if (ctx.isLocalJsonModeAllowed) {
       const rawUser = (ctx.localUsers || []).find((u) => u && u.id === targetUser.id);
       if (rawUser) {
+        const prevPayload = rawUser.payload && typeof rawUser.payload === "object" && !Array.isArray(rawUser.payload) ? rawUser.payload : {};
         rawUser.leaveGroup = parsedGroup;
-        rawUser.payload = { ...rawUser.payload || {}, leaveGroup: parsedGroup };
+        rawUser.payload = { ...prevPayload, leaveGroup: parsedGroup };
       }
       ctx.saveLocalDb?.();
     } else {
@@ -12069,6 +12297,13 @@ async function assignTicketInSupabaseCore(options) {
       targetDateWIB,
       "installer"
     );
+    if (leaveCheck.schemaMissing) {
+      console.warn("[WO_ASSIGN][Fail-Open] Tabel Migrasi 026 (staff_work_schedules) belum tersedia; pengecekan blokir cuti/libur dilewati dan assign WO tetap diproses.", {
+        requestId,
+        installerId: resolvedInstallerId,
+        targetDateWIB
+      });
+    }
     if (!leaveCheck.schemaMissing && leaveCheck.schedule) {
       const activeSched = leaveCheck.schedule;
       if (options.leaveOverride) {
@@ -12552,6 +12787,13 @@ async function reassignTicketInSupabase(options) {
       targetDateWIB,
       "installer"
     );
+    if (leaveCheck.schemaMissing) {
+      console.warn("[WO_REASSIGN][Fail-Open] Tabel Migrasi 026 (staff_work_schedules) belum tersedia; pengecekan blokir cuti/libur dilewati dan reassign WO tetap diproses.", {
+        requestId,
+        installerId: resolvedNewInstallerId,
+        targetDateWIB
+      });
+    }
     if (!leaveCheck.schemaMissing && leaveCheck.schedule) {
       const activeSched = leaveCheck.schedule;
       if (options.leaveOverride) {
@@ -34926,6 +35168,7 @@ async function runNotificationInServerless(task, label = "Notification") {
 function sanitizeServerUserForClient(u) {
   if (!u || typeof u !== "object") return u;
   const {
+    payload: _rawPayload,
     passwordHash: _ph,
     password_hash: _ph2,
     resetTokenHash: _rth,
@@ -55825,7 +56068,15 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         },
         user.id,
         sinceIso
-      ).catch(() => ({ notifications: [], unreadCount: 0 }));
+      ).catch((notifErr) => {
+        console.warn("[SyncDelta][Fail-Open] Gagal memuat delta staff_notifications; sync WO tetap dilanjutkan:", notifErr?.message || notifErr);
+        return { notifications: [], unreadCount: 0, schemaMissing: false };
+      });
+      if (staffNotifDelta.schemaMissing) {
+        console.warn("[SyncDelta][Fail-Open] Tabel staff_notifications (Migrasi 026) belum tersedia; delta notifikasi dikosongkan dan /api/sync/delta tetap 200 OK.", {
+          userId: user.id
+        });
+      }
       return res.json({
         success: true,
         since: sinceIso,
@@ -56958,6 +57209,14 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           error: attErr.error || "Gagal memeriksa status absensi harian."
         });
       }
+      if (leaveInfo.schemaMissing || rolePolRes.code === "SCHEMA_NOT_INITIALIZED") {
+        console.warn("[Attendance][/api/attendance/today][Fail-Open] Tabel Migrasi 026 (staff_work_schedules/role_policies) belum tersedia; gate absensi tetap normal tanpa pengecualian cuti.", {
+          userId: user.id,
+          todayWIB,
+          leaveSchemaMissing: Boolean(leaveInfo.schemaMissing),
+          policyCode: rolePolRes.code || null
+        });
+      }
       const att = attResult.attendance;
       const exemptAllowedByPolicy = rolePolRes.success && rolePolRes.data ? rolePolRes.data.exemptAttendanceWhenApproved : true;
       const hasApprovedLeave = Boolean(leaveInfo.schedule && exemptAllowedByPolicy);
@@ -57193,14 +57452,16 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     return res.json({ success: true, data: result.data });
   };
-  app.get("/api/staff-profile", requireAuth, async (req, res) => {
+  const handleGetStaffProfile = async (req, res) => {
     const user = req.user;
     return res.json({
       success: true,
       user: sanitizeServerUserForClient(user)
     });
-  });
-  app.put("/api/staff-profile", requireAuth, async (req, res) => {
+  };
+  app.get("/api/staff-profile", requireAuth, handleGetStaffProfile);
+  app.get("/api/profile", requireAuth, handleGetStaffProfile);
+  const handleUpdateStaffProfile = async (req, res) => {
     const user = req.user;
     const clientIp = (req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
     const userAgent = req.headers["user-agent"] || "Web Browser";
@@ -57329,7 +57590,11 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       identityChanged,
       ...rotatedTokens && !cookieOnly ? { tokens: rotatedTokens, token: rotatedTokens.accessToken } : {}
     });
-  });
+  };
+  app.put("/api/staff-profile", requireAuth, handleUpdateStaffProfile);
+  app.patch("/api/staff-profile", requireAuth, handleUpdateStaffProfile);
+  app.put("/api/profile", requireAuth, handleUpdateStaffProfile);
+  app.patch("/api/profile", requireAuth, handleUpdateStaffProfile);
   app.get("/api/staff-profile/summary", requireAuth, async (req, res) => {
     const user = req.user;
     const todayWIB = getJakartaDateWib2(getNow());
@@ -57669,26 +57934,47 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     return sendLeaveServiceResult(res, result);
   });
-  app.get("/api/staff-notifications", requireAuth, async (req, res) => {
+  app.post("/api/leave/roster/publish", requireAuth, async (req, res) => {
+    const result = await publishMonthlyRosterSchedules(getLeaveCtx(), toLeaveActor(req.user), req.body || {});
+    if (result.success && result.data) {
+      await logServerAuditAsync(
+        "STAFF_ROSTER_MONTH_PUBLISHED",
+        "staff_leave",
+        result.data.batchId,
+        `${req.user.name} mempublikasikan jadwal Tabel Libur bulan ${result.data.month} (${result.data.publishedCount} slot OFF baru, ${result.data.alreadyPublishedCount} sudah aktif, status=${result.data.publicationStatus})`,
+        req.user
+      );
+    }
+    return sendLeaveServiceResult(res, result);
+  });
+  const handleListNotifications = async (req, res) => {
     const result = await listStaffNotifications(getLeaveCtx(), req.user.id, {
       unreadOnly: req.query.unreadOnly === "true",
       includeDismissed: req.query.includeDismissed === "true",
       limit: req.query.limit ? Number(req.query.limit) : void 0
     });
     return sendLeaveServiceResult(res, result);
-  });
-  app.post("/api/staff-notifications/read-all", requireAuth, async (req, res) => {
+  };
+  app.get("/api/staff-notifications", requireAuth, handleListNotifications);
+  app.get("/api/notifications", requireAuth, handleListNotifications);
+  const handleReadAllNotifications = async (req, res) => {
     const result = await markAllStaffNotificationsRead(getLeaveCtx(), req.user.id);
     return sendLeaveServiceResult(res, result);
-  });
-  app.post("/api/staff-notifications/:id/read", requireAuth, async (req, res) => {
+  };
+  app.post("/api/staff-notifications/read-all", requireAuth, handleReadAllNotifications);
+  app.post("/api/notifications/read-all", requireAuth, handleReadAllNotifications);
+  const handleReadNotification = async (req, res) => {
     const result = await markStaffNotificationRead(getLeaveCtx(), req.user.id, req.params.id);
     return sendLeaveServiceResult(res, result);
-  });
-  app.post("/api/staff-notifications/:id/dismiss", requireAuth, async (req, res) => {
+  };
+  app.post("/api/staff-notifications/:id/read", requireAuth, handleReadNotification);
+  app.post("/api/notifications/:id/read", requireAuth, handleReadNotification);
+  const handleDismissNotification = async (req, res) => {
     const result = await dismissStaffNotification(getLeaveCtx(), req.user.id, req.params.id);
     return sendLeaveServiceResult(res, result);
-  });
+  };
+  app.post("/api/staff-notifications/:id/dismiss", requireAuth, handleDismissNotification);
+  app.post("/api/notifications/:id/dismiss", requireAuth, handleDismissNotification);
   app.all("/morajaws_production_firestore_backup.json", (_req, res) => {
     return res.status(404).json({ error: "File tidak ditemukan", code: "NOT_FOUND" });
   });

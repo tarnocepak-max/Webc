@@ -75,9 +75,30 @@ export const PersonalRosterStrip: React.FC<PersonalRosterStripProps> = ({
             <Calendar className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
             <span>Jadwal Kerja &amp; Libur Saya (Tabel Bulanan)</span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
-            {roster ? formatRosterTeamTitle(roster.teamLabel, roster.month) : `Bulan ${month}`} · Grup:{' '}
-            <strong>{myRow?.leaveGroup ? `G${myRow.leaveGroup}` : 'tanpa grup'}</strong>
+          <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5 flex flex-wrap items-center gap-2">
+            <span>
+              {roster ? formatRosterTeamTitle(roster.teamLabel, roster.month) : `Bulan ${month}`} · Grup:{' '}
+              <strong>{myRow?.leaveGroup ? `G${myRow.leaveGroup}` : 'tanpa grup'}</strong>
+            </span>
+            {roster && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  roster.publicationStatus === 'PUBLISHED'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200'
+                    : roster.publicationStatus === 'PARTIAL' || roster.publicationStatus === 'NOT_PUBLISHED'
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200'
+                    : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'
+                }`}
+              >
+                {roster.publicationStatus === 'PUBLISHED'
+                  ? 'Jadwal Sudah Dipublikasikan'
+                  : roster.publicationStatus === 'PARTIAL'
+                  ? 'Sebagian Dipublikasikan'
+                  : roster.publicationStatus === 'NOT_PUBLISHED'
+                  ? 'Draf Belum Dipublikasikan'
+                  : 'Tanpa Grup Siklus'}
+              </span>
+            )}
           </p>
         </div>
 
@@ -214,7 +235,10 @@ export const PersonalRosterStrip: React.FC<PersonalRosterStripProps> = ({
                     </div>
                   </td>
                   {myRow.cells.map(cell => {
-                    const baseCls = CELL_STYLES[cell.code];
+                    const isDraftOff = cell.code === 'OFF' && cell.isPublished === false;
+                    const baseCls = isDraftOff
+                      ? 'bg-sky-50/75 text-sky-800 dark:bg-sky-500/15 dark:text-sky-200 font-semibold border border-dashed border-sky-500/80 dark:border-sky-400/70'
+                      : CELL_STYLES[cell.code];
                     const manualCls = cell.isManualOverride
                       ? 'ring-2 ring-inset ring-emerald-500 border-b-[3px] border-b-emerald-500'
                       : '';
@@ -225,7 +249,17 @@ export const PersonalRosterStrip: React.FC<PersonalRosterStripProps> = ({
                     return (
                       <td
                         key={cell.date}
-                        title={cell.holidayName ? `${cell.date} · Libur Nasional: ${cell.holidayName}` : cell.date}
+                        title={[
+                          cell.date,
+                          isDraftOff
+                            ? 'Draf siklus (belum dipublikasikan ke jadwal kerja)'
+                            : cell.code === 'OFF'
+                            ? 'OFF Dipublikasikan'
+                            : '',
+                          cell.holidayName ? `Libur Nasional: ${cell.holidayName}` : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                         className={`relative min-w-[38px] h-10 px-1 border-r border-slate-200/80 dark:border-white/10 text-center text-[10px] ${baseCls} ${holCls} ${manualCls}`}
                       >
                         <span
@@ -254,7 +288,10 @@ export const PersonalRosterStrip: React.FC<PersonalRosterStripProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#CEC0E8]">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-100 font-semibold">
-                OFF
+                OFF · Dipublikasikan
+              </span>
+              <span className="px-2 py-0.5 rounded bg-sky-50/75 text-sky-800 dark:bg-sky-500/15 dark:text-sky-200 border border-dashed border-sky-500 font-semibold">
+                OFF · Draf
               </span>
               <span className="px-2 py-0.5 rounded bg-violet-100 text-violet-900 dark:bg-violet-500/35 dark:text-violet-100 font-semibold">
                 CUTI

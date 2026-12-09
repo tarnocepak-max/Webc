@@ -7178,6 +7178,13 @@ async function assignTicketInSupabaseCore(
     targetDateWIB,
     'installer'
   );
+  if (leaveCheck.schemaMissing) {
+    console.warn('[WO_ASSIGN][Fail-Open] Tabel Migrasi 026 (staff_work_schedules) belum tersedia; pengecekan blokir cuti/libur dilewati dan assign WO tetap diproses.', {
+      requestId,
+      installerId: resolvedInstallerId,
+      targetDateWIB
+    });
+  }
   if (!leaveCheck.schemaMissing && leaveCheck.schedule) {
     const activeSched = leaveCheck.schedule;
     if (options.leaveOverride) {
@@ -7727,6 +7734,13 @@ export async function reassignTicketInSupabase(
     targetDateWIB,
     'installer'
   );
+  if (leaveCheck.schemaMissing) {
+    console.warn('[WO_REASSIGN][Fail-Open] Tabel Migrasi 026 (staff_work_schedules) belum tersedia; pengecekan blokir cuti/libur dilewati dan reassign WO tetap diproses.', {
+      requestId,
+      installerId: resolvedNewInstallerId,
+      targetDateWIB
+    });
+  }
   if (!leaveCheck.schemaMissing && leaveCheck.schedule) {
     const activeSched = leaveCheck.schedule;
     if (options.leaveOverride) {

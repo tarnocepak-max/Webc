@@ -20,6 +20,8 @@ import type {
   StaffProfileSummaryResponse,
   StaffProfileUpdateInput,
   StaffProfileUpdateResponse,
+  PublishRosterMonthInput,
+  PublishRosterMonthResponse,
   StaffWorkSchedule,
   UpdateLeaveRosterInput,
   UpdateLeaveRosterResponse
@@ -484,6 +486,19 @@ export async function updateLeaveRoster(
     method: 'PUT',
     body: JSON.stringify(input)
   });
+}
+
+export async function publishLeaveRosterMonth(
+  input: PublishRosterMonthInput
+): Promise<PublishRosterMonthResponse> {
+  return requestLeaveApi<PublishRosterMonthResponse>(
+    '/api/leave/roster/publish',
+    {
+      method: 'POST',
+      body: JSON.stringify(input)
+    },
+    30_000
+  );
 }
 
 export * from '../utils/staffLeaveHelpers';

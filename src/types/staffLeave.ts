@@ -366,6 +366,7 @@ export interface RosterCell {
   code: RosterCellCode;
   isManualOverride: boolean;
   isProtected: boolean;
+  isPublished?: boolean;
   isHoliday: boolean;
   holidayName: string | null;
   source: 'cycle' | 'auto' | 'leave_request' | 'leader_schedule' | 'admin_schedule' | 'manual_work';
@@ -403,6 +404,12 @@ export interface RosterTeamOption {
   staffCount: number;
 }
 
+export type RosterPublicationStatus =
+  | 'NOT_PUBLISHED'
+  | 'PARTIAL'
+  | 'PUBLISHED'
+  | 'NO_GROUPED_CYCLE';
+
 export interface LeaveRosterResponse {
   month: string;
   year: number;
@@ -414,11 +421,35 @@ export interface LeaveRosterResponse {
   minActiveStaff: number;
   canEdit: boolean;
   isSelfOnly: boolean;
+  publicationStatus: RosterPublicationStatus;
+  expectedCycleOffCount: number;
+  publishedAutoOffCount: number;
+  unpublishedCycleOffCount: number;
+  isMonthPublished: boolean;
   dates: RosterDateColumn[];
   holidays: StaffNationalHoliday[];
   staffRows: RosterStaffRow[];
   dailySummary: RosterDailySummary[];
   availableTeams: RosterTeamOption[];
+}
+
+export interface PublishRosterMonthInput {
+  month: string;
+  contractor?: string;
+  area?: string;
+  reason?: string;
+}
+
+export interface PublishRosterMonthResponse {
+  month: string;
+  batchId: string;
+  publishedCount: number;
+  alreadyPublishedCount: number;
+  skippedProtectedCount: number;
+  skippedManualWorkCount: number;
+  skippedUngroupedCount: number;
+  publicationStatus: RosterPublicationStatus;
+  skipped: Array<{ userId: string; scheduleDate: string; code?: string; error: string }>;
 }
 
 export interface UpdateLeaveRosterInput {

@@ -430,6 +430,11 @@ test('Client roster cycle helper & styled .xlsx export round-trip parse cleanly'
     minActiveStaff: 2,
     canEdit: true,
     isSelfOnly: false,
+    publicationStatus: 'PARTIAL',
+    expectedCycleOffCount: 2,
+    publishedAutoOffCount: 1,
+    unpublishedCycleOffCount: 1,
+    isMonthPublished: false,
     dates: [
       {
         dateStr: '2026-12-01',

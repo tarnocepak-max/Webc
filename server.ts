@@ -242,6 +242,7 @@ import {
   previewAutoGenerateSchedules,
   previewCutiDeductionForUser,
   publishAutoGenerateSchedules,
+  publishMonthlyRosterSchedules,
   rejectLeaveRequest,
   submitLeaveRequest,
   updateLeaveRolePolicy,
@@ -635,9 +636,10 @@ export async function runNotificationInServerless(task: () => Promise<any>, labe
   });
 }
 
-export function sanitizeServerUserForClient<T extends Record<string, any>>(u: T): Omit<T, 'passwordHash'> {
+export function sanitizeServerUserForClient<T extends Record<string, any>>(u: T): Omit<T, 'passwordHash' | 'payload'> {
   if (!u || typeof u !== 'object') return u;
   const {
+    payload: _rawPayload,
     passwordHash: _ph,
     password_hash: _ph2,
     resetTokenHash: _rth,
@@ -24819,7 +24821,15 @@ export async function createExpressApp(options?: {
         },
         user.id,
         sinceIso
-      ).catch(() => ({ notifications: [], unreadCount: 0 }));
+      ).catch((notifErr: any) => {
+        console.warn('[SyncDelta][Fail-Open] Gagal memuat delta staff_notifications; sync WO tetap dilanjutkan:', notifErr?.message || notifErr);
+        return { notifications: [], unreadCount: 0, schemaMissing: false };
+      });
+      if ((staffNotifDelta as any).schemaMissing) {
+        console.warn('[SyncDelta][Fail-Open] Tabel staff_notifications (Migrasi 026) belum tersedia; delta notifikasi dikosongkan dan /api/sync/delta tetap 200 OK.', {
+          userId: user.id
+        });
+      }
 
       return res.json({
         success: true,
@@ -26124,6 +26134,14 @@ export async function createExpressApp(options?: {
         });
       }
 
+      if (leaveInfo.schemaMissing || rolePolRes.code === 'SCHEMA_NOT_INITIALIZED') {
+        console.warn('[Attendance][/api/attendance/today][Fail-Open] Tabel Migrasi 026 (staff_work_schedules/role_policies) belum tersedia; gate absensi tetap normal tanpa pengecualian cuti.', {
+          userId: user.id,
+          todayWIB,
+          leaveSchemaMissing: Boolean(leaveInfo.schemaMissing),
+          policyCode: rolePolRes.code || null
+        });
+      }
       const att = attResult.attendance;
       const exemptAllowedByPolicy = rolePolRes.success && rolePolRes.data ? rolePolRes.data.exemptAttendanceWhenApproved : true;
       const hasApprovedLeave = Boolean(leaveInfo.schedule && exemptAllowedByPolicy);
@@ -26391,15 +26409,17 @@ export async function createExpressApp(options?: {
     return res.json({ success: true, data: result.data });
   };
 
-  app.get('/api/staff-profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const handleGetStaffProfile = async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     return res.json({
       success: true,
       user: sanitizeServerUserForClient(user as any)
     });
-  });
+  };
+  app.get('/api/staff-profile', requireAuth, handleGetStaffProfile);
+  app.get('/api/profile', requireAuth, handleGetStaffProfile);
 
-  app.put('/api/staff-profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const handleUpdateStaffProfile = async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const clientIp = (req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
     const userAgent = req.headers['user-agent'] || 'Web Browser';
@@ -26546,7 +26566,11 @@ export async function createExpressApp(options?: {
       identityChanged,
       ...(rotatedTokens && !cookieOnly ? { tokens: rotatedTokens, token: rotatedTokens.accessToken } : {})
     });
-  });
+  };
+  app.put('/api/staff-profile', requireAuth, handleUpdateStaffProfile);
+  app.patch('/api/staff-profile', requireAuth, handleUpdateStaffProfile);
+  app.put('/api/profile', requireAuth, handleUpdateStaffProfile);
+  app.patch('/api/profile', requireAuth, handleUpdateStaffProfile);
 
   app.get('/api/staff-profile/summary', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
@@ -26941,29 +26965,51 @@ export async function createExpressApp(options?: {
     return sendLeaveServiceResult(res, result);
   });
 
-  app.get('/api/staff-notifications', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/leave/roster/publish', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const result = await publishMonthlyRosterSchedules(getLeaveCtx(), toLeaveActor(req.user!), req.body || {});
+    if (result.success && result.data) {
+      await logServerAuditAsync(
+        'STAFF_ROSTER_MONTH_PUBLISHED',
+        'staff_leave',
+        result.data.batchId,
+        `${req.user!.name} mempublikasikan jadwal Tabel Libur bulan ${result.data.month} (${result.data.publishedCount} slot OFF baru, ${result.data.alreadyPublishedCount} sudah aktif, status=${result.data.publicationStatus})`,
+        req.user
+      );
+    }
+    return sendLeaveServiceResult(res, result);
+  });
+
+  const handleListNotifications = async (req: AuthenticatedRequest, res: Response) => {
     const result = await listStaffNotifications(getLeaveCtx(), req.user!.id, {
       unreadOnly: req.query.unreadOnly === 'true',
       includeDismissed: req.query.includeDismissed === 'true',
       limit: req.query.limit ? Number(req.query.limit) : undefined
     });
     return sendLeaveServiceResult(res, result);
-  });
+  };
+  app.get('/api/staff-notifications', requireAuth, handleListNotifications);
+  app.get('/api/notifications', requireAuth, handleListNotifications);
 
-  app.post('/api/staff-notifications/read-all', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const handleReadAllNotifications = async (req: AuthenticatedRequest, res: Response) => {
     const result = await markAllStaffNotificationsRead(getLeaveCtx(), req.user!.id);
     return sendLeaveServiceResult(res, result);
-  });
+  };
+  app.post('/api/staff-notifications/read-all', requireAuth, handleReadAllNotifications);
+  app.post('/api/notifications/read-all', requireAuth, handleReadAllNotifications);
 
-  app.post('/api/staff-notifications/:id/read', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const handleReadNotification = async (req: AuthenticatedRequest, res: Response) => {
     const result = await markStaffNotificationRead(getLeaveCtx(), req.user!.id, req.params.id);
     return sendLeaveServiceResult(res, result);
-  });
+  };
+  app.post('/api/staff-notifications/:id/read', requireAuth, handleReadNotification);
+  app.post('/api/notifications/:id/read', requireAuth, handleReadNotification);
 
-  app.post('/api/staff-notifications/:id/dismiss', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const handleDismissNotification = async (req: AuthenticatedRequest, res: Response) => {
     const result = await dismissStaffNotification(getLeaveCtx(), req.user!.id, req.params.id);
     return sendLeaveServiceResult(res, result);
-  });
+  };
+  app.post('/api/staff-notifications/:id/dismiss', requireAuth, handleDismissNotification);
+  app.post('/api/notifications/:id/dismiss', requireAuth, handleDismissNotification);
 
   // ---------------------------------------------------------------------------
   // PHASE 9L-6 Security: Block direct public access to backup files

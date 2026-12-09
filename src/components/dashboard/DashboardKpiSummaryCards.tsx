@@ -470,7 +470,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             Detail <ChevronRight className="w-3 h-3" />
           </span>
         </div>
-        <p className="mt-1 text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+        <p className="mt-1 text-[10px] leading-snug text-[var(--theme-text-muted)] dark:text-[#A79BC0] break-normal">
           {card.sublabel}
         </p>
       </button>
@@ -486,14 +486,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         type="button"
         title={`${card.label} — ${card.sublabel}`}
         onClick={() => handleCardClick(card.key)}
-        className={`group text-left rounded-xl p-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[70px] flex flex-col justify-between border ${
+        className={`group min-w-0 text-left rounded-xl p-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[70px] flex flex-col justify-between border ${
           isUrgentApproval
             ? 'bg-[#FFF9ED] dark:bg-orange-950/30 border-[#F2CF95] dark:border-orange-700/70 hover:border-[#C88735]'
             : 'bg-white/95 dark:bg-[#241145]/85 border-[var(--theme-primary-border)] dark:border-[#4A258D]/70 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A380FE]/70'
         } shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
       >
-        <div className="flex items-start justify-between gap-1.5">
-          <span className="text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-tight line-clamp-2">
+        <div className="flex items-start justify-between gap-1.5 min-w-0">
+          <span className="text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug break-normal">
             {card.label}
           </span>
           <span
@@ -1608,13 +1608,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 <div className="flex flex-wrap items-center gap-2">
                   {isGlobalRole ? (
                     <>
-                      <div className="relative w-full sm:w-auto">
+                      <div className="relative w-full sm:w-auto max-w-full min-w-0">
                         <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Vendor Kontraktor"
                           value={kpiContractorFilter}
                           onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Vendor / Kontraktor</option>
                           {contractorsList.map(vendor => (
@@ -1625,13 +1625,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         </select>
                       </div>
 
-                      <div className="relative w-full sm:w-auto">
+                      <div className="relative w-full sm:w-auto max-w-full min-w-0">
                         <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Area"
                           value={kpiAreaFilter}
                           onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Area</option>
                           {areasList.map(area => (
@@ -1704,13 +1704,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   {/* Vendor & Area Filters */}
                   {isGlobalRole ? (
                     <>
-                      <div className="relative w-full sm:w-auto">
+                      <div className="relative w-full sm:w-auto max-w-full min-w-0">
                         <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Vendor Kontraktor"
                           value={kpiContractorFilter}
                           onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Vendor / Kontraktor</option>
                           {contractorsList.map(vendor => (
@@ -1721,13 +1721,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         </select>
                       </div>
 
-                      <div className="relative w-full sm:w-auto">
+                      <div className="relative w-full sm:w-auto max-w-full min-w-0">
                         <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Area"
                           value={kpiAreaFilter}
                           onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Area</option>
                           {areasList.map(area => (

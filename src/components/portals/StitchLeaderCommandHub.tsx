@@ -1271,7 +1271,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
             </div>
-            <div className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] flex items-center gap-1 mt-1.5 truncate">
+            <div className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1.5 leading-snug">
               <strong className="text-[#2E7D8B] dark:text-[#dab9ff]">
                 <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-In" isLoading={showLoadingPlaceholder} />
               </strong>
@@ -1398,23 +1398,23 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* 3. SECONDARY METRIC STRIP (Capacity, Balance, Geotag, Splicing FTR)  */}
       {/* ==================================================================== */}
       <section className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] rounded-2xl p-2.5 shadow-[inset_0_1px_2px_rgba(var(--theme-text-rgb),0.04)] border border-[var(--theme-border)] dark:border-[#35105E]">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
           <button
             type="button"
             onClick={() => {
               if (onSwitchLeaderTab) onSwitchLeaderTab('installer_mgmt');
               else onNavigate('installer_mgmt');
             }}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
           >
             <div className="w-8 h-8 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0">
               <Users2 className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Kapasitas Armada
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums truncate">
+              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
                 <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
                 <span className="text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold">
                   (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
@@ -1426,16 +1426,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('assigned', 'assigned')}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[#2E7D8B]/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[#2E7D8B]/40 transition-all cursor-pointer text-left"
           >
             <div className="w-8 h-8 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[#2E7D8B] dark:text-[#dab9ff] shrink-0">
               <Scale className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Rata-rata Beban
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums truncate">
+              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
                   (Maks {quotaConfig.defaultMaxDailyQuota}.0)
@@ -1447,16 +1447,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
           >
             <div className="w-8 h-8 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0">
               <Camera className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Geotag Photo Rate
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums truncate">
+              <div className="text-xs sm:text-sm text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
                   (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
@@ -1468,16 +1468,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('approved', 'completed')}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-emerald-500/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-emerald-500/40 transition-all cursor-pointer text-left"
           >
             <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-800 dark:text-emerald-300 shrink-0">
               <Wrench className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Splicing 1st-Time Right
               </div>
-              <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums truncate">
+              <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
                   ({metrics.avgRxLabel !== '-' ? `${metrics.avgRxLabel} avg` : 'OPM Standby'})

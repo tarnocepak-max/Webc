@@ -171,7 +171,13 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
 
   const syncToneStyle = resolveCommandHubToneStyle(getSyncTone(syncStatus));
   const quickActionDesktopColsClass =
-    visibleQuickActions.length === 3 ? 'lg:grid-cols-3' : visibleQuickActions.length >= 4 ? 'lg:grid-cols-4' : '';
+    visibleQuickActions.length === 1
+      ? 'grid-cols-1'
+      : visibleQuickActions.length === 2
+      ? 'grid-cols-1 min-[360px]:grid-cols-2'
+      : visibleQuickActions.length === 3
+      ? 'grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-3'
+      : 'grid-cols-1 min-[380px]:grid-cols-2 xl:grid-cols-4';
 
   return (
     <section
@@ -251,14 +257,14 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
             onClick={primaryAction.onClick}
             disabled={primaryAction.disabled || primaryAction.loading}
             title={primaryAction.title}
-            className={`w-full sm:flex-1 flex items-center justify-center gap-2.5 px-4 py-3 min-h-[48px] rounded-[18px] text-[13.5px] sm:text-sm font-extrabold whitespace-nowrap transition-transform duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-primary)] ${theme.primaryCtaClass}`}
+            className={`w-full sm:flex-1 flex flex-wrap items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-[18px] text-[13.5px] sm:text-sm font-extrabold transition-transform duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-primary)] ${theme.primaryCtaClass}`}
           >
             {primaryAction.loading ? (
               <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none shrink-0" />
             ) : (
               <span className="shrink-0">{primaryAction.icon}</span>
             )}
-            <span className="truncate">{primaryAction.label}</span>
+            <span className="break-normal leading-snug text-center">{primaryAction.label}</span>
             {typeof primaryAction.badgeCount === 'number' && (
               <span className="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10.5px] font-extrabold tabular-nums shrink-0">
                 <AnimatedCount
@@ -270,11 +276,11 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
           </button>
         </div>
 
-        {/* QUICK ACTIONS: 2-Column Mobile-First Grid, Per-Function Colored Cards */}
+        {/* QUICK ACTIONS: Mobile-First Responsive Grid, Zero Mid-Word Breaks */}
         {visibleQuickActions.length > 0 && (
           <div
             data-testid="command-hub-quick-actions"
-            className={`grid grid-cols-2 ${quickActionDesktopColsClass} gap-2.5 min-w-0`}
+            className={`grid ${quickActionDesktopColsClass} gap-2.5 min-w-0`}
           >
             {visibleQuickActions.map((action, idx) => {
               const tone = actionTones[idx];
@@ -289,10 +295,10 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                   onClick={action.onClick}
                   disabled={action.disabled || action.loading}
                   title={action.title}
-                  className={`min-w-0 min-h-[54px] flex items-center gap-2.5 text-left p-2.5 sm:p-3 rounded-[18px] border backdrop-blur-md transition-transform duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-primary)] ${toneStyle.actionCardClass}`}
+                  className={`min-w-0 min-h-[52px] flex items-center justify-between gap-2 sm:gap-2.5 text-left px-3 py-2.5 rounded-[18px] border backdrop-blur-md transition-transform duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-primary)] ${toneStyle.actionCardClass}`}
                 >
                   <span
-                    className={`w-[34px] h-[34px] rounded-[11px] grid place-items-center shrink-0 ${toneStyle.actionIconBoxClass}`}
+                    className={`w-8 h-8 sm:w-[34px] sm:h-[34px] rounded-[10px] sm:rounded-[11px] grid place-items-center shrink-0 ${toneStyle.actionIconBoxClass}`}
                   >
                     {action.loading ? (
                       <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
@@ -300,12 +306,12 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                       action.icon
                     )}
                   </span>
-                  <span className="min-w-0 flex-1 text-[12px] sm:text-[12.5px] font-bold leading-tight break-words">
+                  <span className="min-w-0 flex-1 text-[12px] sm:text-[12.5px] font-bold leading-snug break-normal [overflow-wrap:normal]">
                     {action.label}
                   </span>
                   {typeof action.badgeCount === 'number' && action.badgeCount > 0 && (
                     <span
-                      className={`ml-auto px-2 py-0.5 rounded-full font-mono text-[10.5px] font-extrabold tabular-nums shrink-0 ${toneStyle.badgeSolidClass}`}
+                      className={`ml-auto px-2 py-0.5 rounded-full font-mono text-[10.5px] font-extrabold tabular-nums whitespace-nowrap shrink-0 ${toneStyle.badgeSolidClass}`}
                     >
                       <AnimatedCount
                         value={action.badgeCount}
@@ -319,11 +325,11 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
           </div>
         )}
 
-        {/* SUMMARY METRICS: 3-Column Mobile-First Grid, 3px Top Accent Bar, Colored Numbers */}
+        {/* SUMMARY METRICS: Responsive Grid, 3px Top Accent Bar, Colored Numbers */}
         {visibleSummaryMetrics.length > 0 && (
           <div
             data-testid="command-hub-summary-metrics"
-            className="grid grid-cols-3 gap-2 sm:gap-2.5 min-w-0"
+            className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 sm:gap-2.5 min-w-0"
           >
             {visibleSummaryMetrics.map((metric, idx) => {
               const tone = metricTones[idx];
@@ -338,7 +344,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                     className={`absolute inset-x-0 top-0 h-[3px] ${toneStyle.metricTopBarClass}`}
                   />
                   <span className="flex items-start justify-between gap-1 min-h-[24px]">
-                    <small className="block text-[10px] sm:text-[10.5px] font-bold leading-tight text-[var(--theme-text-secondary)] dark:text-[#B3A8D6] break-words">
+                    <small className="block text-[10px] sm:text-[10.5px] font-bold leading-snug text-[var(--theme-text-secondary)] dark:text-[#B3A8D6] break-normal">
                       {metric.label}
                     </small>
                     {metric.icon && (
@@ -364,7 +370,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                     )}
                   </strong>
                   {helper && (
-                    <em className="block not-italic text-[10px] text-[var(--theme-text-muted)] dark:text-[#B3A8D6]/85 mt-0.5 truncate">
+                    <em className="block not-italic text-[10px] leading-snug text-[var(--theme-text-muted)] dark:text-[#B3A8D6]/85 mt-0.5">
                       {helper}
                     </em>
                   )}
@@ -451,7 +457,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                   <span>{tabItem.label}</span>
                   {shouldShowCount && (
                     <span
-                      className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold tabular-nums ${toneStyle.badgeSolidClass}`}
+                      className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold tabular-nums whitespace-nowrap shrink-0 ${toneStyle.badgeSolidClass}`}
                     >
                       <AnimatedCount
                         value={tabItem.count!}

@@ -1239,7 +1239,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-3 h-3 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135b5] shrink-0" />
-              <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+              <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
                 Antrean Verifikasi Lapangan
               </span>
             </div>
@@ -1268,14 +1268,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             </div>
 
             {/* Filter Tabs */}
-            <div className="grid grid-cols-3 gap-1 bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] p-1 rounded-lg border border-[var(--theme-border)] dark:border-[#35105e]">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-1 bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] p-1 rounded-lg border border-[var(--theme-border)] dark:border-[#35105e]">
               <button
                 type="button"
                 onClick={() => {
                   setCriticalOnlyToggle(false);
                   setQueueFilter('all');
                 }}
-                className={`py-1.5 px-2 text-center text-[11px] font-bold rounded transition-all cursor-pointer truncate ${
+                className={`py-1.5 px-2 min-h-[34px] text-center text-[11px] font-bold rounded transition-all cursor-pointer leading-tight break-normal ${
                   queueFilter === 'all' && !criticalOnlyToggle
                     ? 'bg-white dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-white shadow-sm'
                     : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
@@ -1289,7 +1289,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   setCriticalOnlyToggle(false);
                   setQueueFilter('critical');
                 }}
-                className={`py-1.5 px-2 text-center text-[11px] font-bold rounded transition-all cursor-pointer truncate ${
+                className={`py-1.5 px-2 min-h-[34px] text-center text-[11px] font-bold rounded transition-all cursor-pointer leading-tight break-normal ${
                   queueFilter === 'critical' || criticalOnlyToggle
                     ? 'bg-white dark:bg-[#2e1459] text-[#9B2C37] dark:text-rose-300 shadow-sm'
                     : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
@@ -1303,7 +1303,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   setCriticalOnlyToggle(false);
                   setQueueFilter('revision');
                 }}
-                className={`py-1.5 px-2 text-center text-[11px] font-bold rounded transition-all cursor-pointer truncate ${
+                className={`py-1.5 px-2 min-h-[34px] text-center text-[11px] font-bold rounded transition-all cursor-pointer leading-tight break-normal ${
                   queueFilter === 'revision'
                     ? 'bg-white dark:bg-[#2e1459] text-[#9D661F] dark:text-amber-300 shadow-sm'
                     : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
@@ -2575,16 +2575,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <Copy className="w-3 h-3 opacity-75" />
                   </button>
 
-                  <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-snug break-normal">
                     {selectedTicket.clusterName || selectedTicket.oltCode || 'Cluster FTTH'} / {selectedTicket.area || '-'}
                   </span>
                 </div>
 
-                <h2 className="font-display text-base sm:text-xl font-bold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-snug">
+                <h2 className="font-display text-base sm:text-xl font-bold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-snug break-normal">
                   Review &amp; Validasi Tiket Selesai Lapangan
                 </h2>
 
-                <p className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+                <p className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
                   {selectedTicket.customerName}
                 </p>
               </div>
@@ -2644,24 +2644,24 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handlePrevModalTicket}
                   disabled={modalQueueIndex <= 0}
-                  className="btn-3d-lilac px-3 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="btn-3d-lilac px-3 py-1.5 min-h-[34px] rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
                   <span>Tiket Sebelumnya</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleNextModalTicket}
                   disabled={modalQueueIndex >= modalQueue.length - 1}
-                  className="btn-3d-lilac px-3 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="btn-3d-lilac px-3 py-1.5 min-h-[34px] rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   <span>Tiket Berikutnya</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>
             </div>
@@ -3660,12 +3660,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 onClick={e => e.stopPropagation()}
                 className="bg-white dark:bg-[#1e1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3b1d78] max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
               >
-                <div className="px-4 py-3 border-b border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between gap-3 shrink-0">
-                  <div className="min-w-0">
-                    <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                <div className="px-4 py-3 border-b border-[var(--theme-border)] dark:border-[#35105e] flex items-start sm:items-center justify-between gap-3 shrink-0">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal [overflow-wrap:anywhere]">
                       {zoomPhoto.title}
                     </h3>
-                    <p className="text-xs font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8] truncate">
+                    <p className="text-xs font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8] leading-snug break-normal [overflow-wrap:anywhere] mt-0.5">
                       {zoomPhoto.subtitle}
                     </p>
                   </div>

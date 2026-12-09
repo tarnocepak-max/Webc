@@ -193,8 +193,8 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
                       isWideTextBadge
                         ? '-top-3.5 left-1/2 -translate-x-1/2 w-auto px-1.5 h-[15px] text-[7.5px] sm:text-[8.5px] tracking-tight shadow-xs'
                         : isMultiDigitExactBadge
-                        ? '-top-1.5 -right-2.5 w-auto min-w-[18px] h-[16px] px-1.5 text-[8.5px]'
-                        : '-top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 text-[8.5px]'
+                        ? '-top-2 -right-2 sm:-right-2.5 w-auto min-w-[18px] h-[15px] px-1 text-[8px] sm:text-[8.5px]'
+                        : '-top-1.5 -right-2 min-w-[15px] h-[15px] px-1 text-[8px] sm:text-[8.5px]'
                     } ${
                       isActive
                         ? 'ring-[#7135B5] dark:ring-[#8B5CF6]'
@@ -220,11 +220,11 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
               </span>
 
               <span
-                className={`relative z-10 px-0.5 max-w-full truncate leading-none tracking-tight text-center transition-colors duration-200 ${
+                className={`relative z-10 px-0.5 w-full truncate leading-tight tracking-tight text-center transition-colors duration-200 ${
                   touchSize === 'large'
-                    ? 'text-[10px] sm:text-[10.5px]'
-                    : tabCount >= 6
-                    ? 'text-[8.5px] sm:text-[9.5px]'
+                    ? 'text-[9.5px] min-[375px]:text-[10.5px]'
+                    : tabCount >= 5
+                    ? 'text-[8.5px] min-[375px]:text-[9.5px]'
                     : 'text-[9.5px]'
                 } ${isActive ? 'mj-curved-nav-label-active' : 'mj-curved-nav-label-idle'}`}
               >

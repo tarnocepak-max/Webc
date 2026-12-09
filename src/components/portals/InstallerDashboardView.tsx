@@ -579,11 +579,11 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   {heroGuidance.stageLabel}
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 min-[400px]:grid-cols-4 gap-1.5">
                 {heroStepChecks.map(step => (
                   <div
                     key={step.label}
-                    className={`px-1.5 py-1.5 rounded-lg border text-center text-[10px] font-bold truncate ${
+                    className={`px-2 py-1.5 rounded-lg border text-center text-[10px] font-bold leading-tight break-normal ${
                       step.done
                         ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
                         : 'bg-white dark:bg-[#1E1238] text-[var(--theme-text-secondary)] dark:text-[#A79BC0] border-[var(--theme-border)] dark:border-[#35105E]'
@@ -596,21 +596,21 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             </div>
 
             {/* Distribution Point + DW Strip */}
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 text-xs">
+              <div className="min-w-0 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
                   Titik Distribusi (ODP/FAT)
                 </span>
-                <span className="font-mono font-extrabold text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate block mt-0.5">
+                <span className="font-mono font-extrabold text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] break-words block mt-0.5">
                   {activeHeroTicket.fatCode || activeHeroTicket.fdtCode || 'Belum Diset'}
                   {activeHeroTicket.fatPort ? ` · P${activeHeroTicket.fatPort}` : ''}
                 </span>
               </div>
-              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+              <div className="min-w-0 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
                   Est. DW / Redaman
                 </span>
-                <span className="font-mono font-extrabold text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate block mt-0.5">
+                <span className="font-mono font-extrabold text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] break-words block mt-0.5">
                   {activeHeroTicket.dropcoreLength ? `${activeHeroTicket.dropcoreLength}m DW` : 'DW -'}
                   {heroOpmVal !== null ? ` · ${heroOpmVal} dBm` : ''}
                 </span>
@@ -855,10 +855,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 onClick={() => handleFieldKpiDrillDown(card.key)}
                 className="card-3d-lavender rounded-2xl p-3 sm:p-3.5 text-left hover:border-[var(--theme-secondary)]/70 dark:hover:border-[#A380FE]/60 active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${card.dotBg}`} />
-                    <span className="font-display font-bold text-xs sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                    <span className={`w-2 h-2 rounded-full shrink-0 mt-1 ${card.dotBg}`} />
+                    <span className="font-display font-bold text-xs sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug break-normal">
                       {card.label}
                     </span>
                   </div>
@@ -881,12 +881,12 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       }
                     />
                   </span>
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] shrink-0">
                     WO
                   </span>
                 </div>
 
-                <span className="text-[10.5px] font-medium text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate block">
+                <span className="text-[10.5px] font-medium text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug break-normal block">
                   {card.sublabel}
                 </span>
               </button>
@@ -1234,7 +1234,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* 8. QUICK FIELD TOOLS + BANTUAN KORLAP                           */}
       {/* =============================================================== */}
       <section className="space-y-2.5 pt-1">
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -1244,10 +1244,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 handleNavigateBucket('dalam_proses');
               }
             }}
-            className="mj-btn-installer-neutral px-3.5 py-2.5 text-xs font-bold gap-2 cursor-pointer"
+            className="mj-btn-installer-neutral min-h-[44px] px-3.5 py-2.5 text-xs font-bold gap-2 cursor-pointer"
           >
             <QrCode className="w-4 h-4 shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-            <span className="truncate">Scan Serial ONT</span>
+            <span className="leading-tight break-normal text-center">Scan Serial ONT</span>
           </button>
 
           <button
@@ -1259,10 +1259,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 handleNavigateBucket('dalam_proses');
               }
             }}
-            className="mj-btn-installer-neutral px-3.5 py-2.5 text-xs font-bold gap-2 cursor-pointer"
+            className="mj-btn-installer-neutral min-h-[44px] px-3.5 py-2.5 text-xs font-bold gap-2 cursor-pointer"
           >
             <Gauge className="w-4 h-4 shrink-0 text-[#2E7D8B] dark:text-[#DAB9FF]" />
-            <span className="truncate">Kalibrasi OPM</span>
+            <span className="leading-tight break-normal text-center">Kalibrasi OPM</span>
           </button>
         </div>
 

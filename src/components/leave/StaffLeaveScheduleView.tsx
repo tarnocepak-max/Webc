@@ -1816,21 +1816,21 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
       {/* MODAL PENGATURAN LIBUR STAFF (DIBUKA DARI TOOLBAR TABEL JADWAL) */}
       {showLeaveSettingsModal && (isLeader || isSuperAdmin) && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-start gap-2 leading-snug break-normal">
+                  <SlidersHorizontal className="w-4 h-4 mt-1 shrink-0 text-[#7342FF] dark:text-[#D8B4FE]" />
                   <span>Pengaturan Libur Staff</span>
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5 leading-relaxed">
                   Atur periode, cakupan tim, rotasi G1–G4, aturan hari OFF, kuota aktif minimum, dan ketentuan libur nasional.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowLeaveSettingsModal(false)}
-                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
+                className="btn-3d-icon min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg cursor-pointer shrink-0"
                 aria-label="Tutup Pengaturan Libur Staff"
               >
                 <X className="w-4 h-4" />
@@ -1838,7 +1838,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
             </div>
 
             {/* Pemilih Bagian Modal */}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => setLeaveSettingsSection('auto_config')}
@@ -2229,14 +2229,14 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
       {/* MODAL PREVIEW & PUBLISH GENERATE JADWAL */}
       {showAutoPreviewModal && autoPreviewResult && (isLeader || isSuperAdmin) && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-6 space-y-4 shadow-2xl text-xs">
+          <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-6 space-y-4 shadow-2xl text-xs">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-start gap-2 leading-snug break-normal">
+                  <Sparkles className="w-4 h-4 mt-1 shrink-0 text-[#7342FF] dark:text-[#D8B4FE]" />
                   <span>Preview Generate Jadwal</span>
                 </h3>
-                <p className="text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
+                <p className="text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums leading-relaxed">
                   Periode {formatIndonesianDateShort(autoPreviewResult.dateFrom)} s.d.{' '}
                   {formatIndonesianDateShort(autoPreviewResult.dateTo)} · Mode: {autoRotationMode}
                 </p>
@@ -2244,7 +2244,7 @@ export const StaffLeaveScheduleView: React.FC<StaffLeaveScheduleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAutoPreviewModal(false)}
-                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
+                className="btn-3d-icon min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg cursor-pointer shrink-0"
                 aria-label="Tutup Preview Jadwal"
               >
                 <X className="w-4 h-4" />

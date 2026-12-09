@@ -1010,51 +1010,51 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
-                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
-                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] block truncate">1. Dokumen Diperiksa</span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 text-xs">
+                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] min-w-0">
+                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] block leading-snug break-normal">1. Dokumen Diperiksa</span>
                     <span className="text-lg font-black font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white mt-1 block">
                       {auditReport.totalInspected}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-emerald-200 dark:border-emerald-800">
-                    <span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-medium block truncate">2. Data Valid</span>
+                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-emerald-200 dark:border-emerald-800 min-w-0">
+                    <span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-medium block leading-snug break-normal">2. Data Valid</span>
                     <span className="text-lg font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-1 block">
                       {auditReport.totalValid}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-amber-200 dark:border-amber-800">
-                    <span className="text-[10.5px] text-amber-600 dark:text-amber-400 font-medium block truncate">3. Duplikasi Ditemukan</span>
+                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-amber-200 dark:border-amber-800 min-w-0">
+                    <span className="text-[10.5px] text-amber-600 dark:text-amber-400 font-medium block leading-snug break-normal">3. Duplikasi Ditemukan</span>
                     <span className="text-lg font-black font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-1 block">
                       {auditReport.totalDuplicatesDetected}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-[var(--theme-primary-soft)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-primary-border)] dark:border-[#5B289B]">
-                    <span className="text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-medium block truncate">4. Berhasil Dibersihkan</span>
+                  <div className="p-3 bg-[var(--theme-primary-soft)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-primary-border)] dark:border-[#5B289B] min-w-0">
+                    <span className="text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-medium block leading-snug break-normal">4. Berhasil Dibersihkan</span>
                     <span className="text-lg font-black font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] mt-1 block">
                       {auditReport.totalDuplicatesCleaned}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-rose-200 dark:border-rose-800">
-                    <span className="text-[10.5px] text-rose-600 dark:text-rose-400 font-medium block truncate">5. Data Konflik</span>
+                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-rose-200 dark:border-rose-800 min-w-0">
+                    <span className="text-[10.5px] text-rose-600 dark:text-rose-400 font-medium block leading-snug break-normal">5. Data Konflik</span>
                     <span className="text-lg font-black font-mono tabular-nums text-rose-700 dark:text-rose-300 mt-1 block">
                       {auditReport.totalConflicts}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-amber-200 dark:border-amber-800">
-                    <span className="text-[10.5px] text-amber-700 dark:text-amber-300 font-medium block truncate">6. Perlu Cek Manual</span>
+                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-amber-200 dark:border-amber-800 min-w-0">
+                    <span className="text-[10.5px] text-amber-700 dark:text-amber-300 font-medium block leading-snug break-normal">6. Perlu Cek Manual</span>
                     <span className="text-lg font-black font-mono tabular-nums text-amber-800 dark:text-amber-200 mt-1 block">
                       {auditReport.totalManualReviewNeeded}
                     </span>
                   </div>
 
-                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
-                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] block truncate">7. Proses Gagal</span>
+                  <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] min-w-0">
+                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] block leading-snug break-normal">7. Proses Gagal</span>
                     <span className="text-lg font-black font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-[#D9CCF2] mt-1 block">
                       {auditReport.totalFailed}
                     </span>

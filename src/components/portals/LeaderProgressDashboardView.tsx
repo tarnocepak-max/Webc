@@ -1695,16 +1695,16 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       )}
 
       {/* Stitch Bottom Coordination Strip: Broadcast Panduan Lapangan */}
-      <div className="bg-[var(--theme-primary-soft)] dark:bg-[#251545] rounded-2xl border border-[var(--theme-border)] dark:border-purple-800/60 p-3.5 sm:p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="bg-[var(--theme-primary-soft)] dark:bg-[#251545] rounded-2xl border border-[var(--theme-border)] dark:border-purple-800/60 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
           <div className="w-10 h-10 rounded-xl bg-[var(--theme-primary)] dark:bg-[#58149c] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Send className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
               Broadcast Panduan Lapangan
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-purple-200/80 truncate">
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-purple-200/80 leading-snug break-normal mt-0.5">
               Kirim instruksi SOP / peringatan cuaca ke {scopedInstallers.length} teknisi aktif
             </div>
           </div>
@@ -1712,7 +1712,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         <button
           type="button"
           onClick={() => setIsBroadcastModalOpen(true)}
-          className="mj-btn-leader-neutral mj-btn-compact shrink-0 px-4 py-2 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] text-xs cursor-pointer"
+          className="mj-btn-leader-neutral mj-btn-compact shrink-0 px-4 py-2 min-h-[38px] text-[var(--theme-primary-deep)] dark:text-[#d0bcff] text-xs cursor-pointer"
         >
           Kirim
         </button>

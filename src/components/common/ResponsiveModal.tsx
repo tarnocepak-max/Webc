@@ -130,7 +130,7 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
                 : 'border-[var(--theme-border)] dark:border-[#3D1D72] bg-[var(--theme-surface-soft)]/95 dark:bg-[#1E0E3B]'
             }`}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               {icon && (
                 <div
                   className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
@@ -142,15 +142,15 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
                   {icon}
                 </div>
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 {title && (
-                  <h2 className="font-display font-extrabold text-sm sm:text-base truncate text-[var(--theme-text-primary)] dark:text-white">
+                  <h2 className="font-display font-extrabold text-sm sm:text-base leading-snug break-normal [overflow-wrap:anywhere] text-[var(--theme-text-primary)] dark:text-white">
                     {title}
                   </h2>
                 )}
                 {subtitle && (
                   <p
-                    className={`text-[11px] truncate mt-0.5 ${
+                    className={`text-[11px] leading-snug break-normal [overflow-wrap:anywhere] mt-0.5 ${
                       isDarkTech ? 'text-[var(--theme-text-secondary)] dark:text-[#EEE5FF]/85' : 'text-[var(--theme-text-secondary)] dark:text-[#BFB2DC]'
                     }`}
                   >

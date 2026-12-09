@@ -528,7 +528,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   return (
     <section
       aria-label="Ticket MyRepublic — Monitoring Approval Harian & WO Assigned"
-      className="space-y-5 overflow-x-hidden pb-6"
+      className="space-y-5 overflow-x-clip pb-6"
     >
       {/* 1. Header & Integrated Tab Switcher */}
       <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-5 sm:p-6 space-y-4">
@@ -590,7 +590,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                     setSortDir(d);
                   }}
                   aria-label="Urutkan Ticket MyRepublic"
-                  className="px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+                  className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
                 >
                   <option value="approvalDate:desc">Approval Terbaru</option>
                   <option value="approvalDate:asc">Approval Terlama</option>
@@ -639,7 +639,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             role="tab"
             aria-selected={activeSubTab === 'approval_today'}
             onClick={() => setActiveSubTab('approval_today')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+            className={`inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer border ${
               activeSubTab === 'approval_today'
                 ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary)] shadow-[0_6px_18px_-6px_rgba(var(--theme-primary-rgb),0.55)] dark:bg-[#7135B5] dark:text-white dark:border-[#A380FE]'
                 : 'bg-[#F8F4FE] text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-soft)] dark:bg-[#160D29] dark:text-[#CEC0E8] dark:border-[#35105E] dark:hover:bg-[#2A164E]'
@@ -648,7 +648,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>Approval Today</span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums ${
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
                 activeSubTab === 'approval_today'
                   ? 'bg-white/20 text-white'
                   : 'bg-white text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
@@ -663,7 +663,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             role="tab"
             aria-selected={activeSubTab === 'wo_assigned'}
             onClick={() => setActiveSubTab('wo_assigned')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+            className={`inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer border ${
               activeSubTab === 'wo_assigned'
                 ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary)] shadow-[0_6px_18px_-6px_rgba(var(--theme-primary-rgb),0.55)] dark:bg-[#7135B5] dark:text-white dark:border-[#A380FE]'
                 : 'bg-[#F8F4FE] text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-soft)] dark:bg-[#160D29] dark:text-[#CEC0E8] dark:border-[#35105E] dark:hover:bg-[#2A164E]'
@@ -852,7 +852,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                       <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[var(--theme-text-primary)] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block max-w-full truncate">
                         {ticket.woNumber}
                       </span>
-                      <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1.5 truncate">
+                      <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1.5 leading-snug break-words">
                         {ticket.customerName}
                       </h3>
                       <div className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
@@ -880,9 +880,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                         {appointmentDate ? formatIndonesianWODate(appointmentDate) : '-'}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">Installer</span>
-                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block">{installer}</span>
+                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white leading-snug break-words block">{installer}</span>
                     </div>
 
                     <div className="col-span-2 pt-1.5 border-t border-[var(--theme-primary-border)]/70 dark:border-[#35105E] space-y-1">

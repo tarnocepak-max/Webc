@@ -414,23 +414,23 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 flex-1 min-w-0">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-[1fr_auto_1fr] items-center gap-1.5 flex-1 min-w-0">
               <input
                 type="date"
                 aria-label="Tanggal Mulai"
                 data-testid="assign-wo-date-from"
                 value={draftDateFrom}
                 onChange={e => onDraftDateFromChange?.(e.target.value)}
-                className="tactile-debossed-input w-full px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-mono text-[var(--theme-text-primary)] dark:text-white"
+                className="tactile-debossed-input w-full min-w-0 px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-mono text-[var(--theme-text-primary)] dark:text-white"
               />
-              <span className="text-xs font-bold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">-</span>
+              <span className="hidden min-[420px]:inline text-xs font-bold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">-</span>
               <input
                 type="date"
                 aria-label="Tanggal Akhir"
                 data-testid="assign-wo-date-to"
                 value={draftDateTo}
                 onChange={e => onDraftDateToChange?.(e.target.value)}
-                className="tactile-debossed-input w-full px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-mono text-[var(--theme-text-primary)] dark:text-white"
+                className="tactile-debossed-input w-full min-w-0 px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-mono text-[var(--theme-text-primary)] dark:text-white"
               />
             </div>
 
@@ -961,10 +961,10 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                               return next;
                             });
                           }}
-                          className="mj-btn-leader-primary flex-1 py-2.5 px-3 text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="mj-btn-leader-primary min-w-0 flex-1 py-2.5 px-3 min-h-[40px] text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          <Zap className="w-3.5 h-3.5" />
-                          <span>
+                          <Zap className="w-3.5 h-3.5 shrink-0" />
+                          <span className="leading-tight break-normal text-center">
                             {isSubmittingAssign
                               ? 'Menyimpan...'
                               : chosenFirstName

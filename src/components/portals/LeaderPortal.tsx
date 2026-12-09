@@ -3829,7 +3829,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
                   <div>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">2. Nama Pelanggan:</span>
-                    <span className="font-semibold text-slate-900 dark:text-white truncate block">
+                    <span className="font-semibold text-slate-900 dark:text-white leading-snug break-normal block">
                       {isSingle ? firstTicket?.customerName || '-' : `${modalTargetTickets.length} Pelanggan`}
                     </span>
                   </div>

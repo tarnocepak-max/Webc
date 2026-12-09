@@ -246,12 +246,12 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         {/* Card 1: Urgent Overdue WO */}
         <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-[#9B2C37] dark:text-rose-300 text-[10.5px] font-extrabold uppercase tracking-wider">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-[#9B2C37] dark:text-rose-300 text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>CRITICAL BREACH RISK</span>
+                <span className="leading-tight">CRITICAL BREACH RISK</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 text-[10px] font-extrabold tabular-nums">
+              <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={overdueSummary.totalOverdue} suffix=" Tiket" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
@@ -275,12 +275,12 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         {/* Card 2: Verification Desk */}
         <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-extrabold uppercase tracking-wider">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>PHOTO QC STREAM</span>
+                <span className="leading-tight">PHOTO QC STREAM</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10px] font-extrabold tabular-nums">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={c.butuhApproval} suffix=" Queue" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
@@ -307,12 +307,12 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         {/* Card 3: Sameday Quick Entry */}
         <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-extrabold uppercase tracking-wider">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
                 <Zap className="w-4 h-4 text-[#C88735] dark:text-amber-500 shrink-0" />
-                <span>SINGLE TICKET INPUT</span>
+                <span className="leading-tight">SINGLE TICKET INPUT</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold shrink-0 whitespace-nowrap">
                 Express WIB
               </span>
             </div>
@@ -336,12 +336,12 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         {/* Card 4: WhatsApp Dispatch */}
         <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-extrabold uppercase tracking-wider">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
                 <MessageCircle className="w-4 h-4 text-[#218A63] dark:text-emerald-600 shrink-0" />
-                <span>OUTREACH CENTER</span>
+                <span className="leading-tight">OUTREACH CENTER</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/70 text-[#218A63] dark:text-emerald-200 text-[10px] font-extrabold tabular-nums">
+              <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/70 text-[#218A63] dark:text-emerald-200 text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={waQueueCount} suffix=" Ready" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
@@ -390,7 +390,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCategory(prev => (prev === cat ? 'ALL' : cat))}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer max-w-[190px] truncate ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer max-w-full min-w-0 text-left leading-snug ${
                     selectedCategory === cat
                       ? 'bg-[var(--theme-primary)] dark:bg-[#58149c] text-white'
                       : 'bg-[var(--theme-surface-soft)] dark:bg-[#160d29] text-[var(--theme-text-secondary)] dark:text-[#cabde8] border border-[var(--theme-border)] dark:border-[#3b1d78] hover:border-[var(--theme-secondary)]'
@@ -526,9 +526,9 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                             <Clock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                             <span>Slot: {ticket.slotTime || '-'}</span>
                           </span>
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-[#D45B66] dark:text-rose-500 shrink-0" />
-                            <span className="truncate max-w-[340px]">
+                          <span className="inline-flex items-start gap-1 min-w-0 max-w-full">
+                            <MapPin className="w-3.5 h-3.5 text-[#D45B66] dark:text-rose-500 shrink-0 mt-0.5" />
+                            <span className="min-w-0 break-words leading-snug">
                               {fullAddress}
                               {fatFdt ? ` (${fatFdt})` : ''}
                             </span>
@@ -826,7 +826,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
           {[
             {
               step: 1,
@@ -891,24 +891,24 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 key={stage.step}
                 type="button"
                 onClick={() => onDrillDown(stage.filter)}
-                className={`p-3 rounded-xl text-left transition-all cursor-pointer border ${
+                className={`min-w-0 p-3 rounded-xl text-left transition-all cursor-pointer border ${
                   isHighlighted
                     ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] border-[var(--theme-primary)] dark:border-[#7135b5] shadow-[0_2px_0_var(--theme-primary-border)] dark:shadow-[0_2px_0_#120624]'
                     : 'bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-secondary)]'
                 }`}
               >
                 <div
-                  className={`text-[10px] font-bold truncate ${
+                  className={`text-[10px] font-bold leading-snug break-normal ${
                     isHighlighted ? 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                   }`}
                 >
                   {stage.tag}
                 </div>
-                <div className="font-display text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 truncate">
+                <div className="font-display text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 leading-snug break-normal">
                   {stage.title}
                 </div>
                 <div
-                  className={`text-[10.5px] font-bold mt-1 truncate tabular-nums ${
+                  className={`text-[10.5px] font-bold mt-1 leading-snug tabular-nums ${
                     isHighlighted ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                   }`}
                 >

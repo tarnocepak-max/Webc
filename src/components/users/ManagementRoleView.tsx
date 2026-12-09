@@ -675,7 +675,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
                 {personaStats.activeRoleObj.desc}
               </p>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5">
                 <div className="p-3 rounded-xl bg-white/80 dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E]">
                   <div className="text-[10px] text-[var(--theme-primary-deep)] dark:text-[#A78BFA] uppercase font-bold">Akses Tab App Setting</div>
                   <div className="font-mono text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums mt-0.5">

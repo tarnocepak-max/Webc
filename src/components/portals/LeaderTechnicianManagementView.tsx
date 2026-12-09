@@ -691,8 +691,8 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
                 className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-4 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between gap-3.5"
               >
                 {/* Header: Avatar + Name + Live Status Pill */}
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div
                       className={`relative w-11 h-11 rounded-2xl ${AVATAR_TONES[idx % AVATAR_TONES.length]} font-extrabold text-sm flex items-center justify-center shrink-0 shadow-2xs`}
                     >
@@ -701,9 +701,9 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
                         className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-[#1E1238] ${statusBadge.dot}`}
                       />
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <h3
-                        className="font-bold text-[14.5px] text-[var(--theme-text-primary)] dark:text-white truncate"
+                        className="font-bold text-[14.5px] text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal"
                         style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                       >
                         {inst.name}
@@ -718,15 +718,15 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
                   </div>
 
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold whitespace-nowrap shrink-0 ${statusBadge.cls}`}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-bold shrink-0 max-w-full ${statusBadge.cls}`}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />
-                    <span className="truncate max-w-[130px]">{statusBadge.label}</span>
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusBadge.dot}`} />
+                    <span className="leading-tight break-normal">{statusBadge.label}</span>
                   </span>
                 </div>
 
                 {/* 3 Compact Metric Wells */}
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
                   <div className="bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] rounded-xl p-2.5 border border-[var(--theme-border)] dark:border-[#35105E]">
                     <div className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">Beban WO</div>
                     <div className="mt-0.5 font-mono font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white tabular-nums">
@@ -765,14 +765,14 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
                 </div>
 
                 {/* S1-S4 Live Slot Strip */}
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 min-[380px]:grid-cols-4 gap-1.5">
                   {summary.slots.map(cell => (
                     <button
                       key={cell.slotCode}
                       type="button"
                       disabled={!cell.ticket}
                       onClick={() => cell.ticket && onSelectTicket(cell.ticket)}
-                      className={`py-1.5 px-1 rounded-lg font-mono text-[10px] font-bold text-center tabular-nums truncate transition-colors ${
+                      className={`py-1.5 px-1.5 min-h-[32px] rounded-lg font-mono text-[10px] font-bold text-center tabular-nums leading-tight transition-colors ${
                         cell.state === 'ok'
                           ? 'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-emerald-800 cursor-pointer'
                           : cell.state === 'assigned'

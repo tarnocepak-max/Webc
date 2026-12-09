@@ -115,25 +115,25 @@ export const WorkOrderHeader: React.FC<WorkOrderHeaderProps> = ({
       </div>
 
       {/* 2. Title + Installer Name Chip (or Role-based Installer Picker slot) */}
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <h2 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate leading-tight">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <h2 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug break-normal min-w-0">
           {title}
         </h2>
 
         {installerPicker ? (
-          <div className="shrink-0 max-w-[46%]">{installerPicker}</div>
+          <div className="shrink-0 max-w-full sm:max-w-[52%]">{installerPicker}</div>
         ) : (
-          <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B] font-mono text-[10px] font-bold truncate max-w-[46%] shrink-0">
+          <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B] font-mono text-[10px] font-bold truncate max-w-full sm:max-w-[55%] shrink-0">
             {installerName}
           </span>
         )}
       </div>
 
-      {/* 3. 4 Equal-width Segmented Filter Tabs */}
+      {/* 3. 4 Segmented Filter Tabs */}
       <div
         role="tablist"
         aria-label="Kategori Status Work Order"
-        className="mj-tactile-tab-bar grid grid-cols-4 gap-1 p-1 border border-[var(--theme-border)] dark:border-[#35105E]"
+        className="mj-tactile-tab-bar grid grid-cols-2 min-[380px]:grid-cols-4 gap-1 p-1 border border-[var(--theme-border)] dark:border-[#35105E]"
       >
         {tabs.map(tab => {
           const isSelected = activeTab === tab.key;
@@ -144,15 +144,15 @@ export const WorkOrderHeader: React.FC<WorkOrderHeaderProps> = ({
               type="button"
               aria-selected={isSelected}
               onClick={() => onTabChange(tab.key)}
-              className={`min-h-[40px] px-1 sm:px-2 py-1 rounded-lg text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer min-w-0 ${
+              className={`min-h-[40px] px-1.5 sm:px-2 py-1 rounded-lg text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer min-w-0 ${
                 isSelected
                   ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-[#f5eeff]'
                   : 'text-[var(--theme-text-secondary)] dark:text-[#A79BC0] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
               }`}
             >
-              <span className="truncate max-w-full leading-tight">{tab.label}</span>
+              <span className="leading-tight break-normal text-center">{tab.label}</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[9.5px] sm:text-[10px] font-mono font-bold tabular-nums border leading-tight ${tab.badgeCls}`}
+                className={`px-1.5 py-0.2 rounded-full text-[9.5px] sm:text-[10px] font-mono font-bold tabular-nums border leading-tight shrink-0 ${tab.badgeCls}`}
               >
                 <AnimatedCount value={tab.count} isLoading={isLoading} />
               </span>

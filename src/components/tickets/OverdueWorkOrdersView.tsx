@@ -844,12 +844,12 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
           {canViewExceptions && (
             <div
               role="tablist"
               aria-label="Mode Klasifikasi WO"
-              className="inline-flex items-center p-1 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E]"
+              className="inline-flex flex-wrap items-center p-1 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] max-w-full"
             >
               <button
                 type="button"
@@ -925,7 +925,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
       {/* 5 Overdue Summary Metrics */}
       {viewMode === 'overdue' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {DURATION_BUCKET_CARDS.map(card => {
             const count = overdueSummary[card.countKey];
             const isSelected = durationFilter === card.key;
@@ -934,22 +934,22 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 key={card.key}
                 type="button"
                 onClick={() => setDurationFilter(card.key)}
-                className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                className={`min-w-0 text-left rounded-2xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                   isSelected
                     ? card.activeRing
                     : 'bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)]/50 dark:hover:border-[#A78BFA]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug break-normal">
                     {card.label}
                   </span>
-                  <Clock className={`w-3.5 h-3.5 shrink-0 ${card.toneClass}`} />
+                  <Clock className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${card.toneClass}`} />
                 </div>
                 <div className={`font-display text-2xl font-extrabold tabular-nums leading-none ${card.toneClass}`}>
                   {count}
                 </div>
-                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                <span className="text-[10.5px] leading-snug text-[var(--theme-text-muted)] dark:text-[#A79BC0] break-normal">
                   {card.hint}
                 </span>
               </button>

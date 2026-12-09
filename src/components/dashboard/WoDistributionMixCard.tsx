@@ -64,18 +64,18 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
   return (
     <div
       data-testid="wo-distribution-mix"
-      className="card-3d-lavender rounded-xl p-5 space-y-4 flex flex-col justify-between"
+      className="card-3d-lavender rounded-xl p-4 sm:p-5 space-y-4 flex flex-col justify-between min-w-0"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-snug">
             WO Distribution Mix
           </h2>
-          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums">
+          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums leading-snug">
             Proporsi live dari <AnimatedCount value={counts.totalToday} isLoading={isLoading} /> Work Order
           </p>
         </div>
-        <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-transparent">
+        <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-transparent shrink-0 whitespace-nowrap">
           Today
         </span>
       </div>
@@ -120,7 +120,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
+      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2 text-[11px] min-w-0">
         {[
           {
             label: 'Checked-In',
@@ -151,13 +151,13 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             key={item.label}
             type="button"
             onClick={() => onDrillDown(item.filter)}
-            className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)]/70 dark:border-transparent hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#2a194b] transition-colors text-left cursor-pointer"
+            className="min-w-0 flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)]/70 dark:border-transparent hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#2a194b] transition-colors text-left cursor-pointer"
           >
-            <span className="flex items-center gap-1.5 truncate text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-semibold">
+            <span className="flex items-center gap-1.5 min-w-0 flex-1 text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-semibold">
               <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
-              <span className="truncate">{item.label}</span>
+              <span className="leading-tight break-normal">{item.label}</span>
             </span>
-            <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+            <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums shrink-0 whitespace-nowrap">
               <AnimatedCount value={item.count} isLoading={isLoading} />
             </span>
           </button>

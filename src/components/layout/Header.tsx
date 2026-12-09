@@ -424,22 +424,22 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   }
 
   return (
-    <div className="sticky top-2.5 sm:top-3 z-40 w-full px-2.5 sm:px-4 lg:px-5 pt-safe pointer-events-none">
+    <div className="sticky top-2.5 sm:top-3 z-40 w-full px-2 sm:px-4 lg:px-5 pt-safe pointer-events-none">
       <header
         data-testid="floating-topbar"
-        className={`pointer-events-auto w-full mx-auto h-14 sm:h-[60px] rounded-full mj-glass-capsule flex items-center justify-between gap-2 sm:gap-3 transition-all ${
-          isMobileView ? 'px-2.5 sm:px-4' : 'px-3 sm:px-5'
+        className={`pointer-events-auto w-full mx-auto h-14 sm:h-[60px] rounded-full mj-glass-capsule flex items-center justify-between gap-1.5 sm:gap-3 transition-all ${
+          isMobileView ? 'px-2 sm:px-4' : 'px-3 sm:px-5'
         }`}
       >
         {/* Zone 1: Toggle + Breadcrumbs + Engine & Telemetry Strip */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => {
               const current = config.global.sidebarState || 'expanded';
               setSidebarState(current === 'closed' ? 'expanded' : 'closed');
             }}
-            className="w-9 h-9 rounded-full mj-floating-nav-pill-idle flex items-center justify-center cursor-pointer shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full mj-floating-nav-pill-idle flex items-center justify-center cursor-pointer shrink-0"
             title="Buka / Tutup Sidebar"
             aria-label="Buka / Tutup Sidebar"
           >
@@ -460,7 +460,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             }
             aria-label="Beranda Operasional"
             title="Beranda Operasional"
-            className="relative w-8 h-8 rounded-full bg-[#261442]/90 dark:bg-[#160D29] border border-[#A380FE]/45 dark:border-[#A380FE]/40 flex items-center justify-center shadow-[0_2px_8px_rgba(88,20,156,0.28)] shrink-0 overflow-hidden cursor-pointer active:scale-95 transition-transform"
+            className="relative hidden min-[380px]:flex w-8 h-8 rounded-full bg-[#261442]/90 dark:bg-[#160D29] border border-[#A380FE]/45 dark:border-[#A380FE]/40 items-center justify-center shadow-[0_2px_8px_rgba(88,20,156,0.28)] shrink-0 overflow-hidden cursor-pointer active:scale-95 transition-transform"
           >
             <svg aria-hidden="true" viewBox="0 0 32 32" className="absolute inset-0 w-full h-full pointer-events-none">
               <path
@@ -477,25 +477,27 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
 
           {/* Compact page title in Mobile Mode; Page Title + Role/Telemetry Capsule in Desktop Mode */}
           {isMobileView ? (
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-display font-extrabold text-[13px] sm:text-[14px] text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-none truncate">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-display font-extrabold text-[12.5px] sm:text-[14px] text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight truncate min-w-0">
                     {activePageTitle}
                   </span>
-                  <RoleBadge
-                    role={currentUser.role}
-                    size="xs"
-                    label={
-                      currentUser.role === 'super_admin'
-                        ? 'ADMIN'
-                        : currentUser.role === 'dispatch'
-                        ? 'DISPATCH'
-                        : currentUser.role === 'leader'
-                        ? 'LEADER'
-                        : 'OPS'
-                    }
-                  />
+                  <span className="hidden min-[360px]:inline-flex shrink-0">
+                    <RoleBadge
+                      role={currentUser.role}
+                      size="xs"
+                      label={
+                        currentUser.role === 'super_admin'
+                          ? 'ADMIN'
+                          : currentUser.role === 'dispatch'
+                          ? 'DISPATCH'
+                          : currentUser.role === 'leader'
+                          ? 'LEADER'
+                          : 'OPS'
+                      }
+                    />
+                  </span>
                 </div>
                 {currentUser.role === 'leader' && (activeArea || activeContractor) && (
                   <div className="flex items-center gap-1 mt-0.5 min-w-0">
@@ -641,7 +643,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               role="group"
               aria-label="Display Mode Switch"
               data-testid="display-mode-switch"
-              className="inline-flex items-center p-1 rounded-full bg-[var(--theme-bg-secondary)]/95 dark:bg-black/30 border border-[var(--theme-border)] dark:border-white/15 shadow-[inset_0_1px_2px_rgba(var(--theme-text-rgb),0.06)] shrink-0 gap-0.5"
+              className="inline-flex items-center p-0.5 sm:p-1 rounded-full bg-[var(--theme-bg-secondary)]/95 dark:bg-black/30 border border-[var(--theme-border)] dark:border-white/15 shadow-[inset_0_1px_2px_rgba(var(--theme-text-rgb),0.06)] shrink-0 gap-0.5"
             >
               <button
                 type="button"
@@ -650,7 +652,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                 aria-pressed={displayMode === 'desktop'}
                 data-testid="display-mode-desktop"
                 title="Desktop Mode — Tampilan tabel lengkap, grid desktop, dan sidebar penuh"
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 min-h-[28px] rounded-full text-[11px] leading-none font-semibold tracking-tight transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1 min-h-[26px] sm:min-h-[28px] rounded-full text-[11px] leading-none font-semibold tracking-tight transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                   displayMode === 'desktop'
                     ? 'mj-floating-nav-pill-active text-white'
                     : 'text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-white/75 dark:text-[#CEC0E8] dark:hover:text-white dark:hover:bg-white/10'
@@ -666,7 +668,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                 aria-pressed={displayMode === 'mobile'}
                 data-testid="display-mode-mobile"
                 title="Mobile Mode — Tampilan kartu compact dan drawer navigation"
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 min-h-[28px] rounded-full text-[11px] leading-none font-semibold tracking-tight transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1 min-h-[26px] sm:min-h-[28px] rounded-full text-[11px] leading-none font-semibold tracking-tight transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                   displayMode === 'mobile'
                     ? 'mj-floating-nav-pill-active text-white'
                     : 'text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-white/75 dark:text-[#CEC0E8] dark:hover:text-white dark:hover:bg-white/10'
@@ -701,8 +703,8 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             title="Sinkronisasi ulang data cloud"
             className={`mj-floating-nav-pill-idle inline-flex items-center justify-center gap-1.5 rounded-full text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 shrink-0 ${
               isMobileView
-                ? 'w-11 h-11 min-w-[44px] min-h-[44px] p-0'
-                : 'w-11 h-11 min-w-[44px] min-h-[44px] md:w-auto md:h-auto md:min-w-0 md:min-h-[36px] md:px-3 md:py-1.5'
+                ? 'w-9 h-9 min-w-[36px] min-h-[36px] sm:w-10 sm:h-10 p-0'
+                : 'w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:h-auto md:min-w-0 md:min-h-[36px] md:px-3 md:py-1.5'
             }`}
           >
             <RefreshCw className={`w-4 h-4 md:w-3.5 md:h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -723,7 +725,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               onClick={() => {
                 setUserMenuOpen(!userMenuOpen);
               }}
-              className="flex items-center gap-2 px-1.5 py-1 rounded-full hover:bg-white/75 dark:hover:bg-white/10 transition-colors cursor-pointer group"
+              className="flex items-center gap-2 px-0.5 sm:px-1.5 py-1 rounded-full hover:bg-white/75 dark:hover:bg-white/10 transition-colors cursor-pointer group"
             >
               <div className="relative w-8 h-8 rounded-full bg-gradient-to-tr from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#8b5cf6] dark:to-[#6366f1] p-0.5 shadow-md shadow-[rgba(var(--theme-primary-rgb),0.25)] dark:shadow-purple-900/35 shrink-0">
                 <div className="w-full h-full rounded-full bg-[var(--theme-primary-deep)] dark:bg-[#1b1238] text-white font-display font-bold text-xs flex items-center justify-center border border-white/40 dark:border-white/30">

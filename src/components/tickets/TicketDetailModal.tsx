@@ -1378,7 +1378,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                     isLongAddress ? 'sm:col-span-2 lg:col-span-3' : ''
                                   }`}
                                 >
-                                  <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--theme-text-muted)] truncate">
+                                  <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--theme-text-muted)] leading-snug break-normal">
                                     {item.label}
                                   </div>
                                   <div
@@ -1612,13 +1612,13 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     {fieldTelemetryFields.map(item => (
                       <div
                         key={item.label}
-                        className="p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]"
+                        className="min-w-0 p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]"
                       >
-                        <span className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)] block truncate">
+                        <span className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)] block leading-snug break-normal">
                           {item.label}
                         </span>
                         <span
-                          className={`text-[12px] font-bold text-[var(--theme-text-primary)] dark:text-white block truncate mt-0.5 ${
+                          className={`text-[12px] font-bold text-[var(--theme-text-primary)] dark:text-white block break-words leading-snug mt-0.5 ${
                             item.mono ? 'font-mono tabular-nums' : ''
                           }`}
                           title={String(item.value)}
@@ -1856,11 +1856,11 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
               type="button"
               onClick={() => setIsHistoryOpen(prev => !prev)}
               aria-expanded={isHistoryOpen}
-              className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--theme-primary-softer)]/60 dark:hover:bg-[#261942] transition-colors cursor-pointer"
+              className="w-full px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-left hover:bg-[var(--theme-primary-softer)]/60 dark:hover:bg-[#261942] transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <History className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
-                <h4 className="font-bold text-[15px] text-[var(--theme-text-primary)] dark:text-white truncate">
+                <h4 className="font-bold text-[15px] text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
                   Riwayat Transaksi &amp; Log Perubahan Tiket
                 </h4>
               </div>

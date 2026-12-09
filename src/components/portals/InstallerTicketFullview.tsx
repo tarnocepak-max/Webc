@@ -3047,12 +3047,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     disabled={isSubmittingReport || isAnySlotUploading}
                     onClick={() => setShowCompletedModal(true)}
                     data-testid="footer-completed-btn"
-                    className={`mj-btn-installer-success min-h-[48px] flex-1 px-3 sm:px-4 text-xs sm:text-sm font-bold gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    className={`mj-btn-installer-success min-h-[48px] flex-1 min-w-0 px-2.5 sm:px-4 text-[11px] min-[380px]:text-xs sm:text-sm font-bold gap-1.5 cursor-pointer disabled:opacity-50 ${
                       isSubmittingReport ? 'mj-btn-loading' : ''
                     }`}
                   >
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span className="truncate">
+                    <span className="leading-tight text-center break-normal">
                       {canonicalApproval === 'REVISION' ? 'COMPLETED (REVISI)' : 'COMPLETED'}
                     </span>
                   </button>
@@ -3062,12 +3062,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     disabled={isSubmittingReport || isAnySlotUploading}
                     onClick={() => setShowUnsuccessModal(true)}
                     data-testid="footer-unsuccess-btn"
-                    className={`mj-btn-installer-danger min-h-[48px] flex-1 px-3 sm:px-4 text-xs sm:text-sm font-bold gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    className={`mj-btn-installer-danger min-h-[48px] flex-1 min-w-0 px-2.5 sm:px-4 text-[11px] min-[380px]:text-xs sm:text-sm font-bold gap-1.5 cursor-pointer disabled:opacity-50 ${
                       isSubmittingReport ? 'mj-btn-loading' : ''
                     }`}
                   >
                     <XCircle className="w-4 h-4 shrink-0" />
-                    <span className="truncate">UNSUCCESS</span>
+                    <span className="leading-tight text-center break-normal">UNSUCCESS</span>
                   </button>
                 </>
               )}
@@ -3123,7 +3123,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   </div>
                   <h3
                     id="qc-confirm-sheet-title"
-                    className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug mt-0.5 truncate"
+                    className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug mt-0.5 break-normal [overflow-wrap:anywhere]"
                   >
                     Konfirmasi Penyelesaian WO
                   </h3>
@@ -3176,7 +3176,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       </span>
                       {dropcoreLength.trim() && <span className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]">m</span>}
                     </div>
-                    <div className="mt-1 text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
+                    <div className="mt-1 text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] leading-snug break-words">
                       FAT {activeTicket.fatCode || '-'}{fatPort ? ` • #${fatPort}` : ''}
                     </div>
                   </div>
@@ -3429,9 +3429,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     {savedReportSnapshot?.status || reportStatus}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Reason WO:</span>
-                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate max-w-[190px]">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] shrink-0">Reason WO:</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] text-right leading-snug break-words min-w-0">
                     {savedReportSnapshot?.reason || reasonReport}
                   </span>
                 </div>

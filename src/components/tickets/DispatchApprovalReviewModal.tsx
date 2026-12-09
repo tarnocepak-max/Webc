@@ -344,7 +344,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
 
               <h2
                 id="dispatch-review-modal-title"
-                className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight truncate"
+                className="font-display text-base sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-snug break-normal [overflow-wrap:anywhere]"
               >
                 Dispatch Approval Review — {ticket.customerName}
               </h2>

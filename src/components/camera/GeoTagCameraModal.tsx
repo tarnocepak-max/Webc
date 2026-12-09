@@ -553,7 +553,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
       };
     }
     return {
-      cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:text-blue-200 border-[var(--theme-primary-border)]',
+      cls: 'bg-[var(--theme-primary-soft)] dark:bg-[#5B289B]/40 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-primary-border)] dark:border-[#A380FE]/45',
       label: 'Mencari GPS...'
     };
   })();
@@ -570,18 +570,18 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
       aria-modal="true"
       aria-label={`Ambil foto ${slotTitle}`}
       style={{ zIndex: cameraZ }}
-      className="fixed inset-0 h-[100dvh] w-full bg-[var(--theme-bg)] dark:bg-[#0B0F1A] text-[var(--theme-text-primary)] dark:text-slate-100 flex flex-col overflow-hidden select-none"
+      className="fixed inset-0 h-[100dvh] w-full bg-[var(--theme-bg)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] flex flex-col overflow-hidden select-none"
     >
       {/* Top Bar */}
-      <header className="px-3.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-b border-[var(--theme-border-strong)] dark:border-white/15 flex items-center justify-between gap-2 shrink-0">
+      <header className="px-3.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--theme-surface)]/95 dark:bg-[#1C0F36]/95 backdrop-blur-xl border-b border-[var(--theme-border-strong)] dark:border-[#4B2985]/70 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <Camera className="w-4 h-4 text-[var(--theme-primary)] dark:text-cyan-400 shrink-0" />
+            <Camera className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#A380FE] shrink-0" />
             <h3 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-white truncate">
               {slotTitle}
             </h3>
           </div>
-          <p className="font-mono text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+          <p className="font-mono text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
             WO: {woNumber} {slotHint ? `• ${slotHint}` : ''}
           </p>
         </div>
@@ -590,7 +590,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
           type="button"
           onClick={onClose}
           disabled={isConfirming}
-          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] border border-[var(--theme-border)] dark:border-[#5D30B5]/55 text-[var(--theme-text-primary)] dark:text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
           aria-label="Tutup Kamera"
         >
           <X className="w-5 h-5" />
@@ -598,7 +598,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
       </header>
 
       {/* Live GPS Status Strip */}
-      <div className="px-3.5 sm:px-5 py-2 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29]/95 border-b border-[var(--theme-border)] dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 sm:px-5 py-2 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29]/95 border-b border-[var(--theme-border)] dark:border-[#3D1D72] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 ${gpsBadgeConfig.cls}`}>
           <Satellite className={`w-3.5 h-3.5 ${gpsState === 'WAITING_GPS' ? 'animate-pulse' : ''}`} />
           <span>{gpsBadgeConfig.label}</span>
@@ -606,7 +606,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
 
         <div className="flex items-center gap-2">
           {hasValidGps && activeGpsForBanner && (
-            <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 tabular-nums hidden xs:inline">
+            <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums hidden xs:inline">
               {formatCoordinates(activeGpsForBanner.latitude, activeGpsForBanner.longitude)}
             </span>
           )}
@@ -615,7 +615,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
             onClick={handleRefreshGps}
             disabled={isRefreshingGps || Boolean(rawCapturedCanvasData)}
             aria-label="Refresh GPS"
-            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[var(--theme-surface)] dark:bg-white/10 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/15 text-[var(--theme-primary-deep)] dark:text-cyan-300 border border-[var(--theme-border-strong)] dark:border-white/15 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[var(--theme-surface)] dark:bg-[#2A154F]/85 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#3A206B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border-strong)] dark:border-[#6A35C7]/55 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingGps ? 'animate-spin' : ''}`} />
             <span>Refresh GPS</span>
@@ -625,8 +625,8 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
 
       {/* Auto WO Location Banner */}
       {isAutoLocationSlot && (
-        <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-primary-softer)] dark:bg-blue-950/60 border-b border-[var(--theme-primary-border)] dark:border-blue-800/60 flex items-start gap-2 text-[11px] text-[var(--theme-primary-deep)] dark:text-blue-200 shrink-0">
-          <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-blue-400 shrink-0 mt-0.5" />
+        <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-primary-softer)] dark:bg-[#241247]/90 border-b border-[var(--theme-primary-border)] dark:border-[#5D30B5]/60 flex items-start gap-2 text-[11px] text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] shrink-0">
+          <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A380FE] shrink-0 mt-0.5" />
           <span>
             {slotKey === 'customer_house'
               ? 'Koordinat GPS dari Foto Rumah akan otomatis memperbarui Lokasi Rumah pada Work Order.'
@@ -652,8 +652,8 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
           />
 
           {cameraState === 'initializing' && (
-            <div className="flex flex-col items-center gap-2.5 text-slate-200 text-xs">
-              <RefreshCw className="w-7 h-7 animate-spin text-cyan-400" />
+            <div className="flex flex-col items-center gap-2.5 text-[#E8DDFF] text-xs">
+              <RefreshCw className="w-7 h-7 animate-spin text-[#A380FE]" />
               <span>Mengaktifkan kamera langsung...</span>
             </div>
           )}
@@ -670,7 +670,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
                 <button
                   type="button"
                   onClick={() => startCamera(facingMode)}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] dark:bg-[#7135B5] dark:hover:bg-[#8648F5] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-4 h-4" />
                   <span>Coba Buka Kamera Lagi</span>
@@ -696,9 +696,9 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
               type="button"
               onClick={handleToggleCamera}
               aria-label="Ganti Kamera Depan atau Belakang"
-              className="absolute top-3 right-3 min-h-[44px] px-3 py-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 text-white border border-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer backdrop-blur-xs"
+              className="absolute top-3 right-3 min-h-[44px] px-3 py-2 rounded-xl bg-[#160D29]/85 hover:bg-[#26114D] text-white border border-[#A380FE]/35 text-xs font-semibold flex items-center gap-1.5 cursor-pointer backdrop-blur-xs"
             >
-              <SwitchCamera className="w-4 h-4 text-cyan-300" />
+              <SwitchCamera className="w-4 h-4 text-[#DAB9FF]" />
               <span>{facingMode === 'environment' ? 'Kamera Belakang' : 'Kamera Depan'}</span>
             </button>
           )}
@@ -714,7 +714,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
           {cameraState === 'ready' && includeWatermark && (
             <div
               data-testid="camera-live-watermark-overlay"
-              className="absolute inset-x-0 bottom-0 px-3.5 py-2.5 bg-gradient-to-t from-[#0B1222]/95 via-[#0B1222]/80 to-transparent pointer-events-none"
+              className="absolute inset-x-0 bottom-0 px-3.5 py-2.5 bg-gradient-to-t from-[#120826]/95 via-[#120826]/80 to-transparent pointer-events-none"
             >
               <div className="font-mono text-[10px] sm:text-[11px] font-semibold leading-snug space-y-0.5">
                 {liveWatermarkLines.map((line, idx) => (
@@ -731,7 +731,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
           )}
         </div>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#0B0F1A]">
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#160D29]">
           <div className="relative flex-1 min-h-[42dvh] bg-black flex items-center justify-center overflow-hidden">
             <img
               src={previewUrl}
@@ -741,18 +741,18 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
           </div>
 
           {/* Metadata & MiniMap Card */}
-          <div className="p-3.5 sm:p-4 bg-[var(--theme-surface)] dark:bg-[#111827] border-t border-[var(--theme-border)] dark:border-white/10 space-y-2.5 text-xs shrink-0">
+          <div className="p-3.5 sm:p-4 bg-[var(--theme-surface)] dark:bg-[#1C0F36] border-t border-[var(--theme-border)] dark:border-[#4B2985]/60 space-y-2.5 text-xs shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-cyan-400" />
+              <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A380FE]" />
                 <span>Diambil: {formatJakartaTimeOnly(rawCapturedCanvasData.capturedAtIso)} WIB</span>
               </span>
-              <label className="flex items-center gap-2 min-h-[36px] text-xs font-medium text-[var(--theme-text-primary)] dark:text-slate-200 cursor-pointer select-none">
+              <label className="flex items-center gap-2 min-h-[36px] text-xs font-medium text-[var(--theme-text-primary)] dark:text-[#E8DDFF] cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={includeWatermark}
                   onChange={e => setIncludeWatermark(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[var(--theme-primary)]"
+                  className="w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#A380FE]"
                 />
                 <span>Watermark Geotag</span>
               </label>
@@ -802,14 +802,14 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
       )}
 
       {/* Footer Controls */}
-      <footer className="px-4 py-3 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-t border-[var(--theme-border-strong)] dark:border-white/15 shrink-0">
+      <footer className="px-4 py-3 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface)]/95 dark:bg-[#1C0F36]/95 backdrop-blur-xl border-t border-[var(--theme-border-strong)] dark:border-[#4B2985]/70 shrink-0">
         {!rawCapturedCanvasData ? (
           <div className="max-w-lg mx-auto flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={onClose}
               aria-label="Batal Ambil Foto"
-              className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-slate-100 text-xs font-bold cursor-pointer shrink-0"
+              className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] border border-[var(--theme-border-strong)] dark:border-[#5D30B5]/55 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] text-xs font-bold cursor-pointer shrink-0"
             >
               Batal
             </button>
@@ -821,7 +821,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
                 onClick={() => galleryInputRef.current?.click()}
                 aria-label="Pilih dari Galeri"
                 data-testid="camera-modal-gallery-btn"
-                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/20 text-[var(--theme-primary-deep)] dark:text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                className="min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#3A206B] border border-[var(--theme-border-strong)] dark:border-[#6A35C7]/55 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <ImagePlus className="w-4 h-4 shrink-0" />
                 <span>{isProcessingGallery ? 'Memproses...' : 'Pilih dari Galeri'}</span>
@@ -833,7 +833,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
               disabled={cameraState !== 'ready'}
               onClick={handleTakePhoto}
               aria-label="Ambil Foto Sekarang"
-              className="flex-1 max-w-[240px] min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] disabled:opacity-45 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              className="flex-1 max-w-[240px] min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] dark:bg-[#7135B5] dark:hover:bg-[#8648F5] disabled:opacity-45 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
             >
               <Camera className="w-5 h-5" />
               <span>Ambil Foto</span>
@@ -846,7 +846,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
               disabled={isConfirming}
               onClick={handleRetake}
               aria-label="Ulangi Foto"
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-[var(--theme-text-primary)] dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 border border-[var(--theme-border-strong)] dark:border-white/15 cursor-pointer disabled:opacity-50"
+              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] text-xs font-bold flex items-center justify-center gap-1.5 border border-[var(--theme-border-strong)] dark:border-[#5D30B5]/55 cursor-pointer disabled:opacity-50"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Ulangi</span>

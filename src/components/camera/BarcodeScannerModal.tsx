@@ -651,12 +651,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         zIndex: scannerZ,
         ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
       }}
-      className="fixed inset-0 h-[100dvh] w-full flex flex-col bg-[var(--theme-bg)] dark:bg-[#0B0F1A] text-[var(--theme-text-primary)] dark:text-slate-100 overflow-hidden select-none animate-in fade-in duration-150"
+      className="fixed inset-0 h-[100dvh] w-full flex flex-col bg-[var(--theme-bg)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] overflow-hidden select-none animate-in fade-in duration-150"
     >
       {/* Top Bar */}
-      <header className="px-3.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-b border-[var(--theme-border-strong)] dark:border-white/15 flex items-center justify-between gap-2.5 shrink-0">
+      <header className="px-3.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--theme-surface)]/95 dark:bg-[#1C0F36]/95 backdrop-blur-xl border-b border-[var(--theme-border-strong)] dark:border-[#4B2985]/70 flex items-center justify-between gap-2.5 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-cyan-500/15 border border-[var(--theme-primary-border)] dark:border-cyan-400/30 text-[var(--theme-primary)] dark:text-cyan-300 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#5B289B]/40 border border-[var(--theme-primary-border)] dark:border-[#A380FE]/40 text-[var(--theme-primary)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
             <QrCode className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -668,12 +668,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 {title}
               </h2>
               {woNumber && (
-                <span className="px-2 py-0.5 rounded bg-[var(--theme-surface-soft)] dark:bg-white/10 border border-[var(--theme-border)] dark:border-white/15 font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-cyan-300">
+                <span className="px-2 py-0.5 rounded bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 border border-[var(--theme-border)] dark:border-[#5D30B5]/50 font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   {woNumber}
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 leading-snug truncate">
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug truncate">
               {subtitle}
             </p>
           </div>
@@ -686,19 +686,19 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             onClose();
           }}
           aria-label="Tutup kamera scanner barcode"
-          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] border border-[var(--theme-border)] dark:border-[#5D30B5]/55 text-[var(--theme-text-primary)] dark:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
       </header>
 
       {/* GPS Status Bar */}
-      <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29]/95 border-b border-[var(--theme-border)] dark:border-white/10 flex items-center justify-between gap-2 text-[11px] font-mono shrink-0">
+      <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29]/95 border-b border-[var(--theme-border)] dark:border-[#3D1D72] flex items-center justify-between gap-2 text-[11px] font-mono shrink-0">
         <div className="flex items-center gap-1.5 text-[var(--theme-primary-deep)] dark:text-emerald-300 font-bold">
           <Satellite className={`w-3.5 h-3.5 ${gpsState === 'WAITING_GPS' ? 'animate-pulse' : ''}`} />
           <span>{gpsStatusLabel}</span>
         </div>
-        <span className="text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+        <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
           {areaInfo.kecamatan !== '-' ? `${areaInfo.kecamatan} · ${areaInfo.daerah}` : 'Kamera Langsung'}
         </span>
       </div>
@@ -722,15 +722,15 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           {/* Reticle Overlay */}
           {(cameraState === 'scanning' || cameraState === 'initializing') && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-6 pb-28">
-              <div className="relative w-full max-w-[300px] h-40 sm:h-44 rounded-xl border-2 border-cyan-300/80 shadow-[0_0_0_9999px_rgba(11,15,26,0.48)]">
-                <span className="absolute -top-1 -left-1 w-5 h-5 border-t-4 border-l-4 border-cyan-400 rounded-tl-md" />
-                <span className="absolute -top-1 -right-1 w-5 h-5 border-t-4 border-r-4 border-cyan-400 rounded-tr-md" />
-                <span className="absolute -bottom-1 -left-1 w-5 h-5 border-b-4 border-l-4 border-cyan-400 rounded-bl-md" />
-                <span className="absolute -bottom-1 -right-1 w-5 h-5 border-b-4 border-r-4 border-cyan-400 rounded-br-md" />
+              <div className="relative w-full max-w-[300px] h-40 sm:h-44 rounded-xl border-2 border-[#A380FE]/85 shadow-[0_0_0_9999px_rgba(16,8,36,0.52)]">
+                <span className="absolute -top-1 -left-1 w-5 h-5 border-t-4 border-l-4 border-[#DAB9FF] rounded-tl-md" />
+                <span className="absolute -top-1 -right-1 w-5 h-5 border-t-4 border-r-4 border-[#DAB9FF] rounded-tr-md" />
+                <span className="absolute -bottom-1 -left-1 w-5 h-5 border-b-4 border-l-4 border-[#DAB9FF] rounded-bl-md" />
+                <span className="absolute -bottom-1 -right-1 w-5 h-5 border-b-4 border-r-4 border-[#DAB9FF] rounded-br-md" />
                 <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_10px_rgba(52,211,153,0.9)] motion-safe:animate-pulse" />
               </div>
 
-              <span className="mt-4 px-3 py-1 rounded-full bg-[#0B1222]/85 border border-white/20 font-mono text-[10.5px] font-semibold text-white">
+              <span className="mt-4 px-3 py-1 rounded-full bg-[#120826]/85 border border-[#A380FE]/30 font-mono text-[10.5px] font-semibold text-white">
                 {cameraState === 'initializing'
                   ? 'Mengaktifkan kamera langsung...'
                   : 'Posisikan Barcode 1D / QR Code di dalam kotak'}
@@ -749,8 +749,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   title={torchEnabled ? 'Matikan Senter' : 'Nyalakan Senter'}
                   className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
                     torchEnabled
-                      ? 'bg-amber-400 text-slate-950 border-amber-300'
-                      : 'bg-slate-950/80 text-white border-white/25 hover:bg-slate-900'
+                      ? 'bg-amber-400 text-[#160D29] border-amber-300'
+                      : 'bg-[#160D29]/85 text-white border-[#A380FE]/35 hover:bg-[#26114D]'
                   }`}
                 >
                   {torchEnabled ? (
@@ -766,9 +766,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 onClick={handleSwitchCamera}
                 aria-label="Ganti kamera depan atau belakang"
                 title="Ganti Kamera"
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-950/80 border border-white/25 text-white hover:bg-slate-900 flex items-center justify-center cursor-pointer transition-colors"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[#160D29]/85 border border-[#A380FE]/35 text-white hover:bg-[#26114D] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <SwitchCamera className="w-5 h-5 text-cyan-300" />
+                <SwitchCamera className="w-5 h-5 text-[#DAB9FF]" />
               </button>
             </div>
           )}
@@ -784,7 +784,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           {cameraState === 'scanning' && (
             <div
               data-testid="barcode-live-watermark-overlay"
-              className="pointer-events-none absolute inset-x-0 bottom-0 px-3.5 py-2.5 bg-gradient-to-t from-[#0B1222]/95 via-[#0B1222]/80 to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 px-3.5 py-2.5 bg-gradient-to-t from-[#120826]/95 via-[#120826]/80 to-transparent"
             >
               <div className="font-mono text-[10px] sm:text-[11px] font-semibold leading-snug space-y-0.5">
                 {liveWatermarkLines.map((line, idx) => (
@@ -813,17 +813,17 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 type="button"
                 onClick={handleRescan}
                 aria-label="Coba Buka Kamera Lagi"
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] dark:bg-[#7135B5] dark:hover:bg-[#8648F5] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Coba Buka Kamera Lagi</span>
               </button>
 
               {allowManualPhotoFallback && (
-                <div className="pt-2 text-left space-y-2 border-t border-white/15">
+                <div className="pt-2 text-left space-y-2 border-t border-[#4B2985]/60">
                   <label
                     htmlFor="fallback-manual-sn"
-                    className="block text-[11px] font-bold text-slate-200"
+                    className="block text-[11px] font-bold text-[#E8DDFF]"
                   >
                     Input Manual Serial Number (SN)
                   </label>
@@ -833,7 +833,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                     value={editableSn}
                     onChange={e => setEditableSn(e.target.value.toUpperCase())}
                     placeholder="Ketik SN ONT / Perangkat"
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#111827] border border-white/20 font-mono font-bold text-sm text-white uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#1C0F36] border border-[#6A35C7]/60 font-mono font-bold text-sm text-white placeholder:text-[#A99BC8] uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[#A380FE]"
                   />
                 </div>
               )}
@@ -842,7 +842,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         </div>
       ) : (
         /* Detected / Captured Preview Stage */
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#0B0F1A]">
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#160D29]">
           {detectedPayload.capturedImageDataUrl && (
             <div className="relative flex-1 min-h-[40dvh] bg-black flex items-center justify-center overflow-hidden">
               <img
@@ -853,7 +853,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             </div>
           )}
 
-          <div className="p-4 bg-[var(--theme-surface)] dark:bg-[#111827] border-t border-[var(--theme-border)] dark:border-white/10 space-y-2.5 shrink-0">
+          <div className="p-4 bg-[var(--theme-surface)] dark:bg-[#1C0F36] border-t border-[var(--theme-border)] dark:border-[#4B2985]/60 space-y-2.5 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="scanned-sn-preview"
@@ -868,7 +868,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   </span>
                 )}
                 {detectedPayload.macAddress && (
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[var(--theme-surface-soft)] dark:bg-white/10 border border-[var(--theme-border)] dark:border-white/15 text-[var(--theme-text-secondary)] dark:text-slate-200">
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 border border-[var(--theme-border)] dark:border-[#5D30B5]/50 text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]">
                     MAC: {detectedPayload.macAddress}
                   </span>
                 )}
@@ -887,10 +887,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               value={editableSn}
               onChange={e => setEditableSn(e.target.value.toUpperCase())}
               placeholder="Ketik / Verifikasi SN Perangkat"
-              className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#0B0F1A] border border-[var(--theme-border-strong)] dark:border-white/20 font-mono font-bold text-sm text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]"
+              className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border-strong)] dark:border-[#6A35C7]/60 font-mono font-bold text-sm text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A380FE]"
             />
 
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 leading-snug">
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
               Pastikan nilai di atas sesuai stiker GPON SN / SN perangkat Wi-Fi (bukan MAC atau Part No.). Anda bisa mengedit langsung atau Scan Ulang.
             </p>
           </div>
@@ -898,14 +898,14 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       )}
 
       {/* Footer Actions */}
-      <footer className="px-4 py-3 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-t border-[var(--theme-border-strong)] dark:border-white/15 flex items-center gap-2.5 shrink-0">
+      <footer className="px-4 py-3 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface)]/95 dark:bg-[#1C0F36]/95 backdrop-blur-xl border-t border-[var(--theme-border-strong)] dark:border-[#4B2985]/70 flex items-center gap-2.5 shrink-0">
         {detectedPayload ? (
           <>
             <button
               type="button"
               onClick={handleRescan}
               aria-label="Scan Ulang Barcode"
-              className="min-h-[48px] px-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              className="min-h-[48px] px-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] border border-[var(--theme-border-strong)] dark:border-[#5D30B5]/55 text-[var(--theme-text-primary)] dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Scan Ulang</span>
@@ -930,7 +930,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 onClose();
               }}
               aria-label="Batal Scan Barcode"
-              className="min-h-[48px] px-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-white text-xs font-bold cursor-pointer shrink-0"
+              className="min-h-[48px] px-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] border border-[var(--theme-border-strong)] dark:border-[#5D30B5]/55 text-[var(--theme-text-primary)] dark:text-white text-xs font-bold cursor-pointer shrink-0"
             >
               Batal
             </button>
@@ -940,7 +940,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 disabled={!editableSn.trim()}
                 onClick={handleConfirm}
                 aria-label="Simpan SN Manual"
-                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] dark:bg-[#7135B5] dark:hover:bg-[#8648F5] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 <Check className="w-4 h-4 shrink-0" />
                 <span>Simpan SN Manual</span>
@@ -956,7 +956,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 onClose();
               }}
               aria-label="Batal Scan Barcode"
-              className="min-h-[48px] px-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-white text-xs font-bold cursor-pointer shrink-0"
+              className="min-h-[48px] px-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#2A154F]/85 hover:bg-slate-200 dark:hover:bg-[#3A206B] border border-[var(--theme-border-strong)] dark:border-[#5D30B5]/55 text-[var(--theme-text-primary)] dark:text-white text-xs font-bold cursor-pointer shrink-0"
             >
               Batal
             </button>
@@ -965,7 +965,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               onClick={handleCaptureStickerFromCamera}
               disabled={cameraState !== 'scanning' || isCapturingManualSticker}
               aria-label="Ambil Foto Stiker Barcode dari Kamera"
-              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] dark:bg-[#7135B5] dark:hover:bg-[#8648F5] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Camera className="w-4 h-4 shrink-0" />
               <span>{isCapturingManualSticker ? 'Membaca Foto...' : 'Ambil Foto Stiker (Kamera)'}</span>

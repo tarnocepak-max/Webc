@@ -124,7 +124,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
     <div
       className={`group relative rounded-[18px] border transition-all duration-150 ${
         isPriorityLiveChat
-          ? 'bg-gradient-to-br from-white via-white to-[#E7F1FB]/75 dark:from-[#231245] dark:via-[#211548] dark:to-[#16234B] border-[#9EC5EC] dark:border-blue-500/55 shadow-[0_10px_24px_-10px_rgba(62,129,198,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_10px_24px_-10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]'
+          ? 'bg-gradient-to-br from-white via-white to-[#E7F1FB]/75 dark:from-[#231245] dark:via-[#211548] dark:to-[#1D154B] border-[#9EC5EC] dark:border-blue-500/55 shadow-[0_10px_24px_-10px_rgba(62,129,198,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_10px_24px_-10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]'
           : isUnread
           ? 'bg-white dark:bg-[#231245] border-[var(--theme-border-strong)] dark:border-[#8648F5]/55 shadow-[0_8px_22px_-10px_rgba(var(--theme-primary-deep-rgb),0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_10px_24px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.12)]'
           : 'bg-[var(--theme-surface-soft)]/90 dark:bg-[#190D33]/85 border-[var(--theme-border)] dark:border-white/10 opacity-85 hover:opacity-100'

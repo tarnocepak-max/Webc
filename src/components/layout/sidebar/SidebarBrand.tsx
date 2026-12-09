@@ -38,7 +38,7 @@ export const SidebarBrand: React.FC<SidebarBrandProps> = ({
           >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-1 top-[1.5px] h-[1.5px] rounded-full bg-gradient-to-r from-[#DAB9FF]/75 via-white/75 to-[#22D3EE]/45"
+              className="pointer-events-none absolute inset-x-1 top-[1.5px] h-[1.5px] rounded-full bg-gradient-to-r from-[#DAB9FF]/75 via-white/75 to-[#A380FE]/70"
             />
             <span
               aria-hidden="true"

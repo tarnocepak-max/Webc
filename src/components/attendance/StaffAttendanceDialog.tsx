@@ -66,19 +66,19 @@ const ROLE_DISPLAY: Record<string, string> = {
 const LEAVE_BADGE_LABELS: Record<string, { label: string; badgeClass: string }> = {
   LIBUR: {
     label: 'JADWAL LIBUR',
-    badgeClass: 'bg-sky-500/15 text-sky-200 border-sky-400/40'
+    badgeClass: 'bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-500/40 dark:border-sky-400/40'
   },
   IZIN: {
     label: 'IZIN DISETUJUI',
-    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-400/40'
+    badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/40 dark:border-amber-400/40'
   },
   CUTI: {
     label: 'CUTI TAHUNAN',
-    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/45'
+    badgeClass: 'bg-violet-500/15 dark:bg-violet-500/20 text-violet-800 dark:text-violet-200 border-violet-500/40 dark:border-violet-400/45'
   },
   SAKIT: {
     label: 'IZIN SAKIT',
-    badgeClass: 'bg-rose-500/15 text-rose-200 border-rose-400/40'
+    badgeClass: 'bg-rose-500/15 text-rose-800 dark:text-rose-200 border-rose-500/40 dark:border-rose-400/40'
   }
 };
 

@@ -72,7 +72,7 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
           )}
         </span>
 
-        {/* Minimalist purple, lavender & cyan/teal fiber optic accent underline */}
+        {/* Minimalist purple & lilac fiber optic accent underline */}
         <svg
           aria-hidden="true"
           viewBox="0 0 64 6"
@@ -82,8 +82,8 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
             <linearGradient id="mjSidebarFiberGrad" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#7135B5" />
               <stop offset="52%" stopColor="#A380FE" />
-              <stop offset="85%" stopColor="#22D3EE" stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#14B8A6" stopOpacity="0.3" />
+              <stop offset="85%" stopColor="#C084FC" stopOpacity="0.9" />
+              <stop offset="100%" stopColor="#DAB9FF" stopOpacity="0.35" />
             </linearGradient>
           </defs>
           <path
@@ -95,7 +95,7 @@ export const MoraSidebarLogo: React.FC<MoraSidebarLogoProps> = ({
           />
           <circle cx="2" cy="3" r="1.4" fill="#8B5CF6" />
           <circle cx="32" cy="2.2" r="1.1" fill="#DAB9FF" />
-          <circle cx="52" cy="3.3" r="1.2" fill="#22D3EE" />
+          <circle cx="52" cy="3.3" r="1.2" fill="#A380FE" />
         </svg>
       </div>
     </div>

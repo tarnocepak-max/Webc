@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { HeaderSortButton } from '../src/components/common/InteractiveTableHeader.tsx';
 import { resolveAutoProvisioningBadgeState } from '../src/components/dashboard/DispatchVerificationDesk.tsx';
 
 function readWorkspaceFile(relPath: string): string {
@@ -254,4 +257,82 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
     'Desktop grand total Completion% must remain Emerald'
   );
 });
+
+test('TASK 03U: Desktop Complete column header uses Emerald consistently across Default, Ascending, and Descending sorting states while Hero KPI and other columns stay intact', () => {
+  const recapSrc = readWorkspaceFile('src/components/reports/ContractorAreaRecapView.tsx');
+
+  // 1. Desktop table header checks
+  const theadStart = recapSrc.indexOf('<thead>');
+  const theadEnd = recapSrc.indexOf('</thead>', theadStart);
+  assert.ok(theadStart > -1 && theadEnd > theadStart, 'Desktop table <thead> must exist');
+  const theadSection = recapSrc.slice(theadStart, theadEnd);
+
+  const completeHeaderBlock = `<th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Complete"\n                        sortActive={sortState.column === 'complete'}\n                        sortDir={sortState.column === 'complete' ? sortState.direction : null}\n                        onCycleSort={() => handleSort('complete')}\n                        preserveTextColor\n                      />\n                    </div>\n                  </th>`;
+  assert.ok(
+    theadSection.includes(completeHeaderBlock),
+    'Desktop Complete column header must use text-emerald-700 dark:text-emerald-300 and preserveTextColor on HeaderSortButton'
+  );
+
+  // Ensure other column headers keep their original colors & default HeaderSortButton behavior
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Assign"'));
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-amber-700 dark:text-amber-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Unassign"'));
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-[#2E7D8B] dark:text-[#D8B4FE]">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Pending"'));
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-rose-700 dark:text-rose-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Cancel"'));
+
+  // 2. Hero KPI grandTotal.complete must remain neutral text
+  const heroStart = recapSrc.indexOf('KPI 2: HIGHLIGHTED HERO CARD');
+  const heroEnd = recapSrc.indexOf('KPI 3:', heroStart);
+  assert.ok(heroStart > -1 && heroEnd > heroStart);
+  const heroSection = recapSrc.slice(heroStart, heroEnd);
+  assert.ok(
+    heroSection.includes('text-[var(--theme-text-primary)] dark:text-white tabular-nums">\n                {grandTotal.complete}'),
+    'Hero KPI grandTotal.complete must remain neutral text'
+  );
+
+  // 3. HeaderSortButton rendering across Default, Asc, and Desc states
+  const renderCompleteHeader = (sortActive: boolean, sortDir: 'asc' | 'desc' | null) =>
+    renderToStaticMarkup(
+      React.createElement(
+        'th',
+        { className: 'py-3 px-3 text-right text-emerald-700 dark:text-emerald-300' },
+        React.createElement(HeaderSortButton, {
+          label: 'Complete',
+          sortActive,
+          sortDir,
+          onCycleSort: () => {},
+          preserveTextColor: true
+        })
+      )
+    );
+
+  const defaultHtml = renderCompleteHeader(false, null);
+  const ascHtml = renderCompleteHeader(true, 'asc');
+  const descHtml = renderCompleteHeader(true, 'desc');
+
+  for (const [stateName, html] of [
+    ['Default', defaultHtml],
+    ['Ascending', ascHtml],
+    ['Descending', descHtml]
+  ] as const) {
+    assert.ok(html.includes('text-emerald-700 dark:text-emerald-300'), `${stateName}: parent th must retain Emerald Light/Dark`);
+    assert.ok(html.includes('text-inherit'), `${stateName}: button must inherit parent Emerald color`);
+    assert.equal(html.includes('text-[var(--theme-primary-deep)]'), false, `${stateName}: must not override with primary-deep`);
+    assert.equal(html.includes('dark:text-white'), false, `${stateName}: must not override with dark:text-white`);
+    assert.equal(html.includes('dark:text-[#38BDF8]'), false, `${stateName}: icon must not override with sky blue`);
+  }
+
+  // 4. Default HeaderSortButton (without preserveTextColor) must remain unchanged for other columns
+  const otherAscHtml = renderToStaticMarkup(
+    React.createElement(HeaderSortButton, {
+      label: 'Total WO',
+      sortActive: true,
+      sortDir: 'asc',
+      onCycleSort: () => {}
+    })
+  );
+  assert.ok(otherAscHtml.includes('text-[var(--theme-primary-deep)]'));
+  assert.ok(otherAscHtml.includes('dark:text-white'));
+  assert.ok(otherAscHtml.includes('dark:text-[#38BDF8]'));
+});
+
 

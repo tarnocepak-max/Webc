@@ -1351,13 +1351,14 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Complete"
                         sortActive={sortState.column === 'complete'}
                         sortDir={sortState.column === 'complete' ? sortState.direction : null}
                         onCycleSort={() => handleSort('complete')}
+                        preserveTextColor
                       />
                     </div>
                   </th>

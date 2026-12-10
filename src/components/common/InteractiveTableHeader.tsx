@@ -101,6 +101,7 @@ export interface HeaderSortButtonProps {
   onCycleSort: () => void;
   testId?: string;
   className?: string;
+  preserveTextColor?: boolean;
 }
 
 export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
@@ -109,13 +110,22 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
   sortDir,
   onCycleSort,
   testId,
-  className = ''
+  className = '',
+  preserveTextColor = false
 }) => {
   const sortTitle = !sortActive || !sortDir
     ? `Urutkan ${label} (Default — klik untuk Ascending)`
     : sortDir === 'asc'
     ? `Urutan ${label}: Ascending (klik untuk Descending)`
     : `Urutan ${label}: Descending (klik untuk reset ke Default)`;
+
+  const activeButtonClass = preserveTextColor
+    ? 'bg-[var(--theme-primary-soft)] dark:bg-[#4A2580] text-inherit'
+    : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:text-white';
+
+  const activeIconClass = preserveTextColor
+    ? 'text-inherit'
+    : 'text-[var(--theme-primary-deep)] dark:text-[#38BDF8]';
 
   return (
     <button
@@ -126,7 +136,7 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
       title={sortTitle}
       className={`inline-flex items-center gap-1 px-1.5 py-0.5 -ml-1 rounded-lg transition-colors cursor-pointer uppercase tracking-tight font-extrabold text-[10.5px] min-w-0 ${
         sortActive && sortDir
-          ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:text-white'
+          ? activeButtonClass
           : 'hover:bg-white/75 dark:hover:bg-[#2E1954] text-inherit'
       } ${className}`}
     >
@@ -134,9 +144,9 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
       {!sortActive || !sortDir ? (
         <ArrowUpDown className="w-3 h-3 opacity-55 shrink-0" />
       ) : sortDir === 'asc' ? (
-        <ArrowUp className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#38BDF8] shrink-0" />
+        <ArrowUp className={`w-3 h-3 ${activeIconClass} shrink-0`} />
       ) : (
-        <ArrowDown className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#38BDF8] shrink-0" />
+        <ArrowDown className={`w-3 h-3 ${activeIconClass} shrink-0`} />
       )}
     </button>
   );

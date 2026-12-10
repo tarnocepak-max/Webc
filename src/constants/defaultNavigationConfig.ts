@@ -185,11 +185,20 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'leader']
     },
     {
+      id: 'quota_settings',
+      name: 'Pengaturan Kuota',
+      icon: 'SlidersHorizontal',
+      categoryId: 'contractor_field_ops',
+      order: 6,
+      visible: true,
+      roles: ['super_admin', 'leader']
+    },
+    {
       id: 'staff_leave_schedule',
       name: 'Cuti & Jadwal Staf',
       icon: 'Calendar',
       categoryId: 'contractor_field_ops',
-      order: 6,
+      order: 7,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     },

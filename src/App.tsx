@@ -709,7 +709,11 @@ const MainLayout: React.FC = () => {
     if (isInstaller && !installerAllowedTabs.includes(tab)) {
       targetTab = 'installer_dashboard';
     }
-    if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
+    if (
+      currentUser?.role !== 'super_admin' &&
+      currentUser?.role !== 'leader' &&
+      targetTab === 'quota_settings'
+    ) {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
     if (targetTab === 'installer_mgmt' && currentUser?.role !== 'super_admin' && currentUser?.role !== 'leader') {
@@ -753,7 +757,11 @@ const MainLayout: React.FC = () => {
         if (isInstaller && !installerAllowedTabs.includes(targetTab)) {
           targetTab = 'installer_dashboard';
         }
-        if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
+        if (
+          currentUser?.role !== 'super_admin' &&
+          currentUser?.role !== 'leader' &&
+          targetTab === 'quota_settings'
+        ) {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
         }
         if (targetTab === 'installer_mgmt' && currentUser?.role !== 'super_admin' && currentUser?.role !== 'leader') {
@@ -1422,16 +1430,16 @@ const MainLayout: React.FC = () => {
         }
         return <ManagementInstallerView />;
       case 'quota_settings':
-        if (currentUser.role !== 'super_admin') {
+        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
           const redirectTarget = isInstaller
             ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'wo_assignment'
+            : currentUser.role === 'dispatch'
+            ? 'tickets'
             : 'dashboard';
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Pengaturan Kuota WO Teknisi"
-              description={`Pengaturan Kuota Harian WO Teknisi hanya dapat diakses dan diubah oleh Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+              description={`Kapasitas dan Pengaturan Kuota Harian WO Teknisi hanya tersedia untuk Superadmin dan Leader Area. Role Anda (${currentUser.role}) tidak memiliki izin.`}
               redirectTarget={redirectTarget}
               onRedirect={tab => navigateTo(tab)}
             />

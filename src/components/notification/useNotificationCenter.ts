@@ -121,6 +121,7 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'tickets',
       'contact_centre',
       'sla_monitoring',
+      'quota_settings',
       'staff_leave_schedule',
       'my_profile'
     ]),

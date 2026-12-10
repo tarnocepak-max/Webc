@@ -606,7 +606,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     categoryId: 'contractor_field_ops',
     order: 9,
     visible: true,
-    roles: ['super_admin']
+    roles: ['super_admin', 'leader']
   },
   {
     id: 'installer_mgmt',
@@ -748,7 +748,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     categoryId: 'system_admin',
     order: 8,
     visible: true,
-    roles: ['super_admin', 'dispatch']
+    roles: ['super_admin']
   },
   {
     id: 'staff_attendance',

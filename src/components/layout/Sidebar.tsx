@@ -9,7 +9,7 @@ import {
   formatLeaderUnsignBadge
 } from '../../services/assignmentClientHelpers';
 import { canAccessVerificationDesk } from '../../services/authService';
-import { buildFloatingSidebarWorkspace } from '../../utils/uiLayoutHelpers';
+import { buildRoleNavigationWorkspace } from '../../constants/roleNavigationLayout';
 import { SidebarBrand } from './sidebar/SidebarBrand';
 import { StandaloneMenuItem } from './sidebar/StandaloneMenuItem';
 import { AccordionNavigation } from './sidebar/AccordionNavigation';
@@ -230,7 +230,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (menuId === 'overdue_wo') {
       return ['super_admin', 'dispatch', 'leader'].includes(userRole);
     }
-    if (menuId === 'quota_settings' || menuId === 'staff_attendance') {
+    if (menuId === 'quota_settings') {
+      return userRole === 'super_admin' || userRole === 'leader';
+    }
+    if (menuId === 'staff_attendance' || menuId === 'login_logs') {
       return userRole === 'super_admin';
     }
     if (menuId === 'staff_leave_schedule') {
@@ -336,7 +339,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         if (!item || item.visible === false) return false;
         const itemId = String(item.id || '').toLowerCase();
         if (itemId === 'schedule' || itemId === 'schedule_calendar') return false;
-        if (item.id === 'quota_settings' && userRole !== 'super_admin') return false;
+        if (item.id === 'login_logs' && userRole !== 'super_admin') return false;
+        if (item.id === 'quota_settings' && userRole !== 'super_admin' && userRole !== 'leader') return false;
         if (item.id === 'templates' && userRole !== 'super_admin' && userRole !== 'dispatch') return false;
         if (item.id === 'database_management') {
           return canAccessMenuId('database_management');
@@ -403,7 +407,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               userRole === 'leader' &&
               (subId === 'report_installer' ||
                 subId === 'offline_sync' ||
-                subId === 'quota_settings' ||
                 subId === 'setup' ||
                 subId === 'nav_config' ||
                 subId === 'ui_builder' ||
@@ -411,11 +414,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 subId === 'droplist_management' ||
                 subId === 'setting_droplist' ||
                 subId === 'sound_settings' ||
-                subId.includes('setting'))
+                (subId !== 'quota_settings' && subId.includes('setting')))
             ) {
               return false;
             }
-            if (subId === 'quota_settings' && userRole !== 'super_admin') {
+            if (subId === 'login_logs' && userRole !== 'super_admin') {
+              return false;
+            }
+            if (subId === 'quota_settings' && userRole !== 'super_admin' && userRole !== 'leader') {
               return false;
             }
             if (subId === 'templates' && userRole !== 'super_admin' && userRole !== 'dispatch') {
@@ -438,18 +444,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .filter(cat => cat.submenus.length > 0);
   }, [isInstaller, navCategories, submenuItems, userRole, rolePermissions]);
 
-  // Pure runtime reorganization into Standalone Main Navigation + 5 Workspace Accordion categories
-  const { mainMenus, workspaceCategories } = useMemo(
-    () => buildFloatingSidebarWorkspace(filteredStandaloneMenus, filteredCategoriesWithSubmenus),
-    [filteredStandaloneMenus, filteredCategoriesWithSubmenus]
+  // Role-based runtime reorganization into Main Navigation + Workspace (Accordion / Standalone rules per role)
+  const { hasSidebar, mainMenus, workspaceCategories } = useMemo(
+    () =>
+      buildRoleNavigationWorkspace(
+        filteredStandaloneMenus,
+        filteredCategoriesWithSubmenus,
+        userRole
+      ),
+    [filteredStandaloneMenus, filteredCategoriesWithSubmenus, userRole]
   );
 
   // =========================================================================
-  // 3. ACCORDION STATE (5 Kategori Independen)
+  // 3. ACCORDION STATE (Kategori Independen)
   // =========================================================================
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     workspaceCategories.forEach(cat => {
+      if (cat.displayMode === 'standalone') return;
       const hasActive = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
       initial[cat.id] = hasActive || cat.mode === 'static' || cat.id === 'work_order_ops';
     });
@@ -459,6 +471,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Ensure active category expands when activeTab navigates into it
   useEffect(() => {
     workspaceCategories.forEach(cat => {
+      if (cat.displayMode === 'standalone') return;
       const hasActive = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
       if (hasActive) {
         setOpenGroups(prev => (prev[cat.id] ? prev : { ...prev, [cat.id]: true }));
@@ -661,7 +674,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   // KHUSUS ROLE INSTALLER: Sidebar HILANG SEPENUHNYA (Bottom Navigation ONLY)
-  if (sidebarState === 'closed' || isInstaller) {
+  if (sidebarState === 'closed' || isInstaller || !hasSidebar) {
     return null;
   }
 
@@ -782,6 +795,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={item.id}
                     id={item.id}
                     categoryId={cat.id}
+                    colorKey={cat.colorKey}
                     label={`${cat.name}: ${item.label}`}
                     icon={SubIcon}
                     isActive={isActive}

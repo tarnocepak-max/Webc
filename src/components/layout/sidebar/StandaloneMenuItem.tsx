@@ -1,11 +1,16 @@
 import React from 'react';
 import { SidebarBadgeInfo, TooltipHoverHandler, TooltipLeaveHandler } from './SidebarTypes';
 import { ColoredNavIcon } from './ColoredNavIcon';
-import { resolveNavCategoryPalette } from './navIconPalette';
+import {
+  NAV_CATEGORY_PALETTES,
+  type NavColorCategoryKey,
+  resolveNavCategoryPalette
+} from './navIconPalette';
 
 interface StandaloneMenuItemProps {
   id: string;
   categoryId?: string;
+  colorKey?: NavColorCategoryKey;
   label: string;
   icon: React.ElementType;
   isActive: boolean;
@@ -39,6 +44,7 @@ const BADGE_CLASSES = {
 export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
   id,
   categoryId,
+  colorKey,
   label,
   icon: Icon,
   isActive,
@@ -49,7 +55,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
   onTooltipShow,
   onTooltipHide
 }) => {
-  const palette = resolveNavCategoryPalette(id, categoryId);
+  const palette = resolveNavCategoryPalette(id, categoryId, colorKey);
 
   if (isMiniMode) {
     return (
@@ -62,6 +68,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         onBlur={() => onTooltipHide?.()}
         aria-label={label}
         aria-current={isActive ? 'page' : undefined}
+        data-nav-mode="standalone"
         style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
         className={`group relative w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer transition-all duration-200 ${
           isActive
@@ -73,6 +80,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
           icon={Icon}
           itemId={id}
           categoryId={categoryId}
+          colorKey={colorKey}
           isActive={isActive}
           variant="mini"
         />
@@ -104,6 +112,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
       type="button"
       onClick={() => onClick(id)}
       aria-current={isActive ? 'page' : undefined}
+      data-nav-mode="standalone"
       style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
       className={`group w-full flex items-center gap-2.5 px-3 ${
         isDrawerMode ? 'min-h-[44px] py-2.5' : 'py-2.5'
@@ -117,6 +126,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         icon={Icon}
         itemId={id}
         categoryId={categoryId}
+        colorKey={colorKey}
         isActive={isActive}
         variant="main"
       />

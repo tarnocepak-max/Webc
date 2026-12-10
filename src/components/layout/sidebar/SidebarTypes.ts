@@ -1,5 +1,6 @@
 import React from 'react';
 import { NavCategoryConfig, NavSubmenuItem, StandaloneMenuItem as StandaloneMenuConfig } from '../../../types/index.ts';
+import type { NavColorCategoryKey } from './navIconPalette';
 
 export type BadgeColor = 'rose' | 'amber' | 'emerald' | 'purple';
 
@@ -11,6 +12,8 @@ export interface SidebarBadgeInfo {
 
 export interface WorkspaceCategoryWithSubmenus extends NavCategoryConfig {
   submenus: NavSubmenuItem[];
+  colorKey?: NavColorCategoryKey;
+  displayMode?: 'accordion' | 'standalone';
 }
 
 export interface FloatingTooltipState {

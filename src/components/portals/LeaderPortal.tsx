@@ -2901,7 +2901,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight"
                 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
               >
-                {activeTab === 'quota_settings' ? 'Manajemen Kuota Harian' : 'Penugasan Perintah Kerja'}
+                {activeTab === 'quota_settings'
+                  ? isSuperAdminRole
+                    ? 'Manajemen Kuota Harian'
+                    : 'Kapasitas Kuota Teknisi'
+                  : 'Penugasan Perintah Kerja'}
               </h1>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
@@ -3574,17 +3578,179 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       )}
 
       {/* ============================================================ */}
-      {/* TAB 4: PENGATURAN KUOTA & LIMIT TEKNISI (SUPERADMIN ONLY)    */}
+      {/* TAB 4: KUOTA & KAPASITAS TEKNISI (READ-ONLY LEADER / ADMIN)  */}
       {/* ============================================================ */}
-      {activeTab === 'quota_settings' && !isSuperAdminRole && (
+      {activeTab === 'quota_settings' && !isSuperAdminRole && !isLeaderRole && (
         <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-rose-200 dark:border-rose-800 p-6 text-center space-y-2 text-xs">
           <Lock className="w-7 h-7 text-rose-600 mx-auto" />
           <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
             Akses Ditolak: Pengaturan Kuota WO Teknisi
           </div>
           <p className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-            Hanya Superadmin yang berwenang melihat dan mengubah konfigurasi kuota harian teknisi.
+            Hanya Superadmin yang berwenang mengubah konfigurasi kuota harian teknisi, dan Leader hanya dapat memantau kapasitas kontraktornya.
           </p>
+        </div>
+      )}
+      {activeTab === 'quota_settings' && !isSuperAdminRole && isLeaderRole && (
+        <div
+          data-testid="leader-quota-readonly-view"
+          className="grid gap-4 text-xs grid-cols-1 lg:grid-cols-12 items-start"
+        >
+          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
+                  <Gauge className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3
+                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
+                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+                  >
+                    Kapasitas &amp; Kuota Harian Teknisi
+                  </h3>
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                    Pemantauan read-only kapasitas mitra {effectiveQuotaContractor} · {displayArea}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  Mode Read-Only
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
+                  AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+              <span>
+                Data kapasitas ditampilkan sesuai kontraktor akun Anda (<strong>{effectiveQuotaContractor}</strong>) dari endpoint kapasitas teknisi. Perubahan batas kuota harian &amp; pengecualian tetap dikelola oleh Superadmin.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span>Limit Maksimal per Teknisi</span>
+                  <Users2 className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                    {quotaSettings.defaultMaxDailyQuota}
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    WO / TEKNISI
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span>Kapasitas Sektor Hari Ini</span>
+                  <Gauge className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                    {totalMaxSlots}
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    SLOT ({technicianSummaries.length} TEKNISI)
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span>Kebijakan Penugasan</span>
+                  <Lock className="w-3.5 h-3.5" />
+                </div>
+                <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
+                  {quotaSettings.enforceStrictLimit ? 'Strict Limit Aktif' : 'Soft Warning'}
+                </div>
+                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                  Dikelola oleh Superadmin
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                  Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
+                </span>
+                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                  {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
+                </span>
+              </div>
+              <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    quotaUtilizationPct >= 90
+                      ? 'bg-[#BA1A1A]'
+                      : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
+                  }`}
+                  style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
+                  Rincian Kapasitas Teknisi ({effectiveQuotaContractor})
+                </h4>
+                <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
+                  {technicianSummaries.length} teknisi aktif
+                </span>
+              </div>
+
+              {technicianSummaries.length === 0 ? (
+                <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+                  Belum ada teknisi aktif pada kontraktor {effectiveQuotaContractor}.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
+                  {technicianSummaries.map(tech => (
+                    <div
+                      key={tech.installer.id}
+                      className="px-3.5 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+                          {tech.installer.name}
+                        </div>
+                        <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                          {tech.liveStatusLabel} · {tech.liveLocationLabel}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {tech.hasCustomLimit && (
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] font-bold">
+                            Custom Limit
+                          </span>
+                        )}
+                        <span className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                          {tech.assignedCount} / {tech.maxLimit} WO
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            tech.isFull
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          }`}
+                        >
+                          {tech.isFull ? 'PENUH' : `${tech.remainingSlots} Sisa`}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
       {activeTab === 'quota_settings' && isSuperAdminRole && (

@@ -377,7 +377,8 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
 
 export function resolveNavCategoryPalette(
   itemId: string,
-  categoryId?: string
+  categoryId?: string,
+  explicitColorKey?: NavColorCategoryKey
 ): NavCategoryPalette {
   const direct = ITEM_TO_PALETTE_KEY[itemId];
   if (direct) return NAV_CATEGORY_PALETTES[direct];
@@ -385,6 +386,10 @@ export function resolveNavCategoryPalette(
   if (categoryId) {
     const byCat = ITEM_TO_PALETTE_KEY[categoryId];
     if (byCat) return NAV_CATEGORY_PALETTES[byCat];
+  }
+
+  if (explicitColorKey && NAV_CATEGORY_PALETTES[explicitColorKey]) {
+    return NAV_CATEGORY_PALETTES[explicitColorKey];
   }
 
   return NAV_CATEGORY_PALETTES.wo_ops;

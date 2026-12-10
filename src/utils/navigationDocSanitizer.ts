@@ -260,6 +260,13 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
           ...item,
           label: 'Pengaturan Kuota',
           categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          roles: ['super_admin', 'leader']
+        };
+      }
+      if (item.id === 'login_logs') {
+        return {
+          ...item,
+          categoryId: resolvedCanonicalCategory || 'system_admin',
           roles: ['super_admin']
         };
       }
@@ -427,6 +434,20 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
       order: defaultLeave?.order ?? 12,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
+    });
+  }
+
+  if (!seen.has('quota_settings')) {
+    seen.add('quota_settings');
+    const defaultQuota = DEFAULT_SUBMENU_BY_ID.get('quota_settings');
+    cleaned.push({
+      id: 'quota_settings',
+      label: defaultQuota?.label || 'Pengaturan Kuota',
+      icon: defaultQuota?.icon || 'SlidersHorizontal',
+      categoryId: defaultContractorCat,
+      order: defaultQuota?.order ?? 9,
+      visible: true,
+      roles: ['super_admin', 'leader']
     });
   }
 

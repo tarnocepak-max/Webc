@@ -1,5 +1,9 @@
 import React from 'react';
-import { NAV_CATEGORY_PALETTES, resolveNavCategoryPalette } from './navIconPalette';
+import {
+  NAV_CATEGORY_PALETTES,
+  type NavColorCategoryKey,
+  resolveNavCategoryPalette
+} from './navIconPalette';
 
 /**
  * Shared SVG gradient definitions for all category-colored navigation icons.
@@ -51,6 +55,7 @@ interface ColoredNavIconProps {
   icon: React.ElementType;
   itemId: string;
   categoryId?: string;
+  colorKey?: NavColorCategoryKey;
   isActive?: boolean;
   isHighlighted?: boolean;
   variant?: ColoredNavIconVariant;
@@ -96,11 +101,12 @@ export const ColoredNavIcon: React.FC<ColoredNavIconProps> = ({
   icon: Icon,
   itemId,
   categoryId,
+  colorKey,
   isActive = false,
   isHighlighted = false,
   variant = 'main'
 }) => {
-  const palette = resolveNavCategoryPalette(itemId, categoryId);
+  const palette = resolveNavCategoryPalette(itemId, categoryId, colorKey);
   const dims = VARIANT_DIMENSIONS[variant];
   const isLuminous = isActive || isHighlighted;
 

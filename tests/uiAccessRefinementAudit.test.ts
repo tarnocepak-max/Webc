@@ -381,22 +381,36 @@ test('RBAC Backend: /api/leader/quota-config strictly super_admin only (403 for 
   }
 });
 
-test('Frontend RBAC & Navigation: quota_settings accessible strictly by super_admin only', () => {
+test('Frontend RBAC & Navigation: quota_settings allows super_admin management and leader read-only capacity only', () => {
   assert.equal(canRoleNavigateToTab('super_admin', 'quota_settings'), true);
+  assert.equal(canRoleNavigateToTab('leader', 'quota_settings'), true);
   assert.equal(canRoleNavigateToTab('dispatch', 'quota_settings'), false);
-  assert.equal(canRoleNavigateToTab('leader', 'quota_settings'), false);
   assert.equal(canRoleNavigateToTab('installer', 'quota_settings'), false);
 
   const uiConfigSrc = readWorkspaceFile('src/context/UIConfigContext.tsx');
   const navSanitizerSrc = readWorkspaceFile('src/utils/navigationDocSanitizer.ts');
   assert.match(uiConfigSrc, /sanitizeSubmenuItems/);
-  assert.match(navSanitizerSrc, /if \(item\.id === 'quota_settings'\)[\s\S]*?roles:\s*\['super_admin'\]/);
+  assert.match(
+    navSanitizerSrc,
+    /if \(item\.id === 'quota_settings'\)[\s\S]*?roles:\s*\['super_admin',\s*'leader'\]/
+  );
 
   const sidebarSrc = readWorkspaceFile('src/components/layout/Sidebar.tsx');
-  assert.match(sidebarSrc, /menuId === 'quota_settings'[\s\S]*?userRole === 'super_admin'/);
+  assert.match(
+    sidebarSrc,
+    /menuId === 'quota_settings'[\s\S]*?userRole === 'super_admin' \|\| userRole === 'leader'/
+  );
 
   const appSrc = readWorkspaceFile('src/App.tsx');
-  assert.match(appSrc, /currentUser\?\.role !== 'super_admin' && targetTab === 'quota_settings'/);
+  assert.match(
+    appSrc,
+    /currentUser\?\.role !== 'super_admin' &&[\s\S]*?currentUser\?\.role !== 'leader' &&[\s\S]*?targetTab === 'quota_settings'/
+  );
+
+  const leaderPortalSrc = readWorkspaceFile('src/components/portals/LeaderPortal.tsx');
+  assert.match(leaderPortalSrc, /fetchLeaderTechnicianCapacity/);
+  assert.match(leaderPortalSrc, /data-testid="leader-quota-readonly-view"/);
+  assert.match(leaderPortalSrc, /isSuperAdminRole && selectedQuotaContractor/);
 });
 
 test('UI Audit #1: Ticket MyRepublic provides Daily Approval Monitoring & WO Assigned tabs with responsive mobile card expandability', () => {

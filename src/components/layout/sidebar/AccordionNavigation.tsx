@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, Settings } from 'lucide-react';
 import { AccordionSubmenu } from './AccordionSubmenu';
+import { StandaloneMenuItem } from './StandaloneMenuItem';
 import { SidebarBadgeInfo, WorkspaceCategoryWithSubmenus } from './SidebarTypes';
 import { ColoredNavIcon } from './ColoredNavIcon';
 import { resolveNavCategoryPalette } from './navIconPalette';
@@ -33,15 +34,48 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
   return (
     <div className="space-y-1.5" data-testid="sidebar-workspace-accordions">
       {categories.map(cat => {
+        if (!cat || !Array.isArray(cat.submenus) || cat.submenus.length === 0) {
+          return null;
+        }
+
+        if (cat.displayMode === 'standalone' && cat.submenus.length === 1) {
+          const singleSub = cat.submenus[0];
+          const SingleIcon = resolveIcon(singleSub.icon);
+          const isSingleActive = isSubmenuActive(singleSub.id, activeTab);
+          const singleBadge = getBadge(singleSub.id, singleSub.badge);
+
+          return (
+            <div key={cat.id} data-group-id={cat.id} data-nav-mode="standalone">
+              <StandaloneMenuItem
+                id={singleSub.id}
+                categoryId={cat.id}
+                colorKey={cat.colorKey}
+                label={singleSub.label}
+                icon={SingleIcon}
+                isActive={isSingleActive}
+                isMiniMode={false}
+                isDrawerMode={isDrawerMode}
+                badgeInfo={singleBadge}
+                onClick={onItemClick}
+              />
+            </div>
+          );
+        }
+
         const CatIcon = cat.id === 'system_admin' ? Settings : resolveIcon(cat.icon);
         const isAccordionMode = cat.mode !== 'static';
         const isOpen = isAccordionMode ? !!openGroups[cat.id] : true;
         const hasActiveChild = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
-        const catPalette = resolveNavCategoryPalette(cat.id, cat.id);
+        const catPalette = resolveNavCategoryPalette(cat.id, cat.id, cat.colorKey);
         const isSystemAdmin = cat.id === 'system_admin';
 
         return (
-          <div key={cat.id} className="space-y-1">
+          <div
+            key={cat.id}
+            className="space-y-1"
+            data-group-id={cat.id}
+            data-nav-mode={isAccordionMode ? 'accordion' : 'static'}
+          >
             {isAccordionMode ? (
               <button
                 type="button"
@@ -95,6 +129,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                       icon={CatIcon}
                       itemId={cat.id}
                       categoryId={cat.id}
+                      colorKey={cat.colorKey}
                       isActive={hasActiveChild}
                       variant="accordion"
                     />
@@ -121,6 +156,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                   icon={CatIcon}
                   itemId={cat.id}
                   categoryId={cat.id}
+                  colorKey={cat.colorKey}
                   isActive={hasActiveChild}
                   variant="accordion"
                 />

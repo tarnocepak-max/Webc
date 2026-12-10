@@ -441,10 +441,72 @@ export function isCommandHubTone(value?: string | null): value is CommandHubTone
   return Boolean(value && value in COMMAND_HUB_TONE_STYLES);
 }
 
+function matchSpecificFunctionTone(text: string): CommandHubTone | null {
+  if (!text) return null;
+
+  if (text.includes('reassign')) return COMMAND_HUB_FUNCTION_TONES.reassign;
+  if (
+    text.includes('verifikasi') ||
+    text.includes('verification') ||
+    text.includes('qc') ||
+    text.includes('approval')
+  ) {
+    return COMMAND_HUB_FUNCTION_TONES.verification;
+  }
+  if (text.includes('overdue') || text.includes('urgent') || text.includes('kritis') || text.includes('sla lewat')) {
+    return COMMAND_HUB_FUNCTION_TONES.overdue;
+  }
+  if (text.includes('maps') || text.includes('monitoring') || text.includes('peta')) {
+    return COMMAND_HUB_FUNCTION_TONES.maps;
+  }
+  if (text.includes('rekap') || text.includes('recap') || text.includes('target') || text.includes('opm')) {
+    return COMMAND_HUB_FUNCTION_TONES.recap;
+  }
+  if (text.includes('chat') || text.includes('livechat') || text.includes('pesan')) {
+    return COMMAND_HUB_FUNCTION_TONES.chat;
+  }
+  if (
+    text.includes('import') ||
+    text.includes('input') ||
+    text.includes('sameday') ||
+    text.includes('tugas') ||
+    text.includes('task')
+  ) {
+    return COMMAND_HUB_FUNCTION_TONES.import;
+  }
+  if (
+    text.includes('selesai') ||
+    text.includes('sehat') ||
+    text.includes('health') ||
+    text.includes('sync') ||
+    text.includes('refresh') ||
+    text.includes('on-site') ||
+    text.includes('done')
+  ) {
+    return COMMAND_HUB_FUNCTION_TONES.healthy;
+  }
+  if (/(?:^|[^a-z])assign/.test(text) || text.includes('disposisi')) {
+    return COMMAND_HUB_FUNCTION_TONES.assign;
+  }
+  if (
+    text.includes('antrean') ||
+    text.includes('queue') ||
+    text.includes('ticket') ||
+    text.includes('tiket')
+  ) {
+    return COMMAND_HUB_FUNCTION_TONES.queue;
+  }
+  if (text.includes('ringkasan') || text.includes('overview') || text.includes('summary')) {
+    return COMMAND_HUB_FUNCTION_TONES.overview;
+  }
+
+  return null;
+}
+
 /**
  * Fallback warna berdasarkan tabel fungsi (satu sumber kebenaran).
- * Urutan pengecekan keyword menjaga agar substring spesifik (mis. "reassign", "verifikasi qc")
- * tidak tertimpa keyword yang lebih umum ("assign", "antrean").
+ * Prioritaskan keyword fungsi spesifik dari label sebelum idHint, serta pisahkan
+ * keyword role umum seperti prefix "dispatch_" pada ID agar tidak menimpa fungsi queue/ticket.
  */
 export function resolveFunctionTone(
   fnOrLabel?: CommandHubFunctionKey | string,
@@ -454,63 +516,19 @@ export function resolveFunctionTone(
     return COMMAND_HUB_FUNCTION_TONES[fnOrLabel as CommandHubFunctionKey];
   }
 
-  const hay = `${String(fnOrLabel || '')} ${String(idHint || '')}`.trim().toLowerCase();
-  if (!hay) return COMMAND_HUB_FUNCTION_TONES.overview;
+  const label = String(fnOrLabel || '').trim().toLowerCase();
+  const id = String(idHint || '').trim().toLowerCase();
+  if (!label && !id) return COMMAND_HUB_FUNCTION_TONES.overview;
 
-  if (hay.includes('reassign')) return COMMAND_HUB_FUNCTION_TONES.reassign;
-  if (
-    hay.includes('verifikasi') ||
-    hay.includes('verification') ||
-    hay.includes('qc') ||
-    hay.includes('approval')
-  ) {
-    return COMMAND_HUB_FUNCTION_TONES.verification;
-  }
-  if (hay.includes('overdue') || hay.includes('urgent') || hay.includes('kritis') || hay.includes('sla lewat')) {
-    return COMMAND_HUB_FUNCTION_TONES.overdue;
-  }
-  if (hay.includes('maps') || hay.includes('monitoring') || hay.includes('peta')) {
-    return COMMAND_HUB_FUNCTION_TONES.maps;
-  }
-  if (hay.includes('rekap') || hay.includes('recap') || hay.includes('target') || hay.includes('opm')) {
-    return COMMAND_HUB_FUNCTION_TONES.recap;
-  }
-  if (hay.includes('chat') || hay.includes('livechat') || hay.includes('pesan')) {
-    return COMMAND_HUB_FUNCTION_TONES.chat;
-  }
-  if (
-    hay.includes('import') ||
-    hay.includes('input') ||
-    hay.includes('sameday') ||
-    hay.includes('tugas') ||
-    hay.includes('task')
-  ) {
-    return COMMAND_HUB_FUNCTION_TONES.import;
-  }
-  if (
-    hay.includes('selesai') ||
-    hay.includes('sehat') ||
-    hay.includes('health') ||
-    hay.includes('sync') ||
-    hay.includes('refresh') ||
-    hay.includes('on-site') ||
-    hay.includes('done')
-  ) {
-    return COMMAND_HUB_FUNCTION_TONES.healthy;
-  }
-  if (hay.includes('assign') || hay.includes('dispatch') || hay.includes('disposisi')) {
+  const labelSpecific = matchSpecificFunctionTone(label);
+  if (labelSpecific) return labelSpecific;
+
+  const idSpecific = matchSpecificFunctionTone(id);
+  if (idSpecific) return idSpecific;
+
+  const idWithoutRolePrefix = id.replace(/^dispatch[_-]+/, '');
+  if (label.includes('dispatch') || idWithoutRolePrefix.includes('dispatch')) {
     return COMMAND_HUB_FUNCTION_TONES.assign;
-  }
-  if (
-    hay.includes('antrean') ||
-    hay.includes('queue') ||
-    hay.includes('ticket') ||
-    hay.includes('tiket')
-  ) {
-    return COMMAND_HUB_FUNCTION_TONES.queue;
-  }
-  if (hay.includes('ringkasan') || hay.includes('overview') || hay.includes('summary')) {
-    return COMMAND_HUB_FUNCTION_TONES.overview;
   }
 
   return COMMAND_HUB_FUNCTION_TONES.overview;

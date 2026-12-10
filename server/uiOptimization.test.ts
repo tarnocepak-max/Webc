@@ -285,8 +285,11 @@ test('Sidebar visual redesign preserves Light Mode, active/expanded states, and 
   assert.match(accordionSrc, /isOpen \|\| hasActiveChild/);
 
   const brandSrc = read('src/components/layout/sidebar/SidebarBrand.tsx');
-  assert.match(brandSrc, /bg-gradient-to-br from-\[#230E3D\]/);
-  assert.match(brandSrc, /#22D3EE/);
+  assert.match(brandSrc, /bg-gradient-to-br from-\[#230E3D\] via-\[#4C1D95\] to-\[#7135B5\]/);
+  assert.match(brandSrc, /dark:from-\[#160D29\] dark:via-\[#35105E\] dark:to-\[#7135B5\]/);
+  assert.match(brandSrc, /#A380FE/);
+  assert.match(brandSrc, /#DAB9FF/);
+  assert.doesNotMatch(brandSrc, /#(22D3EE|06B6D4|14B8A6|A5F3FC|5EEAD4|2DD4BF)/i);
 });
 
 test('Global Topbar is conditionally omitted in LiveChat across all roles and non-blocking Installer GPS status widget + failure dialog are mounted in App.tsx', () => {

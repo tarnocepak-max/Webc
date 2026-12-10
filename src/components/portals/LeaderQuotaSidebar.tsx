@@ -14,6 +14,8 @@ interface LeaderQuotaSidebarProps {
   isLeaderRole: boolean;
   canManageQuota?: boolean;
   isSavingQuota: boolean;
+  isQuotaUnavailable?: boolean;
+  quotaUnavailableReason?: string | null;
   selectedCount: number;
   hasUnassignedTickets: boolean;
   onToggleStrictEnforcement: (nextStrict: boolean) => void;
@@ -65,6 +67,8 @@ export const LeaderQuotaSidebar: React.FC<LeaderQuotaSidebarProps> = ({
   isLeaderRole,
   canManageQuota = false,
   isSavingQuota,
+  isQuotaUnavailable = false,
+  quotaUnavailableReason = null,
   selectedCount,
   hasUnassignedTickets,
   onToggleStrictEnforcement,
@@ -87,67 +91,95 @@ export const LeaderQuotaSidebar: React.FC<LeaderQuotaSidebarProps> = ({
               Kapasitas &amp; Kuota
             </h3>
           </div>
-          <span
-            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-              quotaConfig.enforceStrictLimit
-                ? 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-300'
-                : 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-300'
-            }`}
-          >
+          {isQuotaUnavailable ? (
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                quotaConfig.enforceStrictLimit ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'
-              }`}
-            />
-            {quotaConfig.enforceStrictLimit ? 'Strict Enforced' : 'Soft Warning'}
-          </span>
-        </div>
-
-        <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
-          Batas default:{' '}
-          <strong className="text-[var(--theme-text-primary)] dark:text-white font-semibold tabular-nums">
-            {quotaConfig.defaultMaxDailyQuota} Tiket/Teknisi/Hari.
-          </strong>{' '}
-          Sistem otomatis mengunci teknisi berkuota penuh untuk menjaga kualitas SOP &amp; waktu tempuh.
-        </p>
-
-        {/* Enforcement Strip (Editable strictly by Superadmin, read-only indicator for Leader) */}
-        <div className="bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 min-h-[44px]">
-          <span className="text-[11.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#E8DDFF] flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
-            <span>Enforcement Kunci Slot Melebihi Kuota</span>
-          </span>
-          {canManageQuota ? (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={quotaConfig.enforceStrictLimit}
-              disabled={isSavingQuota}
-              onClick={() => onToggleStrictEnforcement(!quotaConfig.enforceStrictLimit)}
-              title="Aktifkan/nonaktifkan penguncian slot melebihi kuota"
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                quotaConfig.enforceStrictLimit ? 'bg-[var(--theme-primary)] dark:bg-[#7135B5]' : 'bg-[var(--theme-border-strong)] dark:bg-[#35105E]'
-              } ${isSavingQuota ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+              data-testid="leader-sidebar-quota-unavailable-badge"
+              className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-300"
             >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                  quotaConfig.enforceStrictLimit ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D45B66] dark:bg-rose-500" />
+              Unavailable
+            </span>
           ) : (
             <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[var(--theme-bg-secondary)] dark:bg-[#261942] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border border-[var(--theme-border)] dark:border-[#3E246F] shrink-0"
-              title="Kebijakan kuota dikelola oleh Superadmin"
+              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                quotaConfig.enforceStrictLimit
+                  ? 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-300'
+                  : 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-300'
+              }`}
             >
-              {quotaConfig.enforceStrictLimit ? 'Terkunci (Admin)' : 'Soft Warning'}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  quotaConfig.enforceStrictLimit ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'
+                }`}
+              />
+              {quotaConfig.enforceStrictLimit ? 'Strict Enforced' : 'Soft Warning'}
             </span>
           )}
         </div>
 
+        {isQuotaUnavailable ? (
+          <div
+            data-testid="leader-sidebar-quota-unavailable"
+            className="p-3.5 rounded-xl bg-[#FCE9EB]/70 dark:bg-rose-950/35 border border-[#F3C5CA] dark:border-rose-800/80 text-[11.5px] text-[#9B2C37] dark:text-rose-200 space-y-1"
+          >
+            <div className="font-bold">Data kapasitas kuota teknisi tidak tersedia</div>
+            <p className="text-[11px] leading-relaxed">
+              {quotaUnavailableReason || 'Identitas kontraktor akun belum terikat atau permintaan kapasitas ditolak server.'}
+            </p>
+          </div>
+        ) : (
+          <>
+            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
+              Batas default:{' '}
+              <strong className="text-[var(--theme-text-primary)] dark:text-white font-semibold tabular-nums">
+                {quotaConfig.defaultMaxDailyQuota} Tiket/Teknisi/Hari.
+              </strong>{' '}
+              Sistem otomatis mengunci teknisi berkuota penuh untuk menjaga kualitas SOP &amp; waktu tempuh.
+            </p>
+
+            {/* Enforcement Strip (Editable strictly by Superadmin, read-only indicator for Leader) */}
+            <div className="bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 min-h-[44px]">
+              <span className="text-[11.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#E8DDFF] flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                <span>Enforcement Kunci Slot Melebihi Kuota</span>
+              </span>
+              {canManageQuota ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={quotaConfig.enforceStrictLimit}
+                  disabled={isSavingQuota}
+                  onClick={() => onToggleStrictEnforcement(!quotaConfig.enforceStrictLimit)}
+                  title="Aktifkan/nonaktifkan penguncian slot melebihi kuota"
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    quotaConfig.enforceStrictLimit ? 'bg-[var(--theme-primary)] dark:bg-[#7135B5]' : 'bg-[var(--theme-border-strong)] dark:bg-[#35105E]'
+                  } ${isSavingQuota ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                      quotaConfig.enforceStrictLimit ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              ) : (
+                <span
+                  className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[var(--theme-bg-secondary)] dark:bg-[#261942] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border border-[var(--theme-border)] dark:border-[#3E246F] shrink-0"
+                  title="Kebijakan kuota dikelola oleh Superadmin"
+                >
+                  {quotaConfig.enforceStrictLimit ? 'Terkunci (Admin)' : 'Soft Warning'}
+                </span>
+              )}
+            </div>
+          </>
+        )}
+
         {/* Technician Quota Cards Stack */}
         <div className="space-y-2.5">
-          {technicians.length === 0 ? (
+          {isQuotaUnavailable ? (
+            <div className="p-3.5 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+              Ringkasan kuota per teknisi disembunyikan sampai data kapasitas valid dari server tersedia.
+            </div>
+          ) : technicians.length === 0 ? (
             <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11.5px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
               Belum ada teknisi aktif pada cakupan mitra ini.
             </div>

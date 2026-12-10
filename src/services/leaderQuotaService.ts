@@ -173,6 +173,59 @@ export async function fetchLeaderQuotaConfig(contractorName?: string): Promise<{
   };
 }
 
+export interface QuotaAccessResolution {
+  canFetch: boolean;
+  contractorScope: string;
+  sendQueryContractor: boolean;
+  unavailableReason: string | null;
+}
+
+export function resolveLeaderQuotaAccess(
+  user?: Pick<User, 'role' | 'contractor'> | null,
+  selectedSuperAdminContractor?: string | null
+): QuotaAccessResolution {
+  if (!user) {
+    return {
+      canFetch: false,
+      contractorScope: '',
+      sendQueryContractor: false,
+      unavailableReason: 'Sesi pengguna tidak tersedia.'
+    };
+  }
+  if (user.role === 'super_admin') {
+    const scope = String(selectedSuperAdminContractor || user.contractor || '').trim();
+    return {
+      canFetch: true,
+      contractorScope: scope,
+      sendQueryContractor: Boolean(scope),
+      unavailableReason: null
+    };
+  }
+  if (user.role === 'leader') {
+    const boundContractor = String(user.contractor || '').trim();
+    if (!boundContractor) {
+      return {
+        canFetch: false,
+        contractorScope: '',
+        sendQueryContractor: false,
+        unavailableReason: 'Identitas kontraktor akun Leader belum terikat. Kapasitas kuota teknisi tidak tersedia.'
+      };
+    }
+    return {
+      canFetch: true,
+      contractorScope: boundContractor,
+      sendQueryContractor: false,
+      unavailableReason: null
+    };
+  }
+  return {
+    canFetch: false,
+    contractorScope: '',
+    sendQueryContractor: false,
+    unavailableReason: 'Akses kapasitas kuota teknisi tidak tersedia untuk peran ini.'
+  };
+}
+
 export async function fetchLeaderTechnicianCapacity(contractorName?: string): Promise<{
   success: boolean;
   config: LeaderQuotaConfig;
@@ -180,11 +233,14 @@ export async function fetchLeaderTechnicianCapacity(contractorName?: string): Pr
   version?: number;
   isPersistedInDb?: boolean;
   readOnly?: boolean;
+  status?: number;
+  code?: string;
   latencyMs?: number;
   error?: string;
 }> {
   const started = performance.now();
-  const qs = contractorName ? `?contractor=${encodeURIComponent(contractorName)}` : '';
+  const cleanContractor = String(contractorName || '').trim();
+  const qs = cleanContractor ? `?contractor=${encodeURIComponent(cleanContractor)}` : '';
   const res = await apiFetchJson<any>(`/api/leader/technician-capacity${qs}`, {
     headers: getAuthHeaders(),
     timeoutMs: DEFAULT_API_TIMEOUT_MS,
@@ -195,8 +251,10 @@ export async function fetchLeaderTechnicianCapacity(contractorName?: string): Pr
   if (!res.ok || !json?.success) {
     return {
       success: false,
-      config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorName || '' },
+      config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' },
       readOnly: true,
+      status: res.status,
+      code: typeof json?.code === 'string' ? json.code : res.code,
       latencyMs,
       error: res.error || json?.error || `Gagal memuat kapasitas kuota teknisi (${res.status})`
     };
@@ -212,6 +270,7 @@ export async function fetchLeaderTechnicianCapacity(contractorName?: string): Pr
     version: json.version,
     isPersistedInDb: json.isPersistedInDb,
     readOnly: true,
+    status: res.status,
     latencyMs
   };
 }

@@ -100,7 +100,21 @@ export function sanitizeNavCategories(categories?: NavCategoryConfig[]): NavCate
     if (CANONICAL_CATEGORY_IDS.has(rawId)) {
       incomingCanonical.set(rawId, { ...cat });
     } else {
-      customCategories.push({ ...cat });
+      customCategories.push({
+        ...cat,
+        id: rawId,
+        name: cat.name?.trim() || rawId,
+        icon: cat.icon || 'FolderTree',
+        order: typeof cat.order === 'number' ? cat.order : 99,
+        isActive:
+          cat.isActive !== undefined
+            ? Boolean(cat.isActive)
+            : (cat as any).visible !== undefined
+            ? Boolean((cat as any).visible)
+            : true,
+        mode: cat.mode || 'accordion',
+        allowMultipleOpen: cat.allowMultipleOpen !== undefined ? Boolean(cat.allowMultipleOpen) : true
+      });
     }
   }
 
@@ -218,7 +232,10 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
   return cleaned.sort((a, b) => (a.order || 99) - (b.order || 99));
 }
 
-export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[] {
+export function sanitizeSubmenuItems(
+  items?: NavSubmenuItem[],
+  validCategoryIds?: Set<string>
+): NavSubmenuItem[] {
   if (!Array.isArray(items)) return [];
   const seen = new Set<string>();
   const cleaned = items
@@ -240,12 +257,15 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
       );
       const safeRoles = Array.from(new Set(cleanRoleList));
       const canonicalDefault = DEFAULT_SUBMENU_BY_ID.get(item.id);
-      const rawCatLower = String(item.categoryId || '').trim().toLowerCase();
+      const rawCatId = String(item.categoryId || '').trim();
+      const rawCatLower = rawCatId.toLowerCase();
+      const isKnownValidCategory =
+        DEFAULT_CATEGORY_BY_ID.has(rawCatId) || Boolean(validCategoryIds && validCategoryIds.has(rawCatId));
       const hasLegacyOrMissingCategory =
-        !rawCatLower || LEGACY_CATEGORY_IDS.has(rawCatLower) || !DEFAULT_CATEGORY_BY_ID.has(item.categoryId);
+        !rawCatLower || LEGACY_CATEGORY_IDS.has(rawCatLower) || !isKnownValidCategory;
 
       const resolvedCanonicalCategory =
-        canonicalDefault && hasLegacyOrMissingCategory ? canonicalDefault.categoryId : item.categoryId;
+        canonicalDefault && hasLegacyOrMissingCategory ? canonicalDefault.categoryId : rawCatId;
 
       if (item.id === 'setup') {
         return {
@@ -318,7 +338,7 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
           ...item,
           label: item.label?.trim() || 'Absensi & Monitoring Staf',
           icon: item.icon || 'UserCheck',
-          categoryId: 'system_admin',
+          categoryId: hasLegacyOrMissingCategory ? 'system_admin' : resolvedCanonicalCategory || 'system_admin',
           roles: ['super_admin']
         };
       }
@@ -456,11 +476,12 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
 
 export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | null): NavigationConfigDoc {
   if (!rawDoc || typeof rawDoc !== 'object') {
+    const defaultCats = sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES);
     return {
       ...DEFAULT_NAVIGATION_DOC,
-      categories: sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES),
+      categories: defaultCats,
       standaloneMenus: sanitizeStandaloneMenus(DEFAULT_STANDALONE_MENUS),
-      submenuItems: sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS)
+      submenuItems: sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS, new Set(defaultCats.map(c => c.id)))
     };
   }
 
@@ -550,7 +571,8 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
   const standaloneMenus = sanitizeStandaloneMenus(
     filteredStandaloneInput.length > 0 ? filteredStandaloneInput : DEFAULT_STANDALONE_MENUS
   );
-  const submenuItems = sanitizeSubmenuItems(remainingRawSubmenus);
+  const validCategoryIds = new Set(categories.map(c => c.id));
+  const submenuItems = sanitizeSubmenuItems(remainingRawSubmenus, validCategoryIds);
 
   return {
     categories,

@@ -53,6 +53,7 @@ import {
   fetchLeaderTechnicianCapacity,
   LeaderQuotaConfig,
   normalizeSlotIndex,
+  resolveLeaderQuotaAccess,
   TechnicianCapacitySummary
 } from '../../services/leaderQuotaService';
 import { buildWhatsAppClickToChatUrl, isValidPhoneNumber } from '../../services/whatsappService';
@@ -288,15 +289,27 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const { isCompactUI } = useResponsiveViewport();
   const { triggerRefresh } = useAnimation();
 
-  const leaderContractor = currentUser?.contractor || '';
+  const isSuperAdminRole = currentUser?.role === 'super_admin';
+  const leaderContractor = String(currentUser?.contractor || '').trim();
   const leaderArea = currentUser?.area || '';
-  const displayContractor = leaderContractor || contractorsList?.[0] || 'Belum Terpetakan';
+  const displayContractor = isSuperAdminRole
+    ? leaderContractor || contractorsList?.[0] || 'Belum Terpetakan'
+    : leaderContractor || 'Kontraktor Belum Terikat';
   const displayArea = leaderArea || areasList?.[0] || 'Semua Area';
+
+  const quotaAccess = useMemo(
+    () => resolveLeaderQuotaAccess(currentUser),
+    [currentUser?.role, currentUser?.contractor]
+  );
 
   const [quotaConfig, setQuotaConfig] = useState<LeaderQuotaConfig>(() => ({
     ...DEFAULT_LEADER_QUOTA_CONFIG,
-    contractorName: displayContractor
+    contractorName: quotaAccess.contractorScope
   }));
+  const [quotaUnavailableReason, setQuotaUnavailableReason] = useState<string | null>(
+    () => quotaAccess.unavailableReason
+  );
+  const isLeaderQuotaUnavailable = !isSuperAdminRole && Boolean(quotaUnavailableReason);
   const [isRefreshingNow, setIsRefreshingNow] = useState(false);
   const [feedFilter, setFeedFilter] = useState<'all' | 'checkin' | 'issue' | 'complete'>('all');
 
@@ -317,22 +330,35 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   // Load technician capacity limits (Superadmin reads quota-config; Leader reads read-only technician-capacity)
   useEffect(() => {
     let active = true;
-    const scope = leaderContractor || displayContractor;
-    const fetcher =
-      currentUser.role === 'super_admin'
-        ? fetchLeaderQuotaConfig(scope)
-        : fetchLeaderTechnicianCapacity(scope);
+    if (!quotaAccess.canFetch) {
+      setQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+      setQuotaUnavailableReason(quotaAccess.unavailableReason);
+      return;
+    }
+    setQuotaUnavailableReason(null);
+    const fetcher = isSuperAdminRole
+      ? fetchLeaderQuotaConfig(quotaAccess.contractorScope)
+      : fetchLeaderTechnicianCapacity();
     fetcher
       .then(res => {
-        if (active && res.success && res.config) {
+        if (!active) return;
+        if (res.success && res.config) {
           setQuotaConfig(res.config);
+          setQuotaUnavailableReason(null);
+        } else {
+          setQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+          setQuotaUnavailableReason(res.error || 'Kapasitas kuota teknisi tidak tersedia.');
         }
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (!active) return;
+        setQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+        setQuotaUnavailableReason(err?.message || 'Kapasitas kuota teknisi tidak tersedia.');
+      });
     return () => {
       active = false;
     };
-  }, [currentUser.role, leaderContractor, displayContractor]);
+  }, [isSuperAdminRole, quotaAccess.canFetch, quotaAccess.contractorScope, quotaAccess.unavailableReason]);
 
   // Scoped active tickets (today WIB)
   const sectorTicketsAll = useMemo(() => {
@@ -549,7 +575,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       }
     });
 
-    const totalDailyCapacity = technicianSummaries.reduce((acc, s) => acc + s.maxLimit, 0);
+    const totalDailyCapacity = isLeaderQuotaUnavailable
+      ? 0
+      : technicianSummaries.reduce((acc, s) => acc + s.maxLimit, 0);
     const capacityFillPct =
       totalDailyCapacity > 0
         ? Math.min(100, Math.round((assignedTickets.length / totalDailyCapacity) * 1000) / 10)
@@ -980,7 +1008,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       );
       return;
     }
-    if (quotaConfig.enforceStrictLimit && techSummary.isFull && !overrideOpts?.leaveOverride) {
+    if (!isLeaderQuotaUnavailable && quotaConfig.enforceStrictLimit && techSummary.isFull && !overrideOpts?.leaveOverride) {
       toast.error(
         `Kuota harian ${techSummary.installer.name} penuh (${techSummary.assignedCount}/${techSummary.maxLimit} WO).`,
         'Batas Kuota Tercapai'
@@ -1163,7 +1191,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             </div>
             <div className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 mt-1.5">
               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-              <span>Kapasitas Sektor: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
+              {isLeaderQuotaUnavailable ? (
+                <span className="text-rose-600 dark:text-rose-300 font-semibold">Kapasitas: Tidak tersedia</span>
+              ) : (
+                <span>Kapasitas Sektor: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
+              )}
             </div>
           </div>
           <div className="w-full bg-[var(--theme-primary-soft)] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
@@ -1438,7 +1470,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
-                  (Maks {quotaConfig.defaultMaxDailyQuota}.0)
+                  {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
                 </span>
               </div>
             </div>
@@ -1643,28 +1675,31 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                     ? 'bg-[#2E7D8B]'
                     : 'bg-[var(--theme-primary)]';
 
+                  const quotaSuffix = isLeaderQuotaUnavailable
+                    ? `${summary.assignedCount} WO`
+                    : `${summary.assignedCount}/${summary.maxLimit}`;
                   const statusPill = hasIssue
                     ? {
-                        label: `Butuh Bantuan Leader (${summary.assignedCount}/${summary.maxLimit})`,
+                        label: `Butuh Bantuan Leader (${quotaSuffix})`,
                         cls: 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200'
                       }
-                    : isFull
+                    : !isLeaderQuotaUnavailable && isFull
                     ? {
-                        label: `Kapasitas Penuh (${summary.assignedCount}/${summary.maxLimit})`,
+                        label: `Kapasitas Penuh (${quotaSuffix})`,
                         cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950/70 dark:text-purple-200'
                       }
                     : summary.liveTone === 'onsite'
                     ? {
-                        label: `Lokasi Pelanggan (${summary.assignedCount}/${summary.maxLimit})`,
+                        label: `Lokasi Pelanggan (${quotaSuffix})`,
                         cls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
                       }
                     : summary.liveTone === 'enroute'
                     ? {
-                        label: `On Field (${summary.assignedCount}/${summary.maxLimit})`,
+                        label: `On Field (${quotaSuffix})`,
                         cls: 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#dab9ff]'
                       }
                     : {
-                        label: `Tersedia (${summary.assignedCount}/${summary.maxLimit})`,
+                        label: isLeaderQuotaUnavailable ? `Aktif (${quotaSuffix})` : `Tersedia (${quotaSuffix})`,
                         cls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
                       };
 
@@ -1744,7 +1779,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                             <Phone className="w-3.5 h-3.5" />
                             <span>Kontak</span>
                           </button>
-                        ) : isFull && quotaConfig.enforceStrictLimit ? (
+                        ) : !isLeaderQuotaUnavailable && isFull && quotaConfig.enforceStrictLimit ? (
                           <button
                             type="button"
                             disabled

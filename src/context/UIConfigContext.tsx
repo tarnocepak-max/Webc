@@ -632,16 +632,17 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // 3. Submenu Items grouped under categories (Sanitized)
   const [submenuItems, setSubmenuItemsState] = useState<NavSubmenuItem[]>(() => {
+    const validCatIds = new Set(navCategories.map(c => c.id));
     try {
       const saved = safeLocalStorageGet(NAV_SUBMENUS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return sanitizeSubmenuItems(parsed);
+        if (Array.isArray(parsed) && parsed.length > 0) return sanitizeSubmenuItems(parsed, validCatIds);
       }
     } catch (e) {
       console.warn('Failed to parse saved submenuItems', e);
     }
-    return sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS);
+    return sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS, validCatIds);
   });
 
   // 4. Accordion Multi-open Settings
@@ -1255,10 +1256,12 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     try {
       const nextVersion = (navVersionRef.current || 1) + 1;
+      const cleanCategories = sanitizeNavCategories(navCategories);
+      const validCatIds = new Set(cleanCategories.map(c => c.id));
       const cleanStandalone = sanitizeStandaloneMenus(standaloneMenus);
-      const cleanSubmenus = sanitizeSubmenuItems(submenuItems);
+      const cleanSubmenus = sanitizeSubmenuItems(submenuItems, validCatIds);
       const docData: NavigationConfigDoc = {
-        categories: navCategories,
+        categories: cleanCategories,
         standaloneMenus: cleanStandalone,
         submenuItems: cleanSubmenus,
         accordionSettings,
@@ -1274,16 +1277,17 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       navVersionRef.current = res.version;
       setNavDocVersion(res.version);
+      setNavCategoriesState(cleanCategories);
       setStandaloneMenusState(cleanStandalone);
       setSubmenuItemsState(cleanSubmenus);
       committedNavSnapshotRef.current = JSON.stringify({
-        navCategories,
+        navCategories: cleanCategories,
         standaloneMenus: cleanStandalone,
         submenuItems: cleanSubmenus,
         accordionSettings
       });
       setHasUnsavedNavChanges(false);
-      persistConfirmedNavToLocalStorage(navCategories, cleanStandalone, cleanSubmenus, accordionSettings);
+      persistConfirmedNavToLocalStorage(cleanCategories, cleanStandalone, cleanSubmenus, accordionSettings);
       setLastCloudSyncTime(res.updatedAt);
       setLastCloudSyncError(null);
       setCloudSyncStatus('synced');

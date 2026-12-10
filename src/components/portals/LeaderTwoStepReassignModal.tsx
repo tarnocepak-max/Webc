@@ -38,6 +38,7 @@ interface LeaderTwoStepReassignModalProps {
   isLeaderRole: boolean;
   isSubmitting: boolean;
   isLoadingInstallers?: boolean;
+  quotaUnavailableReason?: string | null;
   onConfirmReassign: (payload: {
     ticket: Ticket;
     targetInstallerId: string;
@@ -75,6 +76,7 @@ export const LeaderTwoStepReassignModal: React.FC<LeaderTwoStepReassignModalProp
   isLeaderRole,
   isSubmitting,
   isLoadingInstallers = false,
+  quotaUnavailableReason = null,
   onConfirmReassign
 }) => {
   const [step, setStep] = useState<'form' | 'confirm'>('form');
@@ -161,8 +163,9 @@ export const LeaderTwoStepReassignModal: React.FC<LeaderTwoStepReassignModalProp
 
   const isReasonValid = reason.trim().length >= 5;
   const isTargetValid = Boolean(targetInstallerName && selectedCandidate);
+  const effectiveStrictLimit = !quotaUnavailableReason && quotaConfig.enforceStrictLimit;
   const isStrictBlocked = Boolean(
-    selectedCandidate && quotaConfig.enforceStrictLimit && selectedCandidate.isFull
+    selectedCandidate && effectiveStrictLimit && selectedCandidate.isFull
   );
 
   const handleGoToConfirm = () => {
@@ -389,6 +392,16 @@ export const LeaderTwoStepReassignModal: React.FC<LeaderTwoStepReassignModalProp
             </div>
           </div>
 
+          {quotaUnavailableReason && (
+            <div
+              data-testid="reassign-quota-unavailable-banner"
+              className="p-3 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/50 border border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-200 flex items-start gap-2 font-semibold"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>Kapasitas kuota teknisi tidak tersedia: {quotaUnavailableReason}</span>
+            </div>
+          )}
+
           {validationError && (
             <div className="p-3 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-200 flex items-start gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -589,7 +602,7 @@ export const LeaderTwoStepReassignModal: React.FC<LeaderTwoStepReassignModalProp
                   ) : (
                     filteredCandidates.map(cand => {
                       const isSelected = targetInstallerName === cand.installer.name;
-                      const isBlocked = quotaConfig.enforceStrictLimit && cand.isFull;
+                      const isBlocked = effectiveStrictLimit && cand.isFull;
                       return (
                         <button
                           key={cand.installer.id}

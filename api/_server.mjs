@@ -55844,8 +55844,21 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           code: "FORBIDDEN"
         });
       }
-      const requestedContractor = String(req.query.contractor || "").trim();
-      const targetContractor = user.role === "leader" ? user.contractor || requestedContractor || "default" : requestedContractor || user.contractor || "default";
+      let targetContractor;
+      if (user.role === "leader") {
+        const leaderContractor = String(user.contractor || "").trim();
+        if (!leaderContractor) {
+          return res.status(403).json({
+            success: false,
+            error: "Akses Ditolak: Identitas kontraktor akun Leader belum terikat atau tidak valid.",
+            code: "LEADER_CONTRACTOR_REQUIRED"
+          });
+        }
+        targetContractor = leaderContractor;
+      } else {
+        const requestedContractor = String(req.query.contractor || "").trim();
+        targetContractor = requestedContractor || String(user.contractor || "").trim() || "default";
+      }
       const settingKey = normalizeLeaderQuotaKey(targetContractor);
       const readRes = await readGlobalConfigUnified(settingKey);
       if (!readRes.success) {

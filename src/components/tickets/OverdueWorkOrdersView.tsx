@@ -45,7 +45,8 @@ import {
   buildTechnicianCapacitySummaries,
   DEFAULT_LEADER_QUOTA_CONFIG,
   fetchLeaderTechnicianCapacity,
-  LeaderQuotaConfig
+  LeaderQuotaConfig,
+  resolveLeaderQuotaAccess
 } from '../../services/leaderQuotaService';
 import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
@@ -243,10 +244,16 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const [rescheduleIdempotencyKey, setRescheduleIdempotencyKey] = useState('');
   const [isRescheduleSubmitting, setIsRescheduleSubmitting] = useState(false);
 
+  const boundLeaderContractor = String(currentUser.contractor || '').trim();
+  const initialQuotaAccess = resolveLeaderQuotaAccess(currentUser);
+
   const [quotaConfig, setQuotaConfig] = useState<LeaderQuotaConfig>(() => ({
     ...DEFAULT_LEADER_QUOTA_CONFIG,
-    contractorName: currentUser.contractor || contractorsList?.[0] || ''
+    contractorName: isLeaderRole ? boundLeaderContractor : (currentUser.contractor || contractorsList?.[0] || '')
   }));
+  const [quotaUnavailableReason, setQuotaUnavailableReason] = useState<string | null>(() =>
+    isLeaderRole ? initialQuotaAccess.unavailableReason : null
+  );
 
   useEffect(() => {
     let active = true;
@@ -271,18 +278,33 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   useEffect(() => {
     if (!isLeaderRole) return;
     let active = true;
-    const contractorScope = currentUser.contractor || contractorsList?.[0] || '';
-    fetchLeaderTechnicianCapacity(contractorScope)
+    const access = resolveLeaderQuotaAccess(currentUser);
+    if (!access.canFetch) {
+      setQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+      setQuotaUnavailableReason(access.unavailableReason);
+      return;
+    }
+    setQuotaUnavailableReason(null);
+    fetchLeaderTechnicianCapacity()
       .then(res => {
-        if (active && res.success && res.config) {
+        if (!active) return;
+        if (res.success && res.config) {
           setQuotaConfig(res.config);
+          setQuotaUnavailableReason(null);
+        } else {
+          setQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+          setQuotaUnavailableReason(res.error || 'Kapasitas kuota teknisi tidak tersedia.');
         }
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (!active) return;
+        setQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+        setQuotaUnavailableReason(err?.message || 'Kapasitas kuota teknisi tidak tersedia.');
+      });
     return () => {
       active = false;
     };
-  }, [isLeaderRole, currentUser.contractor, contractorsList]);
+  }, [isLeaderRole, currentUser.role, currentUser.contractor]);
 
   const activePool = useMemo(() => {
     if (viewMode === 'exception' && canViewExceptions) {
@@ -1475,10 +1497,15 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           technicians={technicianCapacitySummaries}
           quotaConfig={quotaConfig}
           currentUser={currentUser}
-          displayContractor={currentUser.contractor || contractorsList?.[0] || 'Mitra Kontraktor'}
+          displayContractor={
+            isLeaderRole
+              ? (boundLeaderContractor || 'Kontraktor Belum Terikat')
+              : (currentUser.contractor || contractorsList?.[0] || 'Mitra Kontraktor')
+          }
           displayArea={currentUser.area || areasList?.[0] || 'Area Operasional'}
           isLeaderRole={canReassignRole}
           isSubmitting={isReassignSubmitting}
+          quotaUnavailableReason={isLeaderRole ? quotaUnavailableReason : null}
           onConfirmReassign={handleConfirmReassign}
         />
       )}

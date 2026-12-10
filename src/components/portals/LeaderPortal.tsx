@@ -111,6 +111,7 @@ import {
   normalizeQuotaKeySlug,
   fetchLeaderWorkOrdersByDateRange,
   reconcileDateRangeTickets,
+  resolveLeaderQuotaAccess,
   DEFAULT_LEADER_QUOTA_CONFIG,
   LeaderQuotaConfig,
   AssignmentFeedEntry
@@ -227,7 +228,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const isLeaderRole = currentUser.role === 'leader';
   const isSuperAdminRole = currentUser.role === 'super_admin';
   const canAssignOrReassign = isLeaderRole || isSuperAdminRole;
-  const leaderContractor = currentUser.contractor || '';
+  const leaderContractor = String(currentUser.contractor || '').trim();
   const leaderArea = currentUser.area || '';
   const allQuotaContractors = useMemo(() => {
     const set = new Set<string>();
@@ -239,18 +240,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       const clean = String(u.contractor || '').trim();
       if (clean) set.add(clean);
     });
-    if (leaderContractor.trim()) set.add(leaderContractor.trim());
+    if (leaderContractor) set.add(leaderContractor);
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [contractorsList, users, leaderContractor]);
   const [selectedQuotaContractor, setSelectedQuotaContractor] = useState<string>(
-    () => leaderContractor || contractorsList?.[0] || ''
+    () => (isSuperAdminRole ? leaderContractor || contractorsList?.[0] || '' : leaderContractor)
   );
   const displayContractor =
     (isSuperAdminRole && activeTab === 'quota_settings' && selectedQuotaContractor) ||
     leaderContractor ||
-    contractorsList?.[0] ||
-    'Belum Terpetakan';
-  const displayArea = leaderArea || areasList?.[0] || 'Belum Terpetakan';
+    (isLeaderRole ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Belum Terpetakan');
+  const displayArea = leaderArea || (isLeaderRole ? 'Area Belum Terikat' : areasList?.[0] || 'Belum Terpetakan');
 
   const isScopeTextMatch = (a?: string | null, b?: string | null): boolean => {
     const na = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -260,18 +260,30 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   // Persistent Quota Settings (Backend Express + Supabase PostgreSQL `app_settings`)
+  const leaderQuotaAccess = useMemo(
+    () => resolveLeaderQuotaAccess(currentUser, selectedQuotaContractor),
+    [currentUser.role, currentUser.contractor, selectedQuotaContractor]
+  );
   const effectiveQuotaContractor =
     isSuperAdminRole && selectedQuotaContractor
       ? selectedQuotaContractor
-      : leaderContractor || displayContractor;
-  const QUOTA_STORAGE_KEY = `morajaws_leader_quota_${(effectiveQuotaContractor || 'default').replace(/\s+/g, '_').toLowerCase()}`;
+      : leaderQuotaAccess.contractorScope;
+  const QUOTA_STORAGE_KEY = effectiveQuotaContractor
+    ? `morajaws_leader_quota_${effectiveQuotaContractor.replace(/\s+/g, '_').toLowerCase()}`
+    : '';
   const [quotaSettings, setQuotaSettings] = useState<QuotaSettings>(() => {
-    try {
-      const saved = safeLocalStorageGet(QUOTA_STORAGE_KEY);
-      if (saved) return { ...DEFAULT_QUOTA_SETTINGS, ...JSON.parse(saved), contractorName: effectiveQuotaContractor };
-    } catch {}
+    if (QUOTA_STORAGE_KEY && !leaderQuotaAccess.unavailableReason) {
+      try {
+        const saved = safeLocalStorageGet(QUOTA_STORAGE_KEY);
+        if (saved) return { ...DEFAULT_QUOTA_SETTINGS, ...JSON.parse(saved), contractorName: effectiveQuotaContractor };
+      } catch {}
+    }
     return { ...DEFAULT_QUOTA_SETTINGS, contractorName: effectiveQuotaContractor };
   });
+  const [quotaUnavailableReason, setQuotaUnavailableReason] = useState<string | null>(
+    () => leaderQuotaAccess.unavailableReason
+  );
+  const isLeaderQuotaUnavailable = isLeaderRole && Boolean(quotaUnavailableReason);
   const [isSavingQuota, setIsSavingQuota] = useState(false);
   const [assignmentFeed, setAssignmentFeed] = useState<AssignmentFeedEntry[]>([]);
 
@@ -279,30 +291,53 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   useEffect(() => {
     let active = true;
     const contractorScope = effectiveQuotaContractor;
-    const quotaPromise = isSuperAdminRole
-      ? fetchLeaderQuotaConfig(contractorScope)
-      : isLeaderRole
-      ? fetchLeaderTechnicianCapacity(contractorScope)
-      : Promise.resolve({
-          success: false,
-          config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorScope },
-          latencyMs: undefined
+
+    if (!leaderQuotaAccess.canFetch) {
+      setQuotaSettings({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+      setQuotaUnavailableReason(leaderQuotaAccess.unavailableReason);
+    } else {
+      setQuotaUnavailableReason(null);
+      const quotaPromise = isSuperAdminRole
+        ? fetchLeaderQuotaConfig(contractorScope)
+        : fetchLeaderTechnicianCapacity();
+
+      quotaPromise
+        .then(res => {
+          if (!active) return;
+          if (res.success && res.config) {
+            setQuotaSettings(res.config);
+            setQuotaUnavailableReason(null);
+            if (QUOTA_STORAGE_KEY) {
+              safeLocalStorageSet(QUOTA_STORAGE_KEY, JSON.stringify(res.config));
+            }
+          } else {
+            setQuotaSettings({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+            setQuotaUnavailableReason(res.error || 'Kapasitas kuota teknisi tidak tersedia.');
+          }
+        })
+        .catch((err: any) => {
+          if (!active) return;
+          setQuotaSettings({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+          setQuotaUnavailableReason(err?.message || 'Kapasitas kuota teknisi tidak tersedia.');
         });
+    }
 
-    quotaPromise.then(res => {
-      if (!active) return;
-      if (res.success && res.config) {
-        setQuotaSettings(res.config);
-        safeLocalStorageSet(QUOTA_STORAGE_KEY, JSON.stringify(res.config));
-      }
-    }).catch(() => {});
+    if (contractorScope || isSuperAdminRole) {
+      fetchLeaderAssignmentFeed({ contractor: contractorScope || undefined, action: 'reassign', limit: 35 })
+        .then(res => {
+          if (!active) return;
+          if (res.success) {
+            setAssignmentFeed(res.feed);
+          }
+        })
+        .catch(() => {});
+    }
 
-    fetchLeaderAssignmentFeed({ contractor: contractorScope, action: 'reassign', limit: 35 }).then(res => {
-      if (!active) return;
-      if (res.success) {
-        setAssignmentFeed(res.feed);
-      }
-    }).catch(() => {});
+    if (!contractorScope) {
+      return () => {
+        active = false;
+      };
+    }
 
     // Subscribe to realtime app_settings updates for this contractor's quota key
     const targetKey = normalizeQuotaKeySlug(contractorScope);
@@ -318,6 +353,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             ...evtVal,
             customInstallerLimits: { ...(evtVal.customInstallerLimits || {}) }
           }));
+          setQuotaUnavailableReason(null);
         }
       }
     });
@@ -326,7 +362,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       active = false;
       unsubQuota();
     };
-  }, [isSuperAdminRole, isLeaderRole, effectiveQuotaContractor, QUOTA_STORAGE_KEY]);
+  }, [
+    isSuperAdminRole,
+    isLeaderRole,
+    effectiveQuotaContractor,
+    QUOTA_STORAGE_KEY,
+    leaderQuotaAccess.canFetch,
+    leaderQuotaAccess.unavailableReason
+  ]);
 
   const reloadAssignmentFeed = async () => {
     const contractorScope = effectiveQuotaContractor;
@@ -1066,14 +1109,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   }, [myInstallers, todayContractorTickets, quotaSettings, todayWIB]);
 
   const totalMaxSlots = useMemo(() => {
-    if (technicianSummaries.length === 0) return 0;
+    if (isLeaderQuotaUnavailable || technicianSummaries.length === 0) return 0;
     return technicianSummaries.reduce((acc, item) => acc + item.maxLimit, 0);
-  }, [technicianSummaries]);
+  }, [isLeaderQuotaUnavailable, technicianSummaries]);
 
   const quotaUtilizationPct = useMemo(() => {
-    if (totalMaxSlots <= 0) return 0;
+    if (isLeaderQuotaUnavailable || totalMaxSlots <= 0) return 0;
     return Math.min(100, Math.round((summaryMetrics.assigned / totalMaxSlots) * 1000) / 10);
-  }, [summaryMetrics.assigned, totalMaxSlots]);
+  }, [isLeaderQuotaUnavailable, summaryMetrics.assigned, totalMaxSlots]);
 
   const assignedTechnicianCount = useMemo(() => {
     return technicianSummaries.filter(item => item.assignedCount > 0).length;
@@ -1488,7 +1531,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     const currentCount = getInstallerWOCountForDate(installerUser.name, targetDate);
     const maxLimit = getMaxQuotaForInstaller(installerUser.name);
 
-    if (currentCount >= maxLimit && !bypassWarning) {
+    if (!isLeaderQuotaUnavailable && currentCount >= maxLimit && !bypassWarning) {
       if (quotaSettings.enforceStrictLimit) {
         const quotaErrMsg = `Batas Kuota Tercapai: Teknisi ${installerUser.name} sudah memiliki ${currentCount} WO pada tanggal ${targetDate} (Batas Kuota: ${maxLimit} WO).`;
         triggerNotice('error', quotaErrMsg);
@@ -1592,13 +1635,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       leader: currentUser,
       installerName: bulkTargetInstaller,
       installerId: bulkTargetInstallerId || summaryForModal?.installer.id,
-      quotaInfo: summaryForModal
-        ? {
-            enforceStrictLimit: quotaSettings.enforceStrictLimit,
-            assignedCount: summaryForModal.assignedCount,
-            maxLimit: summaryForModal.maxLimit
-          }
-        : undefined
+      quotaInfo:
+        !isLeaderQuotaUnavailable && summaryForModal
+          ? {
+              enforceStrictLimit: quotaSettings.enforceStrictLimit,
+              assignedCount: summaryForModal.assignedCount,
+              maxLimit: summaryForModal.maxLimit
+            }
+          : undefined
     });
 
     if (!validation.valid || !validation.installer) {
@@ -1740,13 +1784,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       leader: currentUser,
       installerName: bulkQuickInstaller,
       installerId: bulkQuickInstallerId || tech?.installer.id,
-      quotaInfo: tech
-        ? {
-            enforceStrictLimit: quotaSettings.enforceStrictLimit,
-            assignedCount: tech.assignedCount,
-            maxLimit: tech.maxLimit
-          }
-        : undefined
+      quotaInfo:
+        !isLeaderQuotaUnavailable && tech
+          ? {
+              enforceStrictLimit: quotaSettings.enforceStrictLimit,
+              assignedCount: tech.assignedCount,
+              maxLimit: tech.maxLimit
+            }
+          : undefined
     });
 
     if (!validation.valid || !validation.installer) {
@@ -3420,7 +3465,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               isLeaderRole={canAssignOrReassign}
               isSubmittingAssign={isSubmittingAssign}
               isLoadingInstallers={isDataLoading}
-              enforceStrictQuotaLimit={quotaSettings.enforceStrictLimit}
+              enforceStrictQuotaLimit={!isLeaderQuotaUnavailable && quotaSettings.enforceStrictLimit}
               onInlineAssign={(ticket, installerName, installerId) => {
                 void handleAssignTicket(ticket, installerName, ticket.slotTime, false, installerId);
               }}
@@ -3471,6 +3516,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               isLeaderRole={canAssignOrReassign}
               canManageQuota={isSuperAdminRole}
               isSavingQuota={isSavingQuota}
+              isQuotaUnavailable={isLeaderQuotaUnavailable}
+              quotaUnavailableReason={quotaUnavailableReason}
               selectedCount={selectedTicketIds.length}
               hasUnassignedTickets={activeAssignUnassignedCount > 0}
               onToggleStrictEnforcement={nextStrict => {
@@ -3610,7 +3657,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     Kapasitas &amp; Kuota Harian Teknisi
                   </h3>
                   <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                    Pemantauan read-only kapasitas mitra {effectiveQuotaContractor} · {displayArea}
+                    {isLeaderQuotaUnavailable
+                      ? `Status kapasitas mitra tidak tersedia · ${displayArea}`
+                      : `Pemantauan read-only kapasitas mitra ${effectiveQuotaContractor} · ${displayArea}`}
                   </p>
                 </div>
               </div>
@@ -3618,138 +3667,165 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 <span className="px-2.5 py-1 rounded-full bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   Mode Read-Only
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
-                  AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
-                </span>
+                {isLeaderQuotaUnavailable ? (
+                  <span
+                    data-testid="leader-quota-unavailable-pill"
+                    className="px-2.5 py-1 rounded-full bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 font-mono text-[10.5px] font-bold text-[#9B2C37] dark:text-rose-300 shrink-0"
+                  >
+                    UNAVAILABLE
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
+                    AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
+                  </span>
+                )}
               </div>
             </div>
 
-            <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
-              <span>
-                Data kapasitas ditampilkan sesuai kontraktor akun Anda (<strong>{effectiveQuotaContractor}</strong>) dari endpoint kapasitas teknisi. Perubahan batas kuota harian &amp; pengecualian tetap dikelola oleh Superadmin.
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  <span>Limit Maksimal per Teknisi</span>
-                  <Users2 className="w-3.5 h-3.5" />
+            {isLeaderQuotaUnavailable ? (
+              <div
+                data-testid="leader-quota-unavailable"
+                className="rounded-xl bg-[#FCE9EB]/70 dark:bg-rose-950/35 border border-[#F3C5CA] dark:border-rose-800/80 p-5 text-center space-y-2"
+              >
+                <Lock className="w-7 h-7 text-[#9B2C37] dark:text-rose-300 mx-auto" />
+                <div className="font-bold text-sm text-[#9B2C37] dark:text-rose-200">
+                  Data Kapasitas &amp; Kuota Teknisi Tidak Tersedia
                 </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                    {quotaSettings.defaultMaxDailyQuota}
-                  </span>
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    WO / TEKNISI
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  <span>Kapasitas Sektor Hari Ini</span>
-                  <Gauge className="w-3.5 h-3.5" />
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                    {totalMaxSlots}
-                  </span>
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    SLOT ({technicianSummaries.length} TEKNISI)
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  <span>Kebijakan Penugasan</span>
-                  <Lock className="w-3.5 h-3.5" />
-                </div>
-                <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
-                  {quotaSettings.enforceStrictLimit ? 'Strict Limit Aktif' : 'Soft Warning'}
-                </div>
-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                  Dikelola oleh Superadmin
+                <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-xl mx-auto">
+                  {quotaUnavailableReason ||
+                    'Identitas kontraktor akun Leader belum terikat atau backend menolak akses kapasitas. Hubungi Superadmin untuk memetakan kontraktor akun Anda.'}
                 </p>
               </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
-                  Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
-                </span>
-                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
-                  {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
-                </span>
-              </div>
-              <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    quotaUtilizationPct >= 90
-                      ? 'bg-[#BA1A1A]'
-                      : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
-                  }`}
-                  style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
-                  Rincian Kapasitas Teknisi ({effectiveQuotaContractor})
-                </h4>
-                <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
-                  {technicianSummaries.length} teknisi aktif
-                </span>
-              </div>
-
-              {technicianSummaries.length === 0 ? (
-                <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
-                  Belum ada teknisi aktif pada kontraktor {effectiveQuotaContractor}.
+            ) : (
+              <>
+                <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+                  <span>
+                    Data kapasitas ditampilkan sesuai kontraktor akun Anda (<strong>{effectiveQuotaContractor}</strong>) dari endpoint kapasitas teknisi. Perubahan batas kuota harian &amp; pengecualian tetap dikelola oleh Superadmin.
+                  </span>
                 </div>
-              ) : (
-                <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
-                  {technicianSummaries.map(tech => (
-                    <div
-                      key={tech.installer.id}
-                      className="px-3.5 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
-                          {tech.installer.name}
-                        </div>
-                        <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                          {tech.liveStatusLabel} · {tech.liveLocationLabel}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {tech.hasCustomLimit && (
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] font-bold">
-                            Custom Limit
-                          </span>
-                        )}
-                        <span className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                          {tech.assignedCount} / {tech.maxLimit} WO
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            tech.isFull
-                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          }`}
-                        >
-                          {tech.isFull ? 'PENUH' : `${tech.remainingSlots} Sisa`}
-                        </span>
-                      </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                      <span>Limit Maksimal per Teknisi</span>
+                      <Users2 className="w-3.5 h-3.5" />
                     </div>
-                  ))}
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                        {quotaSettings.defaultMaxDailyQuota}
+                      </span>
+                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                        WO / TEKNISI
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                      <span>Kapasitas Sektor Hari Ini</span>
+                      <Gauge className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                        {totalMaxSlots}
+                      </span>
+                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                        SLOT ({technicianSummaries.length} TEKNISI)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                      <span>Kebijakan Penugasan</span>
+                      <Lock className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
+                      {quotaSettings.enforceStrictLimit ? 'Strict Limit Aktif' : 'Soft Warning'}
+                    </div>
+                    <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                      Dikelola oleh Superadmin
+                    </p>
+                  </div>
                 </div>
-              )}
-            </div>
+
+                <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                      Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
+                    </span>
+                    <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                      {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
+                    </span>
+                  </div>
+                  <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        quotaUtilizationPct >= 90
+                          ? 'bg-[#BA1A1A]'
+                          : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
+                      }`}
+                      style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
+                      Rincian Kapasitas Teknisi ({effectiveQuotaContractor})
+                    </h4>
+                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
+                      {technicianSummaries.length} teknisi aktif
+                    </span>
+                  </div>
+
+                  {technicianSummaries.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+                      Belum ada teknisi aktif pada kontraktor {effectiveQuotaContractor}.
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
+                      {technicianSummaries.map(tech => (
+                        <div
+                          key={tech.installer.id}
+                          className="px-3.5 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+                              {tech.installer.name}
+                            </div>
+                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                              {tech.liveStatusLabel} · {tech.liveLocationLabel}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {tech.hasCustomLimit && (
+                              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] font-bold">
+                                Custom Limit
+                              </span>
+                            )}
+                            <span className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                              {tech.assignedCount} / {tech.maxLimit} WO
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                tech.isFull
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              }`}
+                            >
+                              {tech.isFull ? 'PENUH' : `${tech.remainingSlots} Sisa`}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -4056,7 +4132,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   placeholder="Pilih teknisi aktif..."
                   searchPlaceholder="Cari nama atau username installer..."
                   isLoading={isDataLoading}
-                  disableFullOptions={quotaSettings.enforceStrictLimit}
+                  disableFullOptions={!isLeaderQuotaUnavailable && quotaSettings.enforceStrictLimit}
                   allowEmptyOption
                   emptyOptionLabel="Pilih teknisi aktif..."
                   ariaLabel="Pilih teknisi tujuan bulk assign"
@@ -4081,7 +4157,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               </div>
 
               <div className="p-3 bg-[var(--theme-primary-soft)]/70 dark:bg-purple-950/40 rounded-xl border border-[var(--theme-primary-border)] dark:border-purple-900 text-[11px] text-[var(--theme-primary-deep)] dark:text-purple-200">
-                Sistem MoraJaws memvalidasi batas beban kerja teknisi ({quotaSettings.defaultMaxDailyQuota} WO/hari). Penugasan hanya dapat dilakukan oleh Leader/Korlap terdaftar.
+                {isLeaderQuotaUnavailable
+                  ? 'Kapasitas kuota teknisi tidak tersedia. Penugasan tetap divalidasi di server sesuai cakupan akun Anda.'
+                  : `Sistem MoraJaws memvalidasi batas beban kerja teknisi (${quotaSettings.defaultMaxDailyQuota} WO/hari). Penugasan hanya dapat dilakukan oleh Leader/Korlap terdaftar.`}
               </div>
             </div>
           </ResponsiveModal>
@@ -4338,6 +4416,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         isLeaderRole={canAssignOrReassign}
         isSubmitting={reassignModalState.isSubmitting}
         isLoadingInstallers={isDataLoading}
+        quotaUnavailableReason={isLeaderQuotaUnavailable ? quotaUnavailableReason : null}
         onConfirmReassign={handleConfirmTwoStepReassign}
       />
 
@@ -4370,7 +4449,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         isLeaderRole={canAssignOrReassign}
         isSubmitting={isSubmittingBulkReassign}
         isLoadingInstallers={isDataLoading}
-        enforceStrictLimit={quotaSettings.enforceStrictLimit}
+        enforceStrictLimit={!isLeaderQuotaUnavailable && quotaSettings.enforceStrictLimit}
         onExecute={handleExecuteBulkReassignModal}
       />
 

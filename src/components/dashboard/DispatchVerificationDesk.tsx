@@ -145,6 +145,24 @@ function hasText(v?: unknown): boolean {
   return s !== '' && s !== '-' && s !== 'null' && s !== 'undefined';
 }
 
+export function resolveAutoProvisioningBadgeState(ontSerial?: unknown): {
+  isProvSync: boolean;
+  label: 'PROV-SYNC' | 'PENDING';
+  badgeClass: string;
+  ontSerialValue: string;
+} {
+  const ontSerialValue = hasText(ontSerial) ? String(ontSerial).trim() : '';
+  const isProvSync = Boolean(ontSerialValue);
+  return {
+    isProvSync,
+    label: isProvSync ? 'PROV-SYNC' : 'PENDING',
+    badgeClass: isProvSync
+      ? 'bg-cyan-50 text-cyan-800 dark:bg-cyan-500/12 dark:text-cyan-300'
+      : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/12 dark:text-amber-300',
+    ontSerialValue
+  };
+}
+
 function getTicketProofStats(ticket: Ticket) {
   const slots = Array.isArray(ticket.technicalReport?.photoSlots) ? ticket.technicalReport!.photoSlots : [];
   const houseSlot = slots.find(s => s.slotKey === 'customer_house');
@@ -3455,29 +3473,35 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </div>
 
                   {/* PROVISIONING SUMMARY MINI-WIDGET */}
-                  <div className="p-3 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Router className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white">
-                          Auto-Provisioning Status
-                        </span>
-                        <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate font-mono">
-                          ONT SN: {selectedProof.ontSerial || 'Belum Terdaftar'} •{' '}
-                          {selectedTicket.oltRegistrationStatus || (selectedProof.isOpmOptimal ? 'Ready to Bind' : 'Pending Check')}
+                  {(() => {
+                    const provBadge = resolveAutoProvisioningBadgeState(selectedProof?.ontSerial);
+                    const oltStatusLabel = hasText(selectedTicket?.oltRegistrationStatus)
+                      ? String(selectedTicket!.oltRegistrationStatus).trim()
+                      : selectedProof?.isOpmOptimal
+                      ? 'Ready to Bind'
+                      : 'Pending Check';
+                    return (
+                      <div className="p-3 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Router className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white">
+                              Auto-Provisioning Status
+                            </span>
+                            <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate font-mono">
+                              ONT SN: {provBadge.ontSerialValue || 'Belum Terdaftar'} • {oltStatusLabel}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          data-testid="hotdesk-provisioning-badge"
+                          className={`px-2 py-1 rounded text-[10.5px] font-bold shrink-0 ${provBadge.badgeClass}`}
+                        >
+                          {provBadge.label}
                         </span>
                       </div>
-                    </div>
-                    <span
-                      className={`px-2 py-1 rounded text-[10.5px] font-bold shrink-0 ${
-                        selectedProof.ontSerial && (selectedProof.isOpmOptimal || selectedTicket.oltRegistrationStatus)
-                          ? 'bg-cyan-50 text-cyan-800 dark:bg-cyan-500/12 dark:text-cyan-300'
-                          : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/12 dark:text-amber-300'
-                      }`}
-                    >
-                      {selectedProof.ontSerial ? 'PROV-SYNC' : 'PENDING'}
-                    </span>
-                  </div>
+                    );
+                  })()}
 
                   {/* INLINE RESCHEDULE PANEL (when toggled) */}
                   {showReschedulePanel && canManageApproval && (

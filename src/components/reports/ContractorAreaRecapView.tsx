@@ -768,7 +768,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-[var(--theme-border)] dark:bg-white/15 overflow-hidden">
-              <div className="h-full rounded-full bg-[var(--theme-primary)] dark:bg-[#DAB9FF] transition-all" style={{ width: `${executionRates.completionPct}%` }} />
+              <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300 transition-all" style={{ width: `${executionRates.completionPct}%` }} />
             </div>
           </div>
 
@@ -867,7 +867,7 @@ export const ContractorAreaRecapView: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
               <span className="inline-flex items-center gap-1.5 text-[var(--theme-text-primary)] dark:text-white">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[var(--theme-primary)] dark:bg-[#58149C]" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 dark:bg-emerald-400" />
                 <span>Selesai (Complete)</span>
               </span>
               <span className="inline-flex items-center gap-1.5 text-[var(--theme-text-muted)] dark:text-[#A493C2]">
@@ -1217,9 +1217,9 @@ export const ContractorAreaRecapView: React.FC = () => {
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <div className="flex items-center gap-2 flex-1 min-w-0">
                             <div className="h-1.5 flex-1 rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
-                              <div className="h-full rounded-full bg-[var(--theme-primary-deep)] dark:bg-[#58149C]" style={{ width: `${rowRate}%` }} />
+                              <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate}%` }} />
                             </div>
-                            <span className="font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0">
+                            <span className="font-mono text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
                               {rowRate}%
                             </span>
                           </div>
@@ -1415,7 +1415,8 @@ export const ContractorAreaRecapView: React.FC = () => {
                               )}
                             </div>
                             <span className="text-[11px] font-mono text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
-                              {group.contractors.length} Kontraktor | {group.subtotal.totalWO} WO ({groupRate}% Selesai)
+                              {group.contractors.length} Kontraktor | {group.subtotal.totalWO} WO (
+                              <span className="text-emerald-700 dark:text-emerald-300">{groupRate}% Selesai</span>)
                             </span>
                           </div>
                         </td>
@@ -1463,7 +1464,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                                     style={{ width: `${rowRate}%` }}
                                   />
                                 </div>
-                                <span className="font-mono text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums w-11 text-right">
+                                <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right">
                                   {rowRate}%
                                 </span>
                               </div>
@@ -1506,7 +1507,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                         <td className="py-2 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">
                           {group.subtotal.cancel}
                         </td>
-                        <td className="py-2 px-4 font-mono text-[11px] font-extrabold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] text-right">
+                        <td className="py-2 px-4 font-mono text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 text-right">
                           {groupRate}%
                         </td>
                         <td className="py-2 px-4 text-right">
@@ -1545,7 +1546,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                   <td className="py-3 px-3 text-right font-mono text-rose-700 dark:text-rose-300 tabular-nums">
                     {grandTotal.cancel}
                   </td>
-                  <td colSpan={2} className="py-3 px-4 text-right font-mono text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                  <td colSpan={2} className="py-3 px-4 text-right font-mono text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">
                     Completion: {executionRates.completionPct}%
                   </td>
                 </tr>

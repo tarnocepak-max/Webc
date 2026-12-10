@@ -28,19 +28,15 @@ import {
   FileSpreadsheet,
   Ticket as TicketIcon,
   Users2,
-  Users,
   MessageSquareQuote,
   Sliders,
-  SlidersVertical,
   History,
   X,
   RefreshCw,
   Database,
   KeyRound,
   LogOut,
-  LogIn,
   Calendar,
-  CalendarDays,
   Activity,
   MessageSquare,
   ShieldCheck,
@@ -55,7 +51,6 @@ import {
   Settings as SettingsIcon,
   CheckCircle2,
   ListOrdered,
-  ListChecks,
   Wrench,
   Layers,
   Map as MapIcon,
@@ -71,25 +66,7 @@ import {
   ClipboardList,
   GitBranch,
   ListFilter,
-  Server,
-  Headset,
-  Hourglass,
-  Upload,
-  Zap,
-  Repeat,
-  LayoutGrid,
-  HardHat,
-  Fingerprint,
-  Gauge,
-  LineChart,
-  PieChart,
-  Table,
-  CloudOff,
-  Sheet,
-  Workflow,
-  Navigation,
-  Palette,
-  HeartPulse
+  Server
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -106,18 +83,14 @@ export const ICON_REGISTRY: Record<string, React.ElementType> = {
   Ticket: TicketIcon,
   TicketIcon,
   Users2,
-  Users,
   MessageSquareQuote,
   Sliders,
-  SlidersVertical,
   History,
   RefreshCw,
   Database,
   KeyRound,
   LogOut,
-  LogIn,
   Calendar,
-  CalendarDays,
   Activity,
   MessageSquare,
   ShieldCheck,
@@ -132,7 +105,6 @@ export const ICON_REGISTRY: Record<string, React.ElementType> = {
   Settings: SettingsIcon,
   CheckCircle2,
   ListOrdered,
-  ListChecks,
   Wrench,
   Layers,
   Map: MapIcon,
@@ -146,25 +118,7 @@ export const ICON_REGISTRY: Record<string, React.ElementType> = {
   ClipboardList,
   GitBranch,
   ListFilter,
-  Server,
-  Headset,
-  Hourglass,
-  Upload,
-  Zap,
-  Repeat,
-  LayoutGrid,
-  HardHat,
-  Fingerprint,
-  Gauge,
-  LineChart,
-  PieChart,
-  Table,
-  CloudOff,
-  Sheet,
-  Workflow,
-  Navigation,
-  Palette,
-  HeartPulse
+  Server
 };
 
 export const resolveNavIcon = (iconName?: string): React.ElementType => {
@@ -329,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return [
         {
           id: 'installer_portal',
-          label: 'Dashboard',
+          label: 'Dashboard Installer',
           icon: 'LayoutDashboard',
           order: 1,
           visible: true,
@@ -337,7 +291,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'installer_tasks',
-          label: 'My Tasks',
+          label: 'Tugas Saya',
           icon: 'CheckCircle2',
           order: 2,
           visible: true,
@@ -355,9 +309,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         : undefined;
       list.push({
         id: 'verification_desk',
-        label: legacySub?.label || 'Verification Queue',
-        icon: legacySub?.icon || 'ListChecks',
-        order: 2,
+        label: legacySub?.label || 'Antrean Verifikasi',
+        icon: legacySub?.icon || 'Inbox',
+        order: 5,
         visible: legacySub?.visible !== undefined ? legacySub.visible : true,
         roles:
           Array.isArray(legacySub?.roles) && legacySub.roles.length > 0
@@ -371,8 +325,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       list.push({
         id: 'overdue_wo',
         label: 'Overdue WO',
-        icon: 'Hourglass',
-        order: 3,
+        icon: 'AlertTriangle',
+        order: 4,
         visible: true,
         roles: ['super_admin', 'dispatch', 'leader']
       });
@@ -509,7 +463,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     workspaceCategories.forEach(cat => {
       if (cat.displayMode === 'standalone') return;
       const hasActive = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
-      initial[cat.id] = hasActive || cat.mode === 'static' || cat.id === 'data_intake' || cat.id === 'monitoring';
+      initial[cat.id] = hasActive || cat.mode === 'static' || cat.id === 'work_order_ops';
     });
     return initial;
   });
@@ -886,7 +840,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
                       } rounded-[12px] text-xs cursor-pointer transition-all duration-200 ${
                         isActive
-                          ? `font-bold ${itemPalette.activeRowClass}`
+                          ? `backdrop-blur-md font-bold ${itemPalette.activeRowClass}`
                           : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
                       }`}
                     >
@@ -1007,7 +961,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </section>
 
-            {/* Section C — Workspace Accordion Groups */}
+            {/* Section C — Workspace Accordion (5 Independent Categories) */}
             {workspaceCategories.length > 0 && (
               <section
                 className="pt-3 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] space-y-2"
@@ -1063,9 +1017,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         data-testid="app-sidebar"
         data-drawer-mode="false"
         data-mini-mode={isMiniMode ? 'true' : 'false'}
-        className={`relative my-3 ml-3 h-[calc(100dvh-1.5rem)] rounded-[24px] ${
-          isMiniMode ? 'w-[72px]' : 'w-[280px]'
-        } mj-floating-sidebar-surface dark:text-[#CEC0E8] transition-[width] duration-200 ease-out flex flex-col shrink-0 select-none overflow-hidden`}
+        className={`relative my-3 ml-3 h-[calc(100dvh-1.5rem)] rounded-[22px] ${
+          isMiniMode ? 'w-[76px]' : 'w-[280px]'
+        } mj-floating-sidebar-surface dark:bg-white/[0.06] dark:backdrop-blur-2xl dark:text-[#CEC0E8] dark:border dark:border-white/[0.14] dark:shadow-[0_20px_50px_rgba(0,0,0,0.28)] transition-[width] duration-200 ease-out flex flex-col shrink-0 select-none overflow-hidden`}
       >
         {sidebarContent}
       </aside>

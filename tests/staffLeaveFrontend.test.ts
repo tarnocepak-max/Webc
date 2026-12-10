@@ -379,7 +379,7 @@ test('Structural invariants: staff_leave_schedule IDs, nav counts, super_admin-o
       DEFAULT_SUBMENU_ITEMS.some(m => m.id === 'schedule' || m.id === 'schedule_calendar'),
     false
   );
-  assert.equal(resolveNavCategoryPalette('staff_leave_schedule').key, 'team_staff');
+  assert.equal(resolveNavCategoryPalette('staff_leave_schedule').key, 'contractor');
 
   const installerNavSrc = readRepoFile('src/components/layout/InstallerBottomNav.tsx');
   const leaderNavSrc = readRepoFile('src/components/layout/LeaderBottomNav.tsx');

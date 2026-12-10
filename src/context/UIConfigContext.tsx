@@ -248,67 +248,63 @@ export interface NavigationMenuItem {
 }
 
 export const DEFAULT_MENU_CATEGORIES = [
-  'Data Intake',
-  'Team & Staff',
-  'Contractors & Quota',
-  'Reports',
-  'Data & Sync',
-  'Users & Access',
-  'Comms & Automation',
-  'System'
+  'WO CONTRACTOR',
+  'Pelanggan',
+  'Laporan',
+  'Setup'
 ];
 
 export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   // 1. MENU UTAMA STATIC MANDIRI (Positioned directly at top of Sidebar)
   // =========================================================================
-  { id: 'dashboard', label: 'Monitoring Dashboard', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'tickets', label: 'MyRepublic Tickets', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'import', label: 'Import WO Data', category: 'Data Intake', order: 3, visible: true, roles: ['super_admin'] },
-  { id: 'installer_portal', label: 'Dashboard', category: 'Mandiri', order: 4, visible: true, roles: ['installer'] },
-  { id: 'installer_tasks', label: 'My Tasks', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
-  { id: 'users', label: 'User Management', category: 'Users & Access', order: 6, visible: true, roles: ['super_admin'] },
-  { id: 'database_management', label: 'Database Application', category: 'Data & Sync', order: 7, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'dashboard', label: 'Dashboard Monitoring', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'tickets', label: 'Work Order Management', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'import', label: 'Import Data WO', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin'] },
+  { id: 'installer_portal', label: 'Dashboard Installer', category: 'Mandiri', order: 4, visible: true, roles: ['installer'] },
+  { id: 'installer_tasks', label: 'Tugas Saya', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
+  { id: 'users', label: 'Manajemen Akun', category: 'Mandiri', order: 6, visible: true, roles: ['super_admin'] },
+  { id: 'database_management', label: 'Database Application', category: 'Mandiri', order: 7, visible: true, roles: ['super_admin', 'dispatch'] },
 
   // =========================================================================
-  // 2. KATEGORI: TEAM & STAFF / OPERATIONS
+  // 2. KATEGORI: WO CONTRACTOR — STATIC
   // =========================================================================
-  { id: 'wo_assignment', label: 'Assign WO', category: 'Team & Staff', order: 9, visible: true, roles: ['leader'] },
-  { id: 'progress_dashboard', label: 'WO Progress Dashboard', category: 'Reports', order: 10, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'installer_mgmt', label: 'Installer Management', category: 'Team & Staff', order: 11, visible: true, roles: ['super_admin', 'leader'] },
-  { id: 'contractor_recap', label: 'WO Recap by Contractor', category: 'Reports', order: 13, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'wo_assignment', label: 'Assign WO', category: 'WO CONTRACTOR', order: 9, visible: true, roles: ['leader'] },
+  { id: 'progress_dashboard', label: 'Dashboard Progress WO', category: 'WO CONTRACTOR', order: 10, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'installer_mgmt', label: 'Management Installer', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
+  { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', category: 'WO CONTRACTOR', order: 13, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
-  // 3. KATEGORI: COMMS & AUTOMATION
+  // 3. KATEGORI: PELANGGAN — ACCORDION
   // =========================================================================
-  { id: 'contact_centre', label: 'Contact Centre', category: 'Mandiri', order: 14, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'templates', label: 'WhatsApp Templates', category: 'Comms & Automation', order: 15, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'contact_centre', label: 'Contact Centre', category: 'Pelanggan', order: 14, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'templates', label: 'Template WhatsApp', category: 'Pelanggan', order: 15, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
-  // 4. KATEGORI: REPORTS & AUDIT
+  // 4. KATEGORI: WORK ORDER OPERATIONS & LAPORAN — ACCORDION
   // =========================================================================
-  { id: 'report_data_wo', label: 'WO Data Report', category: 'Reports', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'report_installer', label: 'Installer Report', category: 'Reports', order: 17, visible: true, roles: ['super_admin'] },
-  { id: 'audit_logs', label: 'Audit Log & History', category: 'System', order: 18, visible: true, roles: ['super_admin'] },
-  { id: 'login_logs', label: 'Login Logs', category: 'Users & Access', order: 19, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'system_health', label: 'System Health', category: 'System', order: 20, visible: true, roles: ['super_admin'] },
+  { id: 'report_data_wo', label: 'Report Data WO', category: 'Work Order Operations', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'report_installer', label: 'Report Installer', category: 'Laporan', order: 17, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'audit_logs', label: 'Audit Trail Log', category: 'Laporan', order: 18, visible: true, roles: ['super_admin'] },
+  { id: 'login_logs', label: 'Riwayat Sesi Login', category: 'Laporan', order: 19, visible: true, roles: ['super_admin'] },
+  { id: 'system_health', label: 'Kesehatan Sistem', category: 'Laporan', order: 20, visible: true, roles: ['super_admin'] },
 
   // =========================================================================
-  // 5. KATEGORI: SYSTEM
+  // 5. KATEGORI: SETUP — ACCORDION
   // =========================================================================
-  { id: 'setup', label: 'App Settings', category: 'System', order: 21, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'nav_config', label: 'Navigation Config', category: 'System', order: 22, visible: true, roles: ['super_admin'] },
-  { id: 'management_role', label: 'Role Management', category: 'Users & Access', order: 23, visible: true, roles: ['super_admin'] },
-  { id: 'droplist_management', label: 'Droplist Settings', category: 'System', order: 24, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'sound_settings', label: 'Notification Settings', category: 'Comms & Automation', order: 25, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'settings', label: 'App Settings', category: 'System', order: 26, visible: false, roles: ['super_admin'] },
-  { id: 'offline_sync', label: 'Offline Sync Engine', category: 'Data & Sync', order: 27, visible: true, roles: ['super_admin'] },
+  { id: 'setup', label: 'App Setting', category: 'App Setting', order: 21, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'nav_config', label: 'Konfigurasi Menu Navigasi', category: 'Setup', order: 22, visible: true, roles: ['super_admin'] },
+  { id: 'management_role', label: 'Role & Permission', category: 'Setup', order: 23, visible: true, roles: ['super_admin'] },
+  { id: 'droplist_management', label: 'Droplist Management', category: 'Setup', order: 24, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'sound_settings', label: 'Pengaturan Notifikasi', category: 'Setup', order: 25, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'settings', label: 'Pengaturan Sistem', category: 'Setup', order: 26, visible: false, roles: ['super_admin'] },
+  { id: 'offline_sync', label: 'Offline Sync Engine', category: 'Setup', order: 27, visible: true, roles: ['super_admin'] },
 
   // =========================================================================
-  // 6. DISPATCH / CONTRACTORS
+  // 6. MENU YANG DISEMBUNYIKAN DARI SIDEBAR (Bagian 7)
   // =========================================================================
-  { id: 'form_sameday', label: 'Same-day Form', category: 'Mandiri', order: 28, visible: true, roles: ['dispatch'] },
-  { id: 'location_basecamp', label: 'Contractors & Basecamps', category: 'Contractors & Quota', order: 29, visible: true, roles: ['super_admin', 'dispatch', 'leader'] }
+  { id: 'form_sameday', label: 'Form Sameday Express', category: 'Hidden', order: 28, visible: false, roles: ['dispatch'] },
+  { id: 'location_basecamp', label: 'Kontraktor & Basecamp', category: 'Hidden', order: 29, visible: false, roles: ['super_admin', 'dispatch', 'leader'] }
 ];
 
 /**
@@ -366,11 +362,11 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
       visible: targetVisible,
       label:
         item.id === 'setup'
-          ? 'App Settings'
+          ? 'App Setting'
           : item.id === 'installer_mgmt'
-          ? 'Installer Management'
-          : item.label === 'Dashboard Area' || item.label === 'Dashboard Leader'
-          ? 'Leader Dashboard'
+          ? 'Management Installer'
+          : item.label === 'Dashboard Area'
+          ? 'Dashboard Leader'
           : item.label
     });
   }
@@ -569,12 +565,12 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [activeThemeMode, effectivePrimaryColor]);
 
   // =========================================================================
-  // CANONICAL NAVIGATION SYSTEM v4 (5 MAIN MENUS & 8 WORKSPACE GROUPS)
+  // CANONICAL NAVIGATION SYSTEM: 3 ACCORDION CATEGORIES & 7 STANDALONE MENUS
   // =========================================================================
-  const NAV_CATEGORIES_KEY = 'morajaws_nav_categories_v7';
-  const NAV_STANDALONE_KEY = 'morajaws_nav_standalone_v7';
-  const NAV_SUBMENUS_KEY = 'morajaws_nav_submenus_v7';
-  const NAV_ACCORDION_KEY = 'morajaws_nav_accordion_v7';
+  const NAV_CATEGORIES_KEY = 'morajaws_nav_categories_v6';
+  const NAV_STANDALONE_KEY = 'morajaws_nav_standalone_v6';
+  const NAV_SUBMENUS_KEY = 'morajaws_nav_submenus_v6';
+  const NAV_ACCORDION_KEY = 'morajaws_nav_accordion_v6';
 
   // 1. Canonical Workspace Categories (Sanitized & Migrated)
   const [navCategories, setNavCategoriesState] = useState<NavCategoryConfig[]>(() => {
@@ -610,9 +606,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   const maxOrder = list.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
                   list.push({
                     id: 'verification_desk',
-                    label: legacySub.label?.trim() || 'Verification Queue',
-                    icon: legacySub.icon?.trim() || 'ListChecks',
-                    order: Math.max(2, maxOrder + 1),
+                    label: legacySub.label?.trim() || 'Antrean Verifikasi',
+                    icon: legacySub.icon?.trim() || 'Inbox',
+                    order: Math.max(5, maxOrder + 1),
                     visible: legacySub.visible !== undefined ? Boolean(legacySub.visible) : true,
                     roles:
                       Array.isArray(legacySub.roles) && legacySub.roles.length > 0

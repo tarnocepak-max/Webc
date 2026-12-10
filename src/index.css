@@ -3649,89 +3649,31 @@ html:not(.dark) {
 
 html:not(.dark) .mj-floating-sidebar-surface {
   background:
-    radial-gradient(circle at 12% 6%, rgba(var(--theme-sb-sec-rgb), 0.14) 0%, transparent 44%),
-    radial-gradient(circle at 88% 92%, rgba(var(--theme-sb-rgb), 0.09) 0%, transparent 48%),
-    linear-gradient(172deg, rgba(255, 255, 255, 0.78) 0%, rgba(250, 246, 255, 0.72) 55%, rgba(245, 239, 255, 0.68) 100%);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
+    radial-gradient(circle at 12% 6%, rgba(var(--theme-sb-sec-rgb), 0.12) 0%, transparent 44%),
+    radial-gradient(circle at 88% 92%, rgba(var(--theme-sb-rgb), 0.08) 0%, transparent 48%),
+    linear-gradient(172deg, rgba(255, 255, 255, 0.90) 0%, var(--theme-sb-bg-tint) 55%, var(--theme-sb-bg) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
   border: 1px solid var(--theme-sb-border);
   color: var(--theme-sb-text-primary);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 0 rgba(var(--theme-sb-rgb), 0.06),
-    0 20px 44px -18px rgba(var(--theme-sb-deep-rgb), 0.18),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 0 rgba(var(--theme-sb-rgb), 0.05),
+    0 20px 44px -18px rgba(var(--theme-sb-deep-rgb), 0.16),
     0 6px 18px -6px rgba(var(--theme-sb-rgb), 0.10);
-}
-
-html.dark .mj-floating-sidebar-surface {
-  background:
-    radial-gradient(circle at 14% 6%, rgba(163, 128, 254, 0.14) 0%, transparent 44%),
-    radial-gradient(circle at 86% 94%, rgba(113, 53, 181, 0.16) 0%, transparent 50%),
-    linear-gradient(172deg, rgba(32, 18, 62, 0.62) 0%, rgba(24, 13, 48, 0.54) 55%, rgba(19, 10, 40, 0.60) 100%);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 0 rgba(0, 0, 0, 0.30),
-    0 22px 48px -12px rgba(6, 2, 18, 0.52),
-    0 4px 16px -4px rgba(124, 58, 237, 0.14);
 }
 
 html:not(.dark) .mj-floating-sidebar-drawer {
   background:
-    radial-gradient(circle at 10% 8%, rgba(var(--theme-sb-sec-rgb), 0.15) 0%, transparent 45%),
-    linear-gradient(172deg, rgba(255, 255, 255, 0.88) 0%, rgba(247, 241, 255, 0.82) 100%);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  border: 1px solid var(--theme-sb-border);
+    radial-gradient(circle at 10% 8%, rgba(var(--theme-sb-sec-rgb), 0.14) 0%, transparent 45%),
+    linear-gradient(172deg, rgba(255, 255, 255, 0.95) 0%, var(--theme-sb-bg-tint) 100%);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border-right: 1px solid var(--theme-sb-border);
   color: var(--theme-sb-text-primary);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
-    inset -1px 0 0 rgba(255, 255, 255, 0.8),
-    18px 0 44px -12px rgba(var(--theme-sb-deep-rgb), 0.24);
-}
-
-html.dark .mj-floating-sidebar-drawer {
-  background:
-    radial-gradient(circle at 10% 8%, rgba(163, 128, 254, 0.16) 0%, transparent 46%),
-    linear-gradient(172deg, rgba(34, 19, 64, 0.78) 0%, rgba(22, 13, 41, 0.74) 100%);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    0 24px 54px -10px rgba(4, 1, 14, 0.65);
-}
-
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  html:not(.dark) .mj-floating-sidebar-surface,
-  html:not(.dark) .mj-floating-sidebar-drawer,
-  html:not(.dark) .mj-glass-capsule {
-    background: var(--theme-sb-bg) !important;
-  }
-  html.dark .mj-floating-sidebar-surface,
-  html.dark .mj-floating-sidebar-drawer,
-  html.dark .mj-glass-capsule {
-    background: #1a0f33 !important;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  html:not(.dark) .mj-floating-sidebar-surface,
-  html:not(.dark) .mj-floating-sidebar-drawer,
-  html:not(.dark) .mj-glass-capsule {
-    background: var(--theme-sb-bg) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-  html.dark .mj-floating-sidebar-surface,
-  html.dark .mj-floating-sidebar-drawer,
-  html.dark .mj-glass-capsule {
-    background: #1a0f33 !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
+    inset -1px 0 0 rgba(255, 255, 255, 0.9),
+    18px 0 44px -12px rgba(var(--theme-sb-deep-rgb), 0.22);
 }
 
 html:not(.dark) .mj-sb-search-input {

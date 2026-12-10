@@ -49,32 +49,7 @@ import {
   RefreshCw,
   ArrowRightLeft,
   ChevronRight,
-  Inbox,
-  ListChecks,
-  Headset,
-  Hourglass,
-  Upload,
-  Zap,
-  Repeat,
-  LayoutGrid,
-  HardHat,
-  CalendarDays,
-  Fingerprint,
-  Gauge,
-  LineChart,
-  PieChart,
-  Table,
-  CloudOff,
-  Sheet,
-  Users,
-  LogIn,
-  Workflow,
-  SlidersVertical,
-  Navigation,
-  Palette,
-  HeartPulse,
-  MapPin,
-  ListFilter
+  Inbox
 } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import {
@@ -89,57 +64,32 @@ import { isRemovedScheduleMenu } from '../../utils/navigationDocSanitizer';
 
 const AVAILABLE_ICONS: { name: string; label: string; component: React.ElementType }[] = [
   { name: 'LayoutDashboard', label: 'Dashboard', component: LayoutDashboard },
-  { name: 'Ticket', label: 'Tickets', component: TicketIcon },
-  { name: 'ListChecks', label: 'Verification Queue', component: ListChecks },
-  { name: 'Hourglass', label: 'Overdue WO', component: Hourglass },
-  { name: 'Headset', label: 'Contact Centre', component: Headset },
-  { name: 'Upload', label: 'Import / Upload', component: Upload },
-  { name: 'Zap', label: 'Same-day Form', component: Zap },
-  { name: 'UserCheck', label: 'Assign WO', component: UserCheck },
-  { name: 'Repeat', label: 'Reassign WO', component: Repeat },
-  { name: 'LayoutGrid', label: 'Leader Dashboard', component: LayoutGrid },
-  { name: 'HardHat', label: 'Installer Management', component: HardHat },
-  { name: 'CalendarDays', label: 'Leave & Schedule', component: CalendarDays },
-  { name: 'Fingerprint', label: 'Attendance Monitor', component: Fingerprint },
-  { name: 'MapPin', label: 'Monitoring Maps', component: MapPin },
-  { name: 'Building2', label: 'Contractors & Basecamps', component: Building2 },
-  { name: 'Gauge', label: 'SLA Monitoring', component: Gauge },
-  { name: 'SlidersHorizontal', label: 'Quota Settings', component: SlidersHorizontal },
-  { name: 'LineChart', label: 'Progress Dashboard', component: LineChart },
-  { name: 'FileSpreadsheet', label: 'WO Data Report', component: FileSpreadsheet },
-  { name: 'PieChart', label: 'WO Recap', component: PieChart },
-  { name: 'Table', label: 'Installer Report', component: Table },
-  { name: 'Database', label: 'Database Application', component: Database },
-  { name: 'RefreshCw', label: 'Sync Monitoring', component: RefreshCw },
-  { name: 'CloudOff', label: 'Offline Sync Engine', component: CloudOff },
-  { name: 'Sheet', label: 'Google Sheets Sync', component: Sheet },
-  { name: 'Users', label: 'User Management', component: Users },
-  { name: 'ShieldCheck', label: 'Role Management', component: ShieldCheck },
-  { name: 'LogIn', label: 'Login Logs', component: LogIn },
-  { name: 'MessageSquare', label: 'WhatsApp Templates', component: MessageSquare },
-  { name: 'Workflow', label: 'Workflow Automation', component: Workflow },
-  { name: 'SlidersVertical', label: 'Notification Settings', component: SlidersVertical },
-  { name: 'Settings', label: 'App Settings', component: SettingsIcon },
-  { name: 'ListFilter', label: 'Droplist Settings', component: ListFilter },
-  { name: 'Navigation', label: 'Navigation Config', component: Navigation },
-  { name: 'Palette', label: 'UI Configuration Builder', component: Palette },
-  { name: 'HeartPulse', label: 'System Health', component: HeartPulse },
-  { name: 'History', label: 'Audit Log & History', component: History },
-  { name: 'FolderTree', label: 'Folder Tree', component: FolderTree },
-  { name: 'Users2', label: 'Users Legacy', component: Users2 },
-  { name: 'Wrench', label: 'Tools', component: Wrench },
-  { name: 'Sliders', label: 'Controls', component: Sliders },
-  { name: 'BarChart3', label: 'Analytics', component: BarChart3 },
-  { name: 'FileText', label: 'Text Report', component: FileText },
-  { name: 'UserPlus', label: 'Add User', component: UserPlus },
-  { name: 'ListOrdered', label: 'Ordered List', component: ListOrdered },
-  { name: 'Activity', label: 'Activity', component: Activity },
-  { name: 'Bell', label: 'Notifications', component: Bell },
-  { name: 'KeyRound', label: 'Security Key', component: KeyRound },
-  { name: 'Calendar', label: 'Calendar', component: Calendar },
-  { name: 'CheckCircle2', label: 'Tasks Complete', component: CheckCircle2 },
-  { name: 'Inbox', label: 'Inbox', component: Inbox },
-  { name: 'AlertTriangle', label: 'Warning', component: AlertTriangle }
+  { name: 'Ticket', label: 'Tiket', component: TicketIcon },
+  { name: 'FileSpreadsheet', label: 'Spreadsheet', component: FileSpreadsheet },
+  { name: 'MessageSquare', label: 'Pesan', component: MessageSquare },
+  { name: 'Calendar', label: 'Kalender', component: Calendar },
+  { name: 'Users2', label: 'Pengguna', component: Users2 },
+  { name: 'Building2', label: 'Kontraktor', component: Building2 },
+  { name: 'Wrench', label: 'Teknisi / Alat', component: Wrench },
+  { name: 'Sliders', label: 'Setup / Kontrol', component: Sliders },
+  { name: 'UserCheck', label: 'Penugasan', component: UserCheck },
+  { name: 'BarChart3', label: 'Grafik Progress', component: BarChart3 },
+  { name: 'FileText', label: 'Laporan Teks', component: FileText },
+  { name: 'SlidersHorizontal', label: 'Pengaturan Kuota', component: SlidersHorizontal },
+  { name: 'UserPlus', label: 'Tambah User', component: UserPlus },
+  { name: 'FolderTree', label: 'Folder Pohon', component: FolderTree },
+  { name: 'ShieldCheck', label: 'Keamanan / Role', component: ShieldCheck },
+  { name: 'ListOrdered', label: 'Daftar Kategori', component: ListOrdered },
+  { name: 'Activity', label: 'Kesehatan Sistem', component: Activity },
+  { name: 'Bell', label: 'Notifikasi', component: Bell },
+  { name: 'History', label: 'Audit Trail', component: History },
+  { name: 'KeyRound', label: 'Sesi / Kunci', component: KeyRound },
+  { name: 'Settings', label: 'Pengaturan', component: SettingsIcon },
+  { name: 'RefreshCw', label: 'Sinkronisasi', component: RefreshCw },
+  { name: 'Database', label: 'Database', component: Database },
+  { name: 'CheckCircle2', label: 'Selesai / Tugas', component: CheckCircle2 },
+  { name: 'Inbox', label: 'Antrean / Inbox', component: Inbox },
+  { name: 'AlertTriangle', label: 'Peringatan / Overdue', component: AlertTriangle }
 ];
 
 export const getIconComp = (iconName?: string): React.ElementType => {
@@ -210,7 +160,7 @@ export const NavigationConfigView: React.FC = () => {
   const [deletingCategory, setDeletingCategory] = useState<NavCategoryConfig | null>(null);
   const [deletingSubmenu, setDeletingSubmenu] = useState<NavSubmenuItem | null>(null);
   const [deleteSubmenuAction, setDeleteSubmenuAction] = useState<'move' | 'disable'>('move');
-  const [deleteTargetCategoryId, setDeleteTargetCategoryId] = useState<string>('system');
+  const [deleteTargetCategoryId, setDeleteTargetCategoryId] = useState<string>('system_admin');
 
   // Submenu Edit / Add State
   const [editingSubmenuId, setEditingSubmenuId] = useState<string | null>(null);
@@ -219,7 +169,7 @@ export const NavigationConfigView: React.FC = () => {
   const [showAddSubmenuModal, setShowAddSubmenuModal] = useState(false);
   const [newSubmenuLabel, setNewSubmenuLabel] = useState('');
   const [newSubmenuIcon, setNewSubmenuIcon] = useState('FileText');
-  const [newSubmenuCategoryId, setNewSubmenuCategoryId] = useState('data_intake');
+  const [newSubmenuCategoryId, setNewSubmenuCategoryId] = useState('work_order_ops');
   const [newSubmenuRoles, setNewSubmenuRoles] = useState<string[]>(['super_admin', 'dispatch', 'leader']);
 
   // Standalone Menu Edit State
@@ -240,18 +190,15 @@ export const NavigationConfigView: React.FC = () => {
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [previewRole, setPreviewRole] = useState<'super_admin' | 'dispatch' | 'leader' | 'installer'>('super_admin');
   const [previewOpenGroups, setPreviewOpenGroups] = useState<Record<string, boolean>>({
-    data_intake: true,
-    team_staff: true,
-    contractors_quota: false,
-    reports: false,
-    data_sync: false,
-    users_access: false,
-    comms_automation: false,
-    system: false
+    work_order_ops: true,
+    contractor_field_ops: true,
+    reports_analytics: false,
+    database_integrity: false,
+    system_admin: false
   });
   const [expandedCategoryPreview, setExpandedCategoryPreview] = useState<Record<string, boolean>>({
-    data_intake: true,
-    team_staff: true
+    work_order_ops: true,
+    contractor_field_ops: true
   });
 
   // Tab 2 (Menu Mandiri) Filter & Sort State
@@ -268,7 +215,7 @@ export const NavigationConfigView: React.FC = () => {
   const [submenuSort, setSubmenuSort] = useState<SortState>({ column: null, direction: null });
   const [collapsedSubmenuGroups, setCollapsedSubmenuGroups] = useState<Record<string, boolean>>({});
   const [selectedSubmenuIds, setSelectedSubmenuIds] = useState<string[]>([]);
-  const [batchTargetCategoryId, setBatchTargetCategoryId] = useState<string>('data_intake');
+  const [batchTargetCategoryId, setBatchTargetCategoryId] = useState<string>('work_order_ops');
 
   // Filtered categories and standalone menus
   const sortedCategories = useMemo(() => {
@@ -1046,7 +993,7 @@ export const NavigationConfigView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            const fallbackTarget = sortedCategories.find(c => c.id !== cat.id)?.id || 'system';
+                            const fallbackTarget = sortedCategories.find(c => c.id !== cat.id)?.id || 'system_admin';
                             setDeleteTargetCategoryId(fallbackTarget);
                             setDeletingCategory(cat);
                           }}
@@ -1669,7 +1616,7 @@ export const NavigationConfigView: React.FC = () => {
                 onClick={() => {
                   const defaultTargetCat = sortedCategories.some(c => c.id === newSubmenuCategoryId)
                     ? newSubmenuCategoryId
-                    : sortedCategories[0]?.id || 'data_intake';
+                    : sortedCategories[0]?.id || 'work_order_ops';
                   setNewSubmenuCategoryId(defaultTargetCat);
                   setShowAddSubmenuModal(true);
                 }}
@@ -2748,7 +2695,7 @@ export const NavigationConfigView: React.FC = () => {
         }
       >
         <p className="text-xs text-[var(--theme-text-secondary)] dark:text-purple-300 leading-relaxed">
-          Tindakan ini akan mengembalikan susunan 5 Menu Utama Mandiri (Monitoring Dashboard, Verification Queue, Overdue WO, MyRepublic Tickets, Contact Centre) dan 8 Kategori Workspace Accordion (Data Intake, Team &amp; Staff, Contractors &amp; Quota, Reports, Data &amp; Sync, Users &amp; Access, Comms &amp; Automation, System) ke konfigurasi standar.
+          Tindakan ini akan mengembalikan susunan 5 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, System Administration) ke konfigurasi standar.
         </p>
       </ResponsiveModal>
 
@@ -2795,11 +2742,11 @@ export const NavigationConfigView: React.FC = () => {
                   <>
                     <div className="px-3 py-2 rounded-xl text-xs font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-text-primary)] border border-[var(--theme-primary)]/30 dark:bg-gradient-to-r dark:from-[#5B35B1] dark:to-[#7135B5] dark:text-white dark:border-l-4 dark:border-l-[#D8B4FE] flex items-center gap-2">
                       <LayoutDashboard className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
-                      <span>Dashboard</span>
+                      <span>Dashboard Installer</span>
                     </div>
                     <div className="px-3 py-2 rounded-xl text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 hover:bg-[var(--theme-primary-soft)]/60 dark:hover:bg-[#35105E]/50 flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-purple-300" />
-                      <span>My Tasks</span>
+                      <span>Tugas Saya</span>
                     </div>
                   </>
                 ) : (
@@ -2910,59 +2857,53 @@ export const NavigationConfigView: React.FC = () => {
                 <>
                   <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
                     <LayoutDashboard className="w-5 h-5 text-[var(--theme-primary-deep)]" />
-                    <span className="text-[10px] font-bold mt-0.5">Dashboard</span>
+                    <span className="text-[10px] font-bold mt-0.5">Beranda</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
                     <CheckCircle2 className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">My Tasks</span>
+                    <span className="text-[10px] font-medium mt-0.5">Tugas</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <MessageSquare className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">WhatsApp</span>
-                  </div>
-                  <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <Headset className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Live Chat</span>
+                    <FolderTree className="w-5 h-5" />
+                    <span className="text-[10px] font-medium mt-0.5">Menu</span>
                   </div>
                 </>
               ) : previewRole === 'leader' ? (
                 <>
                   <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
-                    <UserCheck className="w-5 h-5 text-[var(--theme-primary-deep)]" />
-                    <span className="text-[10px] font-bold mt-0.5">Assign WO</span>
+                    <BarChart3 className="w-5 h-5 text-[var(--theme-primary-deep)]" />
+                    <span className="text-[10px] font-bold mt-0.5">Progress</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <LineChart className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Progress</span>
+                    <UserCheck className="w-5 h-5" />
+                    <span className="text-[10px] font-medium mt-0.5">Assign</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <HardHat className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Technicians</span>
+                    <UserPlus className="w-5 h-5" />
+                    <span className="text-[10px] font-medium mt-0.5">Teknisi</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <SlidersHorizontal className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Quota</span>
+                    <FolderTree className="w-5 h-5" />
+                    <span className="text-[10px] font-medium mt-0.5">Menu</span>
                   </div>
                 </>
               ) : (
                 <>
-                  {previewRole === 'super_admin' && (
-                    <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
-                      <LayoutDashboard className="w-5 h-5 text-[var(--theme-primary-deep)]" />
-                      <span className="text-[10px] font-bold mt-0.5">Dashboard</span>
-                    </div>
-                  )}
+                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
+                    <LayoutDashboard className="w-5 h-5 text-[var(--theme-primary-deep)]" />
+                    <span className="text-[10px] font-bold mt-0.5">Monitoring</span>
+                  </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
                     <TicketIcon className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Tickets</span>
+                    <span className="text-[10px] font-medium mt-0.5">Tiket</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <ListChecks className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Verification</span>
+                    <FileSpreadsheet className="w-5 h-5" />
+                    <span className="text-[10px] font-medium mt-0.5">Laporan</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
-                    <Headset className="w-5 h-5" />
-                    <span className="text-[10px] font-medium mt-0.5">Chat</span>
+                    <FolderTree className="w-5 h-5" />
+                    <span className="text-[10px] font-medium mt-0.5">Menu</span>
                   </div>
                 </>
               )}

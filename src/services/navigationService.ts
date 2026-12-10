@@ -12,81 +12,6 @@ const NAV_SETTING_KEY = 'navigation_config';
 const REMOVED_NAV_MENU_IDS = new Set(['schedule', 'schedule_calendar', 'management_data_portal']);
 const REMOVED_NAV_MENU_LABELS = new Set(['schedule', 'jadwal & kalender']);
 
-const LEGACY_CATEGORY_IDS = new Set([
-  'work_order_ops',
-  'contractor_field_ops',
-  'reports_analytics',
-  'database_integrity',
-  'system_admin',
-  'menu_tambahan',
-  'cat_tambahan',
-  'cat_installer',
-  'installer'
-]);
-
-const LEGACY_DEFAULT_LABELS: Record<string, string[]> = {
-  dashboard: ['dashboard monitoring', 'monitoring dashboard'],
-  tickets: ['ticket myrepublic', 'work order management', 'myrepublic tickets'],
-  verification_desk: ['antrean verifikasi', 'antrean verifikasi & qc desk', 'verification queue'],
-  overdue_wo: ['overdue wo'],
-  contact_centre: ['contact centre', 'livechat'],
-  import: ['import data wo', 'import wo data'],
-  sheets_sync: ['google sheets sync'],
-  form_sameday: ['form sameday express', 'same-day form'],
-  wo_assignment: ['assign wo'],
-  reassign_wo: ['reassign wo'],
-  leader_portal: ['dashboard leader', 'dashboard area', 'leader dashboard'],
-  installer_mgmt: ['management installer', 'installer management'],
-  staff_leave_schedule: ['cuti & jadwal staf', 'leave & schedule'],
-  staff_attendance: ['monitoring absensi', 'monitoring absensi & lokasi', 'attendance monitor'],
-  monitoring_maps: ['monitoring maps'],
-  location_basecamp: ['kontraktor & basecamp', 'basecamp', 'contractors & basecamps'],
-  sla_monitoring: ['monitoring sla kontraktor & vendor', 'sla monitoring'],
-  quota_settings: ['pengaturan kuota', 'quota settings'],
-  progress_dashboard: ['dashboard progress wo', 'wo progress dashboard'],
-  report_data_wo: ['report data wo', 'wo data report'],
-  contractor_recap: ['rekap total wo', 'rekap total wo per kontraktor', 'wo recap by contractor'],
-  report_installer: ['report installer', 'installer report'],
-  database_management: ['database application'],
-  database_sync: ['monitoring sinkronisasi', 'sync monitoring'],
-  offline_sync: ['offline sync engine'],
-  users: ['manajemen user', 'management user', 'manajemen akun', 'user management'],
-  management_role: ['role & permission', 'role management'],
-  login_logs: ['riwayat sesi login', 'login logs'],
-  templates: ['template whatsapp', 'whatsapp templates'],
-  workflows: ['otomasi workflow', 'workflow automation'],
-  sound_settings: ['pengaturan notifikasi', 'notification settings'],
-  setup: ['app setting', 'app settings'],
-  droplist_management: ['kategori report', 'droplist management', 'droplist settings'],
-  nav_config: ['konfigurasi menu', 'konfigurasi menu navigasi', 'navigation config'],
-  ui_builder: ['ui configuration builder'],
-  system_health: ['kesehatan sistem', 'system health'],
-  audit_logs: ['audit trail log', 'audit log & history']
-};
-
-function resolveMigratedLabel(
-  id: string,
-  rawLabel: unknown,
-  defaultLabel: string,
-  isMigratingToV4: boolean
-): string {
-  const trimmed = String(rawLabel || '').trim();
-  if (!trimmed) return defaultLabel;
-
-  const lower = trimmed.toLowerCase();
-  if (id === 'installer_mgmt' && lower === 'management installer') {
-    return defaultLabel;
-  }
-
-  if (isMigratingToV4) {
-    const knownLegacy = LEGACY_DEFAULT_LABELS[id] || [];
-    if (knownLegacy.includes(lower)) {
-      return defaultLabel;
-    }
-  }
-  return trimmed;
-}
-
 function isRemovedLegacyNavItem(id: any, label: any): boolean {
   const normId = String(id || '').trim().toLowerCase();
   const normLabel = String(label || '').trim().toLowerCase();
@@ -94,7 +19,7 @@ function isRemovedLegacyNavItem(id: any, label: any): boolean {
 }
 
 /**
- * Normalize navigation configuration to handle legacy aliases, v4 upgrades, and missing defaults.
+ * Normalize navigation configuration to handle legacy aliases and missing defaults.
  */
 export function normalizeNavigationConfig(raw: any): NavigationConfig {
   if (!raw || typeof raw !== 'object') {
@@ -102,62 +27,23 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
   }
 
   const rawCategories = Array.isArray(raw.categories) ? raw.categories : DEFAULT_NAVIGATION_CONFIG.categories;
-  const hasLegacyCategoryIds = rawCategories.some((c: any) => LEGACY_CATEGORY_IDS.has(String(c?.id || '')));
-  const rawVersion = typeof raw.navigationVersion === 'number' ? raw.navigationVersion : 2;
-  const isMigratingToV4 = rawVersion < 4 || hasLegacyCategoryIds;
-
-  const canonicalCategoryById = new Map(DEFAULT_NAVIGATION_CONFIG.categories.map(c => [c.id, c]));
-  const canonicalStandaloneById = new Map(DEFAULT_NAVIGATION_CONFIG.standaloneMenus.map(m => [m.id, m]));
-  const canonicalSubmenuById = new Map(DEFAULT_NAVIGATION_CONFIG.submenuItems.map(s => [s.id, s]));
-
   const seenCategoryIds = new Set<string>();
   const categories: NavigationCategory[] = [];
-
-  if (isMigratingToV4) {
-    for (const defCat of DEFAULT_NAVIGATION_CONFIG.categories) {
-      seenCategoryIds.add(defCat.id);
-      categories.push({ ...defCat });
-    }
-    for (let idx = 0; idx < rawCategories.length; idx++) {
-      const c = rawCategories[idx];
-      if (!c) continue;
-      const id = String(c.id || `cat_${idx + 1}`);
-      if (LEGACY_CATEGORY_IDS.has(id) || seenCategoryIds.has(id)) continue;
-      seenCategoryIds.add(id);
-      categories.push({
-        id,
-        name: c.name || c.title || `Category ${idx + 1}`,
-        icon: c.icon || 'FolderTree',
-        order: typeof c.order === 'number' ? c.order : categories.length + 1,
-        visible: c.visible !== undefined ? Boolean(c.visible) : c.active !== undefined ? Boolean(c.active) : true,
-        mode: c.mode || (c.isAccordion === false ? 'static' : 'accordion'),
-        allowMultipleOpen: c.allowMultipleOpen !== undefined ? Boolean(c.allowMultipleOpen) : true
-      });
-    }
-  } else {
-    for (let idx = 0; idx < rawCategories.length; idx++) {
-      const c = rawCategories[idx];
-      if (!c) continue;
-      const id = c.id || `cat_${idx + 1}`;
-      if (seenCategoryIds.has(id)) continue;
-      seenCategoryIds.add(id);
-      const canonical = canonicalCategoryById.get(id);
-      categories.push({
-        id,
-        name: c.name || c.title || canonical?.name || `Category ${idx + 1}`,
-        icon: c.icon || canonical?.icon || 'FolderTree',
-        order: typeof c.order === 'number' ? c.order : idx + 1,
-        visible: c.visible !== undefined ? Boolean(c.visible) : c.active !== undefined ? Boolean(c.active) : true,
-        mode: c.mode || (c.isAccordion === false ? 'static' : 'accordion'),
-        allowMultipleOpen: c.allowMultipleOpen !== undefined ? Boolean(c.allowMultipleOpen) : true
-      });
-    }
-    for (const defCat of DEFAULT_NAVIGATION_CONFIG.categories) {
-      if (!seenCategoryIds.has(defCat.id)) {
-        seenCategoryIds.add(defCat.id);
-        categories.push({ ...defCat });
-      }
-    }
+  for (let idx = 0; idx < rawCategories.length; idx++) {
+    const c = rawCategories[idx];
+    if (!c) continue;
+    const id = c.id || `cat_${idx + 1}`;
+    if (seenCategoryIds.has(id)) continue;
+    seenCategoryIds.add(id);
+    categories.push({
+      id,
+      name: c.name || c.title || `Kategori ${idx + 1}`,
+      icon: c.icon || 'FolderTree',
+      order: typeof c.order === 'number' ? c.order : idx + 1,
+      visible: c.visible !== undefined ? Boolean(c.visible) : c.active !== undefined ? Boolean(c.active) : true,
+      mode: c.mode || (c.isAccordion === false ? 'static' : 'accordion'),
+      allowMultipleOpen: c.allowMultipleOpen !== undefined ? Boolean(c.allowMultipleOpen) : true
+    });
   }
 
   const cleanRolesList = (roles: any): NavigationStandaloneMenu['roles'] => {
@@ -176,66 +62,108 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     if (!m || isRemovedLegacyNavItem(m.id, m.name || m.label)) continue;
     if (seenStandaloneIds.has(m.id)) continue;
     seenStandaloneIds.add(m.id);
-
-    const canonical = canonicalStandaloneById.get(m.id);
-    const defaultLabel = canonical?.name || m.id;
     standaloneMenus.push({
       id: m.id,
-      name: resolveMigratedLabel(m.id, m.name || m.label, defaultLabel, isMigratingToV4),
-      icon: isMigratingToV4 && canonical ? canonical.icon : m.icon || canonical?.icon || 'LayoutDashboard',
-      order: isMigratingToV4 && canonical ? canonical.order : typeof m.order === 'number' ? m.order : idx + 1,
+      name: m.name || m.label || m.id,
+      icon: m.icon || (m.id === 'verification_desk' ? 'Inbox' : 'LayoutDashboard'),
+      order: typeof m.order === 'number' ? m.order : idx + 1,
       visible: m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true,
-      roles: cleanRolesList(m.roles) || canonical?.roles,
-      badgeKey: m.badgeKey ?? canonical?.badgeKey,
-      badgeColor: m.badgeColor ?? canonical?.badgeColor
+      roles: cleanRolesList(m.roles) || (m.id === 'verification_desk' ? ['super_admin', 'dispatch'] : undefined),
+      badgeKey: m.badgeKey,
+      badgeColor: m.badgeColor
     });
   }
 
-  for (const defMenu of DEFAULT_NAVIGATION_CONFIG.standaloneMenus) {
-    if (!seenStandaloneIds.has(defMenu.id)) {
-      seenStandaloneIds.add(defMenu.id);
-      standaloneMenus.push({ ...defMenu });
+  const liveChatMenu = standaloneMenus.find(
+    m => m.id === 'contact_centre' || String(m.name || '').trim().toLowerCase() === 'livechat'
+  );
+  const existingOverdueMenu = standaloneMenus.find(m => m.id === 'overdue_wo');
+  if (!existingOverdueMenu) {
+    const ticketsMenu = standaloneMenus.find(m => m.id === 'tickets');
+    const overdueDefault = DEFAULT_NAVIGATION_CONFIG.standaloneMenus.find(m => m.id === 'overdue_wo');
+    if (overdueDefault) {
+      const targetLiveChatOrder = ticketsMenu ? Number(ticketsMenu.order || 2) + 0.5 : 2.5;
+      const overdueOrder = liveChatMenu ? Number(liveChatMenu.order || 6) : 6;
+      if (liveChatMenu && Number(liveChatMenu.order || 0) > targetLiveChatOrder) {
+        liveChatMenu.order = targetLiveChatOrder;
+      }
+      standaloneMenus.push({
+        id: overdueDefault.id,
+        name: 'Overdue WO',
+        icon: overdueDefault.icon || 'AlertTriangle',
+        order: overdueOrder,
+        visible: overdueDefault.visible !== undefined ? Boolean(overdueDefault.visible) : true,
+        roles: cleanRolesList(overdueDefault.roles),
+        badgeKey: overdueDefault.badgeKey,
+        badgeColor: overdueDefault.badgeColor
+      });
+      seenStandaloneIds.add('overdue_wo');
+    }
+  } else if (String(existingOverdueMenu.name || '').trim() === 'OVERDUE WO') {
+    existingOverdueMenu.name = 'Overdue WO';
+    if (liveChatMenu && Number(existingOverdueMenu.order || 0) < Number(liveChatMenu.order || 0)) {
+      const prevOverdueOrder = existingOverdueMenu.order;
+      existingOverdueMenu.order = liveChatMenu.order;
+      liveChatMenu.order = prevOverdueOrder;
     }
   }
 
   const rawSubmenus = Array.isArray(raw.submenuItems) ? raw.submenuItems : DEFAULT_NAVIGATION_CONFIG.submenuItems;
   const seenSubmenuIds = new Set<string>();
   const submenuItems: NavigationSubmenuItem[] = [];
+  let legacySubVerification: any = null;
 
   for (let idx = 0; idx < rawSubmenus.length; idx++) {
     const s = rawSubmenus[idx];
     if (!s || isRemovedLegacyNavItem(s.id, s.name || s.label)) continue;
-    if (String(s.id).trim().toLowerCase() === 'verification_desk') continue;
+    if (String(s.id).trim().toLowerCase() === 'verification_desk') {
+      if (!legacySubVerification) legacySubVerification = s;
+      continue;
+    }
     if (seenSubmenuIds.has(s.id)) continue;
     seenSubmenuIds.add(s.id);
 
-    const canonical = canonicalSubmenuById.get(s.id);
-    const rawCatId = s.categoryId || s.parentCategoryId || 'system';
-    const resolvedCategoryId =
-      canonical && (isMigratingToV4 || LEGACY_CATEGORY_IDS.has(String(rawCatId)) || !seenCategoryIds.has(String(rawCatId)))
-        ? canonical.categoryId
-        : seenCategoryIds.has(String(rawCatId))
-        ? String(rawCatId)
-        : canonical?.categoryId || 'system';
-    const resolvedOrder =
-      isMigratingToV4 && canonical
-        ? canonical.order
-        : typeof s.order === 'number'
-        ? s.order
-        : canonical?.order ?? idx + 1;
+    const rawCatId = s.categoryId || s.parentCategoryId || 'system_admin';
+    const isReportDataWoLegacyCat =
+      s.id === 'report_data_wo' &&
+      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
+    const resolvedCategoryId = isReportDataWoLegacyCat ? 'work_order_ops' : rawCatId;
+    const resolvedOrder = isReportDataWoLegacyCat && s.order === 1
+      ? 3
+      : typeof s.order === 'number'
+      ? s.order
+      : idx + 1;
 
     const cleanedSubRoles = cleanRolesList(s.roles);
-    const normId = String(s.id).trim().toLowerCase();
-    const isInstallerMgmt = normId === 'installer_mgmt';
-    const isStaffAttendance = normId === 'staff_attendance';
-    const isStaffLeaveSchedule = normId === 'staff_leave_schedule';
-    const isQuotaSettings = normId === 'quota_settings';
+    const isInstallerMgmt = String(s.id).trim().toLowerCase() === 'installer_mgmt';
+    const normLegacyCat = String(resolvedCategoryId || '').trim().toLowerCase();
+    const finalSubCatId =
+      isInstallerMgmt &&
+      (!normLegacyCat ||
+        normLegacyCat === 'contractor_area' ||
+        normLegacyCat === 'installer' ||
+        normLegacyCat === 'cat_installer' ||
+        normLegacyCat === 'wo contractor')
+        ? 'contractor_field_ops'
+        : resolvedCategoryId;
 
+    const isStaffAttendance = String(s.id).trim().toLowerCase() === 'staff_attendance';
+    const isStaffLeaveSchedule = String(s.id).trim().toLowerCase() === 'staff_leave_schedule';
     submenuItems.push({
       id: s.id,
-      name: resolveMigratedLabel(s.id, s.name || s.label, canonical?.name || s.id, isMigratingToV4),
-      icon: isMigratingToV4 && canonical ? canonical.icon : s.icon || canonical?.icon || 'FileSpreadsheet',
-      categoryId: resolvedCategoryId,
+      name: isInstallerMgmt ? 'Management Installer' : s.name || s.label || s.id,
+      icon: isInstallerMgmt
+        ? s.icon || 'UserPlus'
+        : isStaffAttendance
+        ? s.icon || 'UserCheck'
+        : isStaffLeaveSchedule
+        ? s.icon || 'Calendar'
+        : s.icon || 'FileSpreadsheet',
+      categoryId: isStaffAttendance
+        ? 'system_admin'
+        : isStaffLeaveSchedule
+        ? 'contractor_field_ops'
+        : finalSubCatId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
       roles: isInstallerMgmt
@@ -244,34 +172,117 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? ['super_admin']
         : isStaffLeaveSchedule
         ? ['super_admin', 'dispatch', 'leader']
-        : isQuotaSettings
-        ? ['super_admin', 'leader']
-        : cleanedSubRoles || canonical?.roles,
-      badgeKey: s.badgeKey ?? canonical?.badgeKey,
-      badgeColor: s.badgeColor ?? canonical?.badgeColor,
+        : cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
+      badgeKey: s.badgeKey,
+      badgeColor: s.badgeColor,
       highlight: Boolean(s.highlight)
     });
   }
 
-  for (const defSub of DEFAULT_NAVIGATION_CONFIG.submenuItems) {
-    if (!seenSubmenuIds.has(defSub.id)) {
-      seenSubmenuIds.add(defSub.id);
-      submenuItems.push({ ...defSub });
+  if (!seenSubmenuIds.has('installer_mgmt')) {
+    const installerDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'installer_mgmt');
+    if (installerDefault) {
+      submenuItems.push({
+        id: installerDefault.id,
+        name: 'Management Installer',
+        icon: installerDefault.icon || 'UserPlus',
+        categoryId: installerDefault.categoryId || 'contractor_field_ops',
+        order: typeof installerDefault.order === 'number' ? installerDefault.order : 5,
+        visible: installerDefault.visible !== undefined ? Boolean(installerDefault.visible) : true,
+        roles: ['super_admin', 'leader'],
+        badgeKey: installerDefault.badgeKey,
+        badgeColor: installerDefault.badgeColor,
+        highlight: Boolean((installerDefault as any).highlight)
+      });
+      seenSubmenuIds.add('installer_mgmt');
     }
   }
 
-  categories.sort((a, b) => (a.order || 99) - (b.order || 99));
+  if (!seenSubmenuIds.has('staff_leave_schedule')) {
+    const leaveDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_leave_schedule');
+    submenuItems.push({
+      id: 'staff_leave_schedule',
+      name: leaveDefault?.name || 'Cuti & Jadwal Staf',
+      icon: leaveDefault?.icon || 'Calendar',
+      categoryId: 'contractor_field_ops',
+      order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 6,
+      visible: leaveDefault?.visible !== undefined ? Boolean(leaveDefault.visible) : true,
+      roles: ['super_admin', 'dispatch', 'leader'],
+      badgeKey: leaveDefault?.badgeKey,
+      badgeColor: leaveDefault?.badgeColor,
+      highlight: Boolean((leaveDefault as any)?.highlight)
+    });
+    seenSubmenuIds.add('staff_leave_schedule');
+  }
+
+  if (!seenSubmenuIds.has('staff_attendance')) {
+    const attendanceDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_attendance');
+    if (attendanceDefault) {
+      submenuItems.push({
+        id: attendanceDefault.id,
+        name: attendanceDefault.name || attendanceDefault.id,
+        icon: attendanceDefault.icon || 'UserCheck',
+        categoryId: 'system_admin',
+        order: typeof attendanceDefault.order === 'number' ? attendanceDefault.order : 8,
+        visible: attendanceDefault.visible !== undefined ? Boolean(attendanceDefault.visible) : true,
+        roles: ['super_admin'],
+        badgeKey: attendanceDefault.badgeKey,
+        badgeColor: attendanceDefault.badgeColor,
+        highlight: Boolean((attendanceDefault as any).highlight)
+      });
+      seenSubmenuIds.add('staff_attendance');
+    }
+  }
+
+  if (!seenStandaloneIds.has('verification_desk')) {
+    const verificationDefault = DEFAULT_NAVIGATION_CONFIG.standaloneMenus.find(m => m.id === 'verification_desk');
+    const maxStandaloneOrder = standaloneMenus.reduce((max, m) => Math.max(max, Number(m.order || 0)), 0);
+    const legacyRoles = legacySubVerification ? cleanRolesList(legacySubVerification.roles) : undefined;
+    standaloneMenus.push({
+      id: 'verification_desk',
+      name: (legacySubVerification?.name || legacySubVerification?.label || verificationDefault?.name || 'Antrean Verifikasi').trim(),
+      icon: legacySubVerification?.icon || verificationDefault?.icon || 'Inbox',
+      order: Math.max(5, maxStandaloneOrder + 1),
+      visible:
+        legacySubVerification?.visible !== undefined
+          ? Boolean(legacySubVerification.visible)
+          : legacySubVerification?.active !== undefined
+          ? Boolean(legacySubVerification.active)
+          : true,
+      roles: legacyRoles || cleanRolesList(verificationDefault?.roles) || ['super_admin', 'dispatch'],
+      badgeKey: legacySubVerification?.badgeKey ?? verificationDefault?.badgeKey,
+      badgeColor: legacySubVerification?.badgeColor ?? verificationDefault?.badgeColor
+    });
+    seenStandaloneIds.add('verification_desk');
+  }
+
   standaloneMenus.sort((a, b) => (a.order || 99) - (b.order || 99));
-  submenuItems.sort((a, b) => (a.order || 99) - (b.order || 99));
+
+  // Ensure canonical category exists if any migrated submenu targets it (e.g. work_order_ops)
+  for (const sub of submenuItems) {
+    if (!seenCategoryIds.has(sub.categoryId)) {
+      const canonicalCat = DEFAULT_NAVIGATION_CONFIG.categories.find(c => c.id === sub.categoryId);
+      if (canonicalCat) {
+        seenCategoryIds.add(canonicalCat.id);
+        categories.push({
+          id: canonicalCat.id,
+          name: canonicalCat.name,
+          icon: canonicalCat.icon || 'FolderTree',
+          order: typeof canonicalCat.order === 'number' ? canonicalCat.order : categories.length + 1,
+          visible: canonicalCat.visible !== undefined ? Boolean(canonicalCat.visible) : true,
+          mode: canonicalCat.mode || 'accordion',
+          allowMultipleOpen: canonicalCat.allowMultipleOpen !== undefined ? Boolean(canonicalCat.allowMultipleOpen) : true
+        });
+      }
+    }
+  }
 
   const accordionSettings = {
     allowMultipleOpen:
       raw.accordionSettings?.allowMultipleOpen ??
       raw.accordionSettings?.allowMultipleOpenGroups ??
       true,
-    defaultExpandedCategoryIds: isMigratingToV4
-      ? DEFAULT_NAVIGATION_CONFIG.accordionSettings.defaultExpandedCategoryIds
-      : Array.isArray(raw.accordionSettings?.defaultExpandedCategoryIds)
+    defaultExpandedCategoryIds: Array.isArray(raw.accordionSettings?.defaultExpandedCategoryIds)
       ? raw.accordionSettings.defaultExpandedCategoryIds
       : DEFAULT_NAVIGATION_CONFIG.accordionSettings.defaultExpandedCategoryIds,
     smoothAnimation: raw.accordionSettings?.smoothAnimation ?? true
@@ -282,7 +293,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     standaloneMenus,
     submenuItems,
     accordionSettings,
-    navigationVersion: Math.max(4, rawVersion),
+    navigationVersion: typeof raw.navigationVersion === 'number' ? raw.navigationVersion : 2,
     updatedAt: raw.updatedAt || new Date().toISOString(),
     updatedBy: raw.updatedBy || 'System'
   };
@@ -313,7 +324,7 @@ export async function saveNavigationConfigToSupabase(
   const updatedAt = new Date().toISOString();
   const payload: NavigationConfig = {
     ...config,
-    navigationVersion: Math.max(4, (config.navigationVersion || 4) + 1),
+    navigationVersion: (config.navigationVersion || 1) + 1,
     updatedAt,
     updatedBy: operatorName
   };

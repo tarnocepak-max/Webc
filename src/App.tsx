@@ -675,7 +675,7 @@ const MainLayout: React.FC = () => {
 
   const getInitialLeaderSubTab = (): LeaderTabType => {
     if (
-      ['wo_assignment', 'progress_dashboard', 'installer_mgmt', 'contractor_recap', 'quota_settings'].includes(
+      ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
         activeTab
       )
     ) {
@@ -728,7 +728,7 @@ const MainLayout: React.FC = () => {
 
     setActiveTab(targetTab);
     if (
-      ['wo_assignment', 'progress_dashboard', 'installer_mgmt', 'contractor_recap', 'quota_settings'].includes(
+      ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
         targetTab
       )
     ) {
@@ -772,7 +772,7 @@ const MainLayout: React.FC = () => {
         }
         setActiveTab(targetTab);
         if (
-          ['wo_assignment', 'progress_dashboard', 'installer_mgmt', 'contractor_recap', 'quota_settings'].includes(
+          ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
             targetTab
           )
         ) {
@@ -785,16 +785,23 @@ const MainLayout: React.FC = () => {
   }, [isInstaller, installerAllowedTabs, currentUser?.role]);
 
   // Compute active tab for Leader Bottom Navigation
-  const activeLeaderBottomTab: LeaderTabType | null = useMemo(() => {
-    if (activeTab === 'wo_assignment' || activeTab === 'leader_portal') return 'wo_assignment';
+  const activeLeaderBottomTab: LeaderTabType = useMemo(() => {
     if (activeTab === 'progress_dashboard') return 'progress_dashboard';
-    if (activeTab === 'installer_mgmt') return 'installer_mgmt';
+    if (activeTab === 'reassign_wo') return 'reassign_wo';
     if (activeTab === 'contractor_recap' || activeTab === 'rekap_laporan' || activeTab === 'report_installer') {
       return 'contractor_recap';
     }
-    if (activeTab === 'quota_settings') return 'quota_settings';
-    return null;
-  }, [activeTab]);
+    if (activeTab === 'monitoring_maps') return 'monitoring_maps';
+    if (activeTab === 'wo_assignment') return 'wo_assignment';
+    if (
+      ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
+        leaderSubTab
+      )
+    ) {
+      return leaderSubTab;
+    }
+    return 'wo_assignment';
+  }, [activeTab, leaderSubTab]);
 
   // Scoped unassigned (Unsign) tickets count for Leader's contractor & area (strictly today WIB)
   const leaderUnassignedCount = useMemo(() => {
@@ -1378,7 +1385,7 @@ const MainLayout: React.FC = () => {
             onSelectTicket={handleOpenTicketDetail}
             onOpenWhatsApp={handleOpenWhatsAppModal}
             onNavigate={tab => navigateTo(tab)}
-            activeLeaderTab={leaderSubTab}
+            activeLeaderTab={leaderSubTab === 'monitoring_maps' ? 'wo_assignment' : leaderSubTab}
             onLeaderTabChange={tab => navigateTo(tab)}
           />
         );

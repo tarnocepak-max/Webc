@@ -11,11 +11,11 @@ import { canRoleNavigateToTab } from '../src/components/notification/useNotifica
 const ROOT = process.cwd();
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under reports with expected order and roles', () => {
+test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under work_order_ops with expected order and roles', () => {
   const matches = DEFAULT_NAVIGATION_CONFIG.submenuItems.filter(item => item.id === 'report_data_wo');
   assert.equal(matches.length, 1);
-  assert.equal(matches[0].categoryId, 'reports');
-  assert.equal(matches[0].order, 2);
+  assert.equal(matches[0].categoryId, 'work_order_ops');
+  assert.equal(matches[0].order, 3);
   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
   assert.equal(
     DEFAULT_NAVIGATION_CONFIG.submenuItems.some(
@@ -25,11 +25,11 @@ test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under reports with 
   );
 });
 
-test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under reports with expected order and roles', () => {
+test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under work_order_ops with expected order and roles', () => {
   const matches = DEFAULT_SUBMENU_ITEMS.filter(item => item.id === 'report_data_wo');
   assert.equal(matches.length, 1);
-  assert.equal(matches[0].categoryId, 'reports');
-  assert.equal(matches[0].order, 2);
+  assert.equal(matches[0].categoryId, 'work_order_ops');
+  assert.equal(matches[0].order, 3);
   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
   assert.equal(
     DEFAULT_SUBMENU_ITEMS.some(
@@ -39,17 +39,17 @@ test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under reports with expe
   );
 });
 
-test('normalizeNavigationConfig migrates legacy report_data_wo from reports_analytics to reports', () => {
+test('normalizeNavigationConfig migrates legacy report_data_wo from reports_analytics to work_order_ops', () => {
   const normalized = normalizeNavigationConfig({
     categories: DEFAULT_NAVIGATION_CONFIG.categories,
     standaloneMenus: DEFAULT_NAVIGATION_CONFIG.standaloneMenus,
     submenuItems: [
-      { id: 'verification_desk', name: 'Verification Queue', categoryId: 'data_intake', order: 1, visible: true },
-      { id: 'import', name: 'Import WO Data', categoryId: 'data_intake', order: 1, visible: true },
-      { id: 'form_sameday', name: 'Same-day Form', categoryId: 'data_intake', order: 3, visible: true },
+      { id: 'verification_desk', name: 'Verification Desk', categoryId: 'work_order_ops', order: 1, visible: true },
+      { id: 'import', name: 'Import Data WO', categoryId: 'work_order_ops', order: 2, visible: true },
+      { id: 'form_sameday', name: 'Form WO Sameday', categoryId: 'work_order_ops', order: 3, visible: true },
       {
         id: 'report_data_wo',
-        name: 'WO Data Report',
+        name: 'Report Data WO',
         categoryId: 'reports_analytics',
         order: 1,
         visible: true,
@@ -60,12 +60,13 @@ test('normalizeNavigationConfig migrates legacy report_data_wo from reports_anal
 
   const reportItem = normalized.submenuItems.find(item => item.id === 'report_data_wo');
   assert.ok(reportItem);
-  assert.equal(reportItem.categoryId, 'reports');
+  assert.equal(reportItem.categoryId, 'work_order_ops');
+  assert.equal(reportItem.order, 3);
 });
 
-test('buildFloatingSidebarWorkspace moves persisted report_data_wo into reports and omits empty reports_analytics', () => {
+test('buildFloatingSidebarWorkspace moves persisted report_data_wo into work_order_ops and omits empty reports_analytics', () => {
   const workspace = buildFloatingSidebarWorkspace(
-    [{ id: 'dashboard', label: 'Monitoring Dashboard', order: 1, visible: true }],
+    [{ id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true }],
     [
       {
         id: 'work_order_ops',
@@ -74,9 +75,9 @@ test('buildFloatingSidebarWorkspace moves persisted report_data_wo into reports 
         isActive: true,
         mode: 'accordion',
         submenus: [
-          { id: 'verification_desk', label: 'Verification Queue', order: 1, visible: true },
-          { id: 'import', label: 'Import WO Data', order: 2, visible: true },
-          { id: 'form_sameday', label: 'Same-day Form', order: 3, visible: true }
+          { id: 'verification_desk', label: 'Verification Desk', order: 1, visible: true },
+          { id: 'import', label: 'Import Data WO', order: 2, visible: true },
+          { id: 'form_sameday', label: 'Form WO Sameday', order: 3, visible: true }
         ]
       },
       {
@@ -85,15 +86,15 @@ test('buildFloatingSidebarWorkspace moves persisted report_data_wo into reports 
         order: 2,
         isActive: true,
         mode: 'accordion',
-        submenus: [{ id: 'report_data_wo', label: 'WO Data Report', order: 1, visible: true }]
+        submenus: [{ id: 'report_data_wo', label: 'Report Data WO', order: 1, visible: true }]
       }
     ]
   );
 
   assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
-  const reportsCat = workspace.workspaceCategories.find(c => c.id === 'reports');
-  assert.ok(reportsCat);
-  const reportMatches = reportsCat.submenus.filter(s => s.id === 'report_data_wo');
+  const woOps = workspace.workspaceCategories.find(c => c.id === 'work_order_ops');
+  assert.ok(woOps);
+  const reportMatches = woOps.submenus.filter(s => s.id === 'report_data_wo');
   assert.equal(reportMatches.length, 1);
 });
 
@@ -110,6 +111,6 @@ test('App routing, navIconPalette, and UIConfigContext preserve report_data_wo r
   const uiConfigSrc = readSrc('src/context/UIConfigContext.tsx');
 
   assert.match(appSrc, /case\s+['"]report_data_wo['"]\s*:\s*return\s+<ReportDataWOView\s*\/>/);
-  assert.match(paletteSrc, /report_data_wo\s*:\s*['"]reports['"]/);
+  assert.match(paletteSrc, /report_data_wo\s*:\s*['"]wo_ops['"]/);
   assert.match(uiConfigSrc, /report_data_wo/);
 });

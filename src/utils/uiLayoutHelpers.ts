@@ -187,121 +187,96 @@ export function partitionSidebarNavigation<
 
 export const MAIN_STANDALONE_IDS = [
   'dashboard',
-  'verification_desk',
-  'overdue_wo',
   'tickets',
-  'contact_centre'
+  'contact_centre',
+  'overdue_wo',
+  'verification_desk'
 ] as const;
 
 export const WORKSPACE_ACCORDION_DEFS = [
   {
-    id: 'data_intake',
-    name: 'Data Intake',
-    icon: 'Upload',
+    id: 'work_order_ops',
+    name: 'Work Order Operations',
+    icon: 'ClipboardList',
     order: 1
   },
   {
-    id: 'team_staff',
-    name: 'Team & Staff',
-    icon: 'Users',
+    id: 'contractor_field_ops',
+    name: 'Contractor & Field Operations',
+    icon: 'Building2',
     order: 2
   },
   {
-    id: 'contractors_quota',
-    name: 'Contractors & Quota',
-    icon: 'Building2',
+    id: 'reports_analytics',
+    name: 'Reports & Analytics',
+    icon: 'BarChart3',
     order: 3
   },
   {
-    id: 'reports',
-    name: 'Reports',
-    icon: 'BarChart3',
+    id: 'database_integrity',
+    name: 'Database & Data Integrity',
+    icon: 'Database',
     order: 4
   },
   {
-    id: 'data_sync',
-    name: 'Data & Sync',
-    icon: 'Database',
+    id: 'system_admin',
+    name: 'System Administration',
+    icon: 'Sliders',
     order: 5
-  },
-  {
-    id: 'users_access',
-    name: 'Users & Access',
-    icon: 'ShieldCheck',
-    order: 6
-  },
-  {
-    id: 'comms_automation',
-    name: 'Comms & Automation',
-    icon: 'MessageSquare',
-    order: 7
-  },
-  {
-    id: 'system',
-    name: 'System',
-    icon: 'Settings',
-    order: 8
   }
 ] as const;
 
 export type WorkspaceAccordionId = (typeof WORKSPACE_ACCORDION_DEFS)[number]['id'];
 
 const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
-  // 1. Data Intake
-  import: 'data_intake',
-  import_excel: 'data_intake',
-  sheets_sync: 'data_intake',
-  form_sameday: 'data_intake',
+  // 1. Work Order Operations
+  import: 'work_order_ops',
+  import_excel: 'work_order_ops',
+  form_sameday: 'work_order_ops',
+  report_data_wo: 'work_order_ops',
 
-  // 2. Team & Staff
-  leader_portal: 'team_staff',
-  wo_assignment: 'team_staff',
-  reassign_wo: 'team_staff',
-  installer_mgmt: 'team_staff',
-  staff_leave_schedule: 'team_staff',
-  staff_attendance: 'team_staff',
-  monitoring_maps: 'team_staff',
+  // 2. Contractor & Field Operations
+  leader_portal: 'contractor_field_ops',
+  wo_assignment: 'contractor_field_ops',
+  reassign_wo: 'contractor_field_ops',
+  progress_dashboard: 'contractor_field_ops',
+  contractor_recap: 'contractor_field_ops',
+  rekap_laporan: 'contractor_field_ops',
+  location_basecamp: 'contractor_field_ops',
+  contractors: 'contractor_field_ops',
+  monitoring_maps: 'contractor_field_ops',
+  sla_monitoring: 'contractor_field_ops',
+  quota_settings: 'contractor_field_ops',
+  installer_mgmt: 'contractor_field_ops',
+  report_installer: 'contractor_field_ops',
+  staff_leave_schedule: 'contractor_field_ops',
 
-  // 3. Contractors & Quota
-  location_basecamp: 'contractors_quota',
-  contractors: 'contractors_quota',
-  sla_monitoring: 'contractors_quota',
-  quota_settings: 'contractors_quota',
+  // 3. Reports & Analytics
+  history_progress: 'reports_analytics',
 
-  // 4. Reports
-  progress_dashboard: 'reports',
-  report_data_wo: 'reports',
-  contractor_recap: 'reports',
-  rekap_laporan: 'reports',
-  report_installer: 'reports',
-  history_progress: 'reports',
+  // 4. Database & Data Integrity
+  database_management: 'database_integrity',
+  data_deletion: 'database_integrity',
+  database_sync: 'database_integrity',
+  offline_sync: 'database_integrity',
+  sheets_sync: 'database_integrity',
 
-  // 5. Data & Sync
-  database_management: 'data_sync',
-  data_deletion: 'data_sync',
-  database_sync: 'data_sync',
-  offline_sync: 'data_sync',
-
-  // 6. Users & Access
-  users: 'users_access',
-  management_role: 'users_access',
-  login_logs: 'users_access',
-
-  // 7. Comms & Automation
-  templates: 'comms_automation',
-  workflows: 'comms_automation',
-  sound_settings: 'comms_automation',
-  email_notifications: 'comms_automation',
-
-  // 8. System
-  setup: 'system',
-  settings: 'system',
-  droplist_management: 'system',
-  setting_droplist: 'system',
-  nav_config: 'system',
-  ui_builder: 'system',
-  system_health: 'system',
-  audit_logs: 'system'
+  // 5. System Administration
+  users: 'system_admin',
+  management_role: 'system_admin',
+  droplist_management: 'system_admin',
+  setting_droplist: 'system_admin',
+  settings: 'system_admin',
+  setup: 'system_admin',
+  nav_config: 'system_admin',
+  ui_builder: 'system_admin',
+  audit_logs: 'system_admin',
+  login_logs: 'system_admin',
+  system_health: 'system_admin',
+  templates: 'system_admin',
+  workflows: 'system_admin',
+  sound_settings: 'system_admin',
+  email_notifications: 'system_admin'
 };
 
 const LEGACY_CATEGORY_IDS = new Set([
@@ -312,13 +287,7 @@ const LEGACY_CATEGORY_IDS = new Set([
   'menu_tambahan',
   'cat_tambahan',
   'app_setting',
-  'administration',
-  // Legacy v3 5-category IDs
-  'work_order_ops',
-  'contractor_field_ops',
-  'reports_analytics',
-  'database_integrity',
-  'system_admin'
+  'administration'
 ]);
 
 const DEPRECATED_REMOVED_MENU_IDS = new Set([
@@ -466,9 +435,13 @@ export function buildFloatingSidebarWorkspace<
       }
 
       if (isCanonical) {
-        pushSubmenuToBucket(cat.id, sub);
+        const targetBucketId =
+          sub.id === 'report_data_wo' && cat.id === 'reports_analytics'
+            ? 'work_order_ops'
+            : cat.id;
+        pushSubmenuToBucket(targetBucketId, sub);
       } else if (isLegacy) {
-        const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[sub.id] || 'system';
+        const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[sub.id] || 'system_admin';
         pushSubmenuToBucket(mappedWorkspaceCat, sub);
       } else {
         // Preserve custom admin-defined category

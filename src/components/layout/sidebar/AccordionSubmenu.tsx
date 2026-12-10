@@ -1,12 +1,11 @@
 import React from 'react';
 import { SidebarBadgeInfo } from './SidebarTypes';
 import { ColoredNavIcon } from './ColoredNavIcon';
-import { resolveNavCategoryPalette, type NavColorCategoryKey } from './navIconPalette';
+import { resolveNavCategoryPalette } from './navIconPalette';
 
 interface AccordionSubmenuProps {
   id: string;
   categoryId?: string;
-  colorKey?: NavColorCategoryKey;
   label: string;
   icon: React.ElementType;
   isActive: boolean;
@@ -19,7 +18,6 @@ interface AccordionSubmenuProps {
 export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
   id,
   categoryId,
-  colorKey,
   label,
   icon: SubIcon,
   isActive,
@@ -28,7 +26,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
   badgeInfo,
   onClick
 }) => {
-  const palette = resolveNavCategoryPalette(id, categoryId, colorKey);
+  const palette = resolveNavCategoryPalette(id, categoryId);
 
   return (
     <button
@@ -40,7 +38,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
         isDrawerMode ? 'min-h-[44px] py-2' : 'py-1.5'
       } rounded-[12px] text-[12.5px] cursor-pointer transition-all duration-200 ${
         isActive
-          ? `font-bold ${palette.activeRowClass}`
+          ? `backdrop-blur-md font-bold ${palette.activeRowClass}`
           : isHighlighted
           ? `border border-transparent bg-[var(--theme-sb-soft)]/70 text-[var(--theme-sb-text-primary)] font-semibold dark:text-white dark:bg-[#35105E]/50 hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.10)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
           : `border border-transparent font-medium text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.10)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
@@ -50,7 +48,6 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
         icon={SubIcon}
         itemId={id}
         categoryId={categoryId}
-        colorKey={colorKey}
         isActive={isActive}
         isHighlighted={isHighlighted}
         variant="submenu"

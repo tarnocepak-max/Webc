@@ -23,34 +23,30 @@ import { canRoleNavigateToTab } from '../src/components/notification/useNotifica
 const ROOT = process.cwd();
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('DEFAULT_NAVIGATION_DOC and DEFAULT_NAVIGATION_CONFIG align Data Intake & Reports order and remove Schedule', () => {
-  const expectedDataIntake = [
+test('DEFAULT_NAVIGATION_DOC and DEFAULT_NAVIGATION_CONFIG align Work Order Operations order and remove Schedule', () => {
+  const expectedWorkOrderOps = [
     { id: 'import', order: 1 },
-    { id: 'sheets_sync', order: 2 },
-    { id: 'form_sameday', order: 3 }
+    { id: 'form_sameday', order: 2 },
+    { id: 'report_data_wo', order: 3 }
   ];
 
-  const docDataIntake = DEFAULT_SUBMENU_ITEMS.filter(item => item.categoryId === 'data_intake').sort(
+  const docWoOps = DEFAULT_SUBMENU_ITEMS.filter(item => item.categoryId === 'work_order_ops').sort(
     (a, b) => a.order - b.order
   );
   assert.deepEqual(
-    docDataIntake.map(i => ({ id: i.id, order: i.order })),
-    expectedDataIntake
+    docWoOps.map(i => ({ id: i.id, order: i.order })),
+    expectedWorkOrderOps
   );
 
-  const cfgDataIntake = DEFAULT_NAVIGATION_CONFIG.submenuItems
-    .filter(item => item.categoryId === 'data_intake')
+  const cfgWoOps = DEFAULT_NAVIGATION_CONFIG.submenuItems
+    .filter(item => item.categoryId === 'work_order_ops')
     .sort((a, b) => a.order - b.order);
   assert.deepEqual(
-    cfgDataIntake.map(i => ({ id: i.id, order: i.order })),
-    expectedDataIntake
+    cfgWoOps.map(i => ({ id: i.id, order: i.order })),
+    expectedWorkOrderOps
   );
 
-  // report_data_wo resides under v4 reports, never legacy reports_analytics
-  assert.equal(
-    DEFAULT_SUBMENU_ITEMS.some(i => i.id === 'report_data_wo' && i.categoryId === 'reports'),
-    true
-  );
+  // No report_data_wo in reports_analytics
   assert.equal(
     DEFAULT_SUBMENU_ITEMS.some(i => i.id === 'report_data_wo' && i.categoryId === 'reports_analytics'),
     false
@@ -74,10 +70,9 @@ test('DEFAULT_NAVIGATION_DOC and DEFAULT_NAVIGATION_CONFIG align Data Intake & R
   const cfgSubIds = DEFAULT_NAVIGATION_CONFIG.submenuItems.map(i => i.id);
   assert.equal(new Set(cfgSubIds).size, cfgSubIds.length);
   assert.equal(DEFAULT_NAVIGATION_DOC.categories.length, DEFAULT_CANONICAL_CATEGORIES.length);
-  assert.equal(DEFAULT_CANONICAL_CATEGORIES.length, 8);
 });
 
-test('normalizeNavigationDoc idempotently migrates legacy 3-category Supabase doc, strips Schedule, and moves report_data_wo to reports', () => {
+test('normalizeNavigationDoc idempotently migrates legacy 3-category Supabase doc, strips Schedule, and moves report_data_wo', () => {
   const legacyDoc = {
     navigationVersion: 2,
     categories: [
@@ -109,46 +104,48 @@ test('normalizeNavigationDoc idempotently migrates legacy 3-category Supabase do
   assert.deepEqual(pass2.standaloneMenus, pass1.standaloneMenus);
   assert.deepEqual(pass2.submenuItems, pass1.submenuItems);
 
-  // Legacy 3-category IDs dropped, 8 v4 canonical + preserved custom category kept
+  // Legacy 3-category IDs dropped, 5 canonical + preserved custom category kept
   assert.equal(pass1.categories.some(c => c.id === 'contractor_area' || c.id === 'menu_tambahan'), false);
-  assert.equal(pass1.categories.some(c => c.id === 'data_intake'), true);
+  assert.equal(pass1.categories.some(c => c.id === 'work_order_ops'), true);
   assert.equal(pass1.categories.some(c => c.id === 'custom_vendor_audit'), true);
 
   // Zero schedule / schedule_calendar anywhere
   assert.equal(pass1.standaloneMenus.some(m => isRemovedScheduleMenu(m.id, m.label)), false);
   assert.equal(pass1.submenuItems.some(s => isRemovedScheduleMenu(s.id, s.label)), false);
 
-  // Single report_data_wo moved to v4 reports while preserving visibility & roles
+  // Single report_data_wo moved to work_order_ops order 3 while preserving visibility & roles
   const reports = pass1.submenuItems.filter(s => s.id === 'report_data_wo');
   assert.equal(reports.length, 1);
-  assert.equal(reports[0].categoryId, 'reports');
+  assert.equal(reports[0].categoryId, 'work_order_ops');
+  assert.equal(reports[0].order, 3);
   assert.equal(reports[0].visible, false);
   assert.deepEqual(reports[0].roles, ['super_admin', 'dispatch']);
 });
 
 test('sanitizeNavCategories, sanitizeStandaloneMenus, and sanitizeSubmenuItems remove schedule and deduplicate', () => {
   const cats = sanitizeNavCategories([]);
-  assert.equal(cats.length, 8);
-  assert.equal(cats[0].id, 'data_intake');
+  assert.equal(cats.length, 5);
+  assert.equal(cats[0].id, 'work_order_ops');
 
   const standalones = sanitizeStandaloneMenus([
-    { id: 'dashboard', label: 'Monitoring Dashboard', icon: 'LayoutDashboard', order: 1, visible: true, roles: ['super_admin'] },
+    { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', order: 1, visible: true, roles: ['super_admin'] },
     { id: 'schedule', label: 'Schedule', icon: 'Calendar', order: 2, visible: true, roles: ['super_admin'] },
     { id: 'schedule_calendar', label: 'Jadwal & Kalender', icon: 'Calendar', order: 3, visible: true, roles: ['super_admin'] }
   ]);
   assert.equal(standalones.some(s => isRemovedScheduleMenu(s.id, s.label)), false);
 
   const submenus = sanitizeSubmenuItems([
-    { id: 'schedule', label: 'Schedule', icon: 'Calendar', categoryId: 'data_intake', order: 1, visible: true, roles: ['super_admin'] },
-    { id: 'report_data_wo', label: 'WO Data Report', icon: 'Table', categoryId: 'menu_tambahan', order: 1, visible: true, roles: ['super_admin', 'dispatch'] }
+    { id: 'schedule', label: 'Schedule', icon: 'Calendar', categoryId: 'work_order_ops', order: 1, visible: true, roles: ['super_admin'] },
+    { id: 'report_data_wo', label: 'Report Data WO', icon: 'FileSpreadsheet', categoryId: 'menu_tambahan', order: 1, visible: true, roles: ['super_admin', 'dispatch'] }
   ]);
   assert.equal(submenus.some(s => isRemovedScheduleMenu(s.id, s.label)), false);
   const report = submenus.find(s => s.id === 'report_data_wo');
   assert.ok(report);
-  assert.equal(report.categoryId, 'reports');
+  assert.equal(report.categoryId, 'work_order_ops');
+  assert.equal(report.order, 3);
 });
 
-test('normalizeNavigationConfig strips schedule, deduplicates, and ensures v4 data_intake & reports categories', () => {
+test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_order_ops category', () => {
   const normalized = normalizeNavigationConfig({
     categories: [
       { id: 'reports_analytics', name: 'Reports & Analytics', icon: 'BarChart3', order: 1, visible: true, mode: 'accordion' }
@@ -168,8 +165,9 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures v4 da
   assert.equal(normalized.submenuItems.some(s => isRemovedScheduleMenu(s.id, s.name)), false);
   const reportMatches = normalized.submenuItems.filter(s => s.id === 'report_data_wo');
   assert.equal(reportMatches.length, 1);
-  assert.equal(reportMatches[0].categoryId, 'reports');
-  assert.equal(normalized.categories.some(c => c.id === 'data_intake'), true);
+  assert.equal(reportMatches[0].categoryId, 'work_order_ops');
+  assert.equal(reportMatches[0].order, 3);
+  assert.equal(normalized.categories.some(c => c.id === 'work_order_ops'), true);
 
   const pass2 = normalizeNavigationConfig(normalized);
   assert.deepEqual(pass2, normalized);
@@ -177,7 +175,7 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures v4 da
   assert.deepEqual(normalizeNavigationConfig(nullPass1), nullPass1);
 });
 
-test('Normalized navigation_doc renders Data Intake and Reports accurately in floating sidebar workspace and RBAC', () => {
+test('Normalized navigation_doc renders Work Order Operations accurately in floating sidebar workspace and RBAC', () => {
   const normalized = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
   const categoriesWithSubs = normalized.categories.map(cat => ({
     ...cat,
@@ -187,11 +185,11 @@ test('Normalized navigation_doc renders Data Intake and Reports accurately in fl
   }));
   const workspace = buildFloatingSidebarWorkspace(normalized.standaloneMenus, categoriesWithSubs);
 
-  const dataIntake = workspace.workspaceCategories.find(c => c.id === 'data_intake');
-  assert.ok(dataIntake);
+  const woOps = workspace.workspaceCategories.find(c => c.id === 'work_order_ops');
+  assert.ok(woOps);
   assert.deepEqual(
-    dataIntake.submenus.map(s => s.id),
-    ['import', 'sheets_sync', 'form_sameday']
+    woOps.submenus.map(s => s.id),
+    ['import', 'form_sameday', 'report_data_wo']
   );
   assert.equal(workspace.mainMenus.some(m => m.id === 'verification_desk'), true);
   assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), false);

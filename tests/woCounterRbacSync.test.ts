@@ -339,7 +339,7 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
   });
   const superVerif = superAdminItems.find((i) => i.id === 'verification_desk');
   assert.ok(superVerif);
-  assert.equal(superVerif.label, 'Verification');
+  assert.equal(superVerif.label, 'Verifikasi');
   assert.equal(superVerif.badge, 4);
 
   const dispatchItems = buildAndroidBottomNavItems({
@@ -352,7 +352,7 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
     onNavigate: () => {},
     onToggleMenu: () => {}
   });
-  assert.equal(dispatchItems.some((i) => i.id === 'verification_desk' && i.label === 'Verification'), true);
+  assert.equal(dispatchItems.some((i) => i.id === 'verification_desk' && i.label === 'Verifikasi'), true);
 
   // Leader & Installer never see Verifikasi even if AndroidBottomNav builder were called
   for (const blockedRole of ['leader', 'installer'] as const) {
@@ -370,7 +370,7 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
     assert.equal(canRoleNavigateToTab(blockedRole, 'verification_desk'), false);
   }
 
-  // DynamicCurvedBottomNav renders Verification with active state & curved notch cleanly
+  // DynamicCurvedBottomNav renders Verifikasi with active state & curved notch cleanly
   const curvedHtml = renderToStaticMarkup(
     React.createElement(DynamicCurvedBottomNav, {
       items: dispatchItems,
@@ -378,8 +378,8 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
       isHidden: false
     })
   );
-  assert.ok(curvedHtml.includes('Verification'));
-  assert.ok(curvedHtml.includes('data-testid="android-bottom-nav-verification" data-active="true"'));
+  assert.ok(curvedHtml.includes('Verifikasi'));
+  assert.ok(curvedHtml.includes('data-testid="android-bottom-nav-verifikasi" data-active="true"'));
   assert.ok(curvedHtml.includes('mj-curved-nav-notch-svg'));
 
   // LeaderBottomNav & InstallerBottomNav remain completely isolated from verification_desk
@@ -472,7 +472,7 @@ test('Ticket MyRepublic badge count synchronizes identically across Dashboard WO
       const sidebarHtml = renderToStaticMarkup(
         React.createElement(StandaloneMenuItem, {
           id: 'tickets',
-          label: 'MyRepublic Tickets',
+          label: 'Ticket MyRepublic',
           icon: TicketIcon,
           isActive: false,
           isMiniMode,
@@ -486,7 +486,7 @@ test('Ticket MyRepublic badge count synchronizes identically across Dashboard WO
       assert.equal(sidebarHtml.includes('999+'), false);
     }
 
-    // 4. Bottom Navigation Tickets badge
+    // 4. Bottom Navigation Tiket WO badge
     const navItems = buildAndroidBottomNavItems({
       role: 'super_admin',
       hasPermission: (p) => hasPermission('super_admin', p),
@@ -499,7 +499,7 @@ test('Ticket MyRepublic badge count synchronizes identically across Dashboard WO
     });
     const tiketWoItem = navItems.find((i) => i.id === 'tickets');
     assert.ok(tiketWoItem);
-    assert.equal(tiketWoItem.label, 'Tickets');
+    assert.equal(tiketWoItem.label, 'Tiket WO');
     assert.equal(tiketWoItem.badge, expectedCount);
     assert.equal(tiketWoItem.exactBadge, true);
 

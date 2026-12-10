@@ -62,12 +62,12 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
           );
         }
 
-        const CatIcon = cat.id === 'system_admin' || cat.id === 'system' ? Settings : resolveIcon(cat.icon);
+        const CatIcon = cat.id === 'system_admin' ? Settings : resolveIcon(cat.icon);
         const isAccordionMode = cat.mode !== 'static';
         const isOpen = isAccordionMode ? !!openGroups[cat.id] : true;
         const hasActiveChild = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
         const catPalette = resolveNavCategoryPalette(cat.id, cat.id, cat.colorKey);
-        const isSystemAdmin = cat.id === 'system_admin' || cat.id === 'system';
+        const isSystemAdmin = cat.id === 'system_admin';
 
         return (
           <div
@@ -94,7 +94,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
                       } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-all duration-200 ${
                         hasActiveChild
-                          ? `shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${catPalette.accordionActiveTriggerClass}`
+                          ? `backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${catPalette.accordionActiveTriggerClass}`
                           : `border-transparent text-[var(--theme-sb-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-sb-text-primary)] dark:hover:text-white hover:-translate-y-[0.5px] ${catPalette.hoverRowClass}`
                       }`
                 }
@@ -190,7 +190,6 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                         key={sub.id}
                         id={sub.id}
                         categoryId={cat.id}
-                        colorKey={cat.colorKey}
                         label={sub.label}
                         icon={SubIcon}
                         isActive={isActive}

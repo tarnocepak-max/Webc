@@ -2538,6 +2538,73 @@ export async function getLeaveSchedulesMapForRange(
   return { schedules: [], holidays: [] };
 }
 
+async function getManualWorkOverrideSetForRange(
+  ctx: LeaveBackendContext,
+  userIds: string[],
+  dateFrom: string,
+  dateTo: string
+): Promise<Set<string>> {
+  const result = new Set<string>();
+  if (!isValidWibDate(dateFrom) || !isValidWibDate(dateTo) || userIds.length === 0) {
+    return result;
+  }
+
+  let requestsInRange: StaffLeaveRequest[] = [];
+  if (ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) return result;
+    const { data, error } = await client
+      .from('staff_leave_requests')
+      .select('*')
+      .in('user_id', userIds)
+      .lte('start_date', dateTo)
+      .gte('end_date', dateFrom)
+      .in('status', ['APPROVED', 'CANCELLED'])
+      .order('updated_at', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (error || !Array.isArray(data)) return result;
+    requestsInRange = data.map(mapLeaveRequestRow);
+  } else if (ctx.isLocalJsonModeAllowed) {
+    ensureLocalLeaveContainers(ctx);
+    const idSet = new Set(userIds);
+    requestsInRange = ctx.localLeaveRequests!
+      .filter(
+        r =>
+          idSet.has(r.userId) &&
+          (r.status === 'APPROVED' || r.status === 'CANCELLED') &&
+          r.startDate <= dateTo &&
+          r.endDate >= dateFrom
+      )
+      .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
+  } else {
+    return result;
+  }
+
+  const latestMarkerByUserDate = new Map<string, StaffLeaveRequest>();
+  for (const r of requestsInRange) {
+    if (r.metadata?.rosterManualEdit !== true) continue;
+    const coveredDates = enumerateWibDates(
+      r.startDate < dateFrom ? dateFrom : r.startDate,
+      r.endDate > dateTo ? dateTo : r.endDate
+    );
+    const targetDates = r.metadata.scheduleDate ? [String(r.metadata.scheduleDate)] : coveredDates;
+    for (const d of targetDates) {
+      if (d < dateFrom || d > dateTo) continue;
+      const key = `${r.userId}::${d}`;
+      if (!latestMarkerByUserDate.has(key)) {
+        latestMarkerByUserDate.set(key, r);
+      }
+    }
+  }
+
+  for (const [key, marker] of latestMarkerByUserDate.entries()) {
+    if (marker.metadata?.rosterAction === 'SET_WORK') {
+      result.add(key);
+    }
+  }
+  return result;
+}
+
 // ------------------------------------------------------------------------------
 // 7. LEAVE REQUESTS, APPROVALS, REJECTION, CANCELLATION & DIRECT SCHEDULES
 // ------------------------------------------------------------------------------
@@ -4222,12 +4289,20 @@ export async function previewAutoGenerateSchedules(
 
   const holidays = holRes.success ? (holRes.data || []) : [];
 
-  const existingRange = await getLeaveSchedulesMapForRange(
-    ctx,
-    candidateStaff.map(u => u.id),
-    startDate,
-    endDate
-  );
+  const [existingRange, manualWorkOverrideSet] = await Promise.all([
+    getLeaveSchedulesMapForRange(
+      ctx,
+      candidateStaff.map(u => u.id),
+      startDate,
+      endDate
+    ),
+    getManualWorkOverrideSetForRange(
+      ctx,
+      candidateStaff.map(u => u.id),
+      startDate,
+      endDate
+    )
+  ]);
 
   const existingByUserDate = new Set<string>();
   const offCountByPoolDate = new Map<string, number>();
@@ -4332,6 +4407,17 @@ export async function previewAutoGenerateSchedules(
             userName: member.name,
             reasonCode: 'EXISTING_SCHEDULE_CONFLICT',
             message: `${member.name} sudah memiliki jadwal disetujui pada ${dateStr}.`
+          });
+          continue;
+        }
+        if (manualWorkOverrideSet.has(`${member.id}::${dateStr}`)) {
+          warnings.push({
+            date: dateStr,
+            poolKey,
+            userId: member.id,
+            userName: member.name,
+            reasonCode: 'EXISTING_SCHEDULE_CONFLICT',
+            message: `${member.name} memiliki manual override MASUK (WORK) pada ${dateStr} dan tidak ditimpa.`
           });
           continue;
         }
@@ -4458,12 +4544,28 @@ export async function publishAutoGenerateSchedules(
   const published: StaffLeaveRequest[] = [];
   const skipped: Array<{ userId: string; scheduleDate: string; code?: string; error: string }> = [];
 
+  const itemUserIds = Array.from(new Set(input.items.map(it => String(it.userId || '').trim()).filter(Boolean)));
+  const itemDates = input.items.map(it => String(it.scheduleDate || '').trim()).filter(isValidWibDate).sort();
+  const manualWorkOverrideSet =
+    itemUserIds.length > 0 && itemDates.length > 0
+      ? await getManualWorkOverrideSetForRange(ctx, itemUserIds, itemDates[0], itemDates[itemDates.length - 1])
+      : new Set<string>();
+
   for (const item of input.items) {
     const uid = String(item.userId || '').trim();
     const dt = String(item.scheduleDate || '').trim();
     const lType = String(item.leaveType || 'LIBUR').trim().toUpperCase();
     if (lType !== 'LIBUR') {
       skipped.push({ userId: uid, scheduleDate: dt, code: 'AUTO_GENERATE_LIBUR_ONLY', error: 'Auto-generate jadwal hanya menerbitkan tipe LIBUR.' });
+      continue;
+    }
+    if (manualWorkOverrideSet.has(`${uid}::${dt}`)) {
+      skipped.push({
+        userId: uid,
+        scheduleDate: dt,
+        code: 'MANUAL_WORK_OVERRIDE_PROTECTED',
+        error: `Tanggal ${dt} memiliki manual override MASUK (WORK) dan tidak dapat ditimpa.`
+      });
       continue;
     }
     const reason = (item.notes && String(item.notes).trim()) || input.batchNote || `Jadwal libur otomatis (${batchId})`;

@@ -120,12 +120,16 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
     : `Urutan ${label}: Descending (klik untuk reset ke Default)`;
 
   const activeButtonClass = preserveTextColor
-    ? 'bg-[var(--theme-primary-soft)] dark:bg-[#4A2580] text-inherit'
-    : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:text-white';
+    ? 'bg-[var(--theme-primary-soft)] hover:bg-[#E2C8FF] dark:bg-[#4A2580] dark:hover:bg-[#5B2F99] text-inherit'
+    : 'bg-[var(--theme-primary-soft)] hover:bg-[#E2C8FF] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:hover:bg-[#5B2F99] dark:text-white';
 
   const activeIconClass = preserveTextColor
     ? 'text-inherit'
     : 'text-[var(--theme-primary-deep)] dark:text-[#38BDF8]';
+
+  const focusVisibleClass = preserveTextColor
+    ? 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current'
+    : 'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#D8B4FE]';
 
   return (
     <button
@@ -134,15 +138,15 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
       onClick={onCycleSort}
       aria-label={sortTitle}
       title={sortTitle}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 -ml-1 rounded-lg transition-colors cursor-pointer uppercase tracking-tight font-extrabold text-[10.5px] min-w-0 ${
+      className={`inline-flex items-center justify-center gap-1 min-h-[24px] min-w-[24px] px-2 py-1 -ml-1 rounded-lg transition-colors cursor-pointer uppercase tracking-tight font-extrabold text-[10.5px] active:scale-[0.98] ${focusVisibleClass} ${
         sortActive && sortDir
           ? activeButtonClass
-          : 'hover:bg-white/75 dark:hover:bg-[#2E1954] text-inherit'
+          : 'hover:bg-white/90 dark:hover:bg-[#2E1954] text-inherit'
       } ${className}`}
     >
       <span className="truncate">{label}</span>
       {!sortActive || !sortDir ? (
-        <ArrowUpDown className="w-3 h-3 opacity-55 shrink-0" />
+        <ArrowUpDown className="w-3 h-3 opacity-80 shrink-0" />
       ) : sortDir === 'asc' ? (
         <ArrowUp className={`w-3 h-3 ${activeIconClass} shrink-0`} />
       ) : (
@@ -206,10 +210,10 @@ export const HeaderSearchPopover: React.FC<HeaderSearchPopoverProps> = ({
         aria-expanded={open}
         aria-label={`Cari ${label}`}
         title={isActive ? `Filter aktif: ${value}` : `Cari ${label}`}
-        className={`relative inline-flex items-center justify-center w-[22px] h-[22px] rounded-md transition-all cursor-pointer shrink-0 border ${
+        className={`relative inline-flex items-center justify-center w-6 h-6 min-w-[24px] min-h-[24px] rounded-md transition-all cursor-pointer shrink-0 border focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#D8B4FE] ${
           isActive || open
             ? 'bg-[var(--theme-primary-soft)] border-[#8B7FE8] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
-            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
+            : 'bg-white/75 border-[#D6E3EE] text-[#475569] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
         }`}
       >
         <Search className="w-3 h-3" />
@@ -362,10 +366,10 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
         aria-expanded={open}
         aria-label={`Filter ${label}`}
         title={isActive ? `Filter aktif: ${options.find(o => o.value === value)?.label || value}` : `Pilih ${label}`}
-        className={`relative inline-flex items-center justify-center w-[22px] h-[22px] rounded-md transition-all cursor-pointer shrink-0 border ${
+        className={`relative inline-flex items-center justify-center w-6 h-6 min-w-[24px] min-h-[24px] rounded-md transition-all cursor-pointer shrink-0 border focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#D8B4FE] ${
           isActive || open
             ? 'bg-[var(--theme-secondary-soft)] border-[#6EB5B5] text-[#1D5C63] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
-            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
+            : 'bg-white/75 border-[#D6E3EE] text-[#475569] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
         }`}
       >
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -528,10 +532,10 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
         aria-expanded={open}
         aria-label={`Filter tanggal ${label}`}
         title={hasDateFilter ? `Filter tanggal aktif` : `Filter tanggal ${label}`}
-        className={`relative inline-flex items-center justify-center w-[22px] h-[22px] rounded-md transition-all cursor-pointer shrink-0 border ${
+        className={`relative inline-flex items-center justify-center w-6 h-6 min-w-[24px] min-h-[24px] rounded-md transition-all cursor-pointer shrink-0 border focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#D8B4FE] ${
           hasDateFilter || open
             ? 'bg-[var(--theme-secondary-soft)] border-[#6EB5B5] text-[#1D5C63] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
-            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
+            : 'bg-white/75 border-[#D6E3EE] text-[#475569] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
         }`}
       >
         <Calendar className="w-3 h-3" />

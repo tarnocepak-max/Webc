@@ -124,6 +124,14 @@ export const ContractorAreaRecapView: React.FC = () => {
     });
   };
 
+  const getAriaSort = (columnKeys: string | string[]): 'ascending' | 'descending' | 'none' => {
+    const keys = Array.isArray(columnKeys) ? columnKeys : [columnKeys];
+    if (!sortState.column || !keys.includes(sortState.column) || !sortState.direction) {
+      return 'none';
+    }
+    return sortState.direction === 'asc' ? 'ascending' : 'descending';
+  };
+
   // Base list of active, non-deleted tickets
   const activeTickets = useMemo(() => {
     return tickets.filter(t => !t.isArchived && !t.isDeleted);
@@ -804,7 +812,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A493C2]">
                 BELUM DI-ASSIGN
               </span>
-              <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <Clock className="w-3.5 h-3.5" />
               </span>
             </div>
@@ -812,7 +820,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="font-display text-2xl sm:text-3xl font-extrabold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {grandTotal.unassign}
               </span>
-              <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+              <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-400">
                 {grandTotal.totalWO > 0 ? Math.round((grandTotal.unassign / grandTotal.totalWO) * 1000) / 10 : 0}%
               </span>
             </div>
@@ -1189,8 +1197,8 @@ export const ContractorAreaRecapView: React.FC = () => {
                             </div>
                           </div>
                           <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 py-1 px-1">
-                            <div className="text-amber-700 dark:text-amber-400 font-semibold">Unasgn</div>
-                            <div className="font-mono font-bold text-xs text-amber-700 dark:text-amber-300 tabular-nums">
+                            <div className="text-amber-800 dark:text-amber-400 font-semibold">Unasgn</div>
+                            <div className="font-mono font-bold text-xs text-amber-800 dark:text-amber-300 tabular-nums">
                               {c.unassign}
                             </div>
                           </div>
@@ -1201,8 +1209,8 @@ export const ContractorAreaRecapView: React.FC = () => {
                             </div>
                           </div>
                           <div className="rounded-lg bg-[var(--theme-secondary-soft)]/80 dark:bg-[#2E1654]/60 py-1 px-1">
-                            <div className="text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend</div>
-                            <div className="font-mono font-bold text-xs text-[#2E7D8B] dark:text-[#E8DDFF] tabular-nums">
+                            <div className="text-[#1D5863] dark:text-[#D8B4FE] font-semibold">Pend</div>
+                            <div className="font-mono font-bold text-xs text-[#1D5863] dark:text-[#E8DDFF] tabular-nums">
                               {c.uncomplete}
                             </div>
                           </div>
@@ -1259,7 +1267,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                   <div className="font-mono font-bold text-xs tabular-nums">{grandTotal.assign}</div>
                 </div>
                 <div className="rounded-lg bg-white/80 dark:bg-white/10 border border-[var(--theme-border)] dark:border-transparent py-1.5">
-                  <div className="text-amber-700 dark:text-amber-300 font-semibold">Unasgn</div>
+                  <div className="text-amber-800 dark:text-amber-300 font-semibold">Unasgn</div>
                   <div className="font-mono font-bold text-xs tabular-nums">{grandTotal.unassign}</div>
                 </div>
                 <div className="rounded-lg bg-white/80 dark:bg-white/10 border border-[var(--theme-border)] dark:border-transparent py-1.5">
@@ -1267,7 +1275,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                   <div className="font-mono font-bold text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">{grandTotal.complete}</div>
                 </div>
                 <div className="rounded-lg bg-white/80 dark:bg-white/10 border border-[var(--theme-border)] dark:border-transparent py-1.5">
-                  <div className="text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend</div>
+                  <div className="text-[#1D5863] dark:text-[#D8B4FE] font-semibold">Pend</div>
                   <div className="font-mono font-bold text-xs tabular-nums">{grandTotal.uncomplete}</div>
                 </div>
                 <div className="rounded-lg bg-white/80 dark:bg-white/10 border border-[var(--theme-border)] dark:border-transparent py-1.5">
@@ -1283,7 +1291,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <thead>
                 <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#241145] text-[var(--theme-text-primary)] dark:text-white font-bold border-b border-[var(--theme-border)] dark:border-[#3F2370]">
                   <th className="py-3 px-4 w-12 text-center">No</th>
-                  <th className="py-3 px-4 min-w-[260px]">
+                  <th className="py-3 px-4 min-w-[260px]" aria-sort={getAriaSort(['areaName', 'contractorName'])}>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <HeaderCategoryDropdown
                         label="Area"
@@ -1321,7 +1329,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right">
+                  <th className="py-3 px-3 text-right" aria-sort={getAriaSort('totalWO')}>
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Total WO"
@@ -1331,7 +1339,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">
+                  <th className="py-3 px-3 text-right text-emerald-800 dark:text-emerald-300" aria-sort={getAriaSort('assign')}>
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Assign"
@@ -1341,7 +1349,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right text-amber-700 dark:text-amber-300">
+                  <th className="py-3 px-3 text-right text-amber-800 dark:text-amber-300" aria-sort={getAriaSort('unassign')}>
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Unassign"
@@ -1351,7 +1359,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">
+                  <th className="py-3 px-3 text-right text-emerald-800 dark:text-emerald-300" aria-sort={getAriaSort('complete')}>
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Complete"
@@ -1362,7 +1370,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right text-[#2E7D8B] dark:text-[#D8B4FE]">
+                  <th className="py-3 px-3 text-right text-[#1D5863] dark:text-[#D8B4FE]" aria-sort={getAriaSort('uncomplete')}>
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Pending"
@@ -1372,7 +1380,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-3 text-right text-rose-700 dark:text-rose-300">
+                  <th className="py-3 px-3 text-right text-rose-700 dark:text-rose-300" aria-sort={getAriaSort('cancel')}>
                     <div className="flex justify-end">
                       <HeaderSortButton
                         label="Cancel"
@@ -1382,7 +1390,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                       />
                     </div>
                   </th>
-                  <th className="py-3 px-4 min-w-[165px]">
+                  <th className="py-3 px-4 min-w-[165px]" aria-sort={getAriaSort('completionRate')}>
                     <HeaderSortButton
                       label="Tingkat Penyelesaian"
                       sortActive={sortState.column === 'completionRate'}
@@ -1442,16 +1450,16 @@ export const ContractorAreaRecapView: React.FC = () => {
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                               {c.totalWO}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                               {c.assign}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-800 dark:text-amber-400 tabular-nums">
                               {c.unassign}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                               {c.complete}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[#1D5863] dark:text-[#E9D5FF] tabular-nums">
                               {c.uncomplete}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">
@@ -1493,16 +1501,16 @@ export const ContractorAreaRecapView: React.FC = () => {
                         <td className="py-2 px-3 text-right font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
                           {group.subtotal.totalWO}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                           {group.subtotal.assign}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                        <td className="py-2 px-3 text-right font-mono font-bold text-amber-800 dark:text-amber-400 tabular-nums">
                           {group.subtotal.unassign}
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                           {group.subtotal.complete}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">
+                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1D5863] dark:text-[#E9D5FF] tabular-nums">
                           {group.subtotal.uncomplete}
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">
@@ -1532,16 +1540,16 @@ export const ContractorAreaRecapView: React.FC = () => {
                   <td className="py-3 px-3 text-right font-mono text-[var(--theme-text-primary)] dark:text-white text-base tabular-nums">
                     {grandTotal.totalWO}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  <td className="py-3 px-3 text-right font-mono text-emerald-800 dark:text-emerald-300 tabular-nums">
                     {grandTotal.assign}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-amber-700 dark:text-amber-300 tabular-nums">
+                  <td className="py-3 px-3 text-right font-mono text-amber-800 dark:text-amber-300 tabular-nums">
                     {grandTotal.unassign}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  <td className="py-3 px-3 text-right font-mono text-emerald-800 dark:text-emerald-300 tabular-nums">
                     {grandTotal.complete}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">
+                  <td className="py-3 px-3 text-right font-mono text-[#1D5863] dark:text-[#E9D5FF] tabular-nums">
                     {grandTotal.uncomplete}
                   </td>
                   <td className="py-3 px-3 text-right font-mono text-rose-700 dark:text-rose-300 tabular-nums">

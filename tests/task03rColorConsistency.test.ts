@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HeaderSortButton } from '../src/components/common/InteractiveTableHeader.tsx';
+import {
+  HeaderCategoryDropdown,
+  HeaderDateSortFilterPopover,
+  HeaderSearchPopover,
+  HeaderSortButton
+} from '../src/components/common/InteractiveTableHeader.tsx';
 import { resolveAutoProvisioningBadgeState } from '../src/components/dashboard/DispatchVerificationDesk.tsx';
 
 function readWorkspaceFile(relPath: string): string {
@@ -110,6 +115,7 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
   const cancelChipStart = mobileCardSection.lastIndexOf('<div className="rounded-lg', cardCancelStart);
 
   const mobileAssignBlock = mobileCardSection.slice(assignChipStart, unasgnChipStart);
+  const mobileUnasgnBlock = mobileCardSection.slice(unasgnChipStart, compChipStart);
   const mobileCompBlock = mobileCardSection.slice(compChipStart, pendChipStart);
   const mobilePendBlock = mobileCardSection.slice(pendChipStart, cancelChipStart);
   const mobileCancelBlock = mobileCardSection.slice(
@@ -124,14 +130,18 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
   assert.equal(mobileCompBlock.includes('--theme-primary'), false, 'Mobile Comp chip must not use theme purple/lilac');
   assert.equal(mobileCompBlock.includes('#2E1654') || mobileCompBlock.includes('#D8B4FE'), false, 'Mobile Comp chip must not use dark purple/lilac');
 
-  // Mobile Assign, Pend, Cancel regression checks
+  // Mobile Assign, Unasgn, Pend, Cancel regression checks
   assert.ok(mobileAssignBlock.includes('bg-emerald-50 dark:bg-emerald-950/40'));
   assert.ok(mobileAssignBlock.includes('text-emerald-700 dark:text-emerald-400 font-semibold">Assign<'));
   assert.ok(mobileAssignBlock.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                              {c.assign}'));
 
+  assert.ok(mobileUnasgnBlock.includes('bg-amber-50 dark:bg-amber-950/40'));
+  assert.ok(mobileUnasgnBlock.includes('text-amber-800 dark:text-amber-400 font-semibold">Unasgn<'));
+  assert.ok(mobileUnasgnBlock.includes('text-amber-800 dark:text-amber-300 tabular-nums">\n                              {c.unassign}'));
+
   assert.ok(mobilePendBlock.includes('bg-[var(--theme-secondary-soft)]/80 dark:bg-[#2E1654]/60'));
-  assert.ok(mobilePendBlock.includes('text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend<'));
-  assert.ok(mobilePendBlock.includes('text-[#2E7D8B] dark:text-[#E8DDFF] tabular-nums">\n                              {c.uncomplete}'));
+  assert.ok(mobilePendBlock.includes('text-[#1D5863] dark:text-[#D8B4FE] font-semibold">Pend<'));
+  assert.ok(mobilePendBlock.includes('text-[#1D5863] dark:text-[#E8DDFF] tabular-nums">\n                              {c.uncomplete}'));
   assert.equal(mobilePendBlock.includes('emerald'), false, 'Mobile Pend chip must not change to Emerald');
 
   assert.ok(mobileCancelBlock.includes('bg-rose-50 dark:bg-rose-950/40'));
@@ -174,7 +184,7 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
   assert.ok(mgtCompBlock.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">{grandTotal.complete}<'), 'Mobile Grand Total grandTotal.complete must use Emerald Light/Dark');
   assert.equal(mgtCompBlock.includes('--theme-primary') || mgtCompBlock.includes('#DAB9FF'), false, 'Mobile Grand Total Comp must not use purple/lilac');
 
-  assert.ok(mgtPendBlock.includes('text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend<'));
+  assert.ok(mgtPendBlock.includes('text-[#1D5863] dark:text-[#D8B4FE] font-semibold">Pend<'));
   assert.equal(mgtPendBlock.includes('emerald'), false, 'Mobile Grand Total Pend must not use Emerald');
 
   assert.ok(mgtCancelBlock.includes('text-rose-700 dark:text-rose-300 font-semibold">Cancel<'));
@@ -184,20 +194,20 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
   const desktopTableStart = recapSrc.indexOf('<table className="w-full text-left text-xs border-collapse">');
   const desktopRowSection = sliceBetween('{c.totalWO}', 'Subtotal {group.areaName}', desktopTableStart);
   assert.ok(
-    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">\n                              {c.assign}\n                            </td>'),
-    'Desktop c.assign must remain unchanged (emerald-600/400)'
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">\n                              {c.assign}\n                            </td>'),
+    'Desktop c.assign must use accessible Emerald Light/Dark (emerald-700 / dark:emerald-400)'
   );
   assert.ok(
-    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">\n                              {c.unassign}\n                            </td>'),
-    'Desktop c.unassign must remain Amber'
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-amber-800 dark:text-amber-400 tabular-nums">\n                              {c.unassign}\n                            </td>'),
+    'Desktop c.unassign must use accessible Amber Light/Dark (amber-800 / dark:amber-400)'
   );
   assert.ok(
     desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">\n                              {c.complete}\n                            </td>'),
     'Desktop c.complete must use Emerald Light/Dark'
   );
   assert.ok(
-    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">\n                              {c.uncomplete}\n                            </td>'),
-    'Desktop c.uncomplete must not change to Emerald'
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-[#1D5863] dark:text-[#E9D5FF] tabular-nums">\n                              {c.uncomplete}\n                            </td>'),
+    'Desktop c.uncomplete must keep teal-cyan hue (#1D5863) and not change to Emerald'
   );
   assert.ok(
     desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">\n                              {c.cancel}\n                            </td>'),
@@ -211,16 +221,20 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
 
   const desktopSubtotalSection = sliceBetween('Subtotal {group.areaName}', 'GRAND TOTAL KESELURUHAN', recapSrc.indexOf('<table className="w-full'));
   assert.ok(
-    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">\n                          {group.subtotal.assign}\n                        </td>'),
-    'Desktop group.subtotal.assign must remain unchanged (emerald-600/400)'
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">\n                          {group.subtotal.assign}\n                        </td>'),
+    'Desktop group.subtotal.assign must use accessible Emerald Light/Dark'
+  );
+  assert.ok(
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-amber-800 dark:text-amber-400 tabular-nums">\n                          {group.subtotal.unassign}\n                        </td>'),
+    'Desktop group.subtotal.unassign must use accessible Amber Light/Dark'
   );
   assert.ok(
     desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">\n                          {group.subtotal.complete}\n                        </td>'),
     'Desktop group.subtotal.complete must use Emerald Light/Dark'
   );
   assert.ok(
-    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">\n                          {group.subtotal.uncomplete}\n                        </td>'),
-    'Desktop group.subtotal.uncomplete must not change to Emerald'
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-[#1D5863] dark:text-[#E9D5FF] tabular-nums">\n                          {group.subtotal.uncomplete}\n                        </td>'),
+    'Desktop group.subtotal.uncomplete must keep teal-cyan hue (#1D5863) and not change to Emerald'
   );
   assert.ok(
     desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">\n                          {group.subtotal.cancel}\n                        </td>'),
@@ -233,20 +247,20 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
 
   const desktopGrandTotalSection = sliceBetween('GRAND TOTAL KESELURUHAN', '</tbody>', desktopTableStart);
   assert.ok(
-    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    {grandTotal.assign}\n                  </td>'),
-    'Desktop grandTotal.assign must remain unchanged'
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-emerald-800 dark:text-emerald-300 tabular-nums">\n                    {grandTotal.assign}\n                  </td>'),
+    'Desktop grandTotal.assign must use accessible emerald-800 / dark:emerald-300'
   );
   assert.ok(
-    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-amber-700 dark:text-amber-300 tabular-nums">\n                    {grandTotal.unassign}\n                  </td>'),
-    'Desktop grandTotal.unassign must remain Amber'
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-amber-800 dark:text-amber-300 tabular-nums">\n                    {grandTotal.unassign}\n                  </td>'),
+    'Desktop grandTotal.unassign must use accessible Amber Light/Dark'
   );
   assert.ok(
-    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    {grandTotal.complete}\n                  </td>'),
-    'Desktop grandTotal.complete must use Emerald Light/Dark'
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-emerald-800 dark:text-emerald-300 tabular-nums">\n                    {grandTotal.complete}\n                  </td>'),
+    'Desktop grandTotal.complete must use accessible emerald-800 / dark:emerald-300'
   );
   assert.ok(
-    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">\n                    {grandTotal.uncomplete}\n                  </td>'),
-    'Desktop grandTotal.uncomplete must not change to Emerald'
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-[#1D5863] dark:text-[#E9D5FF] tabular-nums">\n                    {grandTotal.uncomplete}\n                  </td>'),
+    'Desktop grandTotal.uncomplete must keep teal-cyan hue (#1D5863) and not change to Emerald'
   );
   assert.ok(
     desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-rose-700 dark:text-rose-300 tabular-nums">\n                    {grandTotal.cancel}\n                  </td>'),
@@ -267,17 +281,17 @@ test('TASK 03U: Desktop Complete column header uses Emerald consistently across 
   assert.ok(theadStart > -1 && theadEnd > theadStart, 'Desktop table <thead> must exist');
   const theadSection = recapSrc.slice(theadStart, theadEnd);
 
-  const completeHeaderBlock = `<th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Complete"\n                        sortActive={sortState.column === 'complete'}\n                        sortDir={sortState.column === 'complete' ? sortState.direction : null}\n                        onCycleSort={() => handleSort('complete')}\n                        preserveTextColor\n                      />\n                    </div>\n                  </th>`;
+  const completeHeaderBlock = `<th className="py-3 px-3 text-right text-emerald-800 dark:text-emerald-300" aria-sort={getAriaSort('complete')}>\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Complete"\n                        sortActive={sortState.column === 'complete'}\n                        sortDir={sortState.column === 'complete' ? sortState.direction : null}\n                        onCycleSort={() => handleSort('complete')}\n                        preserveTextColor\n                      />\n                    </div>\n                  </th>`;
   assert.ok(
     theadSection.includes(completeHeaderBlock),
-    'Desktop Complete column header must use text-emerald-700 dark:text-emerald-300 and preserveTextColor on HeaderSortButton'
+    'Desktop Complete column header must use text-emerald-800 dark:text-emerald-300, aria-sort, and preserveTextColor on HeaderSortButton'
   );
 
-  // Ensure other column headers keep their original colors & default HeaderSortButton behavior
-  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-emerald-700 dark:text-emerald-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Assign"'));
-  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-amber-700 dark:text-amber-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Unassign"'));
-  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-[#2E7D8B] dark:text-[#D8B4FE]">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Pending"'));
-  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-rose-700 dark:text-rose-300">\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Cancel"'));
+  // Ensure other column headers keep their semantic colors & aria-sort
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-emerald-800 dark:text-emerald-300" aria-sort={getAriaSort(\'assign\')}>\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Assign"'));
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-amber-800 dark:text-amber-300" aria-sort={getAriaSort(\'unassign\')}>\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Unassign"'));
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-[#1D5863] dark:text-[#D8B4FE]" aria-sort={getAriaSort(\'uncomplete\')}>\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Pending"'));
+  assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-rose-700 dark:text-rose-300" aria-sort={getAriaSort(\'cancel\')}>\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Cancel"'));
 
   // 2. Hero KPI grandTotal.complete must remain neutral text
   const heroStart = recapSrc.indexOf('KPI 2: HIGHLIGHTED HERO CARD');
@@ -294,7 +308,10 @@ test('TASK 03U: Desktop Complete column header uses Emerald consistently across 
     renderToStaticMarkup(
       React.createElement(
         'th',
-        { className: 'py-3 px-3 text-right text-emerald-700 dark:text-emerald-300' },
+        {
+          className: 'py-3 px-3 text-right text-emerald-800 dark:text-emerald-300',
+          'aria-sort': sortActive && sortDir ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+        },
         React.createElement(HeaderSortButton, {
           label: 'Complete',
           sortActive,
@@ -314,14 +331,17 @@ test('TASK 03U: Desktop Complete column header uses Emerald consistently across 
     ['Ascending', ascHtml],
     ['Descending', descHtml]
   ] as const) {
-    assert.ok(html.includes('text-emerald-700 dark:text-emerald-300'), `${stateName}: parent th must retain Emerald Light/Dark`);
+    assert.ok(html.includes('text-emerald-800 dark:text-emerald-300'), `${stateName}: parent th must retain Emerald Light/Dark`);
     assert.ok(html.includes('text-inherit'), `${stateName}: button must inherit parent Emerald color`);
     assert.equal(html.includes('text-[var(--theme-primary-deep)]'), false, `${stateName}: must not override with primary-deep`);
     assert.equal(html.includes('dark:text-white'), false, `${stateName}: must not override with dark:text-white`);
     assert.equal(html.includes('dark:text-[#38BDF8]'), false, `${stateName}: icon must not override with sky blue`);
   }
+  assert.ok(defaultHtml.includes('aria-sort="none"'));
+  assert.ok(ascHtml.includes('aria-sort="ascending"'));
+  assert.ok(descHtml.includes('aria-sort="descending"'));
 
-  // 4. Default HeaderSortButton (without preserveTextColor) must remain unchanged for other columns
+  // 4. Default HeaderSortButton (without preserveTextColor) must keep active purple/white text & sky blue icon
   const otherAscHtml = renderToStaticMarkup(
     React.createElement(HeaderSortButton, {
       label: 'Total WO',
@@ -335,4 +355,91 @@ test('TASK 03U: Desktop Complete column header uses Emerald consistently across 
   assert.ok(otherAscHtml.includes('dark:text-[#38BDF8]'));
 });
 
+test('TASK 03W: HeaderSortButton and adjacent triggers meet WCAG 2.2 SC 2.5.8 target sizing, focus-visible, icon contrast, and th aria-sort semantics', () => {
+  const headerSrc = readWorkspaceFile('src/components/common/InteractiveTableHeader.tsx');
+  const recapSrc = readWorkspaceFile('src/components/reports/ContractorAreaRecapView.tsx');
+
+  // 1. ArrowUpDown default icon contrast upgraded from opacity-55 to opacity-80
+  assert.equal(headerSrc.includes('opacity-55'), false, 'Low-contrast opacity-55 must be removed from ArrowUpDown');
+  const defaultSortHtml = renderToStaticMarkup(
+    React.createElement(HeaderSortButton, {
+      label: 'Assign',
+      sortActive: false,
+      sortDir: null,
+      onCycleSort: () => {}
+    })
+  );
+  assert.ok(defaultSortHtml.includes('opacity-80'), 'Default ArrowUpDown icon must use opacity-80');
+
+  // 2. WCAG 2.2 SC 2.5.8 target size (>= 24x24 CSS px) & focus-visible indicator on HeaderSortButton
+  assert.ok(defaultSortHtml.includes('min-h-[24px] min-w-[24px]'), 'HeaderSortButton must enforce >= 24x24px target size');
+  assert.ok(defaultSortHtml.includes('focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2'), 'HeaderSortButton must provide explicit solid focus-visible outline');
+  assert.ok(defaultSortHtml.includes('focus-visible:outline-[#58149C] dark:focus-visible:outline-[#D8B4FE]'));
+  assert.ok(defaultSortHtml.includes('aria-label="Urutkan Assign (Default — klik untuk Ascending)"'));
+  assert.ok(defaultSortHtml.includes('title="Urutkan Assign (Default — klik untuk Ascending)"'));
+
+  const preserveHtml = renderToStaticMarkup(
+    React.createElement(HeaderSortButton, {
+      label: 'Complete',
+      sortActive: true,
+      sortDir: 'desc',
+      onCycleSort: () => {},
+      preserveTextColor: true
+    })
+  );
+  assert.ok(preserveHtml.includes('focus-visible:outline-current'), 'preserveTextColor HeaderSortButton must use focus-visible:outline-current');
+  assert.ok(preserveHtml.includes('aria-label="Urutan Complete: Descending (klik untuk reset ke Default)"'));
+
+  // 3. Adjacent filter/search/date trigger buttons must be 24x24px (w-6 h-6) with focus-visible & #475569 icon
+  assert.equal(headerSrc.includes('w-[22px] h-[22px]'), false, 'Sub-24px trigger size w-[22px] h-[22px] must be removed');
+  const searchHtml = renderToStaticMarkup(
+    React.createElement(HeaderSearchPopover, {
+      label: 'Cari',
+      value: '',
+      onChange: () => {}
+    })
+  );
+  const categoryHtml = renderToStaticMarkup(
+    React.createElement(HeaderCategoryDropdown, {
+      label: 'Area',
+      value: 'ALL',
+      defaultValue: 'ALL',
+      options: [{ value: 'ALL', label: 'Semua' }],
+      onChange: () => {},
+      sortActive: false,
+      sortDir: null,
+      onCycleSort: () => {}
+    })
+  );
+  const dateHtml = renderToStaticMarkup(
+    React.createElement(HeaderDateSortFilterPopover, {
+      label: 'Rentang Tanggal',
+      sortActive: false,
+      sortDir: null,
+      onCycleSort: () => {},
+      exactDate: '',
+      dateFrom: '',
+      dateTo: '',
+      onChangeDates: () => {}
+    })
+  );
+  for (const [name, html] of [
+    ['HeaderSearchPopover', searchHtml],
+    ['HeaderCategoryDropdown', categoryHtml],
+    ['HeaderDateSortFilterPopover', dateHtml]
+  ] as const) {
+    assert.ok(html.includes('w-6 h-6 min-w-[24px] min-h-[24px]'), `${name} trigger must enforce >= 24x24px target size`);
+    assert.ok(html.includes('focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2'), `${name} trigger must include explicit solid focus-visible outline`);
+    assert.ok(html.includes('text-[#475569]'), `${name} idle trigger must use accessible #475569 foreground in Light Mode`);
+  }
+
+  // 4. All 8 sortable <th> elements in ContractorAreaRecapView must declare aria-sort; No and Aksi must not
+  const theadStart = recapSrc.indexOf('<thead>');
+  const theadEnd = recapSrc.indexOf('</thead>', theadStart);
+  const theadSection = recapSrc.slice(theadStart, theadEnd);
+  assert.ok(theadSection.includes('<th className="py-3 px-4 w-12 text-center">No</th>'));
+  assert.ok(theadSection.includes('<th className="py-3 px-4 text-right">Aksi</th>'));
+  const ariaSortMatches = theadSection.match(/aria-sort=\{getAriaSort\(/g) || [];
+  assert.equal(ariaSortMatches.length, 8, 'All 8 sortable <th> elements must bind aria-sort={getAriaSort(...)}');
+});
 

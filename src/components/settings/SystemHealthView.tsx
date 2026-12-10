@@ -12,6 +12,40 @@ import {
   ShieldAlert
 } from 'lucide-react';
 
+function getGoogleSheetsStatusColorClass(params: {
+  healthError: string | null;
+  hasHealthData: boolean;
+  configured?: boolean;
+  status?: string | null;
+}): string {
+  if (params.healthError) {
+    return 'text-rose-600 dark:text-rose-400';
+  }
+  if (!params.hasHealthData) {
+    return 'text-sky-600 dark:text-sky-400';
+  }
+  if (!params.configured) {
+    return 'text-amber-600 dark:text-amber-400';
+  }
+  const normalized = String(params.status ?? '').trim().toLowerCase();
+  if (!normalized || normalized === 'connected' || normalized === 'terhubung') {
+    return 'text-emerald-600 dark:text-emerald-400';
+  }
+  if (normalized.includes('error') || normalized.includes('fail') || normalized.includes('gagal')) {
+    return 'text-rose-600 dark:text-rose-400';
+  }
+  if (
+    normalized.includes('disconnect') ||
+    normalized.includes('terputus') ||
+    normalized.includes('offline') ||
+    normalized.includes('unconfigured') ||
+    normalized.includes('belum')
+  ) {
+    return 'text-amber-600 dark:text-amber-400';
+  }
+  return 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]';
+}
+
 export const SystemHealthView: React.FC = () => {
   const { tickets, auditLogs, googleSheetsConfig, users } = useApp();
 
@@ -101,6 +135,12 @@ export const SystemHealthView: React.FC = () => {
       ? 'Terhubung'
       : sheetsHealth.status
     : 'Belum Dikonfigurasi';
+  const sheetsStatusColorClass = getGoogleSheetsStatusColorClass({
+    healthError,
+    hasHealthData: Boolean(healthData),
+    configured: sheetsHealth?.configured,
+    status: sheetsHealth?.status
+  });
 
   return (
     <div className="space-y-6">
@@ -186,9 +226,9 @@ export const SystemHealthView: React.FC = () => {
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Sinkronisasi Google Sheets</span>
-            <FileSpreadsheet className="w-4 h-4 text-[#2E7D8B] dark:text-[#D8B4FE]" />
+            <FileSpreadsheet className={`w-4 h-4 ${sheetsStatusColorClass}`} />
           </div>
-          <div className="text-lg font-black text-[#2E7D8B] dark:text-[#D8B4FE]">
+          <div className={`text-lg font-black ${sheetsStatusColorClass}`}>
             {sheetsStatusLabel}
           </div>
           <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">

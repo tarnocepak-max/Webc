@@ -1145,7 +1145,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             <span className="text-[11px] uppercase font-bold text-[#2E7D8B] dark:text-[#eedbff] tracking-wider">
               MENUNGGU VERIFIKASI
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-white/85 border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:border-transparent dark:bg-white/15 backdrop-blur dark:text-[#eedbff] text-[10.5px] font-bold flex items-center gap-1 shrink-0">
+            <span
+              className={`px-2 py-0.5 rounded-full border backdrop-blur text-[10.5px] font-bold flex items-center gap-1 shrink-0 ${
+                queueBuckets.pendingList.length > 0
+                  ? 'bg-[#FFF2D9] border-[#C88735]/40 text-[#9D661F] dark:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-200'
+                  : 'bg-[#E4F5EC] border-[#218A63]/35 text-[#218A63] dark:bg-emerald-500/20 dark:border-emerald-400/35 dark:text-emerald-200'
+              }`}
+            >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
                   queueBuckets.pendingList.length > 0 ? 'bg-[#C88735] dark:bg-amber-400 animate-pulse' : 'bg-[#218A63] dark:bg-emerald-400'
@@ -3465,7 +3471,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <span
                       className={`px-2 py-1 rounded text-[10.5px] font-bold shrink-0 ${
                         selectedProof.ontSerial && (selectedProof.isOpmOptimal || selectedTicket.oltRegistrationStatus)
-                          ? 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-cyan-500/12 dark:text-cyan-300'
+                          ? 'bg-cyan-50 text-cyan-800 dark:bg-cyan-500/12 dark:text-cyan-300'
                           : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/12 dark:text-amber-300'
                       }`}
                     >

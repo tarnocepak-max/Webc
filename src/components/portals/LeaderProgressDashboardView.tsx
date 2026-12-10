@@ -1009,7 +1009,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             Check-in: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-slate-200">{t.checkInAt ? formatJakartaTimeOnly(t.checkInAt) : '-'}</strong>
                           </span>
                           <span className="inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+                            <CheckCircle2 className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                             Check-out: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-slate-200">{t.checkOutAt ? formatJakartaTimeOnly(t.checkOutAt) : '-'}</strong>
                           </span>
                           <span className="inline-flex items-center gap-1">

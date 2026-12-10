@@ -2570,7 +2570,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       case 'area':
         return (
           <td key={col.id} className="py-2.5 px-3">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold bg-[var(--theme-secondary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
               {t.area || '-'}
             </span>
           </td>
@@ -2599,7 +2599,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               className="flex items-center gap-1.5 text-left text-slate-700 dark:text-slate-200 hover:text-[var(--theme-primary-deep)] dark:hover:text-purple-300 transition-colors group cursor-pointer max-w-full"
               title="Klik untuk membuka lokasi di Google Maps"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-purple-400 shrink-0 group-hover:scale-110 transition-transform" />
+              <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-purple-400 shrink-0 group-hover:scale-110 transition-transform" />
               <span className="truncate group-hover:underline">{t.streetName || t.clusterName || '-'}</span>
             </button>
           </td>
@@ -2911,7 +2911,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 </span>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-[#2E7D8B] dark:text-[#dab9ff]" />
+                  <MapPin className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                   {displayArea} ({clusterOptions.length || 1} Cluster)
                 </span>
                 <span>·</span>
@@ -3034,7 +3034,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between">
               <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 <span className="text-[10.5px] font-bold truncate">Avg SLA</span>
-                <Clock className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#dab9ff] shrink-0" />
+                <Clock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
               </div>
               <div className="mt-1.5 flex items-baseline gap-1">
                 <span
@@ -3047,7 +3047,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               </div>
               <div className="mt-2 w-full h-1.5 bg-[var(--theme-secondary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${avgAssignSlaMinutes <= 30 ? 'bg-[#2E7D8B]' : 'bg-[#d97706]'}`}
+                  className={`h-full rounded-full ${avgAssignSlaMinutes <= 30 ? 'bg-[#16A36A] dark:bg-emerald-400' : 'bg-[#d97706] dark:bg-amber-400'}`}
                   style={{ width: `${avgAssignSlaMinutes > 0 ? Math.min(100, Math.round((avgAssignSlaMinutes / 60) * 100)) : 12}%` }}
                 />
               </div>
@@ -3109,7 +3109,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 >
                   <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                     <span className="text-[10.5px] font-bold truncate">Utilisasi Kuota</span>
-                    <Gauge className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#dab9ff] shrink-0" />
+                    <Gauge className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
                   </div>
                   <div className="mt-1.5">
                     <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
@@ -3266,7 +3266,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </span>
                 )}
                 {activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL' && (
-                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[#2E7D8B] dark:text-purple-200 border border-[var(--theme-primary-border)] dark:border-transparent font-medium">
+                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[var(--theme-primary-deep)] dark:text-purple-200 border border-[var(--theme-border)] dark:border-transparent font-medium">
                     Area: {activeKpiDrilldown.area}
                   </span>
                 )}
@@ -3593,7 +3593,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[#2E7D8B] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -3656,7 +3656,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[#2E7D8B] dark:text-[#DAB9FF]">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   <span>Kapasitas Sektor Hari Ini</span>
                   <Gauge className="w-3.5 h-3.5" />
                 </div>
@@ -3687,7 +3687,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    quotaUtilizationPct >= 90 ? 'bg-[#BA1A1A]' : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:from-[#58149C] dark:to-[#A380FE]'
+                    quotaUtilizationPct >= 90 ? 'bg-[#BA1A1A]' : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
                   }`}
                   style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
                 />

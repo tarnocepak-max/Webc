@@ -755,7 +755,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                 TOTAL SELESAI / COMPLETE
               </span>
-              <span className="w-7 h-7 rounded-lg bg-white/80 dark:bg-white/15 border border-[var(--theme-primary-border)] dark:border-white/20 text-[#2E7D8B] dark:text-white flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-lg bg-white/80 dark:bg-white/15 border border-[var(--theme-primary-border)] dark:border-white/20 text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
               </span>
             </div>
@@ -763,7 +763,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="font-display text-2xl sm:text-3xl font-extrabold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {grandTotal.complete}
               </span>
-              <span className="text-xs font-mono font-bold text-[#2E7D8B] dark:text-[#DAB9FF]">
+              <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300">
                 {executionRates.completionPct}%
               </span>
             </div>
@@ -930,7 +930,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                         width={barW}
                         height={compH}
                         rx="8"
-                        className={isPeak ? 'fill-[var(--theme-primary-deep)] dark:fill-[#35105E]' : 'fill-[#2E7D8B] dark:fill-[#7135B5]'}
+                        className={isPeak ? 'fill-emerald-700 dark:fill-emerald-400' : 'fill-emerald-500 dark:fill-emerald-500'}
                       />
                     )}
                     {/* Value Label */}
@@ -1032,7 +1032,7 @@ export const ContractorAreaRecapView: React.FC = () => {
         <div className="card-3d-lavender p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#2E7D8B] dark:text-[#D8B4FE]" />
+              <CheckCircle2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
               <h2 className="text-sm font-display font-bold text-[var(--theme-text-primary)] dark:text-white">
                 WO Selesai Terakhir
               </h2>
@@ -1459,7 +1459,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                               <div className="flex items-center gap-2">
                                 <div className="h-2 flex-1 rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
                                   <div
-                                    className="h-full rounded-full bg-gradient-to-r from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:from-[#58149C] dark:to-[#7135B5]"
+                                    className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300"
                                     style={{ width: `${rowRate}%` }}
                                   />
                                 </div>

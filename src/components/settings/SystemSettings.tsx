@@ -56,6 +56,23 @@ interface SystemSettingsProps {
   onOpenSection?: (section: SystemSettingsSection) => void;
 }
 
+function getAppSyncStatusTextClass(syncStatus?: string | null): string {
+  const normalized = String(syncStatus ?? '').trim().toUpperCase();
+  if (normalized === 'SAVED') {
+    return 'text-emerald-700 dark:text-emerald-300';
+  }
+  if (normalized === 'ERROR') {
+    return 'text-rose-700 dark:text-rose-300';
+  }
+  if (normalized === 'OFFLINE') {
+    return 'text-amber-700 dark:text-amber-300';
+  }
+  if (normalized === 'LOADING' || normalized === 'SYNCING') {
+    return 'text-sky-700 dark:text-sky-300';
+  }
+  return 'text-slate-600 dark:text-slate-300';
+}
+
 interface HealthTelemetry {
   status?: string;
   backend?: { active?: boolean; runtime?: string; port?: number };
@@ -1020,7 +1037,7 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({
                 </div>
                 <div className="col-span-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-2">
                   <span className="text-[9.5px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA] uppercase font-bold">Sinkronisasi Status</span>
-                  <span className="font-mono font-bold text-[#2E7D8B] dark:text-[#DAB9FF]">{syncStatus}</span>
+                  <span className={`font-mono font-bold ${getAppSyncStatusTextClass(syncStatus)}`}>{syncStatus || '-'}</span>
                 </div>
               </div>
 
@@ -1442,7 +1459,7 @@ export const SystemSettings: React.FC<SystemSettingsProps> = ({
                 </div>
                 <div className="col-span-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-2">
                   <span className="text-[9.5px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA] uppercase font-bold">Sinkronisasi Status</span>
-                  <span className="font-mono font-bold text-[#2E7D8B] dark:text-[#DAB9FF]">{syncStatus}</span>
+                  <span className={`font-mono font-bold ${getAppSyncStatusTextClass(syncStatus)}`}>{syncStatus || '-'}</span>
                 </div>
               </div>
 

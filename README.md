@@ -1,4 +1,3 @@
-# MoraJaws V6 — Telecom Work Order & Field Dispatch Management
 
 MoraJaws adalah aplikasi operasional Work Order (WO) dan Field Dispatch FTTH (*Fiber To The Home*) yang menghubungkan tim pusat (**Super Admin**, **Dispatch**) dengan mitra lapangan (**Leader / Korlap**, **Installer / Teknisi**).
 

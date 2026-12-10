@@ -4876,12 +4876,17 @@ function getRosterPgPoolIfConfigured(): Pool | null {
   const dbUrl = (process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL || '').trim();
   if (!dbUrl) return null;
   if (!rosterPgPool) {
-    rosterPgPool = new Pool({
-      connectionString: dbUrl,
-      max: 2,
-      idleTimeoutMillis: 15_000,
-      ssl: /localhost|127\.0\.0\.1/i.test(dbUrl) ? false : { rejectUnauthorized: false }
-    });
+    try {
+      rosterPgPool = new Pool({
+        connectionString: dbUrl,
+        max: 2,
+        idleTimeoutMillis: 15_000,
+        ssl: /localhost|127\.0\.0\.1/i.test(dbUrl) ? false : { rejectUnauthorized: false }
+      });
+    } catch (err) {
+      console.warn('[StaffLeave] PG Pool not connected — falling back to Supabase PostgREST/mock:', (err as any)?.message || err);
+      return null;
+    }
   }
   return rosterPgPool;
 }
@@ -4901,18 +4906,22 @@ export async function mergeUserLeaveGroupInSupabase(
   const pool = isDefaultSupabaseClient ? getRosterPgPoolIfConfigured() : null;
 
   if (pool) {
-    const res = await pool.query(
-      `UPDATE public.users
-          SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{leaveGroup}', $1::jsonb, true),
-              updated_at = $2
-        WHERE id = $3
-        RETURNING id`,
-      [JSON.stringify(parsedGroup), nowIso, userId]
-    );
-    if (res.rowCount === 0) {
-      return { success: false, statusCode: 404, code: 'NOT_FOUND', error: 'User tidak ditemukan.' };
+    try {
+      const res = await pool.query(
+        `UPDATE public.users
+            SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{leaveGroup}', $1::jsonb, true),
+                updated_at = $2
+          WHERE id = $3
+          RETURNING id`,
+        [JSON.stringify(parsedGroup), nowIso, userId]
+      );
+      if (res.rowCount === 0) {
+        return { success: false, statusCode: 404, code: 'NOT_FOUND', error: 'User tidak ditemukan.' };
+      }
+      return { success: true, data: { leaveGroup: parsedGroup } };
+    } catch (err) {
+      console.warn('[StaffLeave] PG Pool query failed — falling back to Supabase client:', (err as any)?.message || err);
     }
-    return { success: true, data: { leaveGroup: parsedGroup } };
   }
 
   const { data: existingRow, error: fetchErr } = await client

@@ -6607,12 +6607,17 @@ function getRosterPgPoolIfConfigured() {
   const dbUrl = (process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL || "").trim();
   if (!dbUrl) return null;
   if (!rosterPgPool) {
-    rosterPgPool = new Pool2({
-      connectionString: dbUrl,
-      max: 2,
-      idleTimeoutMillis: 15e3,
-      ssl: /localhost|127\.0\.0\.1/i.test(dbUrl) ? false : { rejectUnauthorized: false }
-    });
+    try {
+      rosterPgPool = new Pool2({
+        connectionString: dbUrl,
+        max: 2,
+        idleTimeoutMillis: 15e3,
+        ssl: /localhost|127\.0\.0\.1/i.test(dbUrl) ? false : { rejectUnauthorized: false }
+      });
+    } catch (err) {
+      console.warn("[StaffLeave] PG Pool not connected \u2014 falling back to Supabase PostgREST/mock:", err?.message || err);
+      return null;
+    }
   }
   return rosterPgPool;
 }
@@ -6621,18 +6626,22 @@ async function mergeUserLeaveGroupInSupabase(client, userId, parsedGroup) {
   const isDefaultSupabaseClient = Boolean(client?.rest || client?.supabaseUrl);
   const pool = isDefaultSupabaseClient ? getRosterPgPoolIfConfigured() : null;
   if (pool) {
-    const res = await pool.query(
-      `UPDATE public.users
-          SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{leaveGroup}', $1::jsonb, true),
-              updated_at = $2
-        WHERE id = $3
-        RETURNING id`,
-      [JSON.stringify(parsedGroup), nowIso, userId]
-    );
-    if (res.rowCount === 0) {
-      return { success: false, statusCode: 404, code: "NOT_FOUND", error: "User tidak ditemukan." };
+    try {
+      const res = await pool.query(
+        `UPDATE public.users
+            SET payload = jsonb_set(COALESCE(payload, '{}'::jsonb), '{leaveGroup}', $1::jsonb, true),
+                updated_at = $2
+          WHERE id = $3
+          RETURNING id`,
+        [JSON.stringify(parsedGroup), nowIso, userId]
+      );
+      if (res.rowCount === 0) {
+        return { success: false, statusCode: 404, code: "NOT_FOUND", error: "User tidak ditemukan." };
+      }
+      return { success: true, data: { leaveGroup: parsedGroup } };
+    } catch (err) {
+      console.warn("[StaffLeave] PG Pool query failed \u2014 falling back to Supabase client:", err?.message || err);
     }
-    return { success: true, data: { leaveGroup: parsedGroup } };
   }
   const { data: existingRow, error: fetchErr } = await client.from("users").select("id, payload").eq("id", userId).maybeSingle();
   if (fetchErr) {

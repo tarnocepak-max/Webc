@@ -68,3 +68,190 @@ test('ContractorAreaRecapView Completed indicators consistently use Emerald in L
   assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300 text-right">\n                          {groupRate}%'));
   assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    Completion: {executionRates.completionPct}%'));
 });
+
+test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Assign, Pending, Cancel, and progress bars remain intact', () => {
+  const recapSrc = readWorkspaceFile('src/components/reports/ContractorAreaRecapView.tsx');
+
+  // Helper to extract bounded code sections so assertions target exact elements/contexts
+  const sliceBetween = (startMarker: string, endMarker: string, fromIndex = 0): string => {
+    const start = recapSrc.indexOf(startMarker, fromIndex);
+    assert.ok(start > -1, `Expected marker not found: ${startMarker}`);
+    const end = recapSrc.indexOf(endMarker, start);
+    assert.ok(end > start, `Expected end marker not found: ${endMarker}`);
+    return recapSrc.slice(start, end);
+  };
+
+  // --- A. Mobile Contractor Card 5-chip grid ---
+  const mobileCardSection = sliceBetween(
+    'Mobile Grouped Cards Representation for Hierarchical Area -> Contractor Matrix',
+    'Subtotal {group.areaName}'
+  );
+  const cardAssignStart = mobileCardSection.indexOf('>Assign<');
+  const cardUnasgnStart = mobileCardSection.indexOf('>Unasgn<');
+  const cardCompStart = mobileCardSection.indexOf('>Comp<');
+  const cardPendStart = mobileCardSection.indexOf('>Pend<');
+  const cardCancelStart = mobileCardSection.indexOf('>Cancel<');
+  assert.ok(
+    cardAssignStart > -1 &&
+      cardUnasgnStart > cardAssignStart &&
+      cardCompStart > cardUnasgnStart &&
+      cardPendStart > cardCompStart &&
+      cardCancelStart > cardPendStart
+  );
+
+  // Extract individual chip containers from mobileCardSection
+  const assignChipStart = mobileCardSection.lastIndexOf('<div className="rounded-lg', cardAssignStart);
+  const unasgnChipStart = mobileCardSection.lastIndexOf('<div className="rounded-lg', cardUnasgnStart);
+  const compChipStart = mobileCardSection.lastIndexOf('<div className="rounded-lg', cardCompStart);
+  const pendChipStart = mobileCardSection.lastIndexOf('<div className="rounded-lg', cardPendStart);
+  const cancelChipStart = mobileCardSection.lastIndexOf('<div className="rounded-lg', cardCancelStart);
+
+  const mobileAssignBlock = mobileCardSection.slice(assignChipStart, unasgnChipStart);
+  const mobileCompBlock = mobileCardSection.slice(compChipStart, pendChipStart);
+  const mobilePendBlock = mobileCardSection.slice(pendChipStart, cancelChipStart);
+  const mobileCancelBlock = mobileCardSection.slice(
+    cancelChipStart,
+    mobileCardSection.indexOf('from-emerald-600', cancelChipStart)
+  );
+
+  // Mobile Comp chip must use Emerald Light/Dark for container, label, and {c.complete}
+  assert.ok(mobileCompBlock.includes('bg-emerald-50 dark:bg-emerald-950/40'), 'Mobile Comp chip container must use Emerald Light/Dark');
+  assert.ok(mobileCompBlock.includes('text-emerald-700 dark:text-emerald-300 font-semibold">Comp<'), 'Mobile Comp label must use Emerald Light/Dark');
+  assert.ok(mobileCompBlock.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                              {c.complete}'), 'Mobile c.complete value must use Emerald Light/Dark');
+  assert.equal(mobileCompBlock.includes('--theme-primary'), false, 'Mobile Comp chip must not use theme purple/lilac');
+  assert.equal(mobileCompBlock.includes('#2E1654') || mobileCompBlock.includes('#D8B4FE'), false, 'Mobile Comp chip must not use dark purple/lilac');
+
+  // Mobile Assign, Pend, Cancel regression checks
+  assert.ok(mobileAssignBlock.includes('bg-emerald-50 dark:bg-emerald-950/40'));
+  assert.ok(mobileAssignBlock.includes('text-emerald-700 dark:text-emerald-400 font-semibold">Assign<'));
+  assert.ok(mobileAssignBlock.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                              {c.assign}'));
+
+  assert.ok(mobilePendBlock.includes('bg-[var(--theme-secondary-soft)]/80 dark:bg-[#2E1654]/60'));
+  assert.ok(mobilePendBlock.includes('text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend<'));
+  assert.ok(mobilePendBlock.includes('text-[#2E7D8B] dark:text-[#E8DDFF] tabular-nums">\n                              {c.uncomplete}'));
+  assert.equal(mobilePendBlock.includes('emerald'), false, 'Mobile Pend chip must not change to Emerald');
+
+  assert.ok(mobileCancelBlock.includes('bg-rose-50 dark:bg-rose-950/40'));
+  assert.ok(mobileCancelBlock.includes('text-[#881337] dark:text-rose-400 font-semibold">Cancel<'));
+  assert.ok(mobileCancelBlock.includes('text-[#881337] dark:text-rose-300 tabular-nums">\n                              {c.cancel}'));
+  assert.equal(mobileCancelBlock.includes('emerald'), false, 'Mobile Cancel chip must stay Rose');
+
+  // Mobile progress bar & percentage remain Emerald
+  assert.ok(mobileCardSection.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate}%` }}'));
+  assert.ok(mobileCardSection.includes('text-emerald-700 dark:text-emerald-300 shrink-0">\n                              {rowRate}%'));
+
+  // --- B. Mobile Subtotal & Mobile Grand Total ---
+  const mobileSubtotalSection = sliceBetween('Subtotal {group.areaName}', 'GRAND TOTAL</span>');
+  assert.ok(
+    mobileSubtotalSection.includes('text-emerald-700 dark:text-emerald-300">Comp {group.subtotal.complete}</span>'),
+    'Mobile subtotal Comp {group.subtotal.complete} must use Emerald Light/Dark'
+  );
+  assert.ok(
+    mobileSubtotalSection.includes('· Pend {group.subtotal.uncomplete}'),
+    'Mobile subtotal Pend {group.subtotal.uncomplete} must remain intact'
+  );
+
+  const mobileGrandTotalStart = recapSrc.indexOf('GRAND TOTAL</span>');
+  const mobileGrandTotalSection = sliceBetween('GRAND TOTAL</span>', '<table className="w-full text-left text-xs border-collapse">', mobileGrandTotalStart);
+  const mgtAssignLabelIdx = mobileGrandTotalSection.indexOf('>Assign<');
+  const mgtCompLabelIdx = mobileGrandTotalSection.indexOf('>Comp<');
+  const mgtPendLabelIdx = mobileGrandTotalSection.indexOf('>Pend<');
+  const mgtCancelLabelIdx = mobileGrandTotalSection.indexOf('>Cancel<');
+  const mgtAssignStart = mobileGrandTotalSection.lastIndexOf('<div className="rounded-lg', mgtAssignLabelIdx);
+  const mgtCompStart = mobileGrandTotalSection.lastIndexOf('<div className="rounded-lg', mgtCompLabelIdx);
+  const mgtPendStart = mobileGrandTotalSection.lastIndexOf('<div className="rounded-lg', mgtPendLabelIdx);
+  const mgtCancelStart = mobileGrandTotalSection.lastIndexOf('<div className="rounded-lg', mgtCancelLabelIdx);
+  const mgtAssign = mobileGrandTotalSection.slice(mgtAssignStart, mgtCompStart);
+  const mgtCompBlock = mobileGrandTotalSection.slice(mgtCompStart, mgtPendStart);
+  const mgtPendBlock = mobileGrandTotalSection.slice(mgtPendStart, mgtCancelStart);
+  const mgtCancelBlock = mobileGrandTotalSection.slice(mgtCancelStart);
+
+  assert.ok(mgtAssign.includes('text-emerald-700 dark:text-emerald-300 font-semibold">Assign<'));
+  assert.ok(mgtCompBlock.includes('text-emerald-700 dark:text-emerald-300 font-semibold">Comp<'), 'Mobile Grand Total Comp label must use Emerald Light/Dark');
+  assert.ok(mgtCompBlock.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">{grandTotal.complete}<'), 'Mobile Grand Total grandTotal.complete must use Emerald Light/Dark');
+  assert.equal(mgtCompBlock.includes('--theme-primary') || mgtCompBlock.includes('#DAB9FF'), false, 'Mobile Grand Total Comp must not use purple/lilac');
+
+  assert.ok(mgtPendBlock.includes('text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend<'));
+  assert.equal(mgtPendBlock.includes('emerald'), false, 'Mobile Grand Total Pend must not use Emerald');
+
+  assert.ok(mgtCancelBlock.includes('text-rose-700 dark:text-rose-300 font-semibold">Cancel<'));
+  assert.equal(mgtCancelBlock.includes('emerald'), false, 'Mobile Grand Total Cancel must stay Rose');
+
+  // --- C. Desktop Table Row (c.complete), Subtotal (group.subtotal.complete), Grand Total (grandTotal.complete) ---
+  const desktopTableStart = recapSrc.indexOf('<table className="w-full text-left text-xs border-collapse">');
+  const desktopRowSection = sliceBetween('{c.totalWO}', 'Subtotal {group.areaName}', desktopTableStart);
+  assert.ok(
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">\n                              {c.assign}\n                            </td>'),
+    'Desktop c.assign must remain unchanged (emerald-600/400)'
+  );
+  assert.ok(
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">\n                              {c.unassign}\n                            </td>'),
+    'Desktop c.unassign must remain Amber'
+  );
+  assert.ok(
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">\n                              {c.complete}\n                            </td>'),
+    'Desktop c.complete must use Emerald Light/Dark'
+  );
+  assert.ok(
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">\n                              {c.uncomplete}\n                            </td>'),
+    'Desktop c.uncomplete must not change to Emerald'
+  );
+  assert.ok(
+    desktopRowSection.includes('<td className="py-2.5 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">\n                              {c.cancel}\n                            </td>'),
+    'Desktop c.cancel must stay Rose'
+  );
+  assert.ok(
+    desktopRowSection.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300') &&
+      desktopRowSection.includes('text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right">\n                                  {rowRate}%'),
+    'Desktop row progress bar and percentage must remain Emerald'
+  );
+
+  const desktopSubtotalSection = sliceBetween('Subtotal {group.areaName}', 'GRAND TOTAL KESELURUHAN', recapSrc.indexOf('<table className="w-full'));
+  assert.ok(
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">\n                          {group.subtotal.assign}\n                        </td>'),
+    'Desktop group.subtotal.assign must remain unchanged (emerald-600/400)'
+  );
+  assert.ok(
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">\n                          {group.subtotal.complete}\n                        </td>'),
+    'Desktop group.subtotal.complete must use Emerald Light/Dark'
+  );
+  assert.ok(
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">\n                          {group.subtotal.uncomplete}\n                        </td>'),
+    'Desktop group.subtotal.uncomplete must not change to Emerald'
+  );
+  assert.ok(
+    desktopSubtotalSection.includes('<td className="py-2 px-3 text-right font-mono font-bold text-[#881337] dark:text-rose-400 tabular-nums">\n                          {group.subtotal.cancel}\n                        </td>'),
+    'Desktop group.subtotal.cancel must stay Rose'
+  );
+  assert.ok(
+    desktopSubtotalSection.includes('text-emerald-700 dark:text-emerald-300 text-right">\n                          {groupRate}%'),
+    'Desktop subtotal groupRate% must remain Emerald'
+  );
+
+  const desktopGrandTotalSection = sliceBetween('GRAND TOTAL KESELURUHAN', '</tbody>', desktopTableStart);
+  assert.ok(
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    {grandTotal.assign}\n                  </td>'),
+    'Desktop grandTotal.assign must remain unchanged'
+  );
+  assert.ok(
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-amber-700 dark:text-amber-300 tabular-nums">\n                    {grandTotal.unassign}\n                  </td>'),
+    'Desktop grandTotal.unassign must remain Amber'
+  );
+  assert.ok(
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    {grandTotal.complete}\n                  </td>'),
+    'Desktop grandTotal.complete must use Emerald Light/Dark'
+  );
+  assert.ok(
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">\n                    {grandTotal.uncomplete}\n                  </td>'),
+    'Desktop grandTotal.uncomplete must not change to Emerald'
+  );
+  assert.ok(
+    desktopGrandTotalSection.includes('<td className="py-3 px-3 text-right font-mono text-rose-700 dark:text-rose-300 tabular-nums">\n                    {grandTotal.cancel}\n                  </td>'),
+    'Desktop grandTotal.cancel must stay Rose'
+  );
+  assert.ok(
+    desktopGrandTotalSection.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    Completion: {executionRates.completionPct}%'),
+    'Desktop grand total Completion% must remain Emerald'
+  );
+});
+

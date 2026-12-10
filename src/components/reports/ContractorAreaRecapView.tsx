@@ -1194,9 +1194,9 @@ export const ContractorAreaRecapView: React.FC = () => {
                               {c.unassign}
                             </div>
                           </div>
-                          <div className="rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2E1654] py-1 px-1">
-                            <div className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold">Comp</div>
-                            <div className="font-mono font-bold text-xs text-[var(--theme-primary-deep)] dark:text-white tabular-nums">
+                          <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 py-1 px-1">
+                            <div className="text-emerald-700 dark:text-emerald-300 font-semibold">Comp</div>
+                            <div className="font-mono font-bold text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">
                               {c.complete}
                             </div>
                           </div>
@@ -1242,7 +1242,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                     Subtotal {group.areaName}
                   </span>
                   <span className="font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white">
-                    {group.subtotal.totalWO} WO · Comp {group.subtotal.complete} · Pend {group.subtotal.uncomplete}
+                    {group.subtotal.totalWO} WO · <span className="text-emerald-700 dark:text-emerald-300">Comp {group.subtotal.complete}</span> · Pend {group.subtotal.uncomplete}
                   </span>
                 </div>
               </div>
@@ -1263,8 +1263,8 @@ export const ContractorAreaRecapView: React.FC = () => {
                   <div className="font-mono font-bold text-xs tabular-nums">{grandTotal.unassign}</div>
                 </div>
                 <div className="rounded-lg bg-white/80 dark:bg-white/10 border border-[var(--theme-border)] dark:border-transparent py-1.5">
-                  <div className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold">Comp</div>
-                  <div className="font-mono font-bold text-xs tabular-nums">{grandTotal.complete}</div>
+                  <div className="text-emerald-700 dark:text-emerald-300 font-semibold">Comp</div>
+                  <div className="font-mono font-bold text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">{grandTotal.complete}</div>
                 </div>
                 <div className="rounded-lg bg-white/80 dark:bg-white/10 border border-[var(--theme-border)] dark:border-transparent py-1.5">
                   <div className="text-[#2E7D8B] dark:text-[#D8B4FE] font-semibold">Pend</div>
@@ -1447,7 +1447,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                               {c.unassign}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                               {c.complete}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">
@@ -1498,7 +1498,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                         <td className="py-2 px-3 text-right font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                           {group.subtotal.unassign}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
+                        <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                           {group.subtotal.complete}
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">
@@ -1537,7 +1537,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                   <td className="py-3 px-3 text-right font-mono text-amber-700 dark:text-amber-300 tabular-nums">
                     {grandTotal.unassign}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                  <td className="py-3 px-3 text-right font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">
                     {grandTotal.complete}
                   </td>
                   <td className="py-3 px-3 text-right font-mono text-[#2E7D8B] dark:text-[#E9D5FF] tabular-nums">

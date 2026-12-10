@@ -1982,7 +1982,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 type="button"
                 onClick={() => setShowProfilePopover(prev => !prev)}
                 aria-label="Info Teknisi"
-                className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shadow-xs cursor-pointer relative"
+                className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-primary-deep)] to-[var(--theme-primary)] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shadow-xs cursor-pointer relative"
               >
                 <span>{userInitials}</span>
                 <span
@@ -2090,7 +2090,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
               {/* Crystal Aqua-Violet / Dark Inset Digital SLA Timer */}
               <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] px-4 py-2.5 text-[var(--theme-text-primary)] dark:text-white shrink-0 shadow-inner min-w-[165px]">
-                <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   <Timer className="w-3 h-3" />
                   <span>DURASI KERJA</span>
                 </div>
@@ -2201,7 +2201,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             <section className="mj-enterprise-card rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                     <User className="w-3.5 h-3.5" />
                   </span>
                   <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
@@ -2312,7 +2312,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 {copiedAddress ? (
                   <Check className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-600 shrink-0 mt-0.5" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+                  <Copy className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
                 )}
                 <div className="min-w-0 flex-1">
                   <WorkOrderAddressBlock
@@ -2388,7 +2388,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   onClick={handleOpenMaps}
                   className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-[11px] font-bold gap-1.5 cursor-pointer"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+                  <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   <span>Buka Google Maps</span>
                 </button>
                 <button
@@ -2463,7 +2463,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               >
                 <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                       <Camera className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0">
@@ -2543,7 +2543,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   {/* Crystal Aqua-Violet / Dark Inset OPM READING (1490 nm RX) LCD Card */}
                   <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] p-4 text-[var(--theme-text-primary)] dark:text-white space-y-3 shadow-inner">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                         <Gauge className="w-3.5 h-3.5" />
                         <span>OPM READING (1490 nm RX)</span>
                       </span>
@@ -2630,7 +2630,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   {/* ONT Info Pill */}
                   <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Router className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
+                      <Router className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                       <div className="min-w-0">
                         <span className="text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] block font-bold truncate">
                           {activeTicket.ontBrand || 'GPON ONT'} {activeTicket.ontModel || ''}
@@ -2756,7 +2756,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                           placeholder="Port 06"
                           className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-8 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] disabled:opacity-60"
                         />
-                        <Cable className="w-4 h-4 absolute right-2.5 top-2.5 text-[#2E7D8B] dark:text-[#DAB9FF] pointer-events-none" />
+                        <Cable className="w-4 h-4 absolute right-2.5 top-2.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] pointer-events-none" />
                       </div>
                     </div>
                   </div>
@@ -2764,7 +2764,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   {/* Used Materials */}
                   <div>
                     <label htmlFor="materials-input" className="flex items-center gap-1.5 text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
-                      <Package className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+                      <Package className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                       <span>Material Terpakai di Lapangan</span>
                     </label>
                     <input
@@ -3114,7 +3114,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       VALIDASI AKHIR QC &amp; CHECK-OUT
                     </span>
                     <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">

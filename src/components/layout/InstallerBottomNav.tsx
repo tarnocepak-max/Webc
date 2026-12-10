@@ -62,7 +62,7 @@ export const InstallerBottomNav: React.FC<InstallerBottomNavProps> = ({
       },
       {
         id: 'installer_tasks',
-        label: 'Tugas Saya',
+        label: 'My Tasks',
         icon: ClipboardList,
         onClick: () => triggerHapticAndNavigate('installer_tasks'),
         badge: pendingTasksCount > 0 ? pendingTasksCount : undefined,

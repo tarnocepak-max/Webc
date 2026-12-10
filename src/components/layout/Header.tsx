@@ -16,7 +16,8 @@ import {
   Loader2,
   BadgeCheck,
   KeyRound,
-  User as UserIcon
+  User as UserIcon,
+  Menu
 } from 'lucide-react';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { MoraRocketMark } from '../common/branding/MoraRocketMark';
@@ -39,45 +40,50 @@ interface HeaderProps {
 }
 
 const TAB_TITLES: Record<string, string> = {
-  dashboard: 'Dashboard Monitoring',
-  verification_desk: 'Antrean Verifikasi & QC Desk',
+  dashboard: 'Monitoring Dashboard',
+  verification_desk: 'Verification Queue',
   monitoring_maps: 'Monitoring Maps',
-  tickets: 'Ticket MyRepublic',
+  tickets: 'MyRepublic Tickets',
   overdue_wo: 'Overdue WO',
-  form_sameday: 'Form Sameday Express',
-  report_data_wo: 'Report Data WO',
-  import: 'Import Data WO',
+  form_sameday: 'Same-day Form',
+  report_data_wo: 'WO Data Report',
+  import: 'Import WO Data',
   contact_centre: 'Contact Centre',
-  users: 'Management User',
-  leader_portal: 'Dashboard Leader',
+  users: 'User Management',
+  leader_portal: 'Leader Dashboard',
   wo_assignment: 'Assign WO',
   reassign_wo: 'Reassign WO',
-  progress_dashboard: 'Dashboard Progress WO',
-  installer_mgmt: 'Management Installer',
-  quota_settings: 'Pengaturan Kuota',
-  contractor_recap: 'Rekap Total WO',
-  location_basecamp: 'Basecamp',
-  sla_monitoring: 'Monitoring SLA Kontraktor & Vendor',
-  setup: 'App Setting',
-  nav_config: 'Konfigurasi Menu',
-  management_role: 'Role & Permission',
-  droplist_management: 'Kategori Report',
-  templates: 'Template WhatsApp',
-  audit_logs: 'Audit Trail Log',
-  login_logs: 'Riwayat Sesi Login',
-  system_health: 'Kesehatan Sistem',
+  progress_dashboard: 'WO Progress Dashboard',
+  installer_mgmt: 'Installer Management',
+  quota_settings: 'Quota Settings',
+  contractor_recap: 'WO Recap by Contractor',
+  report_installer: 'Installer Report',
+  location_basecamp: 'Contractors & Basecamps',
+  sla_monitoring: 'SLA Monitoring',
+  setup: 'App Settings',
+  nav_config: 'Navigation Config',
+  ui_builder: 'UI Configuration Builder',
+  management_role: 'Role Management',
+  droplist_management: 'Droplist Settings',
+  templates: 'WhatsApp Templates',
+  workflows: 'Workflow Automation',
+  sound_settings: 'Notification Settings',
+  audit_logs: 'Audit Log & History',
+  login_logs: 'Login Logs',
+  system_health: 'System Health',
   database_management: 'Database Application',
   data_deletion: 'Data Deletion',
-  database_sync: 'Monitoring Sinkronisasi',
+  database_sync: 'Sync Monitoring',
   sheets_sync: 'Google Sheets Sync',
   offline_sync: 'Offline Sync Engine',
-  installer_dashboard: 'Dashboard Teknisi',
-  installer_portal: 'Tugas Saya',
-  installer_tasks: 'Tugas Saya',
-  installer_whatsapp: 'WhatsApp Pelanggan',
-  installer_chat: 'Live Chat Center',
-  my_profile: 'Profil Saya',
-  staff_leave_schedule: 'Cuti & Jadwal Staf'
+  installer_dashboard: 'Dashboard',
+  installer_portal: 'My Tasks',
+  installer_tasks: 'My Tasks',
+  installer_whatsapp: 'WhatsApp',
+  installer_chat: 'Live Chat',
+  my_profile: 'My Profile',
+  staff_leave_schedule: 'Leave & Schedule',
+  staff_attendance: 'Attendance Monitor'
 };
 
 export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectTicket }) => {
@@ -381,7 +387,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                       >
                         <span className="flex items-center gap-2">
                           <UserIcon className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
-                          <span>Profil Saya & Cuti</span>
+                          <span>My Profile</span>
                         </span>
                         <span>&rarr;</span>
                       </button>
@@ -439,11 +445,13 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               const current = config.global.sidebarState || 'expanded';
               setSidebarState(current === 'closed' ? 'expanded' : 'closed');
             }}
+            data-testid="mobile-header-menu-toggle"
+            aria-expanded={config.global.sidebarState === 'expanded'}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-full mj-floating-nav-pill-idle flex items-center justify-center cursor-pointer shrink-0"
             title="Buka / Tutup Sidebar"
             aria-label="Buka / Tutup Sidebar"
           >
-            <PanelLeft className="w-4 h-4" />
+            {isMobileView ? <Menu className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
           </button>
 
           {/* Left Rocket Symbol + Thin Fiber Trail (No Brand Text in Top Bar) */}
@@ -689,7 +697,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               title="Buat Work Order Sameday Express (Khusus Dispatch)"
             >
               <Zap className="w-3.5 h-3.5 text-[var(--theme-secondary-soft)] dark:text-[#eedbff]" />
-              <span>Form Sameday Express</span>
+              <span>Same-day Form</span>
             </button>
           )}
 
@@ -793,7 +801,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                     >
                       <span className="flex items-center gap-2">
                         <UserIcon className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
-                        <span>Profil Saya & Cuti</span>
+                        <span>My Profile</span>
                       </span>
                       <span>&rarr;</span>
                     </button>

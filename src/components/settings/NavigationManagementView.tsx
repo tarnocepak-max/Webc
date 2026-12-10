@@ -1281,7 +1281,7 @@ export const NavigationManagementView: React.FC = () => {
       >
         <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]/85 leading-relaxed">
           {confirmDialog?.type === 'reset'
-            ? 'Kembalikan konfigurasi seluruh navigasi MoraJaws ke standar terbaru (Work Order Operations termasuk Report Data WO, tanpa menu Schedule standalone)? Pengaturan di Supabase PostgreSQL akan diperbarui.'
+            ? 'Kembalikan konfigurasi seluruh navigasi MoraJaws ke standar terbaru (5 Menu Utama dan 8 Kategori Workspace)? Pengaturan di Supabase PostgreSQL akan diperbarui.'
             : confirmDialog?.type === 'delete_standalone'
             ? `Menu mandiri "${confirmDialog.name}" akan dihapus dari konfigurasi navigasi. Halaman dan fungsinya tetap aman di sistem.`
             : confirmDialog?.type === 'delete_submenu'

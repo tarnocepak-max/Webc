@@ -180,7 +180,7 @@ test('partitionSidebarNavigation separates operational and admin menus and build
   );
 });
 
-test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navigation into 4 Main + 5 Workspace Accordion categories without mutating inputs', () => {
+test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navigation into 5 Main + v4 Workspace Accordion categories without mutating inputs', () => {
   const legacyStandalone = [
     { id: 'overdue_wo', label: 'Overdue WO', order: 5, visible: true },
     { id: 'import', label: 'Import Data WO', order: 4, visible: true },
@@ -243,71 +243,75 @@ test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navi
 
   assert.deepEqual(
     result.mainMenus.map(m => m.id),
-    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo', 'verification_desk']
+    ['dashboard', 'verification_desk', 'overdue_wo', 'tickets', 'contact_centre']
   );
 
   assert.deepEqual(
     result.workspaceCategories.map(c => c.id),
     [
-      'work_order_ops',
-      'contractor_field_ops',
-      'database_integrity',
-      'system_admin',
+      'data_intake',
+      'team_staff',
+      'reports',
+      'data_sync',
+      'users_access',
+      'system',
       'custom_vendor_hub'
     ]
   );
 
   const byId = Object.fromEntries(result.workspaceCategories.map(c => [c.id, c.submenus.map(s => s.id)]));
-  assert.deepEqual(byId.work_order_ops, ['report_data_wo', 'import']);
-  assert.deepEqual(byId.contractor_field_ops, ['leader_portal', 'installer_mgmt', 'wo_assignment', 'monitoring_maps']);
-  assert.deepEqual(byId.database_integrity, ['database_sync']);
-  assert.deepEqual(byId.system_admin, ['users', 'setup']);
+  assert.deepEqual(byId.data_intake, ['import']);
+  assert.deepEqual(byId.team_staff, ['leader_portal', 'wo_assignment', 'installer_mgmt', 'monitoring_maps']);
+  assert.deepEqual(byId.reports, ['report_data_wo']);
+  assert.deepEqual(byId.data_sync, ['database_sync']);
+  assert.deepEqual(byId.users_access, ['users']);
+  assert.deepEqual(byId.system, ['setup']);
   assert.deepEqual(byId.custom_vendor_hub, ['custom_vendor_tool']);
 });
 
-test('buildFloatingSidebarWorkspace preserves canonical 5-category schema directly and drops empty categories', () => {
+test('buildFloatingSidebarWorkspace preserves canonical v4 schema directly and drops empty categories', () => {
   const main = [
-    { id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true },
-    { id: 'tickets', label: 'Ticket MyRepublic', order: 2, visible: true },
-    { id: 'contact_centre', label: 'Contact Centre', order: 3, visible: true },
-    { id: 'overdue_wo', label: 'Overdue WO', order: 4, visible: true },
-    { id: 'verification_desk', label: 'Antrean Verifikasi', order: 5, visible: true }
+    { id: 'dashboard', label: 'Monitoring Dashboard', order: 1, visible: true },
+    { id: 'verification_desk', label: 'Verification Queue', order: 2, visible: true },
+    { id: 'overdue_wo', label: 'Overdue WO', order: 3, visible: true },
+    { id: 'tickets', label: 'MyRepublic Tickets', order: 4, visible: true },
+    { id: 'contact_centre', label: 'Contact Centre', order: 5, visible: true }
   ];
   const categories = [
     {
-      id: 'work_order_ops',
-      name: 'Work Order Operations',
+      id: 'data_intake',
+      name: 'Data Intake',
       order: 1,
       isActive: true,
       mode: 'accordion' as const,
-      submenus: [{ id: 'import', label: 'Import Data WO', order: 1, visible: true }]
+      submenus: [{ id: 'import', label: 'Import WO Data', order: 1, visible: true }]
     },
     {
-      id: 'reports_analytics',
-      name: 'Reports & Analytics',
-      order: 3,
+      id: 'reports',
+      name: 'Reports',
+      order: 4,
       isActive: true,
       mode: 'accordion' as const,
       submenus: []
     },
     {
-      id: 'system_admin',
-      name: 'System Administration',
-      order: 5,
+      id: 'system',
+      name: 'System',
+      order: 8,
       isActive: true,
       mode: 'accordion' as const,
-      submenus: [{ id: 'setup', label: 'App Setting', order: 4, visible: true }]
+      submenus: [{ id: 'setup', label: 'App Settings', order: 1, visible: true }]
     }
   ];
 
   const result = buildFloatingSidebarWorkspace(main, categories);
   assert.deepEqual(
     result.mainMenus.map(m => m.id),
-    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo', 'verification_desk']
+    ['dashboard', 'verification_desk', 'overdue_wo', 'tickets', 'contact_centre']
   );
   assert.deepEqual(
     result.workspaceCategories.map(c => c.id),
-    ['work_order_ops', 'system_admin']
+    ['data_intake', 'system']
   );
 });
 

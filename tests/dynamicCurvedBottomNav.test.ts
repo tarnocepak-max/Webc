@@ -31,13 +31,13 @@ test('resolveCurvedNavGeometry computes dynamic tab counts (3, 4, 5) and active 
   });
 
   const fiveItems = [
-    { id: 'progress_dashboard' },
     { id: 'wo_assignment' },
-    { id: 'reassign_wo' },
+    { id: 'progress_dashboard' },
+    { id: 'installer_mgmt' },
     { id: 'contractor_recap' },
-    { id: 'monitoring_maps' }
+    { id: 'quota_settings' }
   ];
-  assert.deepEqual(resolveCurvedNavGeometry(fiveItems, 'monitoring_maps'), {
+  assert.deepEqual(resolveCurvedNavGeometry(fiveItems, 'quota_settings'), {
     tabCount: 5,
     activeIndex: 4,
     hasActive: true
@@ -63,6 +63,7 @@ test('Dynamic Curved Active Notch Bottom Navigation integrates Light & Dark Mode
   const androidSrc = read('src/components/layout/AndroidBottomNav.tsx');
   const installerSrc = read('src/components/layout/InstallerBottomNav.tsx');
   const leaderSrc = read('src/components/layout/LeaderBottomNav.tsx');
+  const headerSrc = read('src/components/layout/Header.tsx');
   const cssSrc = read('src/index.css');
 
   // Shared curved engine invariants
@@ -90,27 +91,29 @@ test('Dynamic Curved Active Notch Bottom Navigation integrates Light & Dark Mode
     assert.equal(src.includes(`data-testid="${testId}"`), true);
   }
 
-  // AndroidBottomNav preserves role-based menus and menu toggle testid
-  assert.match(androidSrc, /data-testid.*mobile-bottom-menu-toggle|testId:\s*'mobile-bottom-menu-toggle'/);
+  // AndroidBottomNav enforces Dispatch 4-tab & Superadmin 5-tab contracts without import, and Header handles mobile drawer toggle
+  assert.match(headerSrc, /data-testid="mobile-header-menu-toggle"/);
   assert.match(androidSrc, /'dashboard'/);
   assert.match(androidSrc, /'tickets'/);
-  assert.match(androidSrc, /'import'/);
-  assert.match(androidSrc, /'report_data_wo'/);
+  assert.match(androidSrc, /'verification_desk'/);
+  assert.match(androidSrc, /'overdue_wo'/);
   assert.match(androidSrc, /'contact_centre'/);
+  assert.equal(androidSrc.includes("'import'"), false);
 
   // InstallerBottomNav enforces today-only 4-tab contract without legacy tabs
   assert.equal(installerSrc.includes('installer_history'), false);
   assert.equal(installerSrc.includes('installer_progress'), false);
   assert.equal(installerSrc.includes("'schedule'"), false);
   assert.match(installerSrc, /navigator\.vibrate/);
+  assert.match(installerSrc, /label:\s*'My Tasks'/);
 
-  // LeaderBottomNav preserves all 5 leader workflow routes
+  // LeaderBottomNav preserves all 5 Stage 2 leader workflow routes
   for (const route of [
-    'progress_dashboard',
     'wo_assignment',
-    'reassign_wo',
+    'progress_dashboard',
+    'installer_mgmt',
     'contractor_recap',
-    'monitoring_maps'
+    'quota_settings'
   ]) {
     assert.equal(leaderSrc.includes(route), true, `LeaderBottomNav must include ${route}`);
   }

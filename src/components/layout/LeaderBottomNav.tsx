@@ -1,18 +1,18 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { BarChart3, UserCheck, ArrowRightLeft, FileText, MapPin } from 'lucide-react';
+import { UserCheck, LineChart, HardHat, PieChart, SlidersHorizontal } from 'lucide-react';
 import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 import { DynamicCurvedBottomNav, DynamicCurvedNavItem } from './DynamicCurvedBottomNav';
 import { formatLeaderUnsignBadge } from '../../services/assignmentClientHelpers';
 
 export type LeaderTabType =
-  | 'progress_dashboard'
   | 'wo_assignment'
-  | 'reassign_wo'
+  | 'progress_dashboard'
+  | 'installer_mgmt'
   | 'contractor_recap'
-  | 'monitoring_maps';
+  | 'quota_settings';
 
 interface LeaderBottomNavProps {
-  activeTab: LeaderTabType;
+  activeTab: LeaderTabType | null;
   onTabChange: (tab: LeaderTabType) => void;
   unassignedCount?: number;
 }
@@ -34,41 +34,38 @@ export const LeaderBottomNav: React.FC<LeaderBottomNavProps> = ({
   const items: DynamicCurvedNavItem[] = useMemo(
     () => [
       {
-        id: 'progress_dashboard',
-        label: 'Progress WO',
-        mobileLabel: 'Progress',
-        icon: BarChart3,
-        onClick: () => onTabChange('progress_dashboard')
-      },
-      {
         id: 'wo_assignment',
         label: 'Assign WO',
-        mobileLabel: 'Assign',
         icon: UserCheck,
         onClick: () => onTabChange('wo_assignment'),
         badge: formatLeaderUnsignBadge(unassignedCount),
         badgeToneClass: 'bg-[#D45B66] dark:bg-[#ba1a1a] text-white'
       },
       {
-        id: 'reassign_wo',
-        label: 'Reassign WO',
-        mobileLabel: 'Reassign',
-        icon: ArrowRightLeft,
-        onClick: () => onTabChange('reassign_wo')
+        id: 'progress_dashboard',
+        label: 'Progress',
+        icon: LineChart,
+        onClick: () => onTabChange('progress_dashboard')
+      },
+      {
+        id: 'installer_mgmt',
+        label: 'Technicians',
+        mobileLabel: 'Techs',
+        icon: HardHat,
+        onClick: () => onTabChange('installer_mgmt')
       },
       {
         id: 'contractor_recap',
-        label: 'Rekap WO',
-        mobileLabel: 'Rekap',
-        icon: FileText,
+        label: 'WO Recap',
+        mobileLabel: 'Recap',
+        icon: PieChart,
         onClick: () => onTabChange('contractor_recap')
       },
       {
-        id: 'monitoring_maps',
-        label: 'Maps',
-        mobileLabel: 'Maps',
-        icon: MapPin,
-        onClick: () => onTabChange('monitoring_maps')
+        id: 'quota_settings',
+        label: 'Quota',
+        icon: SlidersHorizontal,
+        onClick: () => onTabChange('quota_settings')
       }
     ],
     [unassignedCount, onTabChange]

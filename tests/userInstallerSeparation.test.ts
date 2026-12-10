@@ -254,17 +254,17 @@ test('RBAC role permissions separate Staff creation from Leader-only Installer r
   assert.equal(hasPermission('installer', 'create_installer'), false);
 });
 
-test('Navigation defaults, sanitizers, normalizer, and sidebar builder expose Management Installer under Contractor & Field Operations', () => {
+test('Navigation defaults, sanitizers, normalizer, and sidebar builder expose Installer Management under Team & Staff', () => {
   const docItem = DEFAULT_SUBMENU_ITEMS.find(i => i.id === 'installer_mgmt');
   assert.ok(docItem);
-  assert.equal(docItem.label, 'Management Installer');
-  assert.equal(docItem.categoryId, 'contractor_field_ops');
+  assert.equal(docItem.label, 'Installer Management');
+  assert.equal(docItem.categoryId, 'team_staff');
   assert.deepEqual(docItem.roles, ['super_admin', 'leader']);
 
   const cfgItem = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(i => i.id === 'installer_mgmt');
   assert.ok(cfgItem);
-  assert.equal(cfgItem.name, 'Management Installer');
-  assert.equal(cfgItem.categoryId, 'contractor_field_ops');
+  assert.equal(cfgItem.name, 'Installer Management');
+  assert.equal(cfgItem.categoryId, 'team_staff');
   assert.deepEqual(cfgItem.roles, ['super_admin', 'leader']);
 
   // Sanitizer injects/migrates legacy Pendaftaran Akun Teknisi doc
@@ -281,8 +281,8 @@ test('Navigation defaults, sanitizers, normalizer, and sidebar builder expose Ma
   ]);
   const sanitizedItem = sanitizedSub.find(i => i.id === 'installer_mgmt');
   assert.ok(sanitizedItem);
-  assert.equal(sanitizedItem.label, 'Management Installer');
-  assert.equal(sanitizedItem.categoryId, 'contractor_field_ops');
+  assert.equal(sanitizedItem.label, 'Installer Management');
+  assert.equal(sanitizedItem.categoryId, 'team_staff');
   assert.deepEqual(sanitizedItem.roles, ['super_admin', 'leader']);
 
   // Legacy doc missing installer_mgmt gets auto-injected cleanly without duplicates
@@ -292,8 +292,8 @@ test('Navigation defaults, sanitizers, normalizer, and sidebar builder expose Ma
   });
   const injectedMatches = normalizedDoc.submenuItems.filter(s => s.id === 'installer_mgmt');
   assert.equal(injectedMatches.length, 1);
-  assert.equal(injectedMatches[0].label, 'Management Installer');
-  assert.equal(injectedMatches[0].categoryId, 'contractor_field_ops');
+  assert.equal(injectedMatches[0].label, 'Installer Management');
+  assert.equal(injectedMatches[0].categoryId, 'team_staff');
 
   // normalizeNavigationConfig injects/normalizes installer_mgmt as well
   const normNavCfg = normalizeNavigationConfig({
@@ -302,10 +302,10 @@ test('Navigation defaults, sanitizers, normalizer, and sidebar builder expose Ma
   });
   const normCfgItem = normNavCfg.submenuItems.find(s => s.id === 'installer_mgmt');
   assert.ok(normCfgItem);
-  assert.equal(normCfgItem.name, 'Management Installer');
-  assert.equal(normCfgItem.categoryId, 'contractor_field_ops');
+  assert.equal(normCfgItem.name, 'Installer Management');
+  assert.equal(normCfgItem.categoryId, 'team_staff');
 
-  // Sidebar builder places Management Installer inside WORKSPACE -> Contractor & Field Operations
+  // Sidebar builder places Installer Management inside WORKSPACE -> Team & Staff
   const workspace = buildFloatingSidebarWorkspace(
     DEFAULT_NAVIGATION_DOC.standaloneMenus,
     DEFAULT_NAVIGATION_DOC.categories.map(c => ({
@@ -313,10 +313,10 @@ test('Navigation defaults, sanitizers, normalizer, and sidebar builder expose Ma
       submenus: DEFAULT_NAVIGATION_DOC.submenuItems.filter(s => s.categoryId === c.id)
     }))
   );
-  const contractorCat = workspace.workspaceCategories.find(c => c.id === 'contractor_field_ops');
-  assert.ok(contractorCat);
+  const teamCat = workspace.workspaceCategories.find(c => c.id === 'team_staff');
+  assert.ok(teamCat);
   assert.equal(
-    contractorCat.submenus.some(s => s.id === 'installer_mgmt' && s.label === 'Management Installer'),
+    teamCat.submenus.some(s => s.id === 'installer_mgmt' && s.label === 'Installer Management'),
     true
   );
 

@@ -19,7 +19,13 @@ const LEGACY_CATEGORY_IDS = new Set([
   'menu_tambahan',
   'cat_tambahan',
   'app_setting',
-  'administration'
+  'administration',
+  // Legacy v3 5-category IDs
+  'work_order_ops',
+  'contractor_field_ops',
+  'reports_analytics',
+  'database_integrity',
+  'system_admin'
 ]);
 
 const CANONICAL_CATEGORY_IDS = new Set(DEFAULT_CANONICAL_CATEGORIES.map(c => c.id));
@@ -56,6 +62,10 @@ const REMOVED_SUBMENU_LABELS = new Set([
   'jadwal & kalender'
 ]);
 
+const DEFAULT_STANDALONE_BY_ID = new Map<string, StandaloneMenuItem>(
+  DEFAULT_STANDALONE_MENUS.map(item => [item.id, item])
+);
+
 const DEFAULT_SUBMENU_BY_ID = new Map<string, NavSubmenuItem>(
   DEFAULT_SUBMENU_ITEMS.map(item => [item.id, item])
 );
@@ -64,7 +74,53 @@ const DEFAULT_CATEGORY_BY_ID = new Map<string, NavCategoryConfig>(
   DEFAULT_CANONICAL_CATEGORIES.map(cat => [cat.id, cat])
 );
 
-const WORK_ORDER_OPS_IDS = new Set(['import', 'form_sameday', 'report_data_wo']);
+// Legacy unedited labels eligible for safe v4 English upgrade when migrating docs < v4
+const LEGACY_DEFAULT_LABELS_BY_ID: Record<string, Set<string>> = {
+  dashboard: new Set(['dashboard monitoring']),
+  verification_desk: new Set(['antrean verifikasi', 'antrean verifikasi & qc desk']),
+  overdue_wo: new Set(['overdue wo']),
+  tickets: new Set(['ticket myrepublic', 'work order management']),
+  contact_centre: new Set(['contact centre', 'livechat', 'live chat']),
+  import: new Set(['import data wo']),
+  form_sameday: new Set(['form sameday', 'form sameday express']),
+  report_data_wo: new Set(['report data wo']),
+  leader_portal: new Set(['dashboard leader', 'dashboard area']),
+  wo_assignment: new Set(['assign wo']),
+  reassign_wo: new Set(['reassign wo']),
+  progress_dashboard: new Set(['dashboard progress wo']),
+  contractor_recap: new Set(['rekap total wo per kontraktor', 'rekap total wo']),
+  location_basecamp: new Set(['kontraktor & basecamp', 'basecamp']),
+  monitoring_maps: new Set(['monitoring maps']),
+  sla_monitoring: new Set(['monitoring sla kontraktor & vendor']),
+  quota_settings: new Set(['pengaturan kuota']),
+  installer_mgmt: new Set(['management installer']),
+  report_installer: new Set(['report installer']),
+  staff_leave_schedule: new Set(['cuti & jadwal staf']),
+  staff_attendance: new Set(['absensi & monitoring staf']),
+  database_management: new Set(['database application']),
+  database_sync: new Set(['monitoring sinkronisasi']),
+  offline_sync: new Set(['offline sync engine']),
+  sheets_sync: new Set(['google sheets sync']),
+  users: new Set(['management user', 'manajemen akun']),
+  management_role: new Set(['management role', 'role & permission']),
+  droplist_management: new Set(['setting droplist', 'droplist management', 'kategori report']),
+  setup: new Set(['app setting']),
+  nav_config: new Set(['konfigurasi menu navigasi', 'konfigurasi menu']),
+  ui_builder: new Set(['ui configuration builder']),
+  audit_logs: new Set(['audit log & history', 'audit trail log']),
+  login_logs: new Set(['login log', 'riwayat sesi login']),
+  system_health: new Set(['system health', 'kesehatan sistem']),
+  templates: new Set(['whatsapp templates', 'template whatsapp']),
+  workflows: new Set(['workflow automation']),
+  sound_settings: new Set(['pengaturan notifikasi'])
+};
+
+function isLegacyDefaultLabel(id: string, label?: string): boolean {
+  const norm = String(label || '').trim().toLowerCase();
+  if (!norm) return true;
+  const known = LEGACY_DEFAULT_LABELS_BY_ID[id];
+  return Boolean(known && known.has(norm));
+}
 
 export function isRemovedScheduleMenu(id?: string, label?: string): boolean {
   const normId = String(id || '').trim().toLowerCase();
@@ -137,11 +193,15 @@ export function sanitizeNavCategories(categories?: NavCategoryConfig[]): NavCate
   return [...mergedCanonical, ...customCategories].sort((a, b) => (a.order || 99) - (b.order || 99));
 }
 
-export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): StandaloneMenuItem[] {
+export function sanitizeStandaloneMenus(
+  items?: StandaloneMenuItem[],
+  options?: { upgradeLegacyDefaults?: boolean }
+): StandaloneMenuItem[] {
   if (!Array.isArray(items)) {
     return DEFAULT_STANDALONE_MENUS.map(m => ({ ...m }));
   }
 
+  const upgradeLegacyDefaults = Boolean(options?.upgradeLegacyDefaults);
   const seen = new Set<string>();
   const cleaned = items
     .filter(item => {
@@ -155,78 +215,80 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
       return true;
     })
     .map(item => {
+      const canonical = DEFAULT_STANDALONE_BY_ID.get(item.id);
       const rawRoles = Array.isArray(item.roles) ? item.roles : ['super_admin'];
       const roles = Array.from(
         new Set(rawRoles.filter(r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'))
       );
+
+      let nextLabel = item.label;
+      let nextIcon = item.icon;
+      let nextOrder = item.order;
+
+      if (canonical && upgradeLegacyDefaults) {
+        if (isLegacyDefaultLabel(item.id, item.label)) {
+          nextLabel = canonical.label;
+        }
+        nextIcon = canonical.icon;
+        nextOrder = canonical.order;
+      }
+
       if (item.id === 'import') {
         return {
           ...item,
+          label: nextLabel,
+          icon: nextIcon,
+          order: nextOrder,
           roles: ['super_admin']
         };
       }
       if (item.id === 'monitoring_maps') {
         return {
           ...item,
+          label: nextLabel,
+          icon: nextIcon,
+          order: nextOrder,
           roles: roles.filter(r => r !== 'installer')
         };
       }
       return {
         ...item,
+        label: nextLabel,
+        icon: nextIcon,
+        order: nextOrder,
         roles: roles.length > 0 ? roles : ['super_admin']
       };
     });
 
-  const liveChatItem = cleaned.find(
-    i =>
-      i?.id === 'contact_centre' ||
-      ['livechat', 'live chat'].includes(String(i?.label || '').trim().toLowerCase())
-  );
   const existingOverdue = cleaned.find(i => i?.id === 'overdue_wo');
-
   if (!existingOverdue) {
-    const ticketsItem = cleaned.find(i => i?.id === 'tickets');
-    const targetLiveChatOrder = ticketsItem ? Number(ticketsItem.order || 2) + 0.5 : 2.5;
-    const overdueOrder = liveChatItem ? Number(liveChatItem.order || 4) : 4;
-    if (liveChatItem && Number(liveChatItem.order || 0) > targetLiveChatOrder) {
-      liveChatItem.order = targetLiveChatOrder;
-    }
-    cleaned.push({
-      id: 'overdue_wo',
-      label: 'Overdue WO',
-      icon: 'AlertTriangle',
-      order: overdueOrder,
-      visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
-    });
+    const defOverdue = DEFAULT_STANDALONE_BY_ID.get('overdue_wo')!;
+    cleaned.push({ ...defOverdue });
+    seen.add('overdue_wo');
   } else if (String(existingOverdue.label || '').trim() === 'OVERDUE WO') {
     existingOverdue.label = 'Overdue WO';
-    if (liveChatItem && Number(existingOverdue.order || 0) < Number(liveChatItem.order || 0)) {
-      const prevOverdueOrder = existingOverdue.order;
-      existingOverdue.order = liveChatItem.order;
-      liveChatItem.order = prevOverdueOrder;
-    }
   }
 
   const existingVerificationDesk = cleaned.find(i => i?.id === 'verification_desk');
   if (!existingVerificationDesk) {
-    const maxOrder = cleaned.reduce((max, item) => Math.max(max, Number(item.order || 0)), 0);
-    cleaned.push({
-      id: 'verification_desk',
-      label: 'Antrean Verifikasi',
-      icon: 'Inbox',
-      order: Math.max(5, maxOrder + 1),
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    });
+    const defVer = DEFAULT_STANDALONE_BY_ID.get('verification_desk')!;
+    cleaned.push({ ...defVer });
+    seen.add('verification_desk');
   } else {
     const cleanedVerificationRoles = (existingVerificationDesk.roles || []).filter(
       r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'
     );
-    existingVerificationDesk.label = existingVerificationDesk.label?.trim() || 'Antrean Verifikasi';
-    existingVerificationDesk.icon = existingVerificationDesk.icon?.trim() || 'Inbox';
+    existingVerificationDesk.label = existingVerificationDesk.label?.trim() || 'Verification Queue';
+    existingVerificationDesk.icon = existingVerificationDesk.icon?.trim() || 'ListChecks';
     existingVerificationDesk.roles =
       cleanedVerificationRoles.length > 0 ? cleanedVerificationRoles : ['super_admin', 'dispatch'];
+  }
+
+  for (const def of DEFAULT_STANDALONE_MENUS) {
+    if (!seen.has(def.id)) {
+      seen.add(def.id);
+      cleaned.push({ ...def });
+    }
   }
 
   return cleaned.sort((a, b) => (a.order || 99) - (b.order || 99));
@@ -234,10 +296,13 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
 
 export function sanitizeSubmenuItems(
   items?: NavSubmenuItem[],
-  validCategoryIds?: Set<string>
+  validCategoryIds?: Set<string>,
+  options?: { upgradeLegacyDefaults?: boolean }
 ): NavSubmenuItem[] {
   if (!Array.isArray(items)) return [];
+  const upgradeLegacyDefaults = Boolean(options?.upgradeLegacyDefaults);
   const seen = new Set<string>();
+
   const cleaned = items
     .filter(item => {
       if (!item || !item.id) return false;
@@ -264,214 +329,121 @@ export function sanitizeSubmenuItems(
       const hasLegacyOrMissingCategory =
         !rawCatLower || LEGACY_CATEGORY_IDS.has(rawCatLower) || !isKnownValidCategory;
 
-      const resolvedCanonicalCategory =
-        canonicalDefault && hasLegacyOrMissingCategory ? canonicalDefault.categoryId : rawCatId;
+      const resolvedCategory =
+        canonicalDefault && (hasLegacyOrMissingCategory || (upgradeLegacyDefaults && !rawCatId.startsWith('cat_')))
+          ? canonicalDefault.categoryId
+          : rawCatId || canonicalDefault?.categoryId || 'system';
 
+      const resolvedOrder =
+        canonicalDefault && (hasLegacyOrMissingCategory || upgradeLegacyDefaults)
+          ? canonicalDefault.order
+          : item.order;
+
+      let resolvedLabel = item.label?.trim() || canonicalDefault?.label || item.id;
+      if (canonicalDefault && upgradeLegacyDefaults && isLegacyDefaultLabel(item.id, resolvedLabel)) {
+        resolvedLabel = canonicalDefault.label;
+      }
+      // Server roundtrip sanitizer forces installer_mgmt label to "Management Installer"; restore v4 label unless custom
+      if (item.id === 'installer_mgmt' && resolvedLabel.toLowerCase() === 'management installer') {
+        resolvedLabel = 'Installer Management';
+      }
+
+      const resolvedIcon =
+        canonicalDefault && upgradeLegacyDefaults
+          ? canonicalDefault.icon
+          : item.icon?.trim() || canonicalDefault?.icon || 'FileText';
+
+      // Enforce immutable RBAC role locks on critical items
       if (item.id === 'setup') {
         return {
           ...item,
-          label: 'App Setting',
-          categoryId: resolvedCanonicalCategory || 'system_admin',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: ['super_admin', 'dispatch']
         };
       }
       if (item.id === 'quota_settings') {
         return {
           ...item,
-          label: 'Pengaturan Kuota',
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: ['super_admin', 'leader']
         };
       }
-      if (item.id === 'login_logs') {
+      if (item.id === 'login_logs' || item.id === 'staff_attendance') {
         return {
           ...item,
-          categoryId: resolvedCanonicalCategory || 'system_admin',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: ['super_admin']
         };
       }
-      if (item.id === 'wo_assignment') {
+      if (item.id === 'wo_assignment' || item.id === 'reassign_wo') {
         return {
           ...item,
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: ['leader']
         };
       }
       if (item.id === 'sound_settings') {
         return {
           ...item,
-          categoryId: resolvedCanonicalCategory || 'system_admin',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: safeRoles.filter(r => r !== 'leader' && r !== 'installer')
-        };
-      }
-      if (item.id === 'droplist_management') {
-        return {
-          ...item,
-          label: 'Kategori Report',
-          categoryId: resolvedCanonicalCategory || 'system_admin',
-          roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
-        };
-      }
-      if (item.id === 'sla_monitoring') {
-        const targetCat =
-          item.categoryId === 'contractor_field_ops'
-            ? 'contractor_field_ops'
-            : resolvedCanonicalCategory || 'contractor_field_ops';
-        return {
-          ...item,
-          label: 'Monitoring SLA Kontraktor & Vendor',
-          categoryId: targetCat,
-          roles: ['super_admin', 'dispatch', 'leader']
         };
       }
       if (item.id === 'installer_mgmt') {
         return {
           ...item,
-          label: 'Management Installer',
-          icon: item.icon || 'UserPlus',
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: ['super_admin', 'leader']
         };
       }
-      if (item.id === 'staff_attendance') {
+      if (item.id === 'sla_monitoring' || item.id === 'staff_leave_schedule') {
         return {
           ...item,
-          label: item.label?.trim() || 'Absensi & Monitoring Staf',
-          icon: item.icon || 'UserCheck',
-          categoryId: hasLegacyOrMissingCategory ? 'system_admin' : resolvedCanonicalCategory || 'system_admin',
-          roles: ['super_admin']
-        };
-      }
-      if (item.id === 'staff_leave_schedule') {
-        return {
-          ...item,
-          label: item.label?.trim() || 'Cuti & Jadwal Staf',
-          icon: item.icon || 'Calendar',
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          label: resolvedLabel,
+          icon: resolvedIcon,
+          categoryId: resolvedCategory,
+          order: resolvedOrder,
           roles: ['super_admin', 'dispatch', 'leader']
         };
       }
-      if (item.id === 'report_data_wo') {
-        const isLegacyReportCat =
-          !rawCatLower ||
-          rawCatLower === 'reports_analytics' ||
-          rawCatLower === 'menu_tambahan' ||
-          rawCatLower === 'cat_tambahan' ||
-          rawCatLower === 'laporan';
-        return {
-          ...item,
-          categoryId: isLegacyReportCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
-          order: isLegacyReportCat ? 3 : item.order,
-          roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
-        };
-      }
-      if (WORK_ORDER_OPS_IDS.has(item.id) && hasLegacyOrMissingCategory) {
-        return {
-          ...item,
-          categoryId: 'work_order_ops',
-          order: canonicalDefault?.order ?? item.order,
-          roles: safeRoles.length > 0 ? safeRoles : canonicalDefault?.roles || ['super_admin', 'dispatch']
-        };
-      }
+
       return {
         ...item,
-        categoryId: resolvedCanonicalCategory || 'system_admin',
+        label: resolvedLabel,
+        icon: resolvedIcon,
+        categoryId: resolvedCategory,
+        order: resolvedOrder,
         roles: safeRoles.length > 0 ? safeRoles : canonicalDefault?.roles || ['super_admin']
       };
     });
 
-  const usesWorkspaceCategories = cleaned.some(i => CANONICAL_CATEGORY_IDS.has(i.categoryId));
-  const defaultContractorCat = usesWorkspaceCategories ? 'contractor_field_ops' : 'contractor_area';
-
-  if (!seen.has('report_data_wo')) {
-    const defaultReport = DEFAULT_SUBMENU_BY_ID.get('report_data_wo');
-    if (defaultReport) {
-      seen.add('report_data_wo');
-      cleaned.push({ ...defaultReport });
+  // Ensure every canonical default submenu item exists (preserves new items when upgrading old DB configs)
+  for (const def of DEFAULT_SUBMENU_ITEMS) {
+    if (!seen.has(def.id)) {
+      seen.add(def.id);
+      cleaned.push({ ...def });
     }
   }
 
-  if (!seen.has('reassign_wo')) {
-    cleaned.push({
-      id: 'reassign_wo',
-      label: 'Reassign WO',
-      icon: 'ArrowRightLeft',
-      categoryId: defaultContractorCat,
-      order: 3,
-      visible: true,
-      roles: ['leader']
-    });
-  }
-
-  if (!seen.has('sla_monitoring')) {
-    cleaned.push({
-      id: 'sla_monitoring',
-      label: 'Monitoring SLA Kontraktor & Vendor',
-      icon: 'Activity',
-      categoryId: defaultContractorCat,
-      order: 8,
-      visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
-    });
-  }
-
-  if (!seen.has('installer_mgmt')) {
-    seen.add('installer_mgmt');
-    const defaultInstallerMgmt = DEFAULT_SUBMENU_BY_ID.get('installer_mgmt');
-    cleaned.push({
-      id: 'installer_mgmt',
-      label: 'Management Installer',
-      icon: defaultInstallerMgmt?.icon || 'UserPlus',
-      categoryId: defaultContractorCat,
-      order: defaultInstallerMgmt?.order ?? 10,
-      visible: true,
-      roles: ['super_admin', 'leader']
-    });
-  }
-
-  if (!seen.has('staff_attendance')) {
-    seen.add('staff_attendance');
-    const defaultAttendance = DEFAULT_SUBMENU_BY_ID.get('staff_attendance');
-    cleaned.push({
-      id: 'staff_attendance',
-      label: defaultAttendance?.label || 'Absensi & Monitoring Staf',
-      icon: defaultAttendance?.icon || 'UserCheck',
-      categoryId: 'system_admin',
-      order: defaultAttendance?.order ?? 9,
-      visible: true,
-      roles: ['super_admin']
-    });
-  }
-
-  if (!seen.has('staff_leave_schedule')) {
-    seen.add('staff_leave_schedule');
-    const defaultLeave = DEFAULT_SUBMENU_BY_ID.get('staff_leave_schedule');
-    cleaned.push({
-      id: 'staff_leave_schedule',
-      label: defaultLeave?.label || 'Cuti & Jadwal Staf',
-      icon: defaultLeave?.icon || 'Calendar',
-      categoryId: defaultContractorCat,
-      order: defaultLeave?.order ?? 12,
-      visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
-    });
-  }
-
-  if (!seen.has('quota_settings')) {
-    seen.add('quota_settings');
-    const defaultQuota = DEFAULT_SUBMENU_BY_ID.get('quota_settings');
-    cleaned.push({
-      id: 'quota_settings',
-      label: defaultQuota?.label || 'Pengaturan Kuota',
-      icon: defaultQuota?.icon || 'SlidersHorizontal',
-      categoryId: defaultContractorCat,
-      order: defaultQuota?.order ?? 9,
-      visible: true,
-      roles: ['super_admin', 'leader']
-    });
-  }
-
-  return cleaned;
+  return cleaned.sort((a, b) => (a.order || 99) - (b.order || 99));
 }
 
 export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | null): NavigationConfigDoc {
@@ -484,6 +456,12 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
       submenuItems: sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS, new Set(defaultCats.map(c => c.id)))
     };
   }
+
+  const incomingVersion =
+    typeof rawDoc.navigationVersion === 'number' && Number.isFinite(rawDoc.navigationVersion)
+      ? rawDoc.navigationVersion
+      : 0;
+  const isLegacyPreV4 = incomingVersion < DEFAULT_NAVIGATION_DOC.navigationVersion;
 
   const categories = sanitizeNavCategories(
     Array.isArray(rawDoc.categories) && rawDoc.categories.length > 0
@@ -515,7 +493,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
     remainingRawSubmenus.push(sub);
   }
 
-  // Move any legacy standalone items that belong in workspace submenu categories (e.g. import, setup, monitoring_maps)
+  // Move any legacy standalone items that belong in workspace submenu categories
   const existingSubIds = new Set(remainingRawSubmenus.map(s => String(s?.id || '').trim()));
   const filteredStandaloneInput: StandaloneMenuItem[] = [];
 
@@ -531,8 +509,11 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
         existingSubIds.add(id);
         remainingRawSubmenus.push({
           ...defaultSub,
-          label: menu.label || defaultSub.label,
-          icon: menu.icon || defaultSub.icon,
+          label:
+            isLegacyPreV4 && isLegacyDefaultLabel(id, menu.label)
+              ? defaultSub.label
+              : menu.label || defaultSub.label,
+          icon: isLegacyPreV4 ? defaultSub.icon : menu.icon || defaultSub.icon,
           visible: menu.visible !== undefined ? menu.visible : defaultSub.visible,
           roles: Array.isArray(menu.roles) && menu.roles.length > 0 ? menu.roles : defaultSub.roles
         });
@@ -543,12 +524,16 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
   }
 
   if (legacySubVerification && !filteredStandaloneInput.some(m => m.id === 'verification_desk')) {
-    const maxOrder = filteredStandaloneInput.reduce((max, m) => Math.max(max, Number(m.order || 0)), 0);
+    const defVer = DEFAULT_STANDALONE_BY_ID.get('verification_desk')!;
+    const rawVerLabel = legacySubVerification.label?.trim();
     filteredStandaloneInput.push({
       id: 'verification_desk',
-      label: legacySubVerification.label?.trim() || 'Antrean Verifikasi',
-      icon: legacySubVerification.icon?.trim() || 'Inbox',
-      order: Math.max(5, maxOrder + 1),
+      label:
+        isLegacyPreV4 && isLegacyDefaultLabel('verification_desk', rawVerLabel)
+          ? defVer.label
+          : rawVerLabel || defVer.label,
+      icon: isLegacyPreV4 ? defVer.icon : legacySubVerification.icon?.trim() || defVer.icon,
+      order: defVer.order,
       visible: legacySubVerification.visible !== undefined ? legacySubVerification.visible : true,
       roles:
         Array.isArray(legacySubVerification.roles) && legacySubVerification.roles.length > 0
@@ -557,32 +542,21 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
     });
   }
 
-  // Ensure Work Order Operations core items exist when upgrading from legacy config
-  for (const woId of WORK_ORDER_OPS_IDS) {
-    if (!existingSubIds.has(woId)) {
-      const def = DEFAULT_SUBMENU_BY_ID.get(woId);
-      if (def) {
-        existingSubIds.add(woId);
-        remainingRawSubmenus.push({ ...def });
-      }
-    }
-  }
-
   const standaloneMenus = sanitizeStandaloneMenus(
-    filteredStandaloneInput.length > 0 ? filteredStandaloneInput : DEFAULT_STANDALONE_MENUS
+    filteredStandaloneInput.length > 0 ? filteredStandaloneInput : DEFAULT_STANDALONE_MENUS,
+    { upgradeLegacyDefaults: isLegacyPreV4 }
   );
   const validCategoryIds = new Set(categories.map(c => c.id));
-  const submenuItems = sanitizeSubmenuItems(remainingRawSubmenus, validCategoryIds);
+  const submenuItems = sanitizeSubmenuItems(remainingRawSubmenus, validCategoryIds, {
+    upgradeLegacyDefaults: isLegacyPreV4
+  });
 
   return {
     categories,
     standaloneMenus,
     submenuItems,
     accordionSettings: rawDoc.accordionSettings || { allowMultipleOpenGroups: true },
-    navigationVersion:
-      typeof rawDoc.navigationVersion === 'number' && Number.isFinite(rawDoc.navigationVersion)
-        ? rawDoc.navigationVersion
-        : DEFAULT_NAVIGATION_DOC.navigationVersion,
+    navigationVersion: Math.max(DEFAULT_NAVIGATION_DOC.navigationVersion, incomingVersion),
     updatedAt: rawDoc.updatedAt || new Date().toISOString(),
     updatedBy: rawDoc.updatedBy || 'System'
   };

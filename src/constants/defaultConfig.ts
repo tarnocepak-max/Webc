@@ -376,11 +376,14 @@ export const DEFAULT_UI_CONFIG: UIConfiguration = {
   },
   navigationSettings: {
     categories: {
-      work_order_ops: { accordionEnabled: true },
-      contractor_field_ops: { accordionEnabled: true },
-      reports_analytics: { accordionEnabled: true },
-      database_integrity: { accordionEnabled: true },
-      system_admin: { accordionEnabled: true }
+      data_intake: { accordionEnabled: true },
+      team_staff: { accordionEnabled: true },
+      contractors_quota: { accordionEnabled: true },
+      reports: { accordionEnabled: true },
+      data_sync: { accordionEnabled: true },
+      users_access: { accordionEnabled: true },
+      comms_automation: { accordionEnabled: true },
+      system: { accordionEnabled: true }
     },
     allowMultipleOpenGroups: true
   }
@@ -388,46 +391,73 @@ export const DEFAULT_UI_CONFIG: UIConfiguration = {
 
 export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
   {
-    id: 'work_order_ops',
-    name: 'Work Order Operations',
-    icon: 'ClipboardList',
+    id: 'data_intake',
+    name: 'Data Intake',
+    icon: 'Upload',
     order: 1,
     isActive: true,
     mode: 'accordion',
     allowMultipleOpen: true
   },
   {
-    id: 'contractor_field_ops',
-    name: 'Contractor & Field Operations',
-    icon: 'Building2',
+    id: 'team_staff',
+    name: 'Team & Staff',
+    icon: 'Users',
     order: 2,
     isActive: true,
     mode: 'accordion',
     allowMultipleOpen: true
   },
   {
-    id: 'reports_analytics',
-    name: 'Reports & Analytics',
-    icon: 'BarChart3',
+    id: 'contractors_quota',
+    name: 'Contractors & Quota',
+    icon: 'Building2',
     order: 3,
     isActive: true,
     mode: 'accordion',
     allowMultipleOpen: true
   },
   {
-    id: 'database_integrity',
-    name: 'Database & Data Integrity',
-    icon: 'Database',
+    id: 'reports',
+    name: 'Reports',
+    icon: 'BarChart3',
     order: 4,
     isActive: true,
     mode: 'accordion',
     allowMultipleOpen: true
   },
   {
-    id: 'system_admin',
-    name: 'System Administration',
-    icon: 'Sliders',
+    id: 'data_sync',
+    name: 'Data & Sync',
+    icon: 'Database',
     order: 5,
+    isActive: true,
+    mode: 'accordion',
+    allowMultipleOpen: true
+  },
+  {
+    id: 'users_access',
+    name: 'Users & Access',
+    icon: 'ShieldCheck',
+    order: 6,
+    isActive: true,
+    mode: 'accordion',
+    allowMultipleOpen: true
+  },
+  {
+    id: 'comms_automation',
+    name: 'Comms & Automation',
+    icon: 'MessageSquare',
+    order: 7,
+    isActive: true,
+    mode: 'accordion',
+    allowMultipleOpen: true
+  },
+  {
+    id: 'system',
+    name: 'System',
+    icon: 'Settings',
+    order: 8,
     isActive: true,
     mode: 'accordion',
     allowMultipleOpen: true
@@ -437,50 +467,50 @@ export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
 export const DEFAULT_STANDALONE_MENUS: StandaloneMenuItem[] = [
   {
     id: 'dashboard',
-    label: 'Dashboard Monitoring',
+    label: 'Monitoring Dashboard',
     icon: 'LayoutDashboard',
     order: 1,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
   {
-    id: 'tickets',
-    label: 'Ticket MyRepublic',
-    icon: 'Ticket',
+    id: 'verification_desk',
+    label: 'Verification Queue',
+    icon: 'ListChecks',
     order: 2,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+  {
+    id: 'overdue_wo',
+    label: 'Overdue WO',
+    icon: 'Hourglass',
+    order: 3,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
+  {
+    id: 'tickets',
+    label: 'MyRepublic Tickets',
+    icon: 'Ticket',
+    order: 4,
     visible: true,
     roles: ['super_admin', 'dispatch']
   },
   {
     id: 'contact_centre',
     label: 'Contact Centre',
-    icon: 'MessageSquare',
-    order: 3,
-    visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
-  },
-  {
-    id: 'overdue_wo',
-    label: 'Overdue WO',
-    icon: 'AlertTriangle',
-    order: 4,
-    visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
-  },
-  {
-    id: 'verification_desk',
-    label: 'Antrean Verifikasi',
-    icon: 'Inbox',
+    icon: 'Headset',
     order: 5,
     visible: true,
-    roles: ['super_admin', 'dispatch']
+    roles: ['super_admin', 'dispatch', 'leader']
   }
 ];
 
 export const DEFAULT_INSTALLER_STANDALONE_MENUS: StandaloneMenuItem[] = [
   {
     id: 'installer_portal',
-    label: 'Dashboard Installer',
+    label: 'Dashboard',
     icon: 'LayoutDashboard',
     order: 1,
     visible: true,
@@ -488,7 +518,7 @@ export const DEFAULT_INSTALLER_STANDALONE_MENUS: StandaloneMenuItem[] = [
   },
   {
     id: 'installer_tasks',
-    label: 'Tugas Saya',
+    label: 'My Tasks',
     icon: 'CheckCircle2',
     order: 2,
     visible: true,
@@ -497,41 +527,41 @@ export const DEFAULT_INSTALLER_STANDALONE_MENUS: StandaloneMenuItem[] = [
 ];
 
 export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
-  // 1. Work Order Operations
+  // 1. Data Intake
   {
     id: 'import',
-    label: 'Import Data WO',
-    icon: 'FileSpreadsheet',
-    categoryId: 'work_order_ops',
+    label: 'Import WO Data',
+    icon: 'Upload',
+    categoryId: 'data_intake',
     order: 1,
     visible: true,
     roles: ['super_admin']
   },
   {
-    id: 'form_sameday',
-    label: 'Form Sameday',
-    icon: 'Zap',
-    categoryId: 'work_order_ops',
+    id: 'sheets_sync',
+    label: 'Google Sheets Sync',
+    icon: 'Sheet',
+    categoryId: 'data_intake',
     order: 2,
+    visible: true,
+    roles: ['super_admin']
+  },
+  {
+    id: 'form_sameday',
+    label: 'Same-day Form',
+    icon: 'Zap',
+    categoryId: 'data_intake',
+    order: 3,
     visible: true,
     roles: ['dispatch']
   },
-  {
-    id: 'report_data_wo',
-    label: 'Report Data WO',
-    icon: 'FileSpreadsheet',
-    categoryId: 'work_order_ops',
-    order: 3,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
 
-  // 2. Contractor & Field Operations
+  // 2. Team & Staff
   {
     id: 'leader_portal',
-    label: 'Dashboard Leader',
-    icon: 'Users2',
-    categoryId: 'contractor_field_ops',
+    label: 'Leader Dashboard',
+    icon: 'LayoutGrid',
+    categoryId: 'team_staff',
     order: 1,
     visible: true,
     roles: ['super_admin', 'leader']
@@ -540,7 +570,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     id: 'wo_assignment',
     label: 'Assign WO',
     icon: 'UserCheck',
-    categoryId: 'contractor_field_ops',
+    categoryId: 'team_staff',
     order: 2,
     visible: true,
     roles: ['leader']
@@ -548,111 +578,131 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   {
     id: 'reassign_wo',
     label: 'Reassign WO',
-    icon: 'ArrowRightLeft',
-    categoryId: 'contractor_field_ops',
+    icon: 'Repeat',
+    categoryId: 'team_staff',
     order: 3,
     visible: true,
     roles: ['leader']
   },
   {
-    id: 'progress_dashboard',
-    label: 'Dashboard Progress WO',
-    icon: 'BarChart3',
-    categoryId: 'contractor_field_ops',
+    id: 'installer_mgmt',
+    label: 'Installer Management',
+    icon: 'HardHat',
+    categoryId: 'team_staff',
     order: 4,
     visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
+    roles: ['super_admin', 'leader']
   },
   {
-    id: 'contractor_recap',
-    label: 'Rekap Total WO per Kontraktor',
-    icon: 'FileText',
-    categoryId: 'contractor_field_ops',
+    id: 'staff_leave_schedule',
+    label: 'Leave & Schedule',
+    icon: 'CalendarDays',
+    categoryId: 'team_staff',
     order: 5,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
   {
-    id: 'location_basecamp',
-    label: 'Kontraktor & Basecamp',
-    icon: 'Building2',
-    categoryId: 'contractor_field_ops',
+    id: 'staff_attendance',
+    label: 'Attendance Monitor',
+    icon: 'Fingerprint',
+    categoryId: 'team_staff',
     order: 6,
     visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
+    roles: ['super_admin']
   },
   {
     id: 'monitoring_maps',
     label: 'Monitoring Maps',
-    icon: 'Map',
-    categoryId: 'contractor_field_ops',
+    icon: 'MapPin',
+    categoryId: 'team_staff',
     order: 7,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
+
+  // 3. Contractors & Quota
+  {
+    id: 'location_basecamp',
+    label: 'Contractors & Basecamps',
+    icon: 'Building2',
+    categoryId: 'contractors_quota',
+    order: 1,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
   {
     id: 'sla_monitoring',
-    label: 'Monitoring SLA Kontraktor & Vendor',
-    icon: 'Activity',
-    categoryId: 'contractor_field_ops',
-    order: 8,
+    label: 'SLA Monitoring',
+    icon: 'Gauge',
+    categoryId: 'contractors_quota',
+    order: 2,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
   {
     id: 'quota_settings',
-    label: 'Pengaturan Kuota',
+    label: 'Quota Settings',
     icon: 'SlidersHorizontal',
-    categoryId: 'contractor_field_ops',
-    order: 9,
+    categoryId: 'contractors_quota',
+    order: 3,
     visible: true,
     roles: ['super_admin', 'leader']
   },
+
+  // 4. Reports
   {
-    id: 'installer_mgmt',
-    label: 'Management Installer',
-    icon: 'UserPlus',
-    categoryId: 'contractor_field_ops',
-    order: 10,
-    visible: true,
-    roles: ['super_admin', 'leader']
-  },
-  {
-    id: 'report_installer',
-    label: 'Report Installer',
-    icon: 'FileText',
-    categoryId: 'contractor_field_ops',
-    order: 11,
-    visible: true,
-    roles: ['super_admin', 'installer']
-  },
-  {
-    id: 'staff_leave_schedule',
-    label: 'Cuti & Jadwal Staf',
-    icon: 'Calendar',
-    categoryId: 'contractor_field_ops',
-    order: 12,
+    id: 'progress_dashboard',
+    label: 'WO Progress Dashboard',
+    icon: 'LineChart',
+    categoryId: 'reports',
+    order: 1,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
+  {
+    id: 'report_data_wo',
+    label: 'WO Data Report',
+    icon: 'FileSpreadsheet',
+    categoryId: 'reports',
+    order: 2,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+  {
+    id: 'contractor_recap',
+    label: 'WO Recap by Contractor',
+    icon: 'PieChart',
+    categoryId: 'reports',
+    order: 3,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
+  {
+    id: 'report_installer',
+    label: 'Installer Report',
+    icon: 'Table',
+    categoryId: 'reports',
+    order: 4,
+    visible: true,
+    roles: ['super_admin', 'installer']
+  },
 
-  // 3. Reports & Analytics (reserved for future analytics items)
-
-  // 4. Database & Data Integrity
+  // 5. Data & Sync
   {
     id: 'database_management',
     label: 'Database Application',
     icon: 'Database',
-    categoryId: 'database_integrity',
+    categoryId: 'data_sync',
     order: 1,
     visible: true,
     roles: ['super_admin', 'dispatch']
   },
   {
     id: 'database_sync',
-    label: 'Monitoring Sinkronisasi',
+    label: 'Sync Monitoring',
     icon: 'RefreshCw',
-    categoryId: 'database_integrity',
+    categoryId: 'data_sync',
     order: 2,
     visible: true,
     roles: ['super_admin']
@@ -660,75 +710,115 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   {
     id: 'offline_sync',
     label: 'Offline Sync Engine',
-    icon: 'RefreshCw',
-    categoryId: 'database_integrity',
+    icon: 'CloudOff',
+    categoryId: 'data_sync',
     order: 3,
     visible: true,
     roles: ['super_admin']
   },
-  {
-    id: 'sheets_sync',
-    label: 'Google Sheets Sync',
-    icon: 'FileSpreadsheet',
-    categoryId: 'database_integrity',
-    order: 4,
-    visible: true,
-    roles: ['super_admin']
-  },
 
-  // 5. System Administration
+  // 6. Users & Access
   {
     id: 'users',
-    label: 'Management User',
-    icon: 'Users2',
-    categoryId: 'system_admin',
+    label: 'User Management',
+    icon: 'Users',
+    categoryId: 'users_access',
     order: 1,
     visible: true,
     roles: ['super_admin']
   },
   {
     id: 'management_role',
-    label: 'Management Role',
+    label: 'Role Management',
     icon: 'ShieldCheck',
-    categoryId: 'system_admin',
+    categoryId: 'users_access',
     order: 2,
     visible: true,
     roles: ['super_admin']
   },
   {
-    id: 'droplist_management',
-    label: 'Setting Droplist',
-    icon: 'ListOrdered',
-    categoryId: 'system_admin',
+    id: 'login_logs',
+    label: 'Login Logs',
+    icon: 'LogIn',
+    categoryId: 'users_access',
     order: 3,
+    visible: true,
+    roles: ['super_admin']
+  },
+
+  // 7. Comms & Automation
+  {
+    id: 'templates',
+    label: 'WhatsApp Templates',
+    icon: 'MessageSquare',
+    categoryId: 'comms_automation',
+    order: 1,
     visible: true,
     roles: ['super_admin', 'dispatch']
   },
   {
+    id: 'workflows',
+    label: 'Workflow Automation',
+    icon: 'Workflow',
+    categoryId: 'comms_automation',
+    order: 2,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+  {
+    id: 'sound_settings',
+    label: 'Notification Settings',
+    icon: 'SlidersVertical',
+    categoryId: 'comms_automation',
+    order: 3,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+
+  // 8. System
+  {
     id: 'setup',
-    label: 'App Setting',
-    icon: 'Sliders',
-    categoryId: 'system_admin',
-    order: 4,
+    label: 'App Settings',
+    icon: 'Settings',
+    categoryId: 'system',
+    order: 1,
     visible: true,
     highlight: true,
     roles: ['super_admin', 'dispatch']
   },
   {
+    id: 'droplist_management',
+    label: 'Droplist Settings',
+    icon: 'ListFilter',
+    categoryId: 'system',
+    order: 2,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+  {
     id: 'nav_config',
-    label: 'Konfigurasi Menu Navigasi',
-    icon: 'FolderTree',
-    categoryId: 'system_admin',
-    order: 5,
+    label: 'Navigation Config',
+    icon: 'Navigation',
+    categoryId: 'system',
+    order: 3,
     visible: true,
     roles: ['super_admin']
   },
   {
     id: 'ui_builder',
     label: 'UI Configuration Builder',
-    icon: 'Layers',
-    categoryId: 'system_admin',
-    order: 6,
+    icon: 'Palette',
+    categoryId: 'system',
+    order: 4,
+    visible: true,
+    roles: ['super_admin']
+  },
+  {
+    id: 'system_health',
+    label: 'System Health',
+    icon: 'HeartPulse',
+    categoryId: 'system',
+    order: 5,
     visible: true,
     roles: ['super_admin']
   },
@@ -736,64 +826,10 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     id: 'audit_logs',
     label: 'Audit Log & History',
     icon: 'History',
-    categoryId: 'system_admin',
-    order: 7,
+    categoryId: 'system',
+    order: 6,
     visible: true,
     roles: ['super_admin']
-  },
-  {
-    id: 'login_logs',
-    label: 'Login Log',
-    icon: 'KeyRound',
-    categoryId: 'system_admin',
-    order: 8,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'staff_attendance',
-    label: 'Absensi & Monitoring Staf',
-    icon: 'UserCheck',
-    categoryId: 'system_admin',
-    order: 9,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'system_health',
-    label: 'System Health',
-    icon: 'Activity',
-    categoryId: 'system_admin',
-    order: 10,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'templates',
-    label: 'WhatsApp Templates',
-    icon: 'MessageSquareQuote',
-    categoryId: 'system_admin',
-    order: 10,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
-  {
-    id: 'workflows',
-    label: 'Workflow Automation',
-    icon: 'GitBranch',
-    categoryId: 'system_admin',
-    order: 11,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
-  {
-    id: 'sound_settings',
-    label: 'Pengaturan Notifikasi',
-    icon: 'Bell',
-    categoryId: 'system_admin',
-    order: 12,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
   }
 ];
 
@@ -804,17 +840,20 @@ export const DEFAULT_NAVIGATION_DOC: NavigationConfigDoc = {
   accordionSettings: {
     allowMultipleOpenGroups: true
   },
-  navigationVersion: 3,
+  navigationVersion: 4,
   updatedAt: new Date().toISOString(),
   updatedBy: 'System'
 };
 
 export const DEFAULT_NAVIGATION_CATEGORIES = {
-  work_order_ops: { accordionEnabled: true },
-  contractor_field_ops: { accordionEnabled: true },
-  reports_analytics: { accordionEnabled: true },
-  database_integrity: { accordionEnabled: true },
-  system_admin: { accordionEnabled: true }
+  data_intake: { accordionEnabled: true },
+  team_staff: { accordionEnabled: true },
+  contractors_quota: { accordionEnabled: true },
+  reports: { accordionEnabled: true },
+  data_sync: { accordionEnabled: true },
+  users_access: { accordionEnabled: true },
+  comms_automation: { accordionEnabled: true },
+  system: { accordionEnabled: true }
 };
 
 

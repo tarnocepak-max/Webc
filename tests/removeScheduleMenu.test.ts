@@ -33,27 +33,27 @@ test('Default navigation configurations do not contain schedule menu entries and
     false
   );
 
-  const woOpsConfigItems = DEFAULT_NAVIGATION_CONFIG.submenuItems
-    .filter(m => m.categoryId === 'work_order_ops')
+  const dataIntakeConfigItems = DEFAULT_NAVIGATION_CONFIG.submenuItems
+    .filter(m => m.categoryId === 'data_intake')
     .sort((a, b) => a.order - b.order);
   assert.deepEqual(
-    woOpsConfigItems.map(i => [i.id, i.order]),
+    dataIntakeConfigItems.map(i => [i.id, i.order]),
     [
       ['import', 1],
-      ['form_sameday', 2],
-      ['report_data_wo', 3]
+      ['sheets_sync', 2],
+      ['form_sameday', 3]
     ]
   );
 
-  const woOpsDefaultSubmenus = DEFAULT_SUBMENU_ITEMS
-    .filter(m => m.categoryId === 'work_order_ops')
+  const dataIntakeDefaultSubmenus = DEFAULT_SUBMENU_ITEMS
+    .filter(m => m.categoryId === 'data_intake')
     .sort((a, b) => a.order - b.order);
   assert.deepEqual(
-    woOpsDefaultSubmenus.map(i => [i.id, i.order]),
+    dataIntakeDefaultSubmenus.map(i => [i.id, i.order]),
     [
       ['import', 1],
-      ['form_sameday', 2],
-      ['report_data_wo', 3]
+      ['sheets_sync', 2],
+      ['form_sameday', 3]
     ]
   );
   assert.equal(DEFAULT_STANDALONE_MENUS.some(m => m.id === 'verification_desk'), true);
@@ -62,41 +62,41 @@ test('Default navigation configurations do not contain schedule menu entries and
 
 test('sanitizeNavigationItems purges legacy schedule and schedule_calendar items', () => {
   const sanitized = sanitizeNavigationItems([
-    { id: 'dashboard', label: 'Dashboard Monitoring', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin'] },
+    { id: 'dashboard', label: 'Monitoring Dashboard', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin'] },
     { id: 'schedule', label: 'Jadwal & Kalender', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
     { id: 'schedule_calendar', label: 'Schedule', category: 'Mandiri', order: 3, visible: true, roles: ['dispatch'] }
   ]);
   assert.equal(sanitized.some(i => i.id === 'schedule' || i.id === 'schedule_calendar'), false);
 });
 
-test('buildFloatingSidebarWorkspace drops persisted schedule items and omits empty work_order_ops accordion', () => {
+test('buildFloatingSidebarWorkspace drops persisted schedule items and omits empty data_intake accordion', () => {
   const resultWithPersistedSchedule = buildFloatingSidebarWorkspace(
     [
-      { id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true },
+      { id: 'dashboard', label: 'Monitoring Dashboard', order: 1, visible: true },
       { id: 'schedule', label: 'Schedule', order: 2, visible: true }
     ],
     [
       {
-        id: 'work_order_ops',
-        name: 'Work Order Operations',
+        id: 'data_intake',
+        name: 'Data Intake',
         order: 1,
         isActive: true,
         mode: 'accordion',
         submenus: [{ id: 'schedule', label: 'Schedule', order: 2, visible: true }]
       },
       {
-        id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
+        id: 'team_staff',
+        name: 'Team & Staff',
         order: 2,
         isActive: true,
         mode: 'accordion',
-        submenus: [{ id: 'leader_portal', label: 'Dashboard Leader', order: 1, visible: true }]
+        submenus: [{ id: 'leader_portal', label: 'Leader Dashboard', order: 1, visible: true }]
       }
     ]
   );
 
   assert.deepEqual(resultWithPersistedSchedule.mainMenus.map(m => m.id), ['dashboard']);
-  assert.deepEqual(resultWithPersistedSchedule.workspaceCategories.map(c => c.id), ['contractor_field_ops']);
+  assert.deepEqual(resultWithPersistedSchedule.workspaceCategories.map(c => c.id), ['team_staff']);
 });
 
 test('Notification routing denies dispatch and leader navigation to removed schedule tab', () => {

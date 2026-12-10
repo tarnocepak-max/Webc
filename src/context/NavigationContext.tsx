@@ -22,7 +22,7 @@ import {
 import { useToast } from './ToastContext';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../utils/safeStorage';
 
-const NAV_STORAGE_KEY = 'morajaws_navigation_config_v2';
+const NAV_STORAGE_KEY = 'morajaws_navigation_config_v3';
 
 interface NavigationContextType {
   navigationConfig: NavigationConfig;
@@ -306,9 +306,9 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const reorderedCats = remainingCats.map((c, idx) => ({ ...c, order: idx + 1 }));
 
       const fallbackCatId =
-        remainingCats.find(c => c.id === 'system_admin' || c.id === 'cat_tambahan' || c.id === 'menu_tambahan')?.id ||
+        remainingCats.find(c => c.id === 'system' || c.id === 'system_admin' || c.id === 'cat_tambahan' || c.id === 'menu_tambahan')?.id ||
         remainingCats[0]?.id ||
-        'system_admin';
+        'system';
       const updatedSubmenus = prev.submenuItems.map(item => {
         if (item.categoryId === id) {
           if (actionForSubmenus === 'move_to_tambahan') {

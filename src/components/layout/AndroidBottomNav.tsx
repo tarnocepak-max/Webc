@@ -7,17 +7,16 @@ import { canAccessVerificationDesk, type Permission } from '../../services/authS
 import {
   LayoutDashboard,
   Ticket as TicketIcon,
-  Inbox,
-  FileSpreadsheet,
-  MessageCircle,
-  Menu
+  ListChecks,
+  Hourglass,
+  Headset
 } from 'lucide-react';
 
 interface AndroidBottomNavProps {
   activeTab: string;
   onNavigate: (tab: string) => void;
-  onToggleMenu: () => void;
-  isMenuOpen: boolean;
+  onToggleMenu?: () => void;
+  isMenuOpen?: boolean;
 }
 
 export interface BuildAndroidBottomNavItemsParams {
@@ -28,10 +27,11 @@ export interface BuildAndroidBottomNavItemsParams {
   /** @deprecated Use ticketMyRepublicCount (WO Assigned Aggregate Count) */
   totalActiveTickets?: number;
   butuhApprovalCount: number;
+  overdueCount?: number;
   unreadMessages: number;
-  isMenuOpen: boolean;
+  isMenuOpen?: boolean;
   onNavigate: (tab: string) => void;
-  onToggleMenu: () => void;
+  onToggleMenu?: () => void;
 }
 
 export function buildAndroidBottomNavItems(
@@ -44,43 +44,49 @@ export function buildAndroidBottomNavItems(
     ticketMyRepublicCount,
     totalActiveTickets,
     butuhApprovalCount,
+    overdueCount = 0,
     unreadMessages,
-    isMenuOpen,
-    onNavigate,
-    onToggleMenu
+    onNavigate
   } = params;
 
-  const isSuperOrDispatch = role === 'super_admin' || role === 'dispatch';
-  const canImportWO = role === 'super_admin';
+  const isSuperAdmin = role === 'super_admin';
+  const isDispatch = role === 'dispatch';
+  const isSuperOrDispatch = isSuperAdmin || isDispatch;
   const canSeeVerification = canAccessVerificationDesk(role, hasPermission, verifNavMenuItem);
   const resolvedTicketMyRepublicCount = isSuperOrDispatch
     ? Number(ticketMyRepublicCount ?? totalActiveTickets ?? 0)
     : 0;
 
-  const list: DynamicCurvedNavItem[] = [
-    {
+  const list: DynamicCurvedNavItem[] = [];
+
+  // Super Admin has 5 tabs (Dashboard, Tickets, Verification, Overdue, Chat)
+  // Dispatch has 4 tabs (Tickets, Verification, Overdue, Chat) and excludes Import WO
+  if (!isDispatch) {
+    list.push({
       id: 'dashboard',
       label: 'Dashboard',
       mobileLabel: 'Home',
       icon: LayoutDashboard,
       onClick: () => onNavigate('dashboard')
-    },
-    {
-      id: 'tickets',
-      label: 'Tiket WO',
-      icon: TicketIcon,
-      onClick: () => onNavigate('tickets'),
-      badge: resolvedTicketMyRepublicCount > 0 ? resolvedTicketMyRepublicCount : undefined,
-      exactBadge: true,
-      badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold'
-    }
-  ];
+    });
+  }
+
+  list.push({
+    id: 'tickets',
+    label: 'Tickets',
+    icon: TicketIcon,
+    onClick: () => onNavigate('tickets'),
+    badge: resolvedTicketMyRepublicCount > 0 ? resolvedTicketMyRepublicCount : undefined,
+    exactBadge: true,
+    badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold'
+  });
 
   if (canSeeVerification) {
     list.push({
       id: 'verification_desk',
-      label: 'Verifikasi',
-      icon: Inbox,
+      label: 'Verification',
+      mobileLabel: 'Verify',
+      icon: ListChecks,
       onClick: () => onNavigate('verification_desk'),
       badge: butuhApprovalCount > 0 ? butuhApprovalCount : undefined,
       badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold',
@@ -88,41 +94,22 @@ export function buildAndroidBottomNavItems(
     });
   }
 
-  if (canImportWO) {
-    list.push({
-      id: 'import',
-      label: 'Import WO',
-      mobileLabel: 'Import',
-      icon: FileSpreadsheet,
-      onClick: () => onNavigate('import')
-    });
-  } else if (isSuperOrDispatch) {
-    list.push({
-      id: 'report_data_wo',
-      label: 'Report WO',
-      mobileLabel: 'Report',
-      icon: FileSpreadsheet,
-      onClick: () => onNavigate('report_data_wo')
-    });
-  }
-
   list.push(
     {
+      id: 'overdue_wo',
+      label: 'Overdue',
+      icon: Hourglass,
+      onClick: () => onNavigate('overdue_wo'),
+      badge: overdueCount > 0 ? overdueCount : undefined,
+      badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold'
+    },
+    {
       id: 'contact_centre',
-      label: 'LiveChat',
-      icon: MessageCircle,
+      label: 'Chat',
+      icon: Headset,
       onClick: () => onNavigate('contact_centre'),
       badge: unreadMessages > 0 ? unreadMessages : undefined,
       badgeToneClass: 'bg-[#218A63] dark:bg-emerald-500 text-white font-bold'
-    },
-    {
-      id: '__menu__',
-      label: 'Menu',
-      icon: Menu,
-      onClick: onToggleMenu,
-      ariaCurrent: undefined,
-      ariaExpanded: isMenuOpen,
-      testId: 'mobile-bottom-menu-toggle'
     }
   );
 
@@ -131,18 +118,18 @@ export function buildAndroidBottomNavItems(
 
 export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
   activeTab,
-  onNavigate,
-  onToggleMenu,
-  isMenuOpen
+  onNavigate
 }) => {
   const {
     scopedTickets,
     currentUser,
     totalLiveChatUnreadCount,
     hasPermission,
-    ticketMyRepublicCount
+    ticketMyRepublicCount,
+    overdueSummary
   } = useApp();
   const unreadMessages = totalLiveChatUnreadCount;
+  const overdueCount = overdueSummary?.totalOverdue || 0;
   const { config, standaloneMenus } = useUIConfig();
   const { isHidden } = useBottomNavVisibility();
   const navRef = useRef<HTMLElement | null>(null);
@@ -156,13 +143,13 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
   const butuhApprovalCount = useMemo(
     () =>
       scopedTickets.filter(
-        (t) => !t.isArchived && !t.isDeleted && t.approvalStatus === 'BUTUH APPROVAL'
+        t => !t.isArchived && !t.isDeleted && t.approvalStatus === 'BUTUH APPROVAL'
       ).length,
     [scopedTickets]
   );
 
   const verifNavMenuItem = useMemo(
-    () => standaloneMenus.find((m) => m && m.id === 'verification_desk') || null,
+    () => standaloneMenus.find(m => m && m.id === 'verification_desk') || null,
     [standaloneMenus]
   );
 
@@ -181,10 +168,9 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
         verifNavMenuItem,
         ticketMyRepublicCount,
         butuhApprovalCount,
+        overdueCount,
         unreadMessages,
-        isMenuOpen,
-        onNavigate,
-        onToggleMenu
+        onNavigate
       }),
     [
       currentUser.role,
@@ -192,17 +178,15 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
       verifNavMenuItem,
       ticketMyRepublicCount,
       butuhApprovalCount,
+      overdueCount,
       unreadMessages,
-      isMenuOpen,
-      onNavigate,
-      onToggleMenu
+      onNavigate
     ]
   );
 
   const resolvedActiveId = useMemo(() => {
-    if (isMenuOpen) return '__menu__';
-    return items.some((item) => item.id === activeTab) ? activeTab : null;
-  }, [isMenuOpen, items, activeTab]);
+    return items.some(item => item.id === activeTab) ? activeTab : null;
+  }, [items, activeTab]);
 
   return (
     <nav

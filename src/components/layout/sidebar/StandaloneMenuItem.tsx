@@ -72,7 +72,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
         className={`group relative w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer transition-all duration-200 ${
           isActive
-            ? `backdrop-blur-md ${palette.activeRowClass}`
+            ? `${palette.activeRowClass}`
             : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
         }`}
       >
@@ -118,7 +118,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         isDrawerMode ? 'min-h-[44px] py-2.5' : 'py-2.5'
       } rounded-[14px] text-[13px] cursor-pointer transition-all duration-200 ${
         isActive
-          ? `backdrop-blur-md font-bold ${palette.activeRowClass}`
+          ? `font-bold ${palette.activeRowClass}`
           : `border border-transparent font-semibold text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
       }`}
     >

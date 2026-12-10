@@ -70,12 +70,12 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           <button
             type="button"
             onClick={onOpenProfile}
-            onMouseEnter={e => onTooltipShow?.(e, 'Profil Saya')}
-            onFocus={e => onTooltipShow?.(e, 'Profil Saya')}
+            onMouseEnter={e => onTooltipShow?.(e, 'My Profile')}
+            onFocus={e => onTooltipShow?.(e, 'My Profile')}
             onMouseLeave={() => onTooltipHide?.()}
             onBlur={() => onTooltipHide?.()}
             className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
-            aria-label="Profil Saya"
+            aria-label="My Profile"
           >
             <UserIcon className="w-4 h-4" />
           </button>
@@ -127,7 +127,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
 
   return (
     <div className="p-3.5 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] shrink-0 space-y-2.5">
-      <div className="p-2.5 rounded-[16px] mj-sb-profile-card dark:bg-white/[0.06] dark:backdrop-blur-xl dark:border dark:border-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2.5">
+      <div className="p-2.5 rounded-[16px] mj-sb-profile-card dark:bg-white/[0.07] dark:border dark:border-white/[0.13] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2.5">
         <div className="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[var(--theme-sb-primary)] to-[var(--theme-sb-secondary)] dark:from-[#7135b5] dark:to-[#9b59f6] text-white font-display font-extrabold text-[12px] flex items-center justify-center shadow-[0_4px_10px_-3px_rgba(var(--theme-sb-rgb),0.45)] shrink-0">
           {initials}
         </div>
@@ -155,7 +155,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
         >
           <UserIcon className="w-3.5 h-3.5 text-[var(--theme-sb-primary)] dark:text-[#B99AFF] shrink-0" />
-          <span>Profil Saya & Cuti</span>
+          <span>My Profile</span>
         </button>
       )}
 

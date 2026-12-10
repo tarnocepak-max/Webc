@@ -65,6 +65,7 @@ const DEFAULT_CATEGORY_BY_ID = new Map<string, NavCategoryConfig>(
 );
 
 const WORK_ORDER_OPS_IDS = new Set(['import', 'form_sameday', 'report_data_wo']);
+const LEGACY_DATA_SYNC_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
 
 export function isRemovedScheduleMenu(id?: string, label?: string): boolean {
   const normId = String(id || '').trim().toLowerCase();
@@ -238,6 +239,10 @@ export function sanitizeSubmenuItems(
 ): NavSubmenuItem[] {
   if (!Array.isArray(items)) return [];
   const seen = new Set<string>();
+  const legacySyncVisibleFlags: boolean[] = [];
+  const hasExplicitDataSync = items.some(
+    item => String(item?.id || '').trim().toLowerCase() === 'data_sync'
+  );
   const cleaned = items
     .filter(item => {
       if (!item || !item.id) return false;
@@ -245,6 +250,10 @@ export function sanitizeSubmenuItems(
       const label = String(item.label || '').trim().toLowerCase();
       if (!id || seen.has(id)) return false;
       if (id === 'verification_desk') return false;
+      if (LEGACY_DATA_SYNC_IDS.has(id)) {
+        legacySyncVisibleFlags.push(item.visible !== false);
+        return false;
+      }
       if (REMOVED_SUBMENU_IDS.has(id) || REMOVED_SUBMENU_LABELS.has(label)) {
         return false;
       }
@@ -331,6 +340,24 @@ export function sanitizeSubmenuItems(
           icon: item.icon || 'UserPlus',
           categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
           roles: ['super_admin', 'leader']
+        };
+      }
+      if (item.id === 'report_installer') {
+        return {
+          ...item,
+          label: item.label?.trim() || 'Report Installer',
+          icon: item.icon || 'FileText',
+          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          roles: ['super_admin']
+        };
+      }
+      if (item.id === 'data_sync') {
+        return {
+          ...item,
+          label: 'Sinkronisasi data',
+          icon: item.icon || 'RefreshCw',
+          categoryId: resolvedCanonicalCategory || 'database_integrity',
+          roles: ['super_admin']
         };
       }
       if (item.id === 'staff_attendance') {
@@ -468,6 +495,24 @@ export function sanitizeSubmenuItems(
       order: defaultQuota?.order ?? 9,
       visible: true,
       roles: ['super_admin', 'leader']
+    });
+  }
+
+  if (!seen.has('data_sync')) {
+    seen.add('data_sync');
+    const defaultDataSync = DEFAULT_SUBMENU_BY_ID.get('data_sync');
+    const shouldBeVisible =
+      hasExplicitDataSync || legacySyncVisibleFlags.length === 0
+        ? defaultDataSync?.visible ?? true
+        : legacySyncVisibleFlags.some(Boolean);
+    cleaned.push({
+      id: 'data_sync',
+      label: defaultDataSync?.label || 'Sinkronisasi data',
+      icon: defaultDataSync?.icon || 'RefreshCw',
+      categoryId: 'database_integrity',
+      order: defaultDataSync?.order ?? 2,
+      visible: shouldBeVisible,
+      roles: ['super_admin']
     });
   }
 

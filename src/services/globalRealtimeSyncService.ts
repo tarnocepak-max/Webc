@@ -5,6 +5,7 @@ export const GLOBAL_AUTO_SYNC_INTERVAL_MS = 10_000;
 export const SYNC_INDICATOR_ALLOWED_TABS = new Set<string>([
   'database_management',
   'data_deletion',
+  'data_sync',
   'database_sync',
   'setup',
   'settings',

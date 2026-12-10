@@ -321,16 +321,22 @@ test('RBAC: Offline Sync Center is strictly restricted to Superadmin across help
   assert.equal(canAccessOfflineSyncCenter('installer'), false);
   assert.equal(canAccessOfflineSyncCenter(null), false);
 
-  const navItem = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'offline_sync');
-  assert.ok(navItem, 'offline_sync navigation item must exist');
+  const navItem =
+    DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'data_sync') ||
+    DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'offline_sync');
+  assert.ok(navItem, 'data_sync navigation item must exist');
   assert.deepEqual(navItem.roles, ['super_admin']);
 
-  const submenuItem = DEFAULT_SUBMENU_ITEMS.find(m => m.id === 'offline_sync');
-  assert.ok(submenuItem, 'offline_sync submenu item must exist in defaultConfig');
+  const submenuItem =
+    DEFAULT_SUBMENU_ITEMS.find(m => m.id === 'data_sync') ||
+    DEFAULT_SUBMENU_ITEMS.find(m => m.id === 'offline_sync');
+  assert.ok(submenuItem, 'data_sync submenu item must exist in defaultConfig');
   assert.deepEqual(submenuItem.roles, ['super_admin']);
 
   assert.equal(canRoleNavigateToTab('super_admin', 'offline_sync'), true);
+  assert.equal(canRoleNavigateToTab('super_admin', 'data_sync'), true);
   assert.equal(canRoleNavigateToTab('dispatch', 'offline_sync'), false);
+  assert.equal(canRoleNavigateToTab('dispatch', 'data_sync'), false);
   assert.equal(canRoleNavigateToTab('leader', 'offline_sync'), false);
   assert.equal(canRoleNavigateToTab('installer', 'offline_sync'), false);
 });

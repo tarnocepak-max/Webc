@@ -138,9 +138,9 @@ const ContactCentreView = lazyWithChunkRetry(
   () => import('./components/contact/ContactCentreView').then(m => ({ default: m.ContactCentreView })),
   'ContactCentreView'
 );
-const DatabaseSyncMonitoringView = lazyWithChunkRetry(
-  () => import('./components/database/DatabaseSyncMonitoringView').then(m => ({ default: m.DatabaseSyncMonitoringView })),
-  'DatabaseSyncMonitoringView'
+const DataSyncHubView = lazyWithChunkRetry(
+  () => import('./components/database/DataSyncHubView').then(m => ({ default: m.DataSyncHubView })),
+  'DataSyncHubView'
 );
 const DatabaseManagementView = lazyWithChunkRetry(
   () => import('./components/database/DatabaseManagementView').then(m => ({ default: m.DatabaseManagementView })),
@@ -149,10 +149,6 @@ const DatabaseManagementView = lazyWithChunkRetry(
 const TextToTableImporter = lazyWithChunkRetry(
   () => import('./components/textToTable/TextToTableImporter').then(m => ({ default: m.TextToTableImporter })),
   'TextToTableImporter'
-);
-const GoogleSheetsSyncView = lazyWithChunkRetry(
-  () => import('./components/sheets/GoogleSheetsSyncView').then(m => ({ default: m.GoogleSheetsSyncView })),
-  'GoogleSheetsSyncView'
 );
 const MonitoringMapsView = lazyWithChunkRetry(
   () => import('./components/maps/MonitoringMapsView').then(m => ({ default: m.MonitoringMapsView })),
@@ -1557,15 +1553,19 @@ const MainLayout: React.FC = () => {
           />
         );
       }
+      case 'data_sync':
       case 'database_sync':
-        return currentUser.role === 'super_admin'
-          ? <DatabaseSyncMonitoringView />
-          : <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />;
+        return currentUser.role === 'super_admin' ? (
+          <DataSyncHubView initialTab="database_sync" />
+        ) : (
+          <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />
+        );
       case 'database_management':
       case 'data_deletion': {
         const canAccessDbApp =
           currentUser.role === 'super_admin' ||
-          (currentUser.role === 'dispatch' && hasPermission('delete_wo_data'));
+          (currentUser.role === 'dispatch' &&
+            (hasPermission('delete_wo_data') || hasPermission('database_management')));
         if (!canAccessDbApp) {
           return <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />;
         }
@@ -1586,7 +1586,9 @@ const MainLayout: React.FC = () => {
       }
       case 'import':
       case 'import_excel': {
-        const canImportWO = currentUser.role === 'super_admin';
+        const canImportWO =
+          currentUser.role === 'super_admin' ||
+          (currentUser.role === 'dispatch' && hasPermission('import_data'));
         if (!canImportWO) {
           const redirectTarget = isInstaller
             ? 'installer_dashboard'
@@ -1600,7 +1602,7 @@ const MainLayout: React.FC = () => {
               title="Akses Ditolak: Otoritas Import Work Order Dibatasi"
               description={
                 <>
-                  Sesuai App Flow MoraJaws, modul Import Work Order hanya diizinkan untuk <strong>Super Admin</strong>. Role Anda ({currentUser.role}) tidak memiliki akses. Mengalihkan...
+                  Sesuai App Flow MoraJaws, modul Import Work Order hanya diizinkan untuk <strong>Super Admin</strong> atau peran dengan izin <strong>import_data</strong>. Role Anda ({currentUser.role}) tidak memiliki akses. Mengalihkan...
                 </>
               }
               redirectTarget={redirectTarget}
@@ -1613,7 +1615,7 @@ const MainLayout: React.FC = () => {
       }
       case 'sheets_sync':
         return currentUser.role === 'super_admin' ? (
-          <GoogleSheetsSyncView />
+          <DataSyncHubView initialTab="sheets_sync" />
         ) : (
           <DashboardOverview onNavigate={tab => setActiveTab(tab)} onSelectTicket={handleOpenTicketDetail} />
         );
@@ -1628,7 +1630,9 @@ const MainLayout: React.FC = () => {
       case 'ui_builder':
         return <SetupHubView initialTab="ui_builder" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'audit_logs': {
-        const canAccessAudit = currentUser.role === 'super_admin';
+        const canAccessAudit =
+          currentUser.role === 'super_admin' ||
+          (currentUser.role === 'dispatch' && hasPermission('view_audit_logs'));
         if (!canAccessAudit) {
           const redirectTarget = isInstaller
             ? 'installer_dashboard'
@@ -1640,7 +1644,7 @@ const MainLayout: React.FC = () => {
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Otoritas Audit Log Dibatasi"
-              description={`Audit Log dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
+              description={`Audit Log dilindungi dan hanya dapat diakses oleh Super Admin atau peran dengan izin view_audit_logs. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
               redirectTarget={redirectTarget}
               onRedirect={setActiveTab}
               delayMs={1500}
@@ -1745,13 +1749,7 @@ const MainLayout: React.FC = () => {
             />
           );
         }
-        return (
-          <SetupHubView
-            initialTab="database"
-            initialDbSubTab="offline_sync"
-            onNavigateTab={tab => setActiveTab(tab)}
-          />
-        );
+        return <DataSyncHubView initialTab="offline_sync" />;
       }
 
       case 'setup':

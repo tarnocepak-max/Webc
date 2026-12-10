@@ -624,7 +624,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     categoryId: 'contractor_field_ops',
     order: 11,
     visible: true,
-    roles: ['super_admin', 'installer']
+    roles: ['super_admin']
   },
   {
     id: 'staff_leave_schedule',
@@ -649,29 +649,11 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     roles: ['super_admin', 'dispatch']
   },
   {
-    id: 'database_sync',
-    label: 'Monitoring Sinkronisasi',
+    id: 'data_sync',
+    label: 'Sinkronisasi data',
     icon: 'RefreshCw',
     categoryId: 'database_integrity',
     order: 2,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'offline_sync',
-    label: 'Offline Sync Engine',
-    icon: 'RefreshCw',
-    categoryId: 'database_integrity',
-    order: 3,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'sheets_sync',
-    label: 'Google Sheets Sync',
-    icon: 'FileSpreadsheet',
-    categoryId: 'database_integrity',
-    order: 4,
     visible: true,
     roles: ['super_admin']
   },

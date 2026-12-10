@@ -121,12 +121,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Database',
         colorKey: 'database',
         order: 4,
-        menuIds: [
-          'database_management',
-          'database_sync',
-          'offline_sync',
-          'sheets_sync'
-        ]
+        menuIds: ['database_management', 'data_sync']
       },
       {
         id: 'system_admin',
@@ -171,7 +166,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'ClipboardList',
         colorKey: 'wo_ops',
         order: 1,
-        menuIds: ['form_sameday', 'report_data_wo']
+        menuIds: ['import', 'form_sameday', 'report_data_wo']
       },
       {
         id: 'contractor_field_ops',
@@ -211,8 +206,12 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         colorKey: 'admin',
         order: 5,
         menuIds: [
+          'users',
           'droplist_management',
           'setup',
+          'ui_builder',
+          'audit_logs',
+          'system_health',
           'templates',
           'workflows',
           'sound_settings'
@@ -225,26 +224,28 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
     role: 'leader',
     hasSidebar: true,
     groupRule: 'accordion_min_2',
-    mainMenuIds: ['dashboard', 'contact_centre', 'overdue_wo'],
+    mainMenuIds: ['dashboard', 'wo_assignment', 'overdue_wo', 'contact_centre'],
     groups: [
       {
-        id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
-        icon: 'Building2',
+        id: 'leader_team_quota',
+        name: 'Tim & kuota',
+        icon: 'Users2',
         colorKey: 'contractor',
         order: 1,
+        menuIds: ['reassign_wo', 'installer_mgmt', 'quota_settings', 'staff_leave_schedule']
+      },
+      {
+        id: 'leader_field_monitoring',
+        name: 'Pantauan lapangan',
+        icon: 'Map',
+        colorKey: 'monitoring_maps',
+        order: 2,
         menuIds: [
-          'wo_assignment',
-          'reassign_wo',
-          'leader_portal',
           'progress_dashboard',
-          'installer_mgmt',
-          'quota_settings',
           'contractor_recap',
           'location_basecamp',
           'monitoring_maps',
-          'sla_monitoring',
-          'staff_leave_schedule'
+          'sla_monitoring'
         ]
       }
     ]
@@ -292,10 +293,21 @@ function resolveGroupDisplayName(
   return cleanPersisted;
 }
 
+const LEGACY_SYNC_SUBMENU_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
+const LEADER_TEAM_QUOTA_IDS = new Set([
+  'reassign_wo',
+  'installer_mgmt',
+  'quota_settings',
+  'staff_leave_schedule'
+]);
+
 /**
  * Projects an already RBAC-filtered sidebar workspace onto the role's layout config:
  * - Preserves all existing visibility & permission exclusions (never adds forbidden items).
  * - Orders main menus, groups, and submenus according to the role's default layout.
+ * - For leader: promotes canonical Assign WO (`wo_assignment`, merged with duplicate `leader_portal`)
+ *   into Main Navigation and splits canonical `contractor_field_ops` into `Tim & kuota` and
+ *   `Pantauan lapangan`, without moving items from custom admin categories.
  * - Attaches group name, icon, and colorKey metadata cleanly without mutating persisted DB configs.
  * - Hides empty groups.
  * - Enforces accordion rules:
@@ -310,7 +322,8 @@ export function applyRoleNavigationLayout<
   workspace: FloatingSidebarModel<TStandalone, TCategory>,
   role?: string | null
 ): RoleResolvedSidebarModel<TStandalone, TCategory> {
-  const layout = getRoleNavigationLayoutConfig(role);
+  const normalizedRole = normalizeRoleIdentifier(role);
+  const layout = getRoleNavigationLayoutConfig(normalizedRole);
 
   if (!layout.hasSidebar || layout.groupRule === 'isolated_no_sidebar') {
     return {
@@ -326,38 +339,27 @@ export function applyRoleNavigationLayout<
   const mainOrderIndex = new Map<string, number>(
     layout.mainMenuIds.map((id, idx) => [id, idx])
   );
-  const mainMenus = [...(workspace.mainMenus || [])]
-    .filter(item => Boolean(item && item.id && item.visible !== false))
-    .sort((a, b) => {
-      const aKnown = mainOrderIndex.has(a.id);
-      const bKnown = mainOrderIndex.has(b.id);
-      if (aKnown && bKnown) {
-        return mainOrderIndex.get(a.id)! - mainOrderIndex.get(b.id)!;
-      }
-      if (aKnown) return -1;
-      if (bKnown) return 1;
-      return (a.order || 99) - (b.order || 99);
-    });
+  const mainMenus: TStandalone[] = [...(workspace.mainMenus || [])].filter(
+    item => Boolean(item && item.id && item.visible !== false)
+  );
+  const mainMenuSeen = new Set<string>(mainMenus.map(m => m.id));
 
   const roleGroupMap = new Map<string, RoleNavigationGroupConfig>(
     layout.groups.map(group => [group.id, group])
   );
 
-  const workspaceCategories: Array<RoleWorkspaceCategory<TCategory>> = [];
-
-  for (const cat of workspace.workspaceCategories || []) {
-    if (!cat || cat.isActive === false) continue;
-    const validSubmenus = (cat.submenus || []).filter(
-      sub => Boolean(sub && sub.id && sub.visible !== false)
-    );
-    if (validSubmenus.length === 0) continue;
-
-    const roleGroup = roleGroupMap.get(cat.id);
+  const pushWorkspaceCategory = (
+    targetList: Array<RoleWorkspaceCategory<TCategory>>,
+    catMeta: SidebarCategoryBase,
+    items: SidebarMenuBase[]
+  ) => {
+    if (items.length === 0) return;
+    const roleGroup = roleGroupMap.get(catMeta.id);
     const submenuOrderMap = roleGroup
       ? new Map<string, number>(roleGroup.menuIds.map((id, idx) => [id, idx]))
       : null;
 
-    const orderedSubmenus = [...validSubmenus].sort((a, b) => {
+    const orderedSubmenus = [...items].sort((a, b) => {
       if (submenuOrderMap) {
         const aKnown = submenuOrderMap.has(a.id);
         const bKnown = submenuOrderMap.has(b.id);
@@ -377,19 +379,136 @@ export function applyRoleNavigationLayout<
         ? 'accordion'
         : 'standalone';
 
-    workspaceCategories.push({
-      ...cat,
+    targetList.push({
+      ...catMeta,
       name: roleGroup
-        ? resolveGroupDisplayName(cat.id, cat.name, roleGroup.name)
-        : cat.name,
-      icon: roleGroup?.icon || cat.icon || 'FolderTree',
+        ? resolveGroupDisplayName(catMeta.id, catMeta.name, roleGroup.name)
+        : catMeta.name,
+      icon: roleGroup?.icon || catMeta.icon || 'FolderTree',
       colorKey: roleGroup?.colorKey,
-      order: roleGroup ? roleGroup.order : cat.order ?? 99,
+      order: roleGroup ? roleGroup.order : catMeta.order ?? 99,
       mode: displayMode === 'accordion' ? 'accordion' : 'static',
       displayMode,
       submenus: orderedSubmenus
     } as RoleWorkspaceCategory<TCategory>);
+  };
+
+  const workspaceCategories: Array<RoleWorkspaceCategory<TCategory>> = [];
+
+  for (const cat of workspace.workspaceCategories || []) {
+    if (!cat || cat.isActive === false) continue;
+    let validSubmenus = (cat.submenus || []).filter(
+      sub => Boolean(sub && sub.id && sub.visible !== false)
+    );
+    if (validSubmenus.length === 0) continue;
+
+    // Defense-in-depth consolidation if un-sanitized legacy sync submenus appear in database_integrity
+    if (cat.id === 'database_integrity') {
+      const hasDataSync = validSubmenus.some(sub => sub.id === 'data_sync');
+      const legacySyncs = validSubmenus.filter(sub => LEGACY_SYNC_SUBMENU_IDS.has(sub.id));
+      if (legacySyncs.length > 0) {
+        validSubmenus = validSubmenus.filter(sub => !LEGACY_SYNC_SUBMENU_IDS.has(sub.id));
+        if (!hasDataSync) {
+          validSubmenus.push({
+            id: 'data_sync',
+            label: 'Sinkronisasi data',
+            icon: 'RefreshCw',
+            order: Math.min(...legacySyncs.map(s => s.order ?? 2)),
+            visible: true,
+            roles: ['super_admin']
+          } as TCategory['submenus'][number]);
+        }
+      }
+    }
+
+    // Leader-only canonical contractor_field_ops restructuring (custom categories remain untouched)
+    if (normalizedRole === 'leader' && cat.id === 'contractor_field_ops') {
+      const hasWoAssignment =
+        validSubmenus.some(sub => sub.id === 'wo_assignment') ||
+        mainMenuSeen.has('wo_assignment');
+      const teamQuotaSubs: SidebarMenuBase[] = [];
+      const fieldMonitoringSubs: SidebarMenuBase[] = [];
+
+      for (const sub of validSubmenus) {
+        if (sub.id === 'wo_assignment') {
+          if (!mainMenuSeen.has('wo_assignment')) {
+            mainMenuSeen.add('wo_assignment');
+            mainMenus.push({
+              ...(sub as unknown as TStandalone),
+              id: 'wo_assignment',
+              label: sub.label || 'Assign WO',
+              icon: sub.icon || 'UserCheck'
+            });
+          }
+          continue;
+        }
+        if (sub.id === 'leader_portal') {
+          // Audit confirmed: wo_assignment and leader_portal open identical Assign WO screen for leader.
+          // Merge into wo_assignment when available; promote leader_portal only if wo_assignment was absent.
+          if (!hasWoAssignment && !mainMenuSeen.has('leader_portal')) {
+            mainMenuSeen.add('leader_portal');
+            mainMenus.push(sub as unknown as TStandalone);
+          }
+          continue;
+        }
+        if (LEADER_TEAM_QUOTA_IDS.has(sub.id)) {
+          teamQuotaSubs.push(sub);
+        } else {
+          fieldMonitoringSubs.push(sub);
+        }
+      }
+
+      const teamQuotaCfg = roleGroupMap.get('leader_team_quota');
+      const fieldMonCfg = roleGroupMap.get('leader_field_monitoring');
+
+      if (teamQuotaSubs.length > 0 && teamQuotaCfg) {
+        pushWorkspaceCategory(
+          workspaceCategories,
+          {
+            id: teamQuotaCfg.id,
+            name: teamQuotaCfg.name,
+            icon: teamQuotaCfg.icon,
+            order: teamQuotaCfg.order,
+            isActive: true,
+            mode: 'accordion',
+            submenus: teamQuotaSubs
+          },
+          teamQuotaSubs
+        );
+      }
+
+      if (fieldMonitoringSubs.length > 0 && fieldMonCfg) {
+        pushWorkspaceCategory(
+          workspaceCategories,
+          {
+            id: fieldMonCfg.id,
+            name: fieldMonCfg.name,
+            icon: fieldMonCfg.icon,
+            order: fieldMonCfg.order,
+            isActive: true,
+            mode: 'accordion',
+            submenus: fieldMonitoringSubs
+          },
+          fieldMonitoringSubs
+        );
+      }
+
+      continue;
+    }
+
+    pushWorkspaceCategory(workspaceCategories, cat, validSubmenus);
   }
+
+  mainMenus.sort((a, b) => {
+    const aKnown = mainOrderIndex.has(a.id);
+    const bKnown = mainOrderIndex.has(b.id);
+    if (aKnown && bKnown) {
+      return mainOrderIndex.get(a.id)! - mainOrderIndex.get(b.id)!;
+    }
+    if (aKnown) return -1;
+    if (bKnown) return 1;
+    return (a.order || 99) - (b.order || 99);
+  });
 
   workspaceCategories.sort((a, b) => (a.order || 99) - (b.order || 99));
 

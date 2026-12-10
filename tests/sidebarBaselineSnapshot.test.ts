@@ -81,16 +81,38 @@ function resolveCurrentVisibleMenus(
   const permSet = new Set<string>(DEFAULT_ROLE_PERMISSIONS[role] || []);
   const hasPermission = (perm: string) => permSet.has(perm);
 
+  const DISPATCH_GRANTABLE_PERM_MAP: Record<string, string> = {
+    audit_logs: 'view_audit_logs',
+    ui_builder: 'ui_configuration',
+    users: 'manage_users',
+    import: 'import_data',
+    import_excel: 'import_data',
+    system_health: 'system_health'
+  };
+
   const canAccessMenuId = (menuId: string): boolean => {
     if (menuId === 'tickets') return ['super_admin', 'dispatch'].includes(role);
     if (menuId === 'verification_desk') return canAccessVerificationDesk(role, hasPermission as any);
     if (menuId === 'overdue_wo') return ['super_admin', 'dispatch', 'leader'].includes(role);
     if (menuId === 'quota_settings') return role === 'super_admin' || role === 'leader';
-    if (menuId === 'staff_attendance' || menuId === 'login_logs') return role === 'super_admin';
+    if (
+      menuId === 'staff_attendance' ||
+      menuId === 'login_logs' ||
+      menuId === 'data_sync' ||
+      menuId === 'database_sync' ||
+      menuId === 'offline_sync' ||
+      menuId === 'sheets_sync'
+    ) {
+      return role === 'super_admin';
+    }
     if (menuId === 'staff_leave_schedule') return ['super_admin', 'dispatch', 'leader'].includes(role);
     if (menuId === 'installer_mgmt') return role === 'super_admin' || role === 'leader';
     if (menuId === 'database_management' || menuId === 'data_deletion') {
-      return role === 'super_admin' || (role === 'dispatch' && hasPermission('delete_wo_data'));
+      return (
+        role === 'super_admin' ||
+        (role === 'dispatch' &&
+          (hasPermission('delete_wo_data') || hasPermission('database_management')))
+      );
     }
     if (role === 'super_admin') return true;
     const permMap: Record<string, string> = {
@@ -148,6 +170,7 @@ function resolveCurrentVisibleMenus(
       if (item.id === 'quota_settings' && role !== 'super_admin' && role !== 'leader') return false;
       if (item.id === 'templates' && role !== 'super_admin' && role !== 'dispatch') return false;
       if (item.id === 'database_management') return canAccessMenuId('database_management');
+      if (role === 'dispatch' && DISPATCH_GRANTABLE_PERM_MAP[item.id]) return canAccessMenuId(item.id);
       if (Array.isArray(item.roles) && item.roles.length > 0 && !item.roles.includes(role)) return false;
       if (!canAccessMenuId(item.id)) return false;
       return true;
@@ -211,6 +234,7 @@ function resolveCurrentVisibleMenus(
           if (subId === 'quota_settings' && role !== 'super_admin' && role !== 'leader') return false;
           if (subId === 'templates' && role !== 'super_admin' && role !== 'dispatch') return false;
           if (subId === 'database_management') return canAccessMenuId('database_management');
+          if (role === 'dispatch' && DISPATCH_GRANTABLE_PERM_MAP[subId]) return canAccessMenuId(subId);
           if (Array.isArray(sub.roles) && sub.roles.length > 0 && !sub.roles.includes(role)) return false;
           if (!canAccessMenuId(subId)) return false;
           return true;
@@ -417,7 +441,72 @@ export const PHASE0_BASELINE_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSna
   }
 };
 
-test('Fase 0 Baseline Snapshot: visible menus (id + label + order) match current code for all 4 roles', () => {
+export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = {
+  super_admin: {
+    role: 'super_admin',
+    hasSidebar: true,
+    mainMenus: PHASE0_BASELINE_MENU_SNAPSHOT.super_admin.mainMenus,
+    workspaceGroups: [
+      PHASE0_BASELINE_MENU_SNAPSHOT.super_admin.workspaceGroups[0],
+      PHASE0_BASELINE_MENU_SNAPSHOT.super_admin.workspaceGroups[1],
+      {
+        order: 3,
+        id: 'database_integrity',
+        name: 'Database & Data Integrity',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'database_management', label: 'Database Application' },
+          { order: 2, id: 'data_sync', label: 'Sinkronisasi data' }
+        ]
+      },
+      PHASE0_BASELINE_MENU_SNAPSHOT.super_admin.workspaceGroups[3]
+    ]
+  },
+
+  dispatch: PHASE0_BASELINE_MENU_SNAPSHOT.dispatch,
+
+  leader: {
+    role: 'leader',
+    hasSidebar: true,
+    mainMenus: [
+      { order: 1, id: 'dashboard', label: 'Dashboard Monitoring' },
+      { order: 2, id: 'wo_assignment', label: 'Assign WO' },
+      { order: 3, id: 'overdue_wo', label: 'Overdue WO' },
+      { order: 4, id: 'contact_centre', label: 'Contact Centre' }
+    ],
+    workspaceGroups: [
+      {
+        order: 1,
+        id: 'leader_team_quota',
+        name: 'Tim & kuota',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'reassign_wo', label: 'Reassign WO' },
+          { order: 2, id: 'installer_mgmt', label: 'Management Installer' },
+          { order: 3, id: 'quota_settings', label: 'Pengaturan Kuota' },
+          { order: 4, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
+        ]
+      },
+      {
+        order: 2,
+        id: 'leader_field_monitoring',
+        name: 'Pantauan lapangan',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'progress_dashboard', label: 'Dashboard Progress WO' },
+          { order: 2, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
+          { order: 3, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
+          { order: 4, id: 'monitoring_maps', label: 'Monitoring Maps' },
+          { order: 5, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' }
+        ]
+      }
+    ]
+  },
+
+  installer: PHASE0_BASELINE_MENU_SNAPSHOT.installer
+};
+
+test('Fase 1 Navigation Snapshot: visible menus (id + label + order) match approved Fase 1 structure and preserve baseline access', () => {
   const initialCategories = sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES);
   const initialDoc: NavigationConfigDoc = {
     categories: initialCategories,
@@ -429,7 +518,7 @@ test('Fase 0 Baseline Snapshot: visible menus (id + label + order) match current
     accordionSettings: { allowMultipleOpenGroups: true },
     navigationVersion: 3,
     updatedAt: '2026-01-01T00:00:00.000Z',
-    updatedBy: 'Baseline'
+    updatedBy: 'Fase1'
   };
   const normalizedDoc = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
 
@@ -439,13 +528,13 @@ test('Fase 0 Baseline Snapshot: visible menus (id + label + order) match current
     assert.deepEqual(fromInitial, fromNormalized, `Initial vs normalized doc mismatch for ${role}`);
     assert.deepEqual(
       fromInitial,
-      PHASE0_BASELINE_MENU_SNAPSHOT[role],
-      `Baseline menu snapshot mismatch for ${role}`
+      PHASE1_MENU_SNAPSHOT[role],
+      `Fase 1 menu snapshot mismatch for ${role}`
     );
   }
 });
 
-test('Fase 0 Baseline Metrics: Sidebar.tsx line count and dark:*-[#hex] class inventory', () => {
+test('Fase 0 Baseline styling metrics remain untouched during Fase 1 (Phase 2 handles styling)', () => {
   const root = process.cwd();
   const sidebarPath = path.join(root, 'src/components/layout/Sidebar.tsx');
   const sidebarDir = path.join(root, 'src/components/layout/sidebar');
@@ -467,7 +556,6 @@ test('Fase 0 Baseline Metrics: Sidebar.tsx line count and dark:*-[#hex] class in
     totalDarkHex += matches.length;
   }
 
-  assert.equal(counts['src/components/layout/Sidebar.tsx'].lines, 1030);
   assert.equal(counts['src/components/layout/Sidebar.tsx'].darkHexClasses, 38);
   assert.equal(totalDarkHex, 298);
 });

@@ -260,7 +260,7 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
   );
 });
 
-test('Stage 1 Leader layout: shows quota_settings read-only in contractor_field_ops, hides admin/empty groups, and promotes single-menu groups to standalone', () => {
+test('Stage 1 Leader layout: puts Assign WO in mainMenus (merged with leader_portal), splits Tim & kuota and Pantauan lapangan, shows quota_settings read-only, and promotes 1-menu groups to standalone', () => {
   // Even if legacy persisted doc lacked quota_settings or kept quota_settings super_admin-only
   const legacySavedDoc = normalizeNavigationDoc({
     ...DEFAULT_NAVIGATION_DOC,
@@ -271,18 +271,23 @@ test('Stage 1 Leader layout: shows quota_settings read-only in contractor_field_
   assert.equal(leaderWorkspace.hasSidebar, true);
   assert.deepEqual(
     leaderWorkspace.mainMenus.map(m => m.id),
-    ['dashboard', 'contact_centre', 'overdue_wo']
+    ['dashboard', 'wo_assignment', 'overdue_wo', 'contact_centre']
   );
   assert.deepEqual(
     leaderWorkspace.workspaceCategories.map(c => c.id),
-    ['contractor_field_ops']
+    ['leader_team_quota', 'leader_field_monitoring']
   );
-  const cfo = leaderWorkspace.workspaceCategories[0];
-  assert.equal(cfo.displayMode, 'accordion');
-  assert.equal(cfo.submenus.some(s => s.id === 'quota_settings'), true);
-  assert.equal(cfo.submenus.some(s => s.id === 'wo_assignment'), true);
-  assert.equal(cfo.submenus.some(s => s.id === 'reassign_wo'), true);
-  assert.equal(cfo.submenus.some(s => s.id === 'installer_mgmt'), true);
+  const teamQuota = leaderWorkspace.workspaceCategories[0];
+  const fieldMonitoring = leaderWorkspace.workspaceCategories[1];
+  assert.equal(teamQuota.name, 'Tim & kuota');
+  assert.equal(teamQuota.displayMode, 'accordion');
+  assert.equal(teamQuota.submenus.some(s => s.id === 'reassign_wo'), true);
+  assert.equal(teamQuota.submenus.some(s => s.id === 'installer_mgmt'), true);
+  assert.equal(teamQuota.submenus.some(s => s.id === 'quota_settings'), true);
+  assert.equal(fieldMonitoring.name, 'Pantauan lapangan');
+  assert.equal(fieldMonitoring.displayMode, 'accordion');
+  assert.equal(fieldMonitoring.submenus.some(s => s.id === 'progress_dashboard'), true);
+  assert.equal(fieldMonitoring.submenus.some(s => s.id === 'sla_monitoring'), true);
 
   // Leader must never see login_logs, database_management, or system_admin items
   const allLeaderIds = [
@@ -292,22 +297,28 @@ test('Stage 1 Leader layout: shows quota_settings read-only in contractor_field_
   assert.equal(allLeaderIds.includes('login_logs'), false);
   assert.equal(allLeaderIds.includes('database_management'), false);
   assert.equal(allLeaderIds.includes('setup'), false);
+  assert.equal(allLeaderIds.includes('leader_portal'), false);
 
-  // If Leader only has 1 visible item in a group, it becomes standalone (not accordion)
+  // If Leader only has 1 visible item in a workspace group, it becomes standalone (not accordion)
   const singleLeaderDoc: NavigationConfigDoc = {
     ...legacySavedDoc,
     submenuItems: legacySavedDoc.submenuItems.map(s =>
       s.categoryId === 'contractor_field_ops'
-        ? { ...s, visible: s.id === 'wo_assignment' }
+        ? { ...s, visible: s.id === 'wo_assignment' || s.id === 'reassign_wo' }
         : s
     )
   };
   const singleLeader = simulateSidebarForRole(singleLeaderDoc, 'leader');
+  assert.deepEqual(
+    singleLeader.mainMenus.map(m => m.id),
+    ['dashboard', 'wo_assignment', 'overdue_wo', 'contact_centre']
+  );
   assert.equal(singleLeader.workspaceCategories.length, 1);
+  assert.equal(singleLeader.workspaceCategories[0].id, 'leader_team_quota');
   assert.equal(singleLeader.workspaceCategories[0].displayMode, 'standalone');
   assert.deepEqual(
     singleLeader.standaloneWorkspaceItems.map(i => i.item.id),
-    ['wo_assignment']
+    ['reassign_wo']
   );
 });
 

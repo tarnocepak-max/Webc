@@ -84,6 +84,7 @@ const ADMIN_STANDALONE_IDS = new Set([
   'audit_logs',
   'login_logs',
   'system_health',
+  'data_sync',
   'offline_sync',
   'database_management',
   'data_deletion',
@@ -111,6 +112,7 @@ const ADMIN_SUBMENU_IDS = new Set([
   'audit_logs',
   'login_logs',
   'system_health',
+  'data_sync',
   'offline_sync',
   'database_management',
   'data_deletion',
@@ -257,6 +259,7 @@ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   // 4. Database & Data Integrity
   database_management: 'database_integrity',
   data_deletion: 'database_integrity',
+  data_sync: 'database_integrity',
   database_sync: 'database_integrity',
   offline_sync: 'database_integrity',
   sheets_sync: 'database_integrity',

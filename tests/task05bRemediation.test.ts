@@ -1158,11 +1158,12 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   assert.ok(dispHtml.includes('data-group-id="database_integrity" data-nav-mode="standalone"'));
   assert.ok(dispHtml.includes('Database Application'));
 
-  // 3. LEADER: contractor_field_ops (>=2 menus) accordion + quota_settings read-only;
+  // 3. LEADER: leader_team_quota & leader_field_monitoring (>=2 menus) accordion + quota_settings read-only;
   // custom category (1 leader-visible menu) -> standalone! login_logs & database_management excluded
   const leaderWs = projectSidebarForRole(docWithCustom, 'leader');
   assert.equal(leaderWs.hasSidebar, true);
-  assert.equal(leaderWs.workspaceCategories.find(c => c.id === 'contractor_field_ops')?.displayMode, 'accordion');
+  assert.equal(leaderWs.workspaceCategories.find(c => c.id === 'leader_team_quota')?.displayMode, 'accordion');
+  assert.equal(leaderWs.workspaceCategories.find(c => c.id === 'leader_field_monitoring')?.displayMode, 'accordion');
   const leaderCustomCat = leaderWs.workspaceCategories.find(c => c.id === 'cat_custom_ops');
   assert.ok(leaderCustomCat);
   assert.equal(leaderCustomCat.name, 'Operasional Kustom');
@@ -1178,8 +1179,8 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   const leaderHtml = renderToStaticMarkup(
     React.createElement(AccordionNavigation, {
       categories: leaderWs.workspaceCategories as any,
-      activeTab: 'wo_assignment',
-      openGroups: { contractor_field_ops: true },
+      activeTab: 'reassign_wo',
+      openGroups: { leader_team_quota: true },
       isDrawerMode: false,
       onToggleGroup: () => {},
       onItemClick: () => {},
@@ -1190,7 +1191,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   );
   assert.ok(leaderHtml.includes('data-group-id="cat_custom_ops" data-nav-mode="standalone"'));
   assert.ok(leaderHtml.includes('Briefing Satu'));
-  assert.ok(leaderHtml.includes('data-group-id="contractor_field_ops" data-nav-mode="accordion"'));
+  assert.ok(leaderHtml.includes('data-group-id="leader_team_quota" data-nav-mode="accordion"'));
 
   // StandaloneMenuItem direct render works cleanly
   const standaloneHtml = renderToStaticMarkup(

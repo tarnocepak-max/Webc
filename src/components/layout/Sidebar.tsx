@@ -129,11 +129,17 @@ export const resolveNavIcon = (iconName?: string): React.ElementType => {
 const isMainMenuActive = (itemId: string, activeTab: string): boolean =>
   activeTab === itemId ||
   (itemId === 'tickets' && (activeTab === 'tickets' || activeTab === 'wo_management')) ||
+  (itemId === 'wo_assignment' && (activeTab === 'wo_assignment' || activeTab === 'leader_portal')) ||
   (itemId === 'installer_portal' && (activeTab === 'installer_portal' || activeTab === 'installer_dashboard'));
 
 const isSubmenuActive = (subId: string, activeTab: string): boolean =>
   activeTab === subId ||
   (subId === 'database_management' && activeTab === 'data_deletion') ||
+  (subId === 'data_sync' &&
+    (activeTab === 'data_sync' ||
+      activeTab === 'database_sync' ||
+      activeTab === 'offline_sync' ||
+      activeTab === 'sheets_sync')) ||
   (subId === 'contractor_recap' && activeTab === 'rekap_laporan') ||
   (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings'));
 
@@ -220,6 +226,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [isMiniMode]);
 
+  const DISPATCH_GRANTABLE_PERM_MAP: Record<string, string> = {
+    audit_logs: 'view_audit_logs',
+    ui_builder: 'ui_configuration',
+    users: 'manage_users',
+    import: 'import_data',
+    import_excel: 'import_data',
+    system_health: 'system_health'
+  };
+
   const canAccessMenuId = (menuId: string): boolean => {
     if (menuId === 'tickets') {
       return ['super_admin', 'dispatch'].includes(userRole);
@@ -233,7 +248,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (menuId === 'quota_settings') {
       return userRole === 'super_admin' || userRole === 'leader';
     }
-    if (menuId === 'staff_attendance' || menuId === 'login_logs') {
+    if (
+      menuId === 'staff_attendance' ||
+      menuId === 'login_logs' ||
+      menuId === 'data_sync' ||
+      menuId === 'database_sync' ||
+      menuId === 'offline_sync' ||
+      menuId === 'sheets_sync'
+    ) {
       return userRole === 'super_admin';
     }
     if (menuId === 'staff_leave_schedule') {
@@ -243,7 +265,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return userRole === 'super_admin' || userRole === 'leader';
     }
     if (menuId === 'database_management' || menuId === 'data_deletion') {
-      return userRole === 'super_admin' || (userRole === 'dispatch' && hasPermission('delete_wo_data'));
+      return (
+        userRole === 'super_admin' ||
+        (userRole === 'dispatch' &&
+          (hasPermission('delete_wo_data') || hasPermission('database_management')))
+      );
     }
     if (userRole === 'super_admin') return true;
     const permMap: Record<string, any> = {
@@ -345,6 +371,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         if (item.id === 'database_management') {
           return canAccessMenuId('database_management');
         }
+        if (userRole === 'dispatch' && DISPATCH_GRANTABLE_PERM_MAP[item.id]) {
+          return canAccessMenuId(item.id);
+        }
         if (Array.isArray(item.roles) && item.roles.length > 0 && (!userRole || !item.roles.includes(userRole))) return false;
         if (!canAccessMenuId(item.id)) return false;
         return true;
@@ -430,6 +459,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (subId === 'database_management') {
               return canAccessMenuId('database_management');
             }
+            if (userRole === 'dispatch' && DISPATCH_GRANTABLE_PERM_MAP[subId]) {
+              return canAccessMenuId(subId);
+            }
             if (Array.isArray(sub.roles) && sub.roles.length > 0 && (!userRole || !sub.roles.includes(userRole))) return false;
             if (!canAccessMenuId(subId)) return false;
             return true;
@@ -463,7 +495,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     workspaceCategories.forEach(cat => {
       if (cat.displayMode === 'standalone') return;
       const hasActive = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
-      initial[cat.id] = hasActive || cat.mode === 'static' || cat.id === 'work_order_ops';
+      initial[cat.id] =
+        hasActive ||
+        cat.mode === 'static' ||
+        cat.id === 'work_order_ops' ||
+        cat.id === 'leader_team_quota';
     });
     return initial;
   });
@@ -546,7 +582,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: item.id,
           label: item.label,
           icon: item.icon,
-          group: 'Main Navigation',
+          group: 'Menu utama',
           badge: item.badge
         });
       }
@@ -933,10 +969,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : (
           <>
-            {/* Section B — Main Navigation (Standalone Menus) */}
+            {/* Section B — Menu utama (Standalone Menus) */}
             <section className="space-y-1.5" data-testid="sidebar-section-operational">
               <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495] uppercase tracking-[0.12em]">
-                Main Navigation
+                Menu utama
               </div>
               <div className="space-y-1">
                 {mainMenus.map(item => {
@@ -961,14 +997,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </section>
 
-            {/* Section C — Workspace Accordion (5 Independent Categories) */}
+            {/* Section C — Ruang kerja (Workspace Accordion Categories) */}
             {workspaceCategories.length > 0 && (
               <section
                 className="pt-3 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] space-y-2"
                 data-testid="sidebar-section-workspace"
               >
                 <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-[0.12em]">
-                  Workspace
+                  Ruang kerja
                 </div>
                 <AccordionNavigation
                   categories={workspaceCategories}

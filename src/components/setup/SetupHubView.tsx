@@ -177,7 +177,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
     databaseStatus,
     globalSyncStatus,
     lastSyncTime,
-    refreshDatabaseData
+    refreshDatabaseData,
+    hasPermission
   } = useApp();
   const {
     config,
@@ -202,6 +203,13 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   const isSuperadmin = userRole === 'super_admin';
   const isDispatch = userRole === 'dispatch';
   const canAccessSetupHub = isSuperadmin || isDispatch;
+  const canViewUiBuilder = isSuperadmin || (isDispatch && hasPermission('ui_configuration'));
+  const canViewSystemHealth = isSuperadmin || (isDispatch && hasPermission('system_health'));
+  const canViewAuditLogs = isSuperadmin || (isDispatch && hasPermission('view_audit_logs'));
+  const canManageUsers = isSuperadmin || (isDispatch && hasPermission('manage_users'));
+  const canAccessDatabase =
+    isSuperadmin ||
+    (isDispatch && (hasPermission('delete_wo_data') || hasPermission('database_management')));
 
   const totalNavMenusCount = useMemo(() => {
     return (standaloneMenus?.length || 0) + (submenuItems?.length || 0);
@@ -225,7 +233,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
       });
     }
 
-    // 02. Navigation & Interface (Superadmin)
+    // 02. Navigation & Interface (Superadmin, plus UI Builder if dynamically granted)
     if (isSuperadmin) {
       tabs.push({
         key: 'nav_config',
@@ -235,6 +243,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         icon: FolderTree,
         badge: totalNavMenusCount > 0 ? String(totalNavMenusCount) : undefined
       });
+    }
+    if (canViewUiBuilder) {
       tabs.push({
         key: 'ui_builder',
         label: 'Kolom & Tampilan UI',
@@ -243,6 +253,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         icon: LayoutTemplate,
         badge: `${config.ticketsTable.columns.length}`
       });
+    }
+    if (isSuperadmin) {
       tabs.push({
         key: 'interface_behavior',
         label: 'Preferensi Tampilan & Tabel',
@@ -327,6 +339,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         description: 'Pusat pengiriman email otomatis, penerima & log dispatch',
         icon: Mail
       });
+    }
+    if (canViewSystemHealth) {
       tabs.push({
         key: 'health_logs',
         label: 'Status Kesehatan Sistem',
@@ -334,6 +348,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         description: 'Diagnostik runtime server, memori & ketersediaan layanan',
         icon: Activity
       });
+    }
+    if (canViewAuditLogs) {
       tabs.push({
         key: 'health_audit',
         label: 'Audit Trail Log',
@@ -341,6 +357,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         description: 'Jejak audit perubahan konfigurasi & aktivitas Work Order',
         icon: Shield
       });
+    }
+    if (isSuperadmin) {
       tabs.push({
         key: 'health_login',
         label: 'Riwayat Sesi & Login',
@@ -389,7 +407,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
       });
     }
 
-    if (isSuperadmin) {
+    if (canManageUsers) {
       tabs.push({
         key: 'users',
         label: 'Pengguna & Akun',
@@ -398,6 +416,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         icon: Users,
         badge: users.length > 0 ? String(users.length) : undefined
       });
+    }
+    if (isSuperadmin) {
       tabs.push({
         key: 'roles',
         label: 'Role & Permission',
@@ -406,6 +426,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         icon: Shield,
         badge: '4'
       });
+    }
+    if (canAccessDatabase) {
       tabs.push({
         key: 'database',
         label: 'Database & Backup',
@@ -420,6 +442,11 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
     canAccessSetupHub,
     isSuperadmin,
     isDispatch,
+    canViewUiBuilder,
+    canViewSystemHealth,
+    canViewAuditLogs,
+    canManageUsers,
+    canAccessDatabase,
     totalNavMenusCount,
     config.ticketsTable.columns.length,
     contractors.length,
@@ -646,7 +673,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         {/* 02. Navigation & Interface */}
         {currentTab === 'nav_config' && isSuperadmin && <NavigationConfigView />}
 
-        {currentTab === 'ui_builder' && isSuperadmin && (
+        {currentTab === 'ui_builder' && canViewUiBuilder && (
           <UIConfigurationBuilder
             onNavigateToTickets={onNavigateTab ? () => onNavigateTab('tickets') : undefined}
           />
@@ -691,8 +718,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
           />
         )}
         {currentTab === 'email_notifications' && isSuperadmin && <EmailNotificationCenterView />}
-        {currentTab === 'health_logs' && isSuperadmin && <SystemHealthView />}
-        {currentTab === 'health_audit' && isSuperadmin && <AuditLogViewer />}
+        {currentTab === 'health_logs' && canViewSystemHealth && <SystemHealthView />}
+        {currentTab === 'health_audit' && canViewAuditLogs && <AuditLogViewer />}
         {currentTab === 'health_login' && isSuperadmin && <LoginLogView />}
 
         {/* 05. Master Data & System Management */}
@@ -718,13 +745,13 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
           />
         )}
         {currentTab === 'droplists' && (isSuperadmin || isDispatch) && <DroplistManagementView />}
-        {currentTab === 'users' && isSuperadmin && (
+        {currentTab === 'users' && canManageUsers && (
           <UserManagementView onOpenRolesTab={() => setActiveTab('roles')} />
         )}
         {currentTab === 'roles' && isSuperadmin && (
           <ManagementRoleView onJumpSetupTab={tab => setActiveTab(tab as SetupTabKey)} />
         )}
-        {currentTab === 'database' && isSuperadmin && <DatabaseManagementView />}
+        {currentTab === 'database' && canAccessDatabase && <DatabaseManagementView />}
       </div>
     </div>
   );

@@ -216,34 +216,14 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'dispatch']
     },
     {
-      id: 'database_sync',
-      name: 'Monitoring Sinkronisasi',
+      id: 'data_sync',
+      name: 'Sinkronisasi data',
       icon: 'RefreshCw',
       categoryId: 'database_integrity',
       order: 2,
       visible: true,
       roles: ['super_admin'],
       badgeKey: 'live',
-      badgeColor: 'emerald'
-    },
-    {
-      id: 'offline_sync',
-      name: 'Offline Sync Engine',
-      icon: 'Database',
-      categoryId: 'database_integrity',
-      order: 3,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'sheets_sync',
-      name: 'Google Sheets Sync',
-      icon: 'RefreshCw',
-      categoryId: 'database_integrity',
-      order: 4,
-      visible: true,
-      roles: ['super_admin'],
-      badgeKey: 'auto',
       badgeColor: 'emerald'
     },
 

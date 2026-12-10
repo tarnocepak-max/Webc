@@ -353,6 +353,7 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
   database_integrity: 'database',
   database_management: 'database',
   data_deletion: 'database',
+  data_sync: 'database',
   database_sync: 'database',
   offline_sync: 'database',
   sheets_sync: 'database',

@@ -146,7 +146,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
 
   return (
     <div className="p-3.5 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] shrink-0 space-y-2.5">
-      <div className="p-2.5 rounded-[16px] mj-sb-profile-card dark:bg-white/[0.06] dark:backdrop-blur-xl dark:border dark:border-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2.5">
+      <div className="p-2.5 rounded-[16px] mj-sb-profile-card dark:bg-white/[0.06] dark:border dark:border-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2.5">
         <div className="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[var(--theme-sb-primary)] to-[var(--theme-sb-secondary)] dark:from-[#7135b5] dark:to-[#9b59f6] text-white font-display font-extrabold text-xs flex items-center justify-center shadow-[0_4px_10px_-3px_rgba(var(--theme-sb-rgb),0.45)] shrink-0">
           {initials}
         </div>

@@ -383,5 +383,5 @@ test('Fase 0 Baseline styling metrics remain untouched during Fase 1 (Phase 2 ha
   }
 
   assert.equal(counts['src/components/layout/Sidebar.tsx'].darkHexClasses, 38);
-  assert.equal(totalDarkHex, 298);
+  assert.equal(totalDarkHex, 111);
 });

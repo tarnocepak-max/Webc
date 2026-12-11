@@ -15,8 +15,7 @@ import { AccordionNavigation } from './sidebar/AccordionNavigation';
 import { SidebarUserProfile } from './sidebar/SidebarUserProfile';
 import { MobileNavigationDrawer } from './sidebar/MobileNavigationDrawer';
 import { CollapsedFloatingTooltip } from './sidebar/CollapsedFloatingTooltip';
-import { ColoredNavIcon, SidebarIconGradientDefs } from './sidebar/ColoredNavIcon';
-import { resolveNavCategoryPalette } from './sidebar/navIconPalette';
+import { ICON_REGISTRY, resolveNavIcon } from './sidebar/iconRegistry';
 import {
   FloatingTooltipState,
   SIDEBAR_FOCUS_RING_CLASS,
@@ -24,51 +23,9 @@ import {
   SidebarBadgeInfo,
   WorkspaceCategoryWithSubmenus
 } from './sidebar/SidebarTypes';
-import {
-  LayoutDashboard,
-  FileSpreadsheet,
-  Ticket as TicketIcon,
-  Users2,
-  MessageSquareQuote,
-  Sliders,
-  History,
-  X,
-  RefreshCw,
-  Database,
-  KeyRound,
-  LogOut,
-  Calendar,
-  Activity,
-  MessageSquare,
-  ShieldCheck,
-  Building2,
-  FileText,
-  UserCheck,
-  BarChart3,
-  UserPlus,
-  SlidersHorizontal,
-  FolderTree,
-  Bell,
-  Settings as SettingsIcon,
-  CheckCircle2,
-  ListOrdered,
-  Wrench,
-  Layers,
-  Map as MapIcon,
-  MapPin,
-  HelpCircle,
-  Folder,
-  Search,
-  Loader2,
-  ArrowUpRight,
-  ArrowRightLeft,
-  Inbox,
-  AlertTriangle,
-  ClipboardList,
-  GitBranch,
-  ListFilter,
-  Server
-} from 'lucide-react';
+import { X, Search, Loader2, ArrowUpRight } from 'lucide-react';
+
+export { ICON_REGISTRY, resolveNavIcon };
 
 interface SidebarProps {
   activeTab: string;
@@ -77,55 +34,6 @@ interface SidebarProps {
   sidebarState: 'expanded' | 'minimized' | 'closed';
   onChangeState: (state: 'expanded' | 'minimized' | 'closed') => void;
 }
-
-export const ICON_REGISTRY: Record<string, React.ElementType> = {
-  LayoutDashboard,
-  FileSpreadsheet,
-  Ticket: TicketIcon,
-  TicketIcon,
-  Users2,
-  MessageSquareQuote,
-  Sliders,
-  History,
-  RefreshCw,
-  Database,
-  KeyRound,
-  LogOut,
-  Calendar,
-  Activity,
-  MessageSquare,
-  ShieldCheck,
-  Building2,
-  FileText,
-  UserCheck,
-  BarChart3,
-  UserPlus,
-  SlidersHorizontal,
-  FolderTree,
-  Bell,
-  Settings: SettingsIcon,
-  CheckCircle2,
-  ListOrdered,
-  Wrench,
-  Layers,
-  Map: MapIcon,
-  MapIcon,
-  MapPin,
-  HelpCircle,
-  Folder,
-  ArrowRightLeft,
-  Inbox,
-  AlertTriangle,
-  ClipboardList,
-  GitBranch,
-  ListFilter,
-  Server
-};
-
-export const resolveNavIcon = (iconName?: string): React.ElementType => {
-  if (!iconName) return Folder;
-  return ICON_REGISTRY[iconName] || Folder;
-};
 
 const isMainMenuActive = (itemId: string, activeTab: string): boolean =>
   activeTab === itemId ||
@@ -547,7 +455,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const sidebarContent = (
     <>
-      <SidebarIconGradientDefs />
       {/* Section A — Brand Header */}
       <SidebarBrand
         appName={config.global.appName}
@@ -580,10 +487,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onMouseLeave={handleTooltipHide}
             onBlur={handleTooltipHide}
             aria-describedby={activeTooltipTriggerId === 'mini-search' ? SIDEBAR_MINI_TOOLTIP_ID : undefined}
-            className={`w-11 h-10 rounded-[14px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
+            className={`w-11 h-[38px] rounded-[10px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
             aria-label="Cari di Sidebar"
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-5 h-5" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
           </button>
         </div>
       ) : (
@@ -638,7 +545,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex flex-col items-center gap-1.5">
             {/* Collapsed Section B: Main Navigation */}
             {mainMenus.map(item => {
-              const Icon = resolveNavIcon(item.icon);
+              const Icon = resolveNavIcon(item.id, item.icon);
               const isActive = isMainMenuActive(item.id, activeTab);
               const badgeInfo = getItemBadge(item.id, item.badge);
               return (
@@ -667,7 +574,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Collapsed Section C: Workspace Items */}
             {workspaceCategories.flatMap(cat =>
               cat.submenus.map(item => {
-                const SubIcon = resolveNavIcon(item.icon);
+                const SubIcon = resolveNavIcon(item.id, item.icon);
                 const isActive = isSubmenuActive(item.id, activeTab);
                 const badgeInfo = getItemBadge(item.id, item.badge);
                 return (
@@ -696,7 +603,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-3" data-testid="sidebar-search-results">
             {/* Group A: Live RBAC Menu & Feature Results */}
             <div className="space-y-1">
-              <div className="px-2 py-1 flex items-center justify-between text-xs font-bold text-[var(--sb-label)] dark:text-[#A78BFA] uppercase tracking-[0.04em]">
+              <div className="px-2 py-1 flex items-center justify-between text-[12px] font-semibold text-[var(--sb-label)] dark:text-[#A78BFA]">
                 <span>Menu &amp; Fitur</span>
                 <span
                   aria-live="polite"
@@ -713,9 +620,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </p>
               ) : (
                 matchedMenus.map(item => {
-                  const ItemIcon = resolveNavIcon(item.icon);
+                  const ItemIcon = resolveNavIcon(item.id, item.icon);
                   const isActive = isMainMenuActive(item.id, activeTab) || isSubmenuActive(item.id, activeTab);
-                  const itemPalette = resolveNavCategoryPalette(item.id, item.categoryId);
                   return (
                     <button
                       key={`search-menu-${item.id}`}
@@ -724,21 +630,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         handleItemClick(item.id);
                         setSearchQuery('');
                       }}
-                      style={isActive ? { boxShadow: itemPalette.activeGlowShadow } : undefined}
-                      className={`group w-full flex items-center gap-2.5 px-2.5 ${
-                        isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
-                      } rounded-[12px] text-xs cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
+                      className={`group relative overflow-hidden w-full flex items-center gap-2.5 px-2.5 ${
+                        isDrawerMode ? 'min-h-[44px] py-1.5' : 'min-h-[38px] py-1.5'
+                      } rounded-[10px] text-[14px] cursor-pointer transition-colors duration-150 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         isActive
-                          ? `backdrop-blur-md font-bold ${itemPalette.activeRowClass}`
-                          : `border border-transparent text-[var(--sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
+                          ? 'bg-[var(--sb-soft)] text-[var(--sb-active-text)] font-semibold'
+                          : 'text-[var(--sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:bg-[var(--sb-soft)]/70'
                       }`}
                     >
-                      <ColoredNavIcon
-                        icon={ItemIcon}
-                        itemId={item.id}
-                        categoryId={item.categoryId}
-                        isActive={isActive}
-                        variant="search"
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)]"
+                        />
+                      )}
+                      <ItemIcon
+                        aria-hidden="true"
+                        strokeWidth={1.75}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className={`w-5 h-5 shrink-0 transition-colors duration-150 ${
+                          isActive
+                            ? 'text-[var(--sb-primary)]'
+                            : 'text-[var(--sb-text-secondary)] group-hover:text-[var(--sb-text-primary)]'
+                        }`}
                       />
                       <div className="flex-1 min-w-0 text-left">
                         <div className="truncate font-semibold" title={item.label}>
@@ -746,7 +661,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
                         {item.group && (
                           <div
-                            className={`text-xs truncate ${
+                            className={`text-[12px] truncate ${
                               isActive ? 'opacity-90' : 'text-[var(--sb-text-secondary)] dark:text-[#B49DFB]'
                             }`}
                             title={item.group}
@@ -756,8 +671,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         )}
                       </div>
                       <ArrowUpRight
-                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
-                          isActive ? 'opacity-90' : 'text-[var(--sb-text-secondary)] dark:text-[#A78BFA]'
+                        className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+                          isActive
+                            ? 'text-[var(--sb-primary)]'
+                            : 'text-[var(--sb-text-secondary)] dark:text-[#A78BFA] group-hover:text-[var(--sb-text-primary)]'
                         }`}
                       />
                     </button>
@@ -768,7 +685,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Group B: Live Work Order Search Results */}
             <div className="space-y-1 pt-2 border-t border-[var(--theme-sb-border)] dark:border-[#35105E]/60">
-              <div className="px-2 py-1 flex items-center justify-between text-xs font-bold text-[var(--sb-label)] dark:text-[#A78BFA] uppercase tracking-[0.04em]">
+              <div className="px-2 py-1 flex items-center justify-between text-[12px] font-semibold text-[var(--sb-label)] dark:text-[#A78BFA]">
                 <span>Work Order</span>
                 {isSearching ? (
                   <span aria-live="polite" aria-atomic="true" className="inline-flex items-center">
@@ -858,12 +775,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <>
             {/* Section B — Menu utama (Standalone Menus) */}
             <section className="space-y-1.5" data-testid="sidebar-section-operational">
-              <div className="px-2 text-xs font-extrabold text-[var(--sb-label)] dark:text-[#ACA1C0] uppercase tracking-[0.06em]">
+              <div className="px-2 text-[12px] font-semibold text-[var(--sb-label)] dark:text-[#ACA1C0]">
                 Menu utama
               </div>
               <div className="space-y-1">
                 {mainMenus.map(item => {
-                  const Icon = resolveNavIcon(item.icon);
+                  const Icon = resolveNavIcon(item.id, item.icon);
                   const isActive = isMainMenuActive(item.id, activeTab);
                   const badgeInfo = getItemBadge(item.id, item.badge);
 
@@ -890,7 +807,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="pt-3 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] space-y-2"
                 data-testid="sidebar-section-workspace"
               >
-                <div className="px-2 text-xs font-extrabold text-[var(--sb-label)] dark:text-[#A78BFA] uppercase tracking-[0.06em]">
+                <div className="px-2 text-[12px] font-semibold text-[var(--sb-label)] dark:text-[#A78BFA]">
                   Ruang kerja
                 </div>
                 <AccordionNavigation
@@ -942,9 +859,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         data-testid="app-sidebar"
         data-drawer-mode="false"
         data-mini-mode={isMiniMode ? 'true' : 'false'}
-        className={`relative my-3 ml-3 h-[calc(100dvh-1.5rem)] rounded-[22px] ${
+        className={`relative my-3 ml-3 h-[calc(100dvh-1.5rem)] rounded-[14px] ${
           isMiniMode ? 'w-[76px]' : 'w-[280px]'
-        } mj-floating-sidebar-surface dark:bg-white/[0.06] dark:backdrop-blur-2xl dark:text-[#CEC0E8] dark:border dark:border-white/[0.14] dark:shadow-[0_20px_50px_rgba(0,0,0,0.28)] transition-[width] duration-200 ease-out flex flex-col shrink-0 select-none overflow-hidden`}
+        } mj-floating-sidebar-surface dark:bg-white/[0.06] dark:text-[#CEC0E8] dark:border dark:border-white/[0.14] dark:shadow-[0_20px_50px_rgba(0,0,0,0.28)] transition-[width] duration-200 ease-out flex flex-col shrink-0 select-none overflow-hidden`}
       >
         {sidebarContent}
       </aside>

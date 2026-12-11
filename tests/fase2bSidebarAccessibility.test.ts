@@ -138,7 +138,7 @@ function renderFullSidebarSsr(options: {
   );
 }
 
-test('2B.1: Automated WCAG AA contrast audit passes for all 5 light themes, html.dark, and navIconPalette (and fails on sub-threshold tokens)', () => {
+test('2B.1: Automated WCAG AA contrast audit passes for all 5 light themes and html.dark including Fase 3A icon pairs >= 3:1 (and fails on sub-threshold tokens)', () => {
   const report = runSidebarContrastAudit(path.join(ROOT, 'src/index.css'));
 
   assert.equal(report.themes.length, 6, 'Expected 5 light themes + html.dark');
@@ -150,9 +150,20 @@ test('2B.1: Automated WCAG AA contrast audit passes for all 5 light themes, html
   );
   assert.equal(report.passed, true);
 
+  for (const theme of report.themes) {
+    for (const pairId of ['icon_normal_on_panel', 'icon_normal_on_soft', 'icon_active_on_soft']) {
+      const entry = report.results.find(r => r.theme === theme && r.pairId === pairId);
+      assert.ok(entry, `Missing contrast audit pair "${pairId}" for theme "${theme}"`);
+      assert.equal(entry.threshold, 3.0);
+      assert.ok(entry.ratio >= 3.0 && entry.passed, `Expected ${theme}.${pairId} >= 3.0:1, got ${entry.ratio}:1`);
+    }
+  }
+
   // Verify audit actively fails when a pair falls below 4.5:1 / 3.0:1
   const originalCss = readSrc('src/index.css');
-  const degradedCss = originalCss.replaceAll('--sb-text-secondary: #665A75;', '--sb-text-secondary: #B8B2C4;');
+  const degradedCss = originalCss
+    .replaceAll('--sb-text-secondary: #665A75;', '--sb-text-secondary: #B8B2C4;')
+    .replaceAll('--sb-primary: #7135B5;', '--sb-primary: #D8CCF3;');
   const tmpFile = path.join(os.tmpdir(), `mj-contrast-neg-${Date.now()}.css`);
   fs.writeFileSync(tmpFile, degradedCss, 'utf8');
   try {
@@ -160,9 +171,15 @@ test('2B.1: Automated WCAG AA contrast audit passes for all 5 light themes, html
     assert.equal(failedReport.passed, false);
     assert.ok(
       failedReport.failures.some(
-        f => 'theme' in f && f.theme === 'indigo' && f.pairId === 'text_secondary_on_panel' && f.ratio < 4.5
+        f => f.theme === 'indigo' && f.pairId === 'text_secondary_on_panel' && f.ratio < 4.5
       ),
       'Expected audit to fail when indigo --sb-text-secondary drops below 4.5:1'
+    );
+    assert.ok(
+      failedReport.failures.some(
+        f => f.theme === 'indigo' && f.pairId === 'icon_active_on_soft' && f.ratio < 3.0
+      ),
+      'Expected audit to fail when indigo --sb-primary drops below 3.0:1 against --sb-soft'
     );
   } finally {
     fs.unlinkSync(tmpFile);

@@ -1,5 +1,17 @@
 import { UserRole } from '../types/index.ts';
-import type { NavColorCategoryKey } from '../components/layout/sidebar/navIconPalette.ts';
+
+export type NavColorCategoryKey =
+  | 'dashboard'
+  | 'tickets'
+  | 'contact'
+  | 'overdue'
+  | 'wo_ops'
+  | 'contractor'
+  | 'installer_mgmt'
+  | 'monitoring_maps'
+  | 'reports'
+  | 'database'
+  | 'admin';
 import {
   buildFloatingSidebarWorkspace,
   type FloatingSidebarModel,

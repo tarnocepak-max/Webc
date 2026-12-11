@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NAV_CATEGORY_PALETTES, type NavColorCategoryKey } from '../src/components/layout/sidebar/navIconPalette.ts';
 
 export type SidebarThemeId = 'indigo' | 'blue' | 'emerald' | 'slate' | 'violet' | 'dark';
 
@@ -17,22 +16,10 @@ export interface ContrastAuditPairResult {
   passed: boolean;
 }
 
-export interface PaletteContrastResult {
-  paletteKey: NavColorCategoryKey;
-  mode: 'light' | 'dark';
-  check: string;
-  foreground: string;
-  background: string;
-  ratio: number;
-  threshold: number;
-  passed: boolean;
-}
-
 export interface SidebarContrastAuditReport {
   themes: SidebarThemeId[];
   results: ContrastAuditPairResult[];
-  paletteResults: PaletteContrastResult[];
-  failures: Array<ContrastAuditPairResult | PaletteContrastResult>;
+  failures: ContrastAuditPairResult[];
   beforeFailures: ContrastAuditPairResult[];
   beforeResults: ContrastAuditPairResult[];
   passed: boolean;
@@ -178,6 +165,7 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
     '--sb-ring': '#7135B5',
     '--sb-panel-bg': '#FDFBFF',
     '--sb-panel-tint': '#F7F3FE',
+    '--sb-soft': '#F0EAFE',
     '--sb-soft-bg': '#F0EAFE',
     '--sb-soft-end': '#EAE1FE',
     '--sb-primary': '#7135B5',
@@ -210,6 +198,7 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
     '--sb-ring': '#1D63D8',
     '--sb-panel-bg': '#F9FCFF',
     '--sb-panel-tint': '#EFF6FE',
+    '--sb-soft': '#E4EFFD',
     '--sb-soft-bg': '#E4EFFD',
     '--sb-soft-end': '#D8E8FC',
     '--sb-primary': '#1D63D8',
@@ -242,6 +231,7 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
     '--sb-ring': '#0F8B61',
     '--sb-panel-bg': '#F8FDFB',
     '--sb-panel-tint': '#ECF9F3',
+    '--sb-soft': '#E2F6ED',
     '--sb-soft-bg': '#E2F6ED',
     '--sb-soft-end': '#D5F1E5',
     '--sb-primary': '#0F8B61',
@@ -274,6 +264,7 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
     '--sb-ring': '#475970',
     '--sb-panel-bg': '#FAFBFC',
     '--sb-panel-tint': '#F1F4F8',
+    '--sb-soft': '#E8EDF4',
     '--sb-soft-bg': '#E8EDF4',
     '--sb-soft-end': '#DCE3ED',
     '--sb-primary': '#475970',
@@ -306,6 +297,7 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
     '--sb-ring': '#7C3AED',
     '--sb-panel-bg': '#FCFAFF',
     '--sb-panel-tint': '#F4EEFE',
+    '--sb-soft': '#EFE7FF',
     '--sb-soft-bg': '#EFE7FF',
     '--sb-soft-end': '#E6DAFE',
     '--sb-primary': '#7C3AED',
@@ -338,6 +330,7 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
     '--sb-ring': '#C4B5FD',
     '--sb-panel-bg': '#312154',
     '--sb-panel-tint': '#22123F',
+    '--sb-soft': '#35105E',
     '--sb-soft-bg': '#35105E',
     '--sb-soft-end': '#2D1754',
     '--sb-primary': '#B99AFF',
@@ -372,7 +365,6 @@ function evaluateThemePairs(
   theme: SidebarThemeId,
   vars: Record<string, string>
 ): ContrastAuditPairResult[] {
-  const isDark = theme === 'dark';
   const specs: Array<{
     pairId: string;
     label: string;
@@ -471,19 +463,27 @@ function evaluateThemePairs(
     },
     {
       pairId: 'icon_normal_on_panel',
-      label: 'Ikon normal vs bg panel',
+      label: 'Ikon normal (--sb-text-secondary vs --sb-panel-bg)',
       category: 'ui_icon',
       threshold: 3.0,
-      fgKey: '--sb-icon-normal',
+      fgKey: '--sb-text-secondary',
       bgKey: '--sb-panel-bg'
     },
     {
-      pairId: 'icon_active_on_chip',
-      label: 'Ikon aktif vs latar chip aktif',
+      pairId: 'icon_normal_on_soft',
+      label: 'Ikon normal (--sb-text-secondary vs --sb-soft)',
       category: 'ui_icon',
       threshold: 3.0,
-      fgKey: '--sb-icon-active',
-      bgKey: isDark ? '--sb-badge-neutral-active-bg' : '--sb-primary'
+      fgKey: '--sb-text-secondary',
+      bgKey: '--sb-soft'
+    },
+    {
+      pairId: 'icon_active_on_soft',
+      label: 'Ikon aktif (--sb-primary vs --sb-soft)',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-primary',
+      bgKey: '--sb-soft'
     },
     {
       pairId: 'badge_neutral_idle',
@@ -580,90 +580,6 @@ function evaluateThemePairs(
   });
 }
 
-function extractChipHexStops(classString: string, mode: 'light' | 'dark'): string[] {
-  const tokens = classString.split(/\s+/).filter(Boolean);
-  const relevant = tokens.filter(tok => (mode === 'dark' ? tok.startsWith('dark:') : !tok.startsWith('dark:')));
-  const hexes: string[] = [];
-  for (const tok of relevant) {
-    if (!/(from|via|to|bg)-\[/.test(tok)) continue;
-    const hexMatch = tok.match(/#[0-9A-Fa-f]{6}/);
-    if (hexMatch) {
-      hexes.push(hexMatch[0]);
-    }
-  }
-  return hexes;
-}
-
-function auditNavIconPalettes(): PaletteContrastResult[] {
-  const out: PaletteContrastResult[] = [];
-  for (const palette of Object.values(NAV_CATEGORY_PALETTES)) {
-    const lightChipStops = extractChipHexStops(palette.chipClass, 'light');
-    for (const stroke of [palette.strokeFrom, palette.strokeTo]) {
-      for (const chipBg of lightChipStops) {
-        const ratio = computeContrastRatio(stroke, chipBg);
-        out.push({
-          paletteKey: palette.key,
-          mode: 'light',
-          check: 'normal_icon_on_chip',
-          foreground: stroke,
-          background: chipBg,
-          ratio,
-          threshold: 3.0,
-          passed: ratio >= 3.0
-        });
-      }
-    }
-
-    const lightActiveStops = extractChipHexStops(palette.activeChipClass, 'light');
-    for (const chipBg of lightActiveStops) {
-      const ratio = computeContrastRatio('#FFFFFF', chipBg);
-      out.push({
-        paletteKey: palette.key,
-        mode: 'light',
-        check: 'active_icon_on_chip',
-        foreground: '#FFFFFF',
-        background: chipBg,
-        ratio,
-        threshold: 3.0,
-        passed: ratio >= 3.0
-      });
-    }
-
-    const darkChipStops = extractChipHexStops(palette.chipClass, 'dark');
-    for (const stroke of [palette.activeStrokeFrom, palette.activeStrokeTo]) {
-      for (const chipBg of darkChipStops) {
-        const ratio = computeContrastRatio(stroke, chipBg);
-        out.push({
-          paletteKey: palette.key,
-          mode: 'dark',
-          check: 'normal_icon_on_chip',
-          foreground: stroke,
-          background: chipBg,
-          ratio,
-          threshold: 3.0,
-          passed: ratio >= 3.0
-        });
-      }
-    }
-
-    const darkActiveStops = extractChipHexStops(palette.activeChipClass, 'dark');
-    for (const chipBg of darkActiveStops) {
-      const ratio = computeContrastRatio('#FFFFFF', chipBg);
-      out.push({
-        paletteKey: palette.key,
-        mode: 'dark',
-        check: 'active_icon_on_chip',
-        foreground: '#FFFFFF',
-        background: chipBg,
-        ratio,
-        threshold: 3.0,
-        passed: ratio >= 3.0
-      });
-    }
-  }
-  return out;
-}
-
 export function runSidebarContrastAudit(cssPath?: string): SidebarContrastAuditReport {
   const resolvedCssPath = cssPath || path.resolve(process.cwd(), 'src/index.css');
   const currentTokens = loadSidebarThemeTokensFromCss(resolvedCssPath);
@@ -676,16 +592,11 @@ export function runSidebarContrastAudit(cssPath?: string): SidebarContrastAuditR
     beforeResults.push(...evaluateThemePairs(theme, BEFORE_THEME_TOKENS[theme]));
   }
 
-  const paletteResults = auditNavIconPalettes();
-  const failures = [
-    ...results.filter(r => !r.passed),
-    ...paletteResults.filter(p => !p.passed)
-  ];
+  const failures = results.filter(r => !r.passed);
 
   return {
     themes: ALL_THEMES,
     results,
-    paletteResults,
     failures,
     beforeFailures: beforeResults.filter(r => !r.passed),
     beforeResults,
@@ -715,15 +626,6 @@ function printCliReport(report: SidebarContrastAuditReport): void {
       `| ${after.theme} | ${after.label} | ${after.category} | ${after.threshold.toFixed(1)}:1 | ${beforeStr} | ${afterStr} | ${status} |`
     );
   }
-
-  const minPalette = report.paletteResults.reduce(
-    (min, cur) => (cur.ratio < min.ratio ? cur : min),
-    report.paletteResults[0]
-  );
-  console.log('');
-  console.log(
-    `NavIconPalette checks: ${report.paletteResults.length} checked, min ratio = ${minPalette.ratio.toFixed(2)}:1 (${minPalette.paletteKey}/${minPalette.mode}/${minPalette.check}), failures = ${report.paletteResults.filter(p => !p.passed).length}`
-  );
 
   if (!report.passed) {
     console.error('\nContrast audit FAILED:');

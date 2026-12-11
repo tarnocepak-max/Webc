@@ -105,12 +105,12 @@ test('RBAC allows super_admin and dispatch for report_data_wo and denies leader 
   assert.equal(canRoleNavigateToTab('installer', 'report_data_wo'), false);
 });
 
-test('App routing, navIconPalette, and UIConfigContext preserve report_data_wo route and migration', () => {
+test('App routing, iconRegistry, and UIConfigContext preserve report_data_wo route and migration', () => {
   const appSrc = readSrc('src/App.tsx');
-  const paletteSrc = readSrc('src/components/layout/sidebar/navIconPalette.ts');
+  const iconRegistrySrc = readSrc('src/components/layout/sidebar/iconRegistry.ts');
   const uiConfigSrc = readSrc('src/context/UIConfigContext.tsx');
 
   assert.match(appSrc, /case\s+['"]report_data_wo['"]\s*:\s*return\s+<ReportDataWOView\s*\/>/);
-  assert.match(paletteSrc, /report_data_wo\s*:\s*['"]wo_ops['"]/);
+  assert.match(iconRegistrySrc, /report_data_wo\s*:\s*FileBarChart2/);
   assert.match(uiConfigSrc, /report_data_wo/);
 });

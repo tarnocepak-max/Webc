@@ -106,10 +106,10 @@ test('Notification routing denies dispatch and leader navigation to removed sche
   assert.equal(canRoleNavigateToTab('dispatch', 'tickets'), true);
 });
 
-test('App routing, Header, palette, and Sidebar contain no active schedule menu/route while preserving WO appointment & reschedule logic', () => {
+test('App routing, Header, iconRegistry, and Sidebar contain no active schedule menu/route while preserving WO appointment & reschedule logic', () => {
   const appSrc = readSrc('src/App.tsx');
   const headerSrc = readSrc('src/components/layout/Header.tsx');
-  const paletteSrc = readSrc('src/components/layout/sidebar/navIconPalette.ts');
+  const iconRegistrySrc = readSrc('src/components/layout/sidebar/iconRegistry.ts');
   const sidebarSrc = readSrc('src/components/layout/Sidebar.tsx');
   const menuRulesSrc = readSrc('src/utils/menuAccessRules.ts');
   const appContextSrc = readSrc('src/context/AppContext.tsx');
@@ -118,7 +118,7 @@ test('App routing, Header, palette, and Sidebar contain no active schedule menu/
   assert.doesNotMatch(appSrc, /case\s+['"]schedule['"]\s*:/);
   assert.match(appSrc, /isRemovedScheduleTab|targetTab === 'schedule'/);
   assert.doesNotMatch(headerSrc, /\bschedule\s*:/);
-  assert.doesNotMatch(paletteSrc, /\bschedule\s*:/);
+  assert.doesNotMatch(iconRegistrySrc, /\bschedule\s*:/);
   assert.match(sidebarSrc, /resolveSidebarMenuWorkspace/);
   assert.match(menuRulesSrc, /isRemovedScheduleMenu\(itemId, item\.label\)/);
   assert.match(menuRulesSrc, /isRemovedScheduleMenu\(subId, sub\.label\)/);

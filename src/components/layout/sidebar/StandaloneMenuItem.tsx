@@ -8,16 +8,11 @@ import {
   TooltipHoverHandler,
   TooltipLeaveHandler
 } from './SidebarTypes';
-import { ColoredNavIcon } from './ColoredNavIcon';
-import {
-  type NavColorCategoryKey,
-  resolveNavCategoryPalette
-} from './navIconPalette';
 
 interface StandaloneMenuItemProps {
   id: string;
   categoryId?: string;
-  colorKey?: NavColorCategoryKey;
+  colorKey?: string;
   label: string;
   icon: React.ElementType;
   isActive: boolean;
@@ -52,8 +47,6 @@ const BADGE_CLASSES = {
 
 export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
   id,
-  categoryId,
-  colorKey,
   label,
   icon: Icon,
   isActive,
@@ -66,7 +59,6 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
   activeTooltipTriggerId,
   tooltipId = SIDEBAR_MINI_TOOLTIP_ID
 }) => {
-  const palette = resolveNavCategoryPalette(id, categoryId, colorKey);
   const badgeDisplayText = badgeInfo ? formatSidebarBadgeText(badgeInfo) : '';
   const badgeAriaLabel = badgeInfo ? resolveSidebarBadgeAriaLabel(id, badgeInfo, label) : undefined;
   const triggerId = `nav-${id}`;
@@ -84,20 +76,28 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         aria-describedby={activeTooltipTriggerId === triggerId ? tooltipId : undefined}
         aria-current={isActive ? 'page' : undefined}
         data-nav-mode="standalone"
-        style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
-        className={`group relative w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
+        className={`group relative w-11 h-[38px] rounded-[10px] flex items-center justify-center cursor-pointer transition-colors duration-150 ${SIDEBAR_FOCUS_RING_CLASS} ${
           isActive
-            ? `backdrop-blur-md ${palette.activeRowClass}`
-            : `border border-transparent text-[var(--sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
+            ? 'bg-[var(--sb-soft)] text-[var(--sb-active-text)]'
+            : 'text-[var(--sb-text-primary)] hover:bg-[var(--sb-soft)]/70'
         }`}
       >
-        <ColoredNavIcon
-          icon={Icon}
-          itemId={id}
-          categoryId={categoryId}
-          colorKey={colorKey}
-          isActive={isActive}
-          variant="mini"
+        {isActive && (
+          <span
+            aria-hidden="true"
+            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)]"
+          />
+        )}
+        <Icon
+          aria-hidden="true"
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`w-5 h-5 shrink-0 transition-colors duration-150 ${
+            isActive
+              ? 'text-[var(--sb-primary)]'
+              : 'text-[var(--sb-text-secondary)] group-hover:text-[var(--sb-text-primary)]'
+          }`}
         />
         {badgeInfo && (
           <span
@@ -127,24 +127,32 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
       onClick={() => onClick(id)}
       aria-current={isActive ? 'page' : undefined}
       data-nav-mode="standalone"
-      style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
-      className={`group w-full flex items-center gap-2.5 px-3 ${
-        isDrawerMode ? 'min-h-[44px] py-2.5' : 'py-2.5'
-      } rounded-[14px] text-[13px] cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
+      className={`group relative overflow-hidden w-full flex items-center gap-2.5 px-3 ${
+        isDrawerMode ? 'min-h-[44px] h-[44px]' : 'min-h-[38px] h-[38px]'
+      } rounded-[10px] text-[14px] cursor-pointer transition-colors duration-150 ${SIDEBAR_FOCUS_RING_CLASS} ${
         isActive
-          ? `backdrop-blur-md font-bold ${palette.activeRowClass}`
-          : `border border-transparent font-semibold text-[var(--sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
+          ? 'bg-[var(--sb-soft)] text-[var(--sb-active-text)] font-semibold'
+          : 'font-medium text-[var(--sb-text-primary)] hover:bg-[var(--sb-soft)]/70'
       }`}
     >
-      <ColoredNavIcon
-        icon={Icon}
-        itemId={id}
-        categoryId={categoryId}
-        colorKey={colorKey}
-        isActive={isActive}
-        variant="main"
+      {isActive && (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)]"
+        />
+      )}
+      <Icon
+        aria-hidden="true"
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`w-5 h-5 shrink-0 transition-colors duration-150 ${
+          isActive
+            ? 'text-[var(--sb-primary)]'
+            : 'text-[var(--sb-text-secondary)] group-hover:text-[var(--sb-text-primary)]'
+        }`}
       />
-      <span className="flex-1 text-left truncate whitespace-nowrap" title={label}>
+      <span className="flex-1 min-w-0 text-left truncate whitespace-nowrap" title={label}>
         {label}
       </span>
       {badgeInfo && (
@@ -158,4 +166,3 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
     </button>
   );
 };
-

@@ -18,7 +18,7 @@ import {
 import { buildRosterExcelBuffer } from '../src/utils/rosterExcelExport.ts';
 import { DEFAULT_NAVIGATION_CONFIG } from '../src/constants/defaultNavigationConfig.ts';
 import { DEFAULT_STANDALONE_MENUS, DEFAULT_SUBMENU_ITEMS } from '../src/constants/defaultConfig.ts';
-import { resolveNavCategoryPalette } from '../src/components/layout/sidebar/navIconPalette.ts';
+import { ICON_REGISTRY } from '../src/components/layout/sidebar/iconRegistry.ts';
 import { canRoleNavigateToTab } from '../src/components/notification/useNotificationCenter.ts';
 import type {
   LeaveRosterResponse,
@@ -379,7 +379,7 @@ test('Structural invariants: staff_leave_schedule IDs, nav counts, super_admin-o
       DEFAULT_SUBMENU_ITEMS.some(m => m.id === 'schedule' || m.id === 'schedule_calendar'),
     false
   );
-  assert.equal(resolveNavCategoryPalette('staff_leave_schedule').key, 'contractor');
+  assert.ok(ICON_REGISTRY.staff_leave_schedule);
 
   const installerNavSrc = readRepoFile('src/components/layout/InstallerBottomNav.tsx');
   const leaderNavSrc = readRepoFile('src/components/layout/LeaderBottomNav.tsx');

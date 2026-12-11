@@ -253,33 +253,30 @@ test('UI optimization invariants are wired across BottomNav, camera/drawer overl
   assert.match(read('src/components/portals/InstallerTicketFullview.tsx'), /startFloatingLoading/);
 });
 
-test('Sidebar visual redesign preserves Light Mode, active/expanded states, and applies multi-category palettes across Light and Night Mode', async () => {
-  const { NAV_CATEGORY_PALETTES, resolveNavCategoryPalette } = await import('../src/components/layout/sidebar/navIconPalette.ts');
+test('Sidebar navigation preserves icon mappings via iconRegistry, simplified active/expanded states, and purple-lilac rocket brand', async () => {
+  const { ICON_REGISTRY, resolveNavIcon } = await import('../src/components/layout/sidebar/iconRegistry.ts');
   const root = process.cwd();
   const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf8');
 
-  // Verify required 7+ category mappings
-  assert.equal(resolveNavCategoryPalette('dashboard').key, 'dashboard');
-  assert.equal(resolveNavCategoryPalette('leader_portal', 'contractor_field_ops').key, 'contractor');
-  assert.equal(resolveNavCategoryPalette('tickets').key, 'tickets');
-  assert.equal(resolveNavCategoryPalette('installer_mgmt', 'contractor_field_ops').key, 'installer_mgmt');
-  assert.equal(resolveNavCategoryPalette('monitoring_maps', 'contractor_field_ops').key, 'monitoring_maps');
-  assert.equal(resolveNavCategoryPalette('history_progress', 'reports_analytics').key, 'reports');
-  assert.equal(resolveNavCategoryPalette('settings', 'system_admin').key, 'admin');
-  assert.equal(resolveNavCategoryPalette('database_management', 'database_integrity').key, 'database');
-
-  for (const [key, palette] of Object.entries(NAV_CATEGORY_PALETTES)) {
-    assert.match(palette.chipClass, /bg-gradient-to-br/, `${key} Light Mode gradient must be present`);
-    assert.match(palette.chipClass, /dark:from-/, `${key} Night Mode gradient tint must be present`);
-    assert.match(palette.activeChipClass, /bg-gradient-to-br/, `${key} activeChipClass must remain intact`);
-    assert.ok(palette.activeRowClass.length > 0, `${key} activeRowClass must remain intact`);
+  for (const menuId of [
+    'dashboard',
+    'leader_portal',
+    'tickets',
+    'installer_mgmt',
+    'monitoring_maps',
+    'history_progress',
+    'settings',
+    'database_management'
+  ]) {
+    assert.ok(ICON_REGISTRY[menuId], `Missing ICON_REGISTRY entry for ${menuId}`);
+    assert.equal(resolveNavIcon(menuId), ICON_REGISTRY[menuId]);
   }
 
-  const coloredIconSrc = read('src/components/layout/sidebar/ColoredNavIcon.tsx');
-  // Light & Night Mode SVG gradient strokes and active white stroke
-  assert.match(coloredIconSrc, /stroke=\{`url\(#\$\{palette\.gradId\}\)`\}/);
-  assert.match(coloredIconSrc, /stroke=\{`url\(#\$\{palette\.activeGradId\}\)`\}/);
-  assert.match(coloredIconSrc, /stroke="#FFFFFF"/);
+  const standaloneSrc = read('src/components/layout/sidebar/StandaloneMenuItem.tsx');
+  assert.match(standaloneSrc, /bg-\[var\(--sb-soft\)\]/);
+  assert.match(standaloneSrc, /bg-\[var\(--sb-primary\)\]/);
+  assert.match(standaloneSrc, /strokeWidth=\{1\.75\}/);
+  assert.match(standaloneSrc, /w-5 h-5/);
 
   const accordionSrc = read('src/components/layout/sidebar/AccordionNavigation.tsx');
   assert.match(accordionSrc, /isOpen \|\| hasActiveChild/);

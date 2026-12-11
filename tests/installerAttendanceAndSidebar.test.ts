@@ -324,18 +324,23 @@ test('UI & Backend integration preserve read-only attendance monitoring and Data
   assert.equal(/update|delete|manipulate/i.test(attTabSrc.replace(/updateCheck|updated/gi, '')), false);
 });
 
-test('Sidebar rocket mark and category palette satisfy 7-category color redesign and purple-lilac rocket identity', async () => {
-  const { resolveNavCategoryPalette } = await import('../src/components/layout/sidebar/navIconPalette.ts');
+test('Sidebar rocket mark and iconRegistry preserve canonical navigation icons and purple-lilac rocket identity', async () => {
+  const { ICON_REGISTRY, resolveNavIcon } = await import('../src/components/layout/sidebar/iconRegistry.ts');
 
-  assert.equal(resolveNavCategoryPalette('dashboard').key, 'dashboard');
-  assert.equal(resolveNavCategoryPalette('contractor_field_ops').key, 'contractor');
-  assert.equal(resolveNavCategoryPalette('tickets').key, 'tickets');
-  assert.equal(resolveNavCategoryPalette('wo_assignment', 'contractor_field_ops').key, 'contractor');
-  assert.equal(resolveNavCategoryPalette('installer_mgmt', 'contractor_field_ops').key, 'installer_mgmt');
-  assert.equal(resolveNavCategoryPalette('monitoring_maps', 'contractor_field_ops').key, 'monitoring_maps');
-  assert.equal(resolveNavCategoryPalette('history_progress', 'reports_analytics').key, 'reports');
-  assert.equal(resolveNavCategoryPalette('contractor_recap', 'contractor_field_ops').key, 'reports');
-  assert.equal(resolveNavCategoryPalette('settings', 'system_admin').key, 'admin');
+  for (const menuId of [
+    'dashboard',
+    'contractor_field_ops',
+    'tickets',
+    'wo_assignment',
+    'installer_mgmt',
+    'monitoring_maps',
+    'history_progress',
+    'contractor_recap',
+    'settings'
+  ]) {
+    assert.ok(ICON_REGISTRY[menuId], `Missing ICON_REGISTRY entry for ${menuId}`);
+    assert.equal(resolveNavIcon(menuId), ICON_REGISTRY[menuId]);
+  }
 
   const rocketSrc = read('src/components/common/branding/MoraRocketMark.tsx');
   assert.match(rocketSrc, /#7135B5/);

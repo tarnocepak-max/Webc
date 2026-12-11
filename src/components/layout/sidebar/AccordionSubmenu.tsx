@@ -5,8 +5,6 @@ import {
   SIDEBAR_FOCUS_RING_CLASS,
   SidebarBadgeInfo
 } from './SidebarTypes';
-import { ColoredNavIcon } from './ColoredNavIcon';
-import { resolveNavCategoryPalette } from './navIconPalette';
 
 interface AccordionSubmenuProps {
   id: string;
@@ -22,7 +20,6 @@ interface AccordionSubmenuProps {
 
 export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
   id,
-  categoryId,
   label,
   icon: SubIcon,
   isActive,
@@ -31,7 +28,6 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
   badgeInfo,
   onClick
 }) => {
-  const palette = resolveNavCategoryPalette(id, categoryId);
   const badgeDisplayText = badgeInfo ? formatSidebarBadgeText(badgeInfo) : '';
   const badgeAriaLabel = badgeInfo ? resolveSidebarBadgeAriaLabel(id, badgeInfo, label) : undefined;
 
@@ -40,26 +36,34 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
       type="button"
       onClick={() => onClick(id)}
       aria-current={isActive ? 'page' : undefined}
-      style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
-      className={`group w-full flex items-center gap-2 px-2.5 ${
-        isDrawerMode ? 'min-h-[44px] py-2' : 'py-1.5'
-      } rounded-[12px] text-[12.5px] cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
+      className={`group relative overflow-hidden w-full flex items-center gap-2.5 px-2.5 ${
+        isDrawerMode ? 'min-h-[44px] h-[44px]' : 'min-h-[38px] h-[38px]'
+      } rounded-[10px] text-[14px] cursor-pointer transition-colors duration-150 ${SIDEBAR_FOCUS_RING_CLASS} ${
         isActive
-          ? `backdrop-blur-md font-bold ${palette.activeRowClass}`
+          ? 'bg-[var(--sb-soft)] text-[var(--sb-active-text)] font-semibold'
           : isHighlighted
-          ? `border border-transparent bg-[var(--theme-sb-soft)]/70 text-[var(--sb-text-primary)] font-semibold dark:text-white dark:bg-[#35105E]/50 hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.10)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
-          : `border border-transparent font-medium text-[var(--sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.10)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
+          ? 'bg-[var(--sb-soft)]/50 text-[var(--sb-text-primary)] font-semibold hover:bg-[var(--sb-soft)]'
+          : 'font-medium text-[var(--sb-text-primary)] hover:bg-[var(--sb-soft)]/70'
       }`}
     >
-      <ColoredNavIcon
-        icon={SubIcon}
-        itemId={id}
-        categoryId={categoryId}
-        isActive={isActive}
-        isHighlighted={isHighlighted}
-        variant="submenu"
+      {isActive && (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)]"
+        />
+      )}
+      <SubIcon
+        aria-hidden="true"
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`w-5 h-5 shrink-0 transition-colors duration-150 ${
+          isActive
+            ? 'text-[var(--sb-primary)]'
+            : 'text-[var(--sb-text-secondary)] group-hover:text-[var(--sb-text-primary)]'
+        }`}
       />
-      <span className="flex-1 text-left truncate whitespace-nowrap" title={label}>
+      <span className="flex-1 min-w-0 text-left truncate whitespace-nowrap" title={label}>
         {label}
       </span>
       {badgeInfo && (
@@ -83,4 +87,3 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
     </button>
   );
 };
-

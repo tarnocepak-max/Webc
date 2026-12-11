@@ -47,10 +47,19 @@ import { DashboardKpiSummaryCards } from '../dashboard/DashboardKpiSummaryCards'
 import { StatusBadge } from '../common/Badge';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { PaginationBar } from '../common/PaginationBar';
-import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
+import {
+  matchesKpiFilter,
+  KPI_FILTER_LABELS,
+  hasValidLeaderScope,
+  dedupeTicketsByCanonicalId,
+  getCanonicalWoPrimaryStage,
+  matchesContractorAndAreaFilterCanonical,
+  resolveKpiFreshnessStatus
+} from '../../services/woLifecycleService';
 import { LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import {
   HeaderCategoryDropdown,
   HeaderSearchPopover,
@@ -89,21 +98,24 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 }) => {
   const {
     tickets,
+    scopedTickets,
     users,
     currentUser,
-    contractorsList,
     todayWIB,
     kpiSummary,
+    lastKpiUpdatedAt,
+    kpiError,
     isKpiLoading,
     isDataLoading,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
-    refreshDatabaseData
+    refreshDatabaseData,
+    refreshKpiSummary
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const { triggerRefresh } = useAnimation();
 
-  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [woSearch, setWoSearch] = useState('');
@@ -136,15 +148,16 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const [broadcastCopied, setBroadcastCopied] = useState(false);
 
   const todayJakarta = todayWIB || getJakartaDateString(0);
-  const leaderContractor = currentUser?.contractor || contractorsList?.[0] || '';
-  const leaderArea = currentUser?.area || '';
+  const isLeaderScopeMissing = currentUser?.role === 'leader' && !hasValidLeaderScope(currentUser);
+  const leaderContractor = String(currentUser?.contractor || '').trim();
+  const leaderArea = String(currentUser?.area || '').trim();
 
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
       await triggerRefresh(
         async () => {
-          await refreshDatabaseData();
+          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
         },
         'Refreshing Leader Progress...',
         'Menyelaraskan progres tim lapangan dan status Work Order',
@@ -179,62 +192,38 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     return undefined;
   };
 
-  // Filter contractor tickets & strict Appointment Date === todayJakarta
+  // Filter canonical scoped tickets & strict Appointment Date === todayJakarta
   const baseLeaderTickets = useMemo(() => {
-    return tickets.filter(t => {
+    if (isLeaderScopeMissing) return [];
+    const pool = dedupeTicketsByCanonicalId(
+      currentUser?.role === 'leader' ? (scopedTickets || []) : (tickets || [])
+    );
+    return pool.filter(t => {
       if (t.isArchived || t.isDeleted) return false;
-
-      if (currentUser.role === 'leader') {
-        const ticketContr = (t.contactorName || t.contractorName || '').trim();
-        if (leaderContractor && !isScopeTextMatch(ticketContr, leaderContractor)) {
-          return false;
-        }
-        if (leaderArea && t.area && !isScopeTextMatch(t.area, leaderArea)) {
-          const directLeader =
-            (t.leaderId && t.leaderId === currentUser.id) ||
-            (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
-          if (!directLeader) return false;
-        }
-      }
-
       const appDate = getTicketAppointmentDate(t);
       return Boolean(appDate && appDate === todayJakarta);
     });
-  }, [tickets, currentUser.role, currentUser.id, currentUser.name, leaderContractor, leaderArea, todayJakarta]);
+  }, [scopedTickets, tickets, currentUser?.role, isLeaderScopeMissing, todayJakarta]);
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: Boolean(kpiSummary && kpiSummary.dateWIB === todayJakarta),
+        hasLocalTickets: baseLeaderTickets.length > 0
+      }),
+    [kpiSummary, kpiError, todayJakarta, baseLeaderTickets.length]
+  );
 
   const getTicketCategory = (t: Ticket): 'unassign' | 'assign' | 'untouch' | 'complete' | 'uncomplete' | 'cancel' => {
-    const installerStatus = (t.statusWOInstaller || '').toLowerCase();
-    const agentStatus = (t.statusWOAgent || '').toLowerCase();
-    const hasInstaller = Boolean(t.installerName && t.installerName.trim());
-
-    if (installerStatus.includes('cancel') || agentStatus.includes('cancel')) {
-      return 'cancel';
-    }
-    if (
-      installerStatus.includes('complete') ||
-      installerStatus.includes('selesai') ||
-      installerStatus === 'installed' ||
-      agentStatus.includes('complete') ||
-      agentStatus === 'resolved' ||
-      agentStatus === 'closed'
-    ) {
-      return 'complete';
-    }
-    if (
-      installerStatus.includes('uncomplete') ||
-      installerStatus.includes('pending') ||
-      installerStatus.includes('kendala') ||
-      agentStatus.includes('uncomplete')
-    ) {
-      return 'uncomplete';
-    }
-    if (!hasInstaller || installerStatus.includes('unassign') || installerStatus === 'draft') {
-      return 'unassign';
-    }
-    if (installerStatus.includes('untouch') || installerStatus === 'assigned') {
-      return 'untouch';
-    }
-    return 'assign';
+    const stage = getCanonicalWoPrimaryStage(t);
+    if (stage === 'unassigned') return 'unassign';
+    if (stage === 'assigned_waiting') return 'untouch';
+    if (stage === 'checked_in' || stage === 'butuh_approval') return 'assign';
+    if (stage === 'complete_done') return 'complete';
+    if (stage === 'cancel') return 'cancel';
+    return 'uncomplete';
   };
 
   // 6 Live Stat Counts calculated strictly from today's scoped tickets
@@ -298,13 +287,20 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const filteredTickets = useMemo(() => {
     return baseLeaderTickets.filter(t => {
       if (activeKpiDrilldown) {
-        if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
-          const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-          if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
+        if (
+          !matchesContractorAndAreaFilterCanonical(
+            t,
+            activeKpiDrilldown.contractor || 'ALL',
+            activeKpiDrilldown.area || 'ALL'
+          )
+        ) {
+          return false;
         }
-        if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
-          const tArea = String(t.area || '').trim().toLowerCase();
-          if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
+        if (
+          activeKpiDrilldown.installerName &&
+          String(t.installerName || '').trim().toLowerCase() !== activeKpiDrilldown.installerName.trim().toLowerCase()
+        ) {
+          return false;
         }
         if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
       }
@@ -566,6 +562,25 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     });
   };
 
+  if (isLeaderScopeMissing) {
+    return (
+      <section
+        data-testid="leader-progress-scope-unavailable"
+        className="rounded-2xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/70 p-6 text-center space-y-3 my-2"
+      >
+        <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-[#9D661F] dark:text-amber-300 flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+          Konfigurasi Scope Leader Belum Tersedia
+        </h2>
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-amber-100/90 max-w-lg mx-auto leading-relaxed">
+          Akun Leader Anda belum terikat ke data Kontraktor yang sah. Sistem tidak menampilkan ringkasan progres sebelum scope kontraktor dan area dikonfigurasi oleh Super Admin.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Stitch Operational Header */}
@@ -578,7 +593,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             Status Pengerjaan WO
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--theme-text-secondary)] dark:text-slate-300">
-            <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#d0bcff]">{leaderContractor}</span>
+            <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#d0bcff]">
+              {leaderContractor || (currentUser?.role === 'leader' ? 'Kontraktor Belum Tersedia' : 'Semua Mitra')}
+            </span>
             {leaderArea && <span>• {leaderArea}</span>}
             <span className="inline-flex items-center gap-1 font-mono text-[11px]">
               <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#7C3AED]" />
@@ -588,6 +605,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <KpiFreshnessBadge
+            status={freshnessStatus}
+            lastUpdatedAt={lastKpiUpdatedAt}
+            errorMessage={kpiError}
+            compact
+          />
           <button
             type="button"
             onClick={handleManualSync}
@@ -615,6 +638,30 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           </button>
         </div>
       </div>
+
+      {kpiError && (
+        <div
+          role="status"
+          className={`rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+            freshnessStatus === 'STALE'
+              ? 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-700/60 text-[#9D661F] dark:text-amber-200'
+              : 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-700/60 text-[#9B2C37] dark:text-rose-200'
+          }`}
+        >
+          <span className="font-semibold">
+            {freshnessStatus === 'STALE'
+              ? `Menampilkan snapshot KPI terakhir (STALE) — gagal sinkronisasi: ${kpiError}`
+              : `Data KPI server gagal dimuat: ${kpiError}`}
+          </span>
+          <button
+            type="button"
+            onClick={handleManualSync}
+            className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {/* Collapsible Live WO Lifecycle KPI Summary Cards */}
       {showLifecycleKpi && (
@@ -674,7 +721,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             cancel: statCounts.cancel
           };
           const count = countMap[item.category];
-          const pct = statCounts.total > 0 ? Math.min(100, Math.round((count / statCounts.total) * 100)) : 0;
+          const pct: number | null =
+            statCounts.total > 0 ? Math.min(100, Math.round((count / statCounts.total) * 100)) : null;
           const isActive = selectedCategory === item.category;
           const isActionAttention =
             (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') && count > 0;
@@ -689,7 +737,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 setCurrentPage(1);
               }}
               aria-pressed={isActive}
-              aria-label={`${item.label}: ${count} WO (${pct}%)`}
+              aria-label={`${item.label}: ${count} WO (${pct !== null ? `${pct}%` : '—'})`}
               className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 isActive
                   ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#7135B5] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#7135B5]/30 shadow-sm'
@@ -713,7 +761,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--theme-bg-secondary)] dark:bg-purple-950 overflow-hidden">
                 <div
                   className={`h-full ${toneStyle.barColor} rounded-full transition-all`}
-                  style={{ width: `${pct}%` }}
+                  style={{ width: `${pct ?? 0}%` }}
                 />
               </div>
             </button>

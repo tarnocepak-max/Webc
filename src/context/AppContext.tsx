@@ -4889,18 +4889,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (currentUser.role === 'leader') {
-      return dedupeTicketsByCanonicalId(deduped).filter(t => {
-        if (isTicketInLeaderScopeCanonicalClient(t, currentUser)) return true;
-        const directLeaderAssigned =
-          (t.leaderId && t.leaderId === currentUser.id) ||
-          (t.leaderName &&
-            currentUser.name &&
-            String(t.leaderName).trim().toLowerCase() === String(currentUser.name).trim().toLowerCase());
-        if (!directLeaderAssigned) return false;
-        const cName = t.contactorName || t.contractorName || '';
-        if (!currentUser.contractor && !currentUser.contractorId) return false;
-        return isContractorScopeMatchClient(currentUser.contractorId, currentUser.contractor, t.contractorId, cName);
-      });
+      return dedupeTicketsByCanonicalId(deduped).filter(t =>
+        isTicketInLeaderScopeCanonicalClient(t, currentUser)
+      );
     }
 
     if (currentUser.role === 'installer') {

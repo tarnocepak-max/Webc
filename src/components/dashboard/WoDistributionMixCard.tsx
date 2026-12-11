@@ -17,7 +17,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
   const completionPct =
     counts.totalToday > 0
       ? Math.round((completedCount / counts.totalToday) * 1000) / 10
-      : counts.completionRatePct || 0;
+      : null;
 
   // SVG Donut segments computed strictly from real counts
   const donutSegments = useMemo(() => {

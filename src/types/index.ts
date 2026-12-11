@@ -6,6 +6,7 @@ export interface User {
   id: string;
   userId?: string;
   authUserId?: string;
+  firebaseUid?: string;
   name: string;
   username: string;
   email?: string;
@@ -1539,8 +1540,8 @@ export interface WOKpiSummary {
     approvalRatePct: number;
     completionRatePct: number;
     revisionRejected: number;
-    revisionUnassigned?: number;
-    kendalaRevisi?: number;
+    revisionUnassigned: number;
+    kendalaRevisi: number;
     closed: number;
     unmappedDistribution: number;
   };

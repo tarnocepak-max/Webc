@@ -10,8 +10,19 @@ import {
   SearchableInstallerSelect,
   type SearchableInstallerOption
 } from '../common/SearchableInstallerSelect';
-import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
+import {
+  matchesKpiFilter,
+  KPI_FILTER_LABELS,
+  hasValidLeaderScope,
+  dedupeTicketsByCanonicalId,
+  getCanonicalWoPrimaryStage,
+  isTicketAssigned as isTicketAssignedCanonical,
+  isTicketInLeaderScopeCanonicalClient,
+  matchesContractorAndAreaFilterCanonical,
+  resolveKpiFreshnessStatus
+} from '../../services/woLifecycleService';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl } from '../../services/whatsappService';
 import {
   parseAppointmentDate,
@@ -176,11 +187,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     contractorsList,
     areasList,
     kpiSummary,
+    lastKpiUpdatedAt,
+    kpiError,
     isKpiLoading,
     databaseStatus,
     syncStatus,
     isDataLoading,
     refreshActiveTickets,
+    refreshKpiSummary,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     markTicketEditing
@@ -228,6 +242,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const isLeaderRole = currentUser.role === 'leader';
   const isSuperAdminRole = currentUser.role === 'super_admin';
   const canAssignOrReassign = isLeaderRole || isSuperAdminRole;
+  const isLeaderScopeMissing = isLeaderRole && !hasValidLeaderScope(currentUser);
   const leaderContractor = String(currentUser.contractor || '').trim();
   const leaderArea = currentUser.area || '';
   const allQuotaContractors = useMemo(() => {
@@ -741,20 +756,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   const matchesLeaderScope = React.useCallback((t: Ticket): boolean => {
     if (!t || t.isArchived || t.isDeleted) return false;
+    if (isLeaderScopeMissing) return false;
     if (currentUser.role === 'super_admin') return true;
-    if (isTicketInLeaderScope(t, currentUser)) return true;
-    const directLeaderAssigned =
-      (t.leaderId && t.leaderId === currentUser.id) ||
-      (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
-    if (!directLeaderAssigned) return false;
-    const cName = t.contactorName || t.contractorName || '';
-    if (!leaderContractor && !currentUser.contractorId) return true;
-    return isContractorScopeMatchClient(currentUser.contractorId, leaderContractor, t.contractorId, cName);
-  }, [currentUser, leaderContractor]);
+    return isTicketInLeaderScopeCanonicalClient(t, currentUser) || isTicketInLeaderScope(t, currentUser);
+  }, [currentUser, isLeaderScopeMissing]);
 
-  // Scoped tickets for this Leader's contractor (ID or name) & area (plus direct leaderId/leaderName match)
+  // Scoped tickets for this Leader's contractor (ID or name) & area
   const contractorTickets = useMemo(() => {
-    return tickets.filter(matchesLeaderScope);
+    return dedupeTicketsByCanonicalId((tickets || []).filter(matchesLeaderScope));
   }, [tickets, matchesLeaderScope]);
 
   const hasActiveAssignDateRange = Boolean(appliedDateFrom || appliedDateTo);
@@ -891,60 +900,47 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   const isTicketAssigned = (t: Ticket): boolean => {
-    return isTicketAssignedName(t.installerName);
+    return isTicketAssignedCanonical(t);
   };
 
-  // Operational Status Classification Helper
+  // Canonical Operational Status Classification Helper
   const classifyTicketOperational = (t: Ticket): {
     category: 'unassigned' | 'waiting' | 'in_progress' | 'completed' | 'pending' | 'problem';
     label: string;
     progressPercent: number;
     color: string;
   } => {
-    // 1. Problem / Cancelled (checked before unassigned so cancelled WOs are never miscounted as Unsign)
-    if (
-      t.statusWOInstaller === 'Failed / Cancelled' ||
-      t.statusWOAgent === 'Cancelled' ||
-      t.statusWhatsApp === 'cancelled'
-    ) {
-      return { category: 'problem', label: 'Bermasalah / Batal', progressPercent: 10, color: 'text-rose-600' };
+    const stage = getCanonicalWoPrimaryStage(t);
+    if (stage === 'cancel' || stage === 'revision') {
+      return {
+        category: 'problem',
+        label: stage === 'revision' ? 'Perlu Revisi' : 'Bermasalah / Batal',
+        progressPercent: 10,
+        color: 'text-rose-600'
+      };
     }
-
-    // 2. Unassigned
-    if (!isTicketAssigned(t)) {
+    if (stage === 'unassigned') {
       return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
     }
-
-    // 3. Completed
-    if (
-      t.statusWOInstaller === 'Completed' ||
-      t.statusWOInstaller === 'Installed' ||
-      t.statusWOAgent === 'Resolved' ||
-      t.statusWOAgent === 'Closed'
-    ) {
+    if (stage === 'complete_done') {
       return { category: 'completed', label: 'Selesai', progressPercent: 100, color: 'text-emerald-600' };
     }
-
-    // 4. Pending / Reschedule / On Hold
-    if (
-      t.statusWOInstaller === 'Pending Technical' ||
-      t.statusWhatsApp === 'reschedule_requested' ||
-      String(t.remarksWOInstaller ?? '').toLowerCase().includes('reschedule') ||
-      String(t.remarksAgent ?? '').toLowerCase().includes('reschedule')
-    ) {
-      return { category: 'pending', label: 'Tertunda / Reschedule', progressPercent: 40, color: 'text-amber-600' };
+    if (stage === 'pending_kendala' || stage === 'reschedule') {
+      return {
+        category: 'pending',
+        label: stage === 'reschedule' ? 'Reschedule' : 'Tertunda / Pending',
+        progressPercent: 40,
+        color: 'text-amber-600'
+      };
     }
-
-    // 5. In Progress (En Route, On Site)
-    if (
-      t.statusWOInstaller === 'En Route' ||
-      t.statusWOInstaller === 'On Site' ||
-      t.statusWOAgent === 'In Progress'
-    ) {
-      return { category: 'in_progress', label: 'Sedang Dikerjakan', progressPercent: 65, color: 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]' };
+    if (stage === 'checked_in' || stage === 'butuh_approval') {
+      return {
+        category: 'in_progress',
+        label: stage === 'butuh_approval' ? 'Menunggu Approval' : 'Sedang Dikerjakan',
+        progressPercent: stage === 'butuh_approval' ? 85 : 65,
+        color: 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+      };
     }
-
-    // 6. Waiting / Belum Dimulai (Assigned but not yet departed)
     return { category: 'waiting', label: 'Menunggu Pengerjaan', progressPercent: 20, color: 'text-slate-600' };
   };
 
@@ -976,11 +972,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     let problem = 0;
 
     const todayContractorTickets = contractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
-    unassigned = countLeaderUnsignWorkOrders(contractorTickets, currentUser, todayWIB);
 
     todayContractorTickets.forEach(t => {
       const { category } = classifyTicketOperational(t);
-      if (category !== 'unassigned') {
+      if (category === 'unassigned') {
+        unassigned++;
+      } else {
         assigned++;
         if (category === 'waiting') waiting++;
         else if (category === 'in_progress') inProgress++;
@@ -1113,8 +1110,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return technicianSummaries.reduce((acc, item) => acc + item.maxLimit, 0);
   }, [isLeaderQuotaUnavailable, technicianSummaries]);
 
-  const quotaUtilizationPct = useMemo(() => {
-    if (isLeaderQuotaUnavailable || totalMaxSlots <= 0) return 0;
+  const quotaUtilizationPct = useMemo<number | null>(() => {
+    if (isLeaderQuotaUnavailable || totalMaxSlots <= 0) return null;
     return Math.min(100, Math.round((summaryMetrics.assigned / totalMaxSlots) * 1000) / 10);
   }, [isLeaderQuotaUnavailable, summaryMetrics.assigned, totalMaxSlots]);
 
@@ -1122,7 +1119,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return technicianSummaries.filter(item => item.assignedCount > 0).length;
   }, [technicianSummaries]);
 
-  const avgAssignSlaMinutes = useMemo(() => {
+  const avgAssignSlaMinutes = useMemo<number | null>(() => {
     const diffs: number[] = [];
     todayContractorTickets.forEach(t => {
       if (!isTicketAssigned(t)) return;
@@ -1137,7 +1134,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         diffs.push(mins);
       }
     });
-    if (diffs.length === 0) return 0;
+    if (diffs.length === 0) return null;
     return Math.max(1, Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length));
   }, [todayContractorTickets]);
 
@@ -1178,13 +1175,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     const { category } = classifyTicketOperational(t);
 
     if (activeKpiDrilldown) {
-      if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
-        const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-        if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
-      }
-      if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
-        const tArea = String(t.area || '').trim().toLowerCase();
-        if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
+      if (
+        !matchesContractorAndAreaFilterCanonical(
+          t,
+          activeKpiDrilldown.contractor || 'ALL',
+          activeKpiDrilldown.area || 'ALL'
+        )
+      ) {
+        return false;
       }
       if (activeKpiDrilldown.installerName) {
         const tInst = String(t.installerName || '').trim().toLowerCase();
@@ -2927,6 +2925,36 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     activeTab === 'contractor_recap' ||
     activeTab === 'reassign_wo';
 
+  const leaderFreshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: Boolean(kpiSummary && kpiSummary.dateWIB === todayWIB),
+        hasLocalTickets: todayContractorTickets.length > 0
+      }),
+    [kpiSummary, kpiError, todayWIB, todayContractorTickets.length]
+  );
+
+  if (isLeaderScopeMissing && activeTab !== 'dashboard') {
+    return (
+      <section
+        data-testid="leader-portal-scope-unavailable"
+        className="rounded-2xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/70 p-6 text-center space-y-3 my-2"
+      >
+        <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-[#9D661F] dark:text-amber-300 flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+          Konfigurasi Scope Leader Belum Tersedia
+        </h2>
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-amber-100/90 max-w-lg mx-auto leading-relaxed">
+          Akun Leader Anda belum memiliki data Kontraktor yang sah. Sistem menahan tampilan operasional agar tidak mengambil data dari kontraktor yang keliru. Hubungi Super Admin untuk melengkapi profil Kontraktor dan Area Anda.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* ============================================================ */}
@@ -2940,6 +2968,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                   ANTREAN LAPANGAN
                 </span>
+                <KpiFreshnessBadge
+                  status={leaderFreshnessStatus}
+                  lastUpdatedAt={lastKpiUpdatedAt}
+                  errorMessage={kpiError}
+                  compact
+                />
               </div>
 
               <h1
@@ -3092,12 +3126,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 >
                   <AnimatedCount value={avgAssignSlaMinutes} isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">mnt</span>
+                {avgAssignSlaMinutes !== null && (
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">mnt</span>
+                )}
               </div>
               <div className="mt-2 w-full h-1.5 bg-[var(--theme-secondary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${avgAssignSlaMinutes <= 30 ? 'bg-[#16A36A] dark:bg-emerald-400' : 'bg-[#d97706] dark:bg-amber-400'}`}
-                  style={{ width: `${avgAssignSlaMinutes > 0 ? Math.min(100, Math.round((avgAssignSlaMinutes / 60) * 100)) : 12}%` }}
+                  className={`h-full rounded-full ${avgAssignSlaMinutes === null || avgAssignSlaMinutes <= 30 ? 'bg-[#16A36A] dark:bg-emerald-400' : 'bg-[#d97706] dark:bg-amber-400'}`}
+                  style={{ width: `${avgAssignSlaMinutes !== null && avgAssignSlaMinutes > 0 ? Math.min(100, Math.round((avgAssignSlaMinutes / 60) * 100)) : 0}%` }}
                 />
               </div>
             </div>
@@ -3142,7 +3178,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                       <AnimatedCount value={summaryMetrics.assigned} isLoading={showLoadingPlaceholder} />
                     </span>
                     <span className="text-[11px] font-bold text-[#16A36A] tabular-nums">
-                      <AnimatedCount value={summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : 0} suffix="%" isLoading={showLoadingPlaceholder} />
+                      <AnimatedCount value={summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : null} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   </div>
                   <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 truncate">
@@ -3164,17 +3200,24 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                       <AnimatedCount value={quotaUtilizationPct} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
+                    {isLeaderQuotaUnavailable && (
+                      <div className="text-[10px] font-semibold text-[#9D661F] dark:text-amber-300 mt-0.5 truncate">
+                        Kuota belum tersedia
+                      </div>
+                    )}
                   </div>
                   <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
-                        quotaUtilizationPct >= 95
+                        quotaUtilizationPct === null
+                          ? 'bg-slate-400'
+                          : quotaUtilizationPct >= 95
                           ? 'bg-[#ba1a1a]'
                           : quotaUtilizationPct >= 80
                           ? 'bg-[var(--theme-primary)]'
                           : 'bg-[#16A36A]'
                       }`}
-                      style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
+                      style={{ width: `${Math.min(100, quotaUtilizationPct ?? 0)}%` }}
                     />
                   </div>
                 </div>

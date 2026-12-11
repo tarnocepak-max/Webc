@@ -43,7 +43,10 @@ import {
   isTicketInInstallerScopeCanonical,
   getCanonicalWoPrimaryStage,
   resolveKpiFreshnessStatus,
-  formatWibTimestampShort
+  formatWibTimestampShort,
+  doesContractorScopeMatchCanonical,
+  matchesContractorAndAreaFilterCanonical,
+  filterTicketsForKpiDrilldownCanonical
 } from '../../shared/woKpiEngine.ts';
 
 export {
@@ -51,7 +54,10 @@ export {
   KPI_DEFINITIONS,
   getCanonicalWoPrimaryStage,
   resolveKpiFreshnessStatus,
-  formatWibTimestampShort
+  formatWibTimestampShort,
+  doesContractorScopeMatchCanonical,
+  matchesContractorAndAreaFilterCanonical,
+  filterTicketsForKpiDrilldownCanonical
 };
 
 export type {
@@ -468,6 +474,20 @@ export function computeHotDeskReportStatusCounts(
 
 export function matchesKpiFilter(ticket: Ticket, filterKey: WOKpiFilterKey): boolean {
   return matchesKpiFilterCanonical(ticket, filterKey);
+}
+
+export function filterTicketsForKpiDrilldown(
+  scopedTickets: Ticket[],
+  options: {
+    dateWIB?: string;
+    scopeRole?: string;
+    contractorFilter?: string;
+    areaFilter?: string;
+    installerName?: string;
+    filterKey?: WOKpiFilterKey;
+  } = {}
+): Ticket[] {
+  return filterTicketsForKpiDrilldownCanonical(scopedTickets as any[], options) as Ticket[];
 }
 
 export function scopeTicketsForRoleClient(tickets: Ticket[], user: User | null | undefined): Ticket[] {

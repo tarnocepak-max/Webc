@@ -20,6 +20,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const {
     currentUser,
     todayWIB,
+    kpiContractorFilter,
+    kpiAreaFilter,
     setActiveKpiDrilldown,
     setActiveImportBatchFilter,
     setKpiContractorFilter,
@@ -47,6 +49,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     filterKey: WOKpiFilterKey,
     filters?: { contractor?: string; area?: string; installerName?: string }
   ) => {
+    const resolvedContractor =
+      filters?.contractor ?? (kpiContractorFilter !== 'ALL' ? kpiContractorFilter : undefined);
+    const resolvedArea =
+      filters?.area ?? (kpiAreaFilter !== 'ALL' ? kpiAreaFilter : undefined);
+
     setActiveImportBatchFilter(null);
     if (filters?.contractor) {
       setKpiContractorFilter(filters.contractor);
@@ -57,8 +64,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     setActiveKpiDrilldown({
       filterKey,
       dateWIB: todayWIB,
-      contractor: filters?.contractor,
-      area: filters?.area,
+      contractor: resolvedContractor,
+      area: resolvedArea,
       installerName: filters?.installerName
     });
 

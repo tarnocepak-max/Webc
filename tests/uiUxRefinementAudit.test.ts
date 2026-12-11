@@ -116,6 +116,8 @@ test('WoDistributionMixCard supports narrow 320px responsive layout without trun
         approvalRatePct: 50,
         completionRatePct: 45.8,
         revisionRejected: 4,
+        revisionUnassigned: 9,
+        kendalaRevisi: 8,
         closed: 60,
         unmappedDistribution: 0
       },

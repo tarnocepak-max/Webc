@@ -32,7 +32,8 @@ import {
   getTicketCanonicalReportStatus,
   isTicketAssigned,
   isTicketCheckedIn,
-  isTicketClosed
+  isTicketClosed,
+  matchesContractorAndAreaFilterCanonical
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { buildGoogleMapsSearchUrl, isValidCoordinatePair } from '../../services/mapsService';
@@ -191,13 +192,8 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
   const filteredTodayTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return baseTodayTickets.filter(t => {
-      if (kpiContractorFilter !== 'ALL') {
-        const v = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-        if (v !== kpiContractorFilter.trim().toLowerCase()) return false;
-      }
-      if (kpiAreaFilter !== 'ALL') {
-        const a = String(t.area || '').trim().toLowerCase();
-        if (a !== kpiAreaFilter.trim().toLowerCase()) return false;
+      if (!matchesContractorAndAreaFilterCanonical(t, kpiContractorFilter, kpiAreaFilter)) {
+        return false;
       }
       if (leaderFilter !== 'ALL') {
         const l = String(t.leaderName || '').trim().toLowerCase();
@@ -266,10 +262,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
   // Derived real metrics from filteredTodayTickets & users
   const telemetry = useMemo(() => {
     const total = c.totalToday;
-    const assignedPct = total > 0 ? Math.round((c.assigned / total) * 1000) / 10 : 0;
+    const assignedPct = total > 0 ? Math.round((c.assigned / total) * 1000) / 10 : null;
     const completedCount = c.approvedDone ?? 0;
-    const approvalPct = total > 0 ? Math.round((c.approved / total) * 1000) / 10 : c.approvalRatePct || 0;
-    const completionPct = total > 0 ? Math.round((completedCount / total) * 1000) / 10 : c.completionRatePct || 0;
+    const approvalPct = total > 0 ? Math.round((c.approved / total) * 1000) / 10 : null;
+    const completionPct = total > 0 ? Math.round((completedCount / total) * 1000) / 10 : null;
 
     // Geotag verified count among checked-in or reported tickets
     const checkedInTickets = filteredTodayTickets.filter(t => isTicketCheckedIn(t));
@@ -279,7 +275,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         ? Math.min(100, Math.round((geotagVerifiedCount / checkedInTickets.length) * 100))
         : total > 0 && geotagVerifiedCount > 0
         ? Math.min(100, Math.round((geotagVerifiedCount / total) * 100))
-        : 0;
+        : null;
 
     // Top unassigned area/cluster
     const unassignedAreaCounts = new Map<string, number>();
@@ -519,8 +515,8 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         { Metric: 'Approved - Pending', Value: c.approvedPending },
         { Metric: 'Approved - Reschedule', Value: c.approvedReschedule },
         { Metric: 'Approved - Cancel', Value: c.approvedCancel },
-        { Metric: 'Approval Rate (%)', Value: telemetry.approvalPct },
-        { Metric: 'Completion Rate (%)', Value: telemetry.completionPct },
+        { Metric: 'Approval Rate (%)', Value: telemetry.approvalPct ?? '—' },
+        { Metric: 'Completion Rate (%)', Value: telemetry.completionPct ?? '—' },
         { Metric: 'Closed', Value: c.closed },
         { Metric: 'Perlu Revisi', Value: c.revisionRejected },
         { Metric: 'Report Pending', Value: c.reportPending },

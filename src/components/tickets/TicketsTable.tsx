@@ -25,7 +25,13 @@ import { supabaseDb } from '../../services/supabaseDb';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import { formatJakartaTimestamp } from '../../services/workSessionService';
-import { KPI_FILTER_LABELS, matchesKpiFilter } from '../../services/woLifecycleService';
+import {
+  KPI_FILTER_LABELS,
+  filterTicketsForKpiDrilldown,
+  getTicketCanonicalApprovalStatus,
+  getTicketCanonicalReportStatus,
+  matchesKpiFilter
+} from '../../services/woLifecycleService';
 import {
   TicketMyRepublicEvaluation,
   TicketMyRepublicSortKey,
@@ -42,6 +48,7 @@ import {
   StatusAgentBadge,
   StatusApprovalBadge,
   StatusBadge,
+  StatusInstallerBadge,
   getNeonBadgeToneClasses
 } from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
@@ -116,6 +123,7 @@ function formatWibClockTime(date: Date): string {
 export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) => {
   const {
     tickets: contextTickets,
+    scopedTickets,
     currentUser,
     todayWIB,
     reopenTicket,
@@ -174,10 +182,16 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  // Reset to page 1 when search, sort, pageSize, or drilldown changes
+  // Reset to page 1 and focus approval_today container when search, sort, pageSize, or drilldown changes
   useEffect(() => {
     setCurrentPage(1);
   }, [debouncedSearch, sortKey, sortDir, pageSize, activeKpiDrilldown]);
+
+  useEffect(() => {
+    if (activeKpiDrilldown) {
+      setActiveSubTab('approval_today');
+    }
+  }, [activeKpiDrilldown]);
 
   // Revalidate debounced when realtime context tickets update (approval/reopen/SSE)
   const approvalFingerprint = useMemo(
@@ -385,6 +399,77 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     activeKpiDrilldown
   ]);
 
+  const drilldownBaseTickets = useMemo(() => {
+    if (!activeKpiDrilldown) return [];
+    return filterTicketsForKpiDrilldown(scopedTickets, {
+      dateWIB: activeKpiDrilldown.dateWIB || todayWIB,
+      scopeRole: currentUser.role,
+      contractorFilter: activeKpiDrilldown.contractor || 'ALL',
+      areaFilter: activeKpiDrilldown.area || 'ALL',
+      installerName: activeKpiDrilldown.installerName,
+      filterKey: activeKpiDrilldown.filterKey
+    });
+  }, [activeKpiDrilldown, scopedTickets, todayWIB, currentUser.role]);
+
+  const filteredDrilldownTickets = useMemo(() => {
+    if (!activeKpiDrilldown) return [];
+    const q = debouncedSearch.trim().toLowerCase();
+    const list = !q
+      ? drilldownBaseTickets
+      : drilldownBaseTickets.filter(t => {
+          const hay = [
+            t.woNumber,
+            t.idCustomer,
+            t.customerId,
+            t.customerName,
+            t.area,
+            t.clusterName,
+            t.contactorName,
+            t.contractorName,
+            t.installerName,
+            t.approvedBy,
+            t.address,
+            t.streetName
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          return hay.includes(q);
+        });
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return list.slice().sort((a, b) => {
+      if (sortKey === 'woNumber') return String(a.woNumber || '').localeCompare(String(b.woNumber || '')) * dir;
+      if (sortKey === 'customerName') return String(a.customerName || '').localeCompare(String(b.customerName || '')) * dir;
+      if (sortKey === 'contractor') {
+        const ac = String(a.contactorName || a.contractorName || '');
+        const bc = String(b.contactorName || b.contractorName || '');
+        return ac.localeCompare(bc) * dir;
+      }
+      if (sortKey === 'area') return String(a.area || '').localeCompare(String(b.area || '')) * dir;
+      if (sortKey === 'picDispatch') return String(a.approvedBy || '').localeCompare(String(b.approvedBy || '')) * dir;
+      if (sortKey === 'appointmentDate') {
+        return String(getTicketAppointmentDate(a) || '').localeCompare(String(getTicketAppointmentDate(b) || '')) * dir;
+      }
+      const at = new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const bt = new Date(b.updatedAt || b.createdAt || 0).getTime();
+      return (at - bt) * dir;
+    });
+  }, [activeKpiDrilldown, drilldownBaseTickets, debouncedSearch, sortKey, sortDir]);
+
+  const drilldownTotalPages = useMemo(() => {
+    if (!activeKpiDrilldown || pageSize === 'ALL') return 1;
+    return Math.max(1, Math.ceil(filteredDrilldownTickets.length / pageSize));
+  }, [activeKpiDrilldown, filteredDrilldownTickets.length, pageSize]);
+
+  const safeDrilldownPage = Math.min(currentPage, drilldownTotalPages);
+  const pagedDrilldownTickets = useMemo(() => {
+    if (!activeKpiDrilldown) return [];
+    if (pageSize === 'ALL') return filteredDrilldownTickets;
+    const start = (safeDrilldownPage - 1) * pageSize;
+    return filteredDrilldownTickets.slice(start, start + pageSize);
+  }, [activeKpiDrilldown, filteredDrilldownTickets, pageSize, safeDrilldownPage]);
+
   const reviewTicket = useMemo(
     () => (reviewTicketId ? serverTickets.find(t => t.id === reviewTicketId) || null : null),
     [reviewTicketId, serverTickets]
@@ -522,8 +607,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       ? 'Scope: Semua Dispatch (All Area & Vendor)'
       : `Scope: Verifikasi Pribadi (${currentUser.name})`;
 
-  const displayedTotalItems = activeKpiDrilldown ? evaluatedRows.length : serverTotal;
-  const safePage = Math.min(currentPage, totalPages);
+  const displayedTotalItems = activeKpiDrilldown ? filteredDrilldownTickets.length : serverTotal;
+  const effectiveTotalPages = activeKpiDrilldown ? drilldownTotalPages : totalPages;
+  const safePage = Math.min(currentPage, effectiveTotalPages);
 
   return (
     <section
@@ -537,10 +623,14 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                {activeSubTab === 'approval_today' ? 'Daily Approval Monitoring' : 'Assigned Work Orders'}
+                {activeKpiDrilldown
+                  ? 'Drilldown KPI Operasional'
+                  : activeSubTab === 'approval_today'
+                  ? 'Daily Approval Monitoring'
+                  : 'Assigned Work Orders'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border border-[var(--theme-primary-border)] dark:border-[#35105E] font-mono text-[10.5px] font-bold tabular-nums">
-                WIB: {operationalDateWIB} ({wibLabel})
+                WIB: {activeKpiDrilldown ? activeKpiDrilldown.dateWIB || todayWIB : `${operationalDateWIB} (${wibLabel})`}
               </span>
             </div>
 
@@ -592,8 +682,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                   aria-label="Urutkan Ticket MyRepublic"
                   className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
                 >
-                  <option value="approvalDate:desc">Approval Terbaru</option>
-                  <option value="approvalDate:asc">Approval Terlama</option>
+                  <option value="approvalDate:desc">Terbaru</option>
+                  <option value="approvalDate:asc">Terlama</option>
                   <option value="woNumber:asc">WO Number (A–Z)</option>
                   <option value="customerName:asc">Customer (A–Z)</option>
                   <option value="area:asc">Area (A–Z)</option>
@@ -689,15 +779,37 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
         </div>
 
         {activeSubTab === 'approval_today' && activeKpiDrilldown && (
-          <div className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A164E] text-[var(--theme-primary-deep)] dark:text-[#EEDBFF] font-semibold">
-              Filter Dashboard Aktif:{' '}
-              {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
-            </span>
+          <div
+            data-testid="tickets-kpi-drilldown-banner"
+            className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A164E] text-[var(--theme-primary-deep)] dark:text-[#EEDBFF] font-semibold">
+                Filter Dashboard Aktif:{' '}
+                {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
+                {' · '}
+                <strong className="font-mono tabular-nums">{drilldownBaseTickets.length} WO</strong>
+              </span>
+              {activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-surface)] dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  Vendor: {activeKpiDrilldown.contractor}
+                </span>
+              )}
+              {activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-surface)] dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  Area: {activeKpiDrilldown.area}
+                </span>
+              )}
+              {activeKpiDrilldown.installerName && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-surface)] dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  Teknisi: {activeKpiDrilldown.installerName}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setActiveKpiDrilldown(null)}
-              className="text-xs font-bold text-[var(--theme-primary)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+              className="text-xs font-bold text-[var(--theme-primary)] dark:text-[#DAB9FF] hover:underline cursor-pointer shrink-0"
             >
               Reset Filter Dashboard
             </button>
@@ -710,6 +822,263 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
           onSelectTicket={onSelectTicket}
           externalReloadNonce={reloadNonce}
         />
+      ) : activeKpiDrilldown ? (
+        <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
+          {isDataLoading && scopedTickets.length === 0 ? (
+            <div className="p-6">
+              <LoadingSkeleton rows={6} />
+            </div>
+          ) : pagedDrilldownTickets.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-2">
+              <p>
+                {debouncedSearch
+                  ? `Tidak ada Work Order pada filter "${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}" yang cocok dengan pencarian "${debouncedSearch}".`
+                  : `Tidak ada Work Order untuk filter "${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}" pada ${activeKpiDrilldown.dateWIB || todayWIB} (WIB).`}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setActiveKpiDrilldown(null);
+                }}
+                className="btn-3d-lilac px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Reset Filter Dashboard
+              </button>
+            </div>
+          ) : isCompactUI ? (
+            <div className="p-3.5 space-y-3 bg-[var(--theme-surface)]/70 dark:bg-[#160D29]/50">
+              {pagedDrilldownTickets.map(ticket => {
+                const apptDate = getTicketAppointmentDate(ticket) || activeKpiDrilldown.dateWIB || todayWIB;
+                const contractor = cleanText(ticket.contactorName || ticket.contractorName) || '-';
+                const area = cleanText(ticket.area || ticket.city || ticket.clusterName) || '-';
+                const installer = cleanText(ticket.installerName) || 'Belum Assign';
+                const reportLabel = getTicketReportInstallerLabel(ticket);
+                const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+
+                return (
+                  <article
+                    key={ticket.id}
+                    className="rounded-2xl bg-white dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] p-4 space-y-2.5 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[var(--theme-text-primary)] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block max-w-full truncate">
+                          {ticket.woNumber}
+                        </span>
+                        <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1.5 leading-snug break-words">
+                          {ticket.customerName}
+                        </h3>
+                        <div className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                          ID: {ticket.idCustomer || ticket.customerId || '-'}
+                        </div>
+                      </div>
+                      <div className="shrink-0 flex flex-col items-end gap-1">
+                        <StatusInstallerBadge status={ticket.statusWOInstaller} />
+                        {canonicalApproval !== 'NONE' && (
+                          <StatusApprovalBadge
+                            status={ticket.approvalStatus}
+                            dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                            woAgentStatus={ticket.statusWOAgent}
+                            reportStatus={ticket.reportStatusLabel}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] bg-[#FAF7FF] dark:bg-[#160D29]/70 rounded-xl px-3 py-2 border border-[var(--theme-primary-softer)] dark:border-[#35105E] space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                        <span>Vendor: <strong className="text-[var(--theme-text-primary)] dark:text-white">{contractor}</strong></span>
+                        <span>Area: <strong className="text-[var(--theme-text-primary)] dark:text-white">{area}</strong></span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                        <span>Teknisi: <strong className="text-[var(--theme-text-primary)] dark:text-white">{installer}</strong></span>
+                        <span>WIB: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{apptDate}</strong></span>
+                      </div>
+                      {reportLabel !== '-' && (
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <span className="text-[10.5px]">Report:</span>
+                          <StatusBadge status={reportLabel} variant="report" />
+                        </div>
+                      )}
+                    </div>
+
+                    {onSelectTicket && (
+                      <div className="pt-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => onSelectTicket(ticket, 'overview')}
+                          className="btn-3d-lilac px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                          <span>Buka Detail WO</span>
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[960px]">
+                <thead>
+                  <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]">
+                    <th className="py-3.5 px-4 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleSortToggle('woNumber')}
+                        className="inline-flex items-center gap-1 hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
+                      >
+                        <span>WO &amp; Jadwal</span>
+                        {renderSortIcon('woNumber')}
+                      </button>
+                    </th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleSortToggle('customerName')}
+                        className="inline-flex items-center gap-1 hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
+                      >
+                        <span>Pelanggan &amp; Alamat</span>
+                        {renderSortIcon('customerName')}
+                      </button>
+                    </th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleSortToggle('contractor')}
+                        className="inline-flex items-center gap-1 hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
+                      >
+                        <span>Vendor, Area &amp; Teknisi</span>
+                        {renderSortIcon('contractor')}
+                      </button>
+                    </th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Report Teknisi</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Status Operasional</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--theme-primary-softer)] dark:divide-[#2F1859] text-xs">
+                  {pagedDrilldownTickets.map(ticket => {
+                    const apptDate = getTicketAppointmentDate(ticket) || '';
+                    const address = getTicketCustomerAddressText(ticket);
+                    const contractor = cleanText(ticket.contactorName || ticket.contractorName) || '-';
+                    const area = cleanText(ticket.area || ticket.city || ticket.clusterName) || '-';
+                    const installer = cleanText(ticket.installerName) || 'Belum Assign';
+                    const reportInstaller = getTicketReportInstallerLabel(ticket);
+                    const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+                    const canonicalReport = getTicketCanonicalReportStatus(ticket);
+
+                    return (
+                      <tr
+                        key={ticket.id}
+                        className="hover:bg-[#F9F5FF] dark:hover:bg-[#241547]/70 transition-colors align-top"
+                      >
+                        <td className="py-3.5 px-4 whitespace-nowrap space-y-1">
+                          <div className="font-mono text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                            {ticket.woNumber}
+                          </div>
+                          <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                            <Calendar className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
+                            <span>{apptDate ? formatIndonesianWODate(apptDate) : '-'}</span>
+                          </div>
+                          {cleanText(ticket.slotTime) && (
+                            <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
+                              {ticket.slotTime}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 max-w-[260px] space-y-1">
+                          <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate" title={ticket.customerName}>
+                            {ticket.customerName}
+                          </div>
+                          <div className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+                            ID: {ticket.idCustomer || ticket.customerId || '-'}
+                          </div>
+                          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] line-clamp-2 leading-snug" title={address}>
+                            {address}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 max-w-[220px] space-y-1">
+                          <div className="inline-flex items-center gap-1.5 font-semibold text-[var(--theme-text-primary)] dark:text-white truncate max-w-full" title={contractor}>
+                            <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
+                            <span className="truncate">{contractor}</span>
+                          </div>
+                          <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate max-w-full" title={area}>
+                            <MapPin className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
+                            <span className="truncate">{area}</span>
+                          </div>
+                          <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] truncate" title={installer}>
+                            Teknisi: <strong className="text-[var(--theme-text-primary)] dark:text-white">{installer}</strong>
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 max-w-[200px] space-y-1">
+                          {reportInstaller !== '-' || canonicalReport !== 'NONE' ? (
+                            <StatusBadge status={reportInstaller !== '-' ? reportInstaller : canonicalReport} variant="report" />
+                          ) : (
+                            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Belum ada laporan</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 whitespace-nowrap space-y-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <StatusInstallerBadge status={ticket.statusWOInstaller} />
+                            {canonicalApproval !== 'NONE' && (
+                              <StatusApprovalBadge
+                                status={ticket.approvalStatus}
+                                dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                                woAgentStatus={ticket.statusWOAgent}
+                                reportStatus={ticket.reportStatusLabel}
+                              />
+                            )}
+                          </div>
+                          {ticket.statusWOAgent && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <StatusAgentBadge status={ticket.statusWOAgent} />
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          {onSelectTicket && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectTicket(ticket, 'overview')}
+                              className="btn-3d-lilac px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                              <span>Detail WO</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {displayedTotalItems > 0 && (
+            <PaginationBar
+              currentPage={safePage}
+              totalPages={effectiveTotalPages}
+              totalItems={displayedTotalItems}
+              pageSize={pageSize}
+              pageSizeOptions={[10, 25, 50]}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={size => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+              itemLabel="ticket"
+            />
+          )}
+        </div>
       ) : (
         <>
           {/* 2. Compact KPI Cards (Strictly Derived From Same Scoped Daily Dataset) */}

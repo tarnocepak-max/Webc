@@ -128,10 +128,10 @@ export function getJakartaDateStringCanonical(dateInput: Date = new Date()): str
 }
 
 export function formatWibTimestampShort(isoInput?: string | null): string {
-  if (!isoInput) return '';
+  if (!isoInput) return '—';
   try {
     const dt = new Date(isoInput);
-    if (Number.isNaN(dt.getTime())) return '';
+    if (Number.isNaN(dt.getTime())) return '—';
     return new Intl.DateTimeFormat('id-ID', {
       timeZone: 'Asia/Jakarta',
       hour: '2-digit',
@@ -140,7 +140,7 @@ export function formatWibTimestampShort(isoInput?: string | null): string {
       hour12: false
     }).format(dt);
   } catch {
-    return '';
+    return '—';
   }
 }
 
@@ -895,6 +895,72 @@ export function computeKpiCountsFromScopedCanonical(scoped: any[]): CanonicalKpi
   return counts;
 }
 
+export function matchesContractorAndAreaFilterCanonical(
+  ticket: any,
+  contractorFilter: string = 'ALL',
+  areaFilter: string = 'ALL'
+): boolean {
+  if (!ticket) return false;
+  if (contractorFilter && contractorFilter !== 'ALL') {
+    const matchContr = doesContractorScopeMatchCanonical({
+      userContractorName: contractorFilter,
+      targetContractorId: ticket.contractorId,
+      targetContractorName: ticket.contactorName || ticket.contractorName
+    });
+    if (!matchContr) return false;
+  }
+  if (areaFilter && areaFilter !== 'ALL') {
+    const aName = normScope(ticket.area);
+    if (aName !== normScope(areaFilter)) return false;
+  }
+  return true;
+}
+
+export function filterTicketsForKpiDrilldownCanonical<T extends Record<string, any>>(
+  scopedTickets: T[],
+  options: {
+    dateWIB?: string;
+    scopeRole?: string;
+    contractorFilter?: string;
+    areaFilter?: string;
+    installerName?: string;
+    filterKey?: WOKpiFilterKey;
+  } = {}
+): T[] {
+  const {
+    dateWIB,
+    scopeRole = '',
+    contractorFilter = 'ALL',
+    areaFilter = 'ALL',
+    installerName,
+    filterKey = 'total_today'
+  } = options;
+  const dedupedAll = dedupeTicketsByCanonicalIdCanonical(scopedTickets || []);
+  const normTargetInst = normScope(installerName);
+
+  return dedupedAll.filter(t => {
+    if (dateWIB) {
+      const appDate = getStrictAppointmentDateCanonical(t);
+      const matchesToday = Boolean(appDate && appDate === dateWIB);
+      const matchesInstallerCheckInException =
+        String(scopeRole || '').toLowerCase() === 'installer' &&
+        isInstallerActiveCheckedInUnfinishedCanonical(t);
+      if (!matchesToday && !matchesInstallerCheckInException) return false;
+    }
+
+    if (!matchesContractorAndAreaFilterCanonical(t, contractorFilter, areaFilter)) {
+      return false;
+    }
+
+    if (normTargetInst) {
+      const tInst = normScope(t.installerName || t.assignedTo);
+      if (!tInst || tInst !== normTargetInst) return false;
+    }
+
+    return matchesKpiFilterCanonical(t, filterKey);
+  });
+}
+
 export function computeKpiSummaryCanonical(
   scopedTickets: any[],
   options: {
@@ -905,29 +971,12 @@ export function computeKpiSummaryCanonical(
   }
 ): CanonicalKpiSummary {
   const { dateWIB, scopeRole, contractorFilter = 'ALL', areaFilter = 'ALL' } = options;
-  const dedupedAll = dedupeTicketsByCanonicalIdCanonical(scopedTickets || []);
-
-  const activeTodayTickets = dedupedAll.filter(t => {
-    const appDate = getStrictAppointmentDateCanonical(t);
-    const matchesToday = Boolean(appDate && appDate === dateWIB);
-    const matchesInstallerCheckInException =
-      String(scopeRole || '').toLowerCase() === 'installer' &&
-      isInstallerActiveCheckedInUnfinishedCanonical(t);
-    if (!matchesToday && !matchesInstallerCheckInException) return false;
-
-    if (contractorFilter && contractorFilter !== 'ALL') {
-      const matchContr = doesContractorScopeMatchCanonical({
-        userContractorName: contractorFilter,
-        targetContractorId: t.contractorId,
-        targetContractorName: t.contactorName || t.contractorName
-      });
-      if (!matchContr) return false;
-    }
-    if (areaFilter && areaFilter !== 'ALL') {
-      const aName = normScope(t.area);
-      if (aName !== normScope(areaFilter)) return false;
-    }
-    return true;
+  const activeTodayTickets = filterTicketsForKpiDrilldownCanonical(scopedTickets || [], {
+    dateWIB,
+    scopeRole,
+    contractorFilter,
+    areaFilter,
+    filterKey: 'total_today'
   });
 
   const counts = computeKpiCountsFromScopedCanonical(activeTodayTickets);

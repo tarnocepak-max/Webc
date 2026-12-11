@@ -1818,7 +1818,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 {kpiStats.assigned} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
               </div>
               <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-1">
-                {kpiStats.total > 0 ? Math.round((kpiStats.assigned / kpiStats.total) * 100) : 0}% terdistribusi
+                {kpiStats.total > 0 ? `${Math.round((kpiStats.assigned / kpiStats.total) * 100)}% terdistribusi` : '—'}
               </div>
             </button>
 

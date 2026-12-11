@@ -20,6 +20,7 @@ import {
   getTicketCanonicalReportStatus,
   dedupeTicketsByCanonicalId,
   isTicketVisibleToInstallerToday,
+  isTicketInInstallerScopeCanonicalClient,
   classifyInstallerStatus,
   classifyInstallerWoBucket,
   classifyInstallerWoTab,
@@ -185,6 +186,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 }) => {
   const {
     tickets,
+    scopedTickets: roleScopedTickets,
     currentUser,
     users,
     todayWIB,
@@ -226,32 +228,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
   // All today-visible (today WIB + active checked-in unfinished) tickets assigned to this Installer
   const myAssignedTickets = useMemo(() => {
     if (currentUser.role === 'installer') {
-      const myId = currentUser.id || '';
-      const myUsername = (currentUser.username || '').toLowerCase().trim();
-      const myName = (currentUser.name || '').toLowerCase().trim();
-
-      return dedupeTicketsByCanonicalId(
-        (tickets || []).filter(t => {
-          if (t.isArchived || t.isDeleted) return false;
-          if (!isTicketVisibleToInstallerToday(t, todayWIB)) return false;
-          if (!t.installerName && !t.assignedTo && !t.installerId && !t.installerUid && !t.assignedToUid && !(t as any).installerUserId) return false;
-
-          if (
-            myId &&
-            (t.assignedTo === myId ||
-              t.installerId === myId ||
-              t.installerUid === myId ||
-              t.assignedToUid === myId ||
-              (t as any).installerUserId === myId)
-          ) {
-            return true;
-          }
-          if (myUsername && t.assignedTo && t.assignedTo.toLowerCase().trim() === myUsername) return true;
-          if (myName && isInstallerMatch(t.installerName, myName)) return true;
-          if (myUsername && isInstallerMatch(t.installerName, myUsername)) return true;
-          return false;
-        })
-      );
+      return dedupeTicketsByCanonicalId(roleScopedTickets || []);
     }
 
     return dedupeTicketsByCanonicalId(
@@ -264,7 +241,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
           isInstallerMatch(t.installerName, effectiveInstallerName)
       )
     );
-  }, [tickets, currentUser, effectiveInstallerName, todayWIB]);
+  }, [roleScopedTickets, tickets, currentUser.role, effectiveInstallerName, todayWIB]);
 
   const mapInitialToTab = (filter?: StatusFilterCategory): WoHeaderTab => {
     if (filter === 'selesai' || filter === 'done') return 'approved';
@@ -308,7 +285,6 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     if (fk === 'field_requested' || fk === 'not_checked_in') {
       setActiveTab('requested');
     } else if (
-      fk === 'field_checkin' ||
       fk === 'checked_in_progress' ||
       fk === 'butuh_approval' ||
       fk === 'revision_rejected' ||
@@ -326,6 +302,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       setActiveTab('approved');
     } else if (
       fk === 'total_today' ||
+      fk === 'field_checkin' ||
       fk === 'field_complete' ||
       fk === 'field_reschedule' ||
       fk === 'field_pending' ||
@@ -494,21 +471,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     }
 
     if (currentUser.role === 'installer') {
-      const myId = currentUser.id || '';
-      const myUsername = (currentUser.username || '').toLowerCase().trim();
-      const myName = (currentUser.name || '').toLowerCase().trim();
-      const isAssigned =
-        (myId &&
-          (ticket.assignedTo === myId ||
-            ticket.installerId === myId ||
-            ticket.installerUid === myId ||
-            ticket.assignedToUid === myId ||
-            (ticket as any).installerUserId === myId)) ||
-        (myUsername && ticket.assignedTo && ticket.assignedTo.toLowerCase().trim() === myUsername) ||
-        (myName && isInstallerMatch(ticket.installerName, myName)) ||
-        (myUsername && isInstallerMatch(ticket.installerName, myUsername));
-
-      if (!isAssigned) {
+      if (!isTicketInInstallerScopeCanonicalClient(ticket, currentUser)) {
         toast.error('WO ini tidak ditugaskan ke akun Anda.', 'Validasi Assignment');
         return;
       }

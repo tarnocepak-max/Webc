@@ -450,13 +450,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
     const totalPendingCount = queueBuckets.pendingList.length;
     const targetMetPct =
-      totalPendingCount > 0 ? Math.round((optimalUnder15 / totalPendingCount) * 1000) / 10 : 0;
+      totalPendingCount > 0 ? Math.round((optimalUnder15 / totalPendingCount) * 1000) / 10 : null;
 
     const approvedToday = todayTickets.filter(t => getTicketCanonicalApprovalStatus(t) === 'APPROVED').length;
     const revisionToday = todayTickets.filter(t => getTicketCanonicalApprovalStatus(t) === 'REVISION').length;
     const verifiedTodayTotal = approvedToday + revisionToday;
     const approvedSharePct =
-      verifiedTodayTotal > 0 ? Math.round((approvedToday / verifiedTodayTotal) * 100) : 0;
+      verifiedTodayTotal > 0 ? Math.round((approvedToday / verifiedTodayTotal) * 100) : null;
 
     const checkedInToday = todayTickets.filter(t => isTicketCheckedIn(t));
     const geotagValidToday = todayTickets.filter(t => {
@@ -468,7 +468,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         ? Math.min(100, Math.round((geotagValidToday / Math.max(checkedInToday.length, geotagValidToday)) * 100))
         : geotagValidToday > 0
         ? 100
-        : 0;
+        : null;
 
     // Technician Compliance Meter metrics across scoped active operational tickets
     const submittedPool = activeOperationalTickets.filter(
@@ -479,7 +479,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     );
     const geoMatchedTotal = submittedPool.filter(t => getTicketProofStats(t).hasHouseValid).length;
     const geoCompliancePct =
-      submittedPool.length > 0 ? Math.round((geoMatchedTotal / submittedPool.length) * 1000) / 10 : 0;
+      submittedPool.length > 0 ? Math.round((geoMatchedTotal / submittedPool.length) * 1000) / 10 : null;
 
     const decidedPool = activeOperationalTickets.filter(t => {
       const st = getTicketCanonicalApprovalStatus(t);
@@ -487,11 +487,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     });
     const approvedPool = decidedPool.filter(t => getTicketCanonicalApprovalStatus(t) === 'APPROVED').length;
     const ftrRatePct =
-      decidedPool.length > 0 ? Math.round((approvedPool / decidedPool.length) * 1000) / 10 : 0;
+      decidedPool.length > 0 ? Math.round((approvedPool / decidedPool.length) * 1000) / 10 : null;
 
     const completeProofPool = submittedPool.filter(t => getTicketProofStats(t).verifiedPointsCount === 3).length;
     const proofCompletePct =
-      submittedPool.length > 0 ? Math.round((completeProofPool / submittedPool.length) * 1000) / 10 : 0;
+      submittedPool.length > 0 ? Math.round((completeProofPool / submittedPool.length) * 1000) / 10 : null;
 
     return {
       avgAgingMin,
@@ -1189,7 +1189,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             </div>
             <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5 tabular-nums">
               Rata-rata waktu tunggu:{' '}
-              {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '0 Menit'}
+              {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '—'}
             </p>
           </div>
 
@@ -1563,7 +1563,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 Distribusi Aging Verifikasi SLA
               </span>
               <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums">
-                {telemetryStats.targetMetPct}% Target Met
+                {telemetryStats.targetMetPct !== null ? `${telemetryStats.targetMetPct}% Target Met` : '—'}
               </span>
             </div>
 
@@ -2458,13 +2458,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Optical Geotagging &amp; Foto Rumah</span>
                     <span className="font-bold text-[#218A63] dark:text-emerald-300 tabular-nums">
-                      {telemetryStats.geoCompliancePct}% Valid
+                      {telemetryStats.geoCompliancePct !== null ? `${telemetryStats.geoCompliancePct}% Valid` : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
                     <div
                       className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
-                      style={{ width: `${telemetryStats.geoCompliancePct}%` }}
+                      style={{ width: `${telemetryStats.geoCompliancePct ?? 0}%` }}
                     />
                   </div>
                 </div>
@@ -2473,13 +2473,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">First-Time-Right (FTR) Approval Rate</span>
                     <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                      {telemetryStats.ftrRatePct}%
+                      {telemetryStats.ftrRatePct !== null ? `${telemetryStats.ftrRatePct}%` : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
                     <div
                       className="bg-[var(--theme-primary)] dark:bg-[#58149c] h-full transition-all"
-                      style={{ width: `${telemetryStats.ftrRatePct}%` }}
+                      style={{ width: `${telemetryStats.ftrRatePct ?? 0}%` }}
                     />
                   </div>
                 </div>
@@ -2488,13 +2488,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">3-Point Bukti Lengkap (Rumah + OPM + FAT)</span>
                     <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      {telemetryStats.proofCompletePct}%
+                      {telemetryStats.proofCompletePct !== null ? `${telemetryStats.proofCompletePct}%` : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
                     <div
                       className="bg-[var(--theme-secondary)] dark:bg-[#6a46c1] h-full transition-all"
-                      style={{ width: `${telemetryStats.proofCompletePct}%` }}
+                      style={{ width: `${telemetryStats.proofCompletePct ?? 0}%` }}
                     />
                   </div>
                 </div>

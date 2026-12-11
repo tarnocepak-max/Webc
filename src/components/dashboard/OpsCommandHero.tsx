@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
-import { computeClientKpiSummary, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
+import { computeClientKpiSummary, formatWibTimestampShort, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
@@ -186,8 +186,13 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     filterKey: WOKpiFilterKey,
     filters?: { contractor?: string; area?: string }
   ) => {
+    const resolvedContractor =
+      filters?.contractor ?? (kpiContractorFilter !== 'ALL' ? kpiContractorFilter : undefined);
+    const resolvedArea =
+      filters?.area ?? (kpiAreaFilter !== 'ALL' ? kpiAreaFilter : undefined);
+
     if (onDrillDown) {
-      onDrillDown(filterKey, filters);
+      onDrillDown(filterKey, { contractor: resolvedContractor, area: resolvedArea });
       return;
     }
     if (filters?.contractor) {
@@ -199,8 +204,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     setActiveKpiDrilldown({
       filterKey,
       dateWIB: todayWIB,
-      contractor: filters?.contractor,
-      area: filters?.area
+      contractor: resolvedContractor,
+      area: resolvedArea
     });
     onNavigate(roleActionTarget);
   };
@@ -391,6 +396,26 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           />
         }
       />
+
+      {kpiError && activeView !== 'overview' && (
+        <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9B2C37] dark:text-rose-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="break-words">
+              {freshnessStatus === 'STALE'
+                ? `Pembaruan KPI terbaru gagal (${kpiError}). Menampilkan snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} (STALE).`
+                : `Data KPI gagal diperbarui (${kpiError}).`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => refreshKpiSummary()}
+            className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+          >
+            Muat Ulang
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: WO DISTRIBUTION MIX (SUPERADMIN), KPI CARDS, THEN ROLE-ADAPTIVE WORKSPACE */}
       {activeView === 'overview' && (

@@ -30,6 +30,8 @@ const sampleCounts: WOKpiSummary['counts'] = {
   approvalRatePct: 37.5,
   completionRatePct: 35,
   revisionRejected: 2,
+  revisionUnassigned: 6,
+  kendalaRevisi: 4,
   closed: 15,
   unmappedDistribution: 1
 };

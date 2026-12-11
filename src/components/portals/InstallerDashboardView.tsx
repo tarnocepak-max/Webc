@@ -18,6 +18,7 @@ import { resolveWorkOrderHeaderStatusBadges } from '../../utils/fullviewWorkflow
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
 import {
   getTicketCanonicalApprovalStatus,
@@ -25,7 +26,10 @@ import {
   isTicketCheckedIn,
   computeFieldDispatchCounts,
   computeInstallerPrimaryKpiCounts,
-  isTicketVisibleToInstallerToday
+  isTicketVisibleToInstallerToday,
+  isTicketInInstallerScopeCanonicalClient,
+  dedupeTicketsByCanonicalId,
+  resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import {
   INSTALLER_PRIMARY_KPI_KEYS,
@@ -109,8 +113,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     currentUser,
     users,
     tickets,
+    scopedTickets,
     todayWIB,
     kpiSummary,
+    lastKpiUpdatedAt,
     isKpiLoading,
     isDataLoading,
     kpiError,
@@ -138,35 +144,15 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   const [helpNote, setHelpNote] = useState('');
   const [isSubmittingHelp, setIsSubmittingHelp] = useState(false);
 
-  const isInstallerMatch = (ticketInstaller: string | undefined, installerName: string) => {
-    if (!ticketInstaller || !ticketInstaller.trim()) return false;
-    const tInst = ticketInstaller.toLowerCase().trim();
-    const effInst = installerName.toLowerCase().trim();
-    if (tInst === effInst) return true;
-    if (tInst.includes(effInst) || effInst.includes(tInst)) return true;
-    const cleanEff = effInst.replace(/\(.*?\)/g, '').trim();
-    if (cleanEff && (tInst.includes(cleanEff) || cleanEff.includes(tInst))) return true;
-    return false;
-  };
-
-  // Today-only tickets assigned to logged-in Installer (Asia/Jakarta WIB + active unfinished Check-In exception)
+  // Today-only tickets assigned to logged-in Installer (strict backend RBAC + Asia/Jakarta WIB + active unfinished Check-In exception)
   const myAllAssignedTickets = useMemo(() => {
-    const myName = (currentUser.name || '').toLowerCase().trim();
-    const myUsername = (currentUser.username || '').toLowerCase().trim();
-    const myId = currentUser.id || '';
-
-    return (tickets || []).filter(t => {
-      if (t.isArchived || t.isDeleted) return false;
-      if (!isTicketVisibleToInstallerToday(t, todayWIB)) return false;
-      if (!t.installerName && !t.assignedTo && !t.installerId) return false;
-
-      if (myId && (t.assignedTo === myId || t.installerId === myId)) return true;
-      if (myUsername && t.assignedTo && t.assignedTo.toLowerCase().trim() === myUsername) return true;
-      if (myName && isInstallerMatch(t.installerName, myName)) return true;
-      if (myUsername && isInstallerMatch(t.installerName, myUsername)) return true;
-      return false;
-    });
-  }, [tickets, currentUser, todayWIB]);
+    if (currentUser.role === 'installer') {
+      return dedupeTicketsByCanonicalId(scopedTickets || []);
+    }
+    return dedupeTicketsByCanonicalId(
+      (tickets || []).filter(t => !t.isArchived && !t.isDeleted && isTicketVisibleToInstallerToday(t, todayWIB))
+    );
+  }, [scopedTickets, tickets, currentUser.role, todayWIB]);
 
   // Today's appointments + active checked-in unfinished WO past midnight
   const todayTickets = myAllAssignedTickets;
@@ -177,16 +163,29 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     return todayTickets.find(t => t.id === fullviewTicket.id) || (isTicketVisibleToInstallerToday(fullviewTicket, todayWIB) ? fullviewTicket : null);
   }, [todayTickets, fullviewTicket, todayWIB]);
 
-  const fieldDispatchCounts = useMemo(() => {
-    if (
-      kpiSummary &&
+  const isBackendSummaryMatched = Boolean(
+    kpiSummary &&
       kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.fieldDispatchCounts
-    ) {
+      kpiSummary.scopeRole === currentUser.role
+  );
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: isBackendSummaryMatched,
+        hasLocalTickets: todayTickets.length > 0
+      }),
+    [kpiSummary, kpiError, isBackendSummaryMatched, todayTickets.length]
+  );
+
+  const fieldDispatchCounts = useMemo(() => {
+    if (isBackendSummaryMatched && kpiSummary?.fieldDispatchCounts) {
       return kpiSummary.fieldDispatchCounts;
     }
     return computeFieldDispatchCounts(todayTickets);
-  }, [kpiSummary, todayWIB, todayTickets]);
+  }, [isBackendSummaryMatched, kpiSummary, todayTickets]);
 
   const primaryKpiCounts = useMemo(
     () => computeInstallerPrimaryKpiCounts(todayTickets, fieldDispatchCounts),
@@ -337,16 +336,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     }
 
     if (currentUser.role === 'installer') {
-      const myId = currentUser.id || '';
-      const myUsername = (currentUser.username || '').toLowerCase().trim();
-      const myName = (currentUser.name || '').toLowerCase().trim();
-      const isAssigned =
-        (myId && (ticket.assignedTo === myId || ticket.installerId === myId)) ||
-        (myUsername && ticket.assignedTo && ticket.assignedTo.toLowerCase().trim() === myUsername) ||
-        (myName && isInstallerMatch(ticket.installerName, myName)) ||
-        (myUsername && isInstallerMatch(ticket.installerName, myUsername));
-
-      if (!isAssigned) {
+      if (!isTicketInInstallerScopeCanonicalClient(ticket, currentUser)) {
         toast.error('WO ini tidak ditugaskan ke akun Anda.', 'Validasi Assignment');
         return;
       }
@@ -749,7 +739,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* 4. RINGKASAN 4 KPI UTAMA + TAMPILAN LANJUTAN MATRIKS 6 STATUS   */}
       {/* =============================================================== */}
       <section aria-label="Ringkasan KPI Teknisi dan Matriks 6 Status" className="space-y-3">
-        <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <h2 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
               Ringkasan KPI Tugas
@@ -759,23 +749,42 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => refreshKpiSummary().catch(() => {})}
-            disabled={isKpiLoading}
-            aria-label="Muat Ulang KPI Tugas Teknisi"
-            className={`mj-btn-installer-neutral mj-btn-xs px-2.5 py-1.5 text-[11px] font-bold gap-1.5 shrink-0 cursor-pointer ${
-              isKpiLoading ? 'mj-btn-loading' : ''
-            }`}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ${isKpiLoading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <KpiFreshnessBadge
+              status={freshnessStatus}
+              lastUpdatedAt={lastKpiUpdatedAt}
+              errorMessage={kpiError}
+              compact
+            />
+            <button
+              type="button"
+              onClick={() => refreshKpiSummary().catch(() => {})}
+              disabled={isKpiLoading}
+              aria-label="Muat Ulang KPI Tugas Teknisi"
+              className={`mj-btn-installer-neutral mj-btn-xs px-2.5 py-1.5 text-[11px] font-bold gap-1.5 shrink-0 cursor-pointer ${
+                isKpiLoading ? 'mj-btn-loading' : ''
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ${isKpiLoading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+          </div>
         </div>
 
-        {kpiError && !kpiSummary && (
-          <div className="rounded-xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/60 px-3 py-2 flex items-center justify-between gap-2 text-xs text-[#9D661F] dark:text-amber-300">
-            <span className="truncate font-semibold">Sinkronisasi server tertunda: {kpiError}</span>
+        {kpiError && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+              freshnessStatus === 'STALE'
+                ? 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-700/60 text-[#9D661F] dark:text-amber-300'
+                : 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-700/60 text-[#9B2C37] dark:text-rose-200'
+            }`}
+          >
+            <span className="truncate font-semibold">
+              {freshnessStatus === 'STALE'
+                ? `Data KPI STALE (snapshot terakhir) — pembaruan gagal: ${kpiError}`
+                : `Data KPI server gagal dimuat: ${kpiError}`}
+            </span>
             <button
               type="button"
               onClick={() => refreshKpiSummary().catch(() => {})}

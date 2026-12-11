@@ -328,8 +328,8 @@ export const ContractorAreaRecapView: React.FC = () => {
 
   // Real metrics derived strictly from filteredTickets
   const executionRates = useMemo(() => {
-    const completionPct = grandTotal.totalWO > 0 ? Math.round((grandTotal.complete / grandTotal.totalWO) * 100) : 0;
-    const assignPct = grandTotal.totalWO > 0 ? Math.round((grandTotal.assign / grandTotal.totalWO) * 1000) / 10 : 0;
+    const completionPct = grandTotal.totalWO > 0 ? Math.round((grandTotal.complete / grandTotal.totalWO) * 100) : null;
+    const assignPct = grandTotal.totalWO > 0 ? Math.round((grandTotal.assign / grandTotal.totalWO) * 1000) / 10 : null;
 
     let opmSum = 0;
     let opmCount = 0;
@@ -750,11 +750,11 @@ export const ContractorAreaRecapView: React.FC = () => {
                 {grandTotal.totalWO}
               </span>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF]">
-                {executionRates.assignPct}% {KPI_DEFINITIONS.assigned.label}
+                {executionRates.assignPct !== null ? `${executionRates.assignPct}%` : '—'} {KPI_DEFINITIONS.assigned.label}
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
-              <div className="h-full rounded-full bg-[var(--theme-primary)] dark:bg-[#58149C] transition-all" style={{ width: `${Math.min(100, executionRates.assignPct)}%` }} />
+              <div className="h-full rounded-full bg-[var(--theme-primary)] dark:bg-[#58149C] transition-all" style={{ width: `${Math.min(100, executionRates.assignPct ?? 0)}%` }} />
             </div>
           </div>
 
@@ -773,11 +773,11 @@ export const ContractorAreaRecapView: React.FC = () => {
                 {grandTotal.complete}
               </span>
               <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                {executionRates.completionPct}%
+                {executionRates.completionPct !== null ? `${executionRates.completionPct}%` : '—'}
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-[var(--theme-border)] dark:bg-white/15 overflow-hidden">
-              <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300 transition-all" style={{ width: `${executionRates.completionPct}%` }} />
+              <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300 transition-all" style={{ width: `${executionRates.completionPct ?? 0}%` }} />
             </div>
           </div>
 
@@ -796,7 +796,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                 {grandTotal.uncomplete}
               </span>
               <span className="text-xs font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                {grandTotal.totalWO > 0 ? Math.round((grandTotal.uncomplete / grandTotal.totalWO) * 1000) / 10 : 0}%
+                {grandTotal.totalWO > 0 ? `${Math.round((grandTotal.uncomplete / grandTotal.totalWO) * 1000) / 10}%` : '—'}
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
@@ -828,7 +828,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                 {grandTotal.unassign}
               </span>
               <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300">
-                {grandTotal.totalWO > 0 ? Math.round((grandTotal.unassign / grandTotal.totalWO) * 1000) / 10 : 0}%
+                {grandTotal.totalWO > 0 ? `${Math.round((grandTotal.unassign / grandTotal.totalWO) * 1000) / 10}%` : '—'}
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-amber-100 dark:bg-amber-950 overflow-hidden">
@@ -860,7 +860,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                 {grandTotal.cancel}
               </span>
               <span className="text-xs font-mono font-bold text-[#881337] dark:text-rose-300">
-                {grandTotal.totalWO > 0 ? Math.round((grandTotal.cancel / grandTotal.totalWO) * 1000) / 10 : 0}%
+                {grandTotal.totalWO > 0 ? `${Math.round((grandTotal.cancel / grandTotal.totalWO) * 1000) / 10}%` : '—'}
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-rose-100 dark:bg-rose-950 overflow-hidden">
@@ -1186,7 +1186,7 @@ export const ContractorAreaRecapView: React.FC = () => {
 
                 <div className="divide-y divide-[var(--theme-border)] dark:divide-[#361F5E]">
                   {group.contractors.map((c, cIdx) => {
-                    const rowRate = c.totalWO > 0 ? Math.round((c.complete / c.totalWO) * 1000) / 10 : 0;
+                    const rowRate = c.totalWO > 0 ? Math.round((c.complete / c.totalWO) * 1000) / 10 : null;
                     return (
                       <div key={`${group.areaName}-${c.contractorName}`} className="p-3 space-y-2.5 bg-white dark:bg-transparent">
                         <div className="flex items-center justify-between gap-2">
@@ -1238,10 +1238,10 @@ export const ContractorAreaRecapView: React.FC = () => {
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <div className="flex items-center gap-2 flex-1 min-w-0">
                             <div className="h-1.5 flex-1 rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
-                              <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate}%` }} />
+                              <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate ?? 0}%` }} />
                             </div>
                             <span className="font-mono text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
-                              {rowRate}%
+                              {rowRate !== null ? `${rowRate}%` : '—'}
                             </span>
                           </div>
                           <button
@@ -1419,7 +1419,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                   const groupRate =
                     group.subtotal.totalWO > 0
                       ? Math.round((group.subtotal.complete / group.subtotal.totalWO) * 1000) / 10
-                      : 0;
+                      : null;
                   return (
                     <React.Fragment key={group.areaName}>
                       <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#241145] border-t-2 border-b border-[var(--theme-border)] dark:border-[#3F2370]">
@@ -1438,14 +1438,14 @@ export const ContractorAreaRecapView: React.FC = () => {
                             </div>
                             <span className="text-[11px] font-mono text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
                               {group.contractors.length} Kontraktor | {group.subtotal.totalWO} WO (
-                              <span className="text-emerald-700 dark:text-emerald-300">{groupRate}% Selesai</span>)
+                              <span className="text-emerald-700 dark:text-emerald-300">{groupRate !== null ? `${groupRate}% Selesai` : '—'}</span>)
                             </span>
                           </div>
                         </td>
                       </tr>
 
                       {group.contractors.map((c, cIdx) => {
-                        const rowRate = c.totalWO > 0 ? Math.round((c.complete / c.totalWO) * 1000) / 10 : 0;
+                        const rowRate = c.totalWO > 0 ? Math.round((c.complete / c.totalWO) * 1000) / 10 : null;
                         return (
                           <tr
                             key={`${group.areaName}-${c.contractorName}`}
@@ -1483,11 +1483,11 @@ export const ContractorAreaRecapView: React.FC = () => {
                                 <div className="h-2 flex-1 rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
                                   <div
                                     className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300"
-                                    style={{ width: `${rowRate}%` }}
+                                    style={{ width: `${rowRate ?? 0}%` }}
                                   />
                                 </div>
                                 <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right">
-                                  {rowRate}%
+                                  {rowRate !== null ? `${rowRate}%` : '—'}
                                 </span>
                               </div>
                             </td>
@@ -1530,7 +1530,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                           {group.subtotal.cancel}
                         </td>
                         <td className="py-2 px-4 font-mono text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 text-right">
-                          {groupRate}%
+                          {groupRate !== null ? `${groupRate}%` : '—'}
                         </td>
                         <td className="py-2 px-4 text-right">
                           <button
@@ -1569,7 +1569,7 @@ export const ContractorAreaRecapView: React.FC = () => {
                     {grandTotal.cancel}
                   </td>
                   <td colSpan={2} className="py-3 px-4 text-right font-mono text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    Completion: {executionRates.completionPct}%
+                    Completion: {executionRates.completionPct !== null ? `${executionRates.completionPct}%` : '—'}
                   </td>
                 </tr>
               </tbody>

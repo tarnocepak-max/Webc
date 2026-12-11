@@ -30,6 +30,7 @@ import {
   formatWibTimestampShort,
   getTicketCanonicalApprovalStatus,
   isTicketVisibleToInstallerToday,
+  matchesContractorAndAreaFilterCanonical,
   resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
@@ -144,22 +145,26 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   const isKpiHardError = freshnessStatus === 'ERROR';
 
   // Authoritative backend KPI summary when filters match; instant client mirror otherwise
-  const effectiveSummary: WOKpiSummary = useMemo(() => {
-    const clientFallback = computeClientKpiSummary(tickets, currentUser, {
-      dateWIB: todayWIB,
-      contractorFilter: kpiContractorFilter,
-      areaFilter: kpiAreaFilter
-    });
+  const clientFallbackSummary: WOKpiSummary = useMemo(
+    () =>
+      computeClientKpiSummary(scopedTickets, currentUser, {
+        dateWIB: todayWIB,
+        contractorFilter: kpiContractorFilter,
+        areaFilter: kpiAreaFilter
+      }),
+    [scopedTickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]
+  );
 
+  const effectiveSummary: WOKpiSummary = useMemo(() => {
     if (isBackendSummaryMatched && kpiSummary) {
       return kpiSummary;
     }
 
-    return clientFallback;
-  }, [isBackendSummaryMatched, kpiSummary, tickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+    return clientFallbackSummary;
+  }, [isBackendSummaryMatched, kpiSummary, clientFallbackSummary]);
 
   const c = effectiveSummary.counts;
-  const fdc = effectiveSummary.fieldDispatchCounts;
+  const fdc = effectiveSummary.fieldDispatchCounts ?? clientFallbackSummary.fieldDispatchCounts;
   const approvalRateDisplay = c.totalToday > 0 && !isKpiHardError ? c.approvalRatePct : null;
   const completionRateDisplay = c.totalToday > 0 && !isKpiHardError ? c.completionRatePct : null;
 
@@ -252,12 +257,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       kendala_revisi: c.kendalaRevisi ?? (c.revisionRejected + c.reportPending + c.reportCancel),
       closed: c.closed,
       unmapped_distribution: c.unmappedDistribution,
-      field_checkin: fdc?.checkIn ?? c.checkedInProgress,
-      field_complete: fdc?.complete ?? c.reportComplete,
-      field_requested: fdc?.requested ?? c.notCheckedIn,
-      field_reschedule: fdc?.reschedule ?? c.reportReschedule,
-      field_pending: fdc?.pending ?? c.reportPending,
-      field_cancel: fdc?.cancel ?? c.reportCancel
+      field_checkin: fdc.checkIn,
+      field_complete: fdc.complete,
+      field_requested: fdc.requested,
+      field_reschedule: fdc.reschedule,
+      field_pending: fdc.pending,
+      field_cancel: fdc.cancel
     }),
     [c, fdc]
   );
@@ -331,13 +336,8 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           ? isTicketVisibleToInstallerToday(t, todayWIB)
           : getTicketAppointmentDate(t) === todayWIB;
         if (!matchesDate) return false;
-        if (kpiContractorFilter !== 'ALL') {
-          const v = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-          if (v !== kpiContractorFilter.trim().toLowerCase()) return false;
-        }
-        if (kpiAreaFilter !== 'ALL') {
-          const a = String(t.area || '').trim().toLowerCase();
-          if (a !== kpiAreaFilter.trim().toLowerCase()) return false;
+        if (!matchesContractorAndAreaFilterCanonical(t, kpiContractorFilter, kpiAreaFilter)) {
+          return false;
         }
         if (getTicketCanonicalApprovalStatus(t) !== 'BUTUH APPROVAL') return false;
         seenIds.add(uniq);
@@ -366,7 +366,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       <button
         key={card.key}
         type="button"
-        aria-label={`${card.label}: ${card.value} Work Order`}
+        aria-label={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
         className={`group min-w-0 text-left rounded-xl p-3.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer border ${toneStyles.cardBorder} ${toneStyles.borderHover} focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[104px] flex flex-col justify-between shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
       >

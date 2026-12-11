@@ -34,7 +34,9 @@ import {
   computeKpiCountsFromScopedCanonical,
   computeFieldDispatchCountsCanonical,
   computeSharedOperationalMetricsCanonical,
-  dedupeTicketsByCanonicalIdCanonical
+  dedupeTicketsByCanonicalIdCanonical,
+  matchesContractorAndAreaFilterCanonical,
+  filterTicketsForKpiDrilldownCanonical
 } from '../shared/woKpiEngine.ts';
 
 export type {
@@ -49,7 +51,9 @@ export {
   computeKpiCountsFromScopedCanonical,
   computeFieldDispatchCountsCanonical,
   computeSharedOperationalMetricsCanonical,
-  dedupeTicketsByCanonicalIdCanonical
+  dedupeTicketsByCanonicalIdCanonical,
+  matchesContractorAndAreaFilterCanonical,
+  filterTicketsForKpiDrilldownCanonical
 };
 
 export function normalizeDispatchWoAgentStatus(rawValue: unknown): DispatchApprovalWoAgentStatus | null {

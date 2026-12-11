@@ -25,7 +25,8 @@ import {
   getTicketCanonicalApprovalStatus,
   isTicketAssigned,
   isTicketCheckedIn,
-  isTicketClosed
+  isTicketClosed,
+  matchesContractorAndAreaFilterCanonical
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
@@ -83,13 +84,8 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     return (scopedTickets || []).filter(t => {
       if (!t || t.isDeleted || t.isArchived) return false;
       if (getTicketAppointmentDate(t) !== todayWIB) return false;
-      if (kpiContractorFilter !== 'ALL') {
-        const v = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-        if (v !== kpiContractorFilter.trim().toLowerCase()) return false;
-      }
-      if (kpiAreaFilter !== 'ALL') {
-        const a = String(t.area || '').trim().toLowerCase();
-        if (a !== kpiAreaFilter.trim().toLowerCase()) return false;
+      if (!matchesContractorAndAreaFilterCanonical(t, kpiContractorFilter, kpiAreaFilter)) {
+        return false;
       }
       return true;
     });

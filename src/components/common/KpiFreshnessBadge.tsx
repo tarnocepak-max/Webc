@@ -70,10 +70,7 @@ export const KpiFreshnessBadge: React.FC<KpiFreshnessBadgeProps> = ({
         className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot} ${status === 'LIVE' ? 'animate-pulse' : ''}`}
       />
       <span>{cfg.label}</span>
-      {timeText !== '—' && !compact && (
-        <span className="opacity-85 font-semibold hidden sm:inline">· {timeText}</span>
-      )}
-      {timeText !== '—' && compact && (
+      {Boolean(timeText) && timeText !== '—' && (
         <span className="opacity-85 font-semibold">· {timeText}</span>
       )}
     </span>

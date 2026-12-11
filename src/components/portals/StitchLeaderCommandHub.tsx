@@ -41,6 +41,7 @@ import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import {
   computeSharedOperationalMetrics,
   dedupeTicketsByCanonicalId,
+  doesContractorScopeMatchCanonical,
   getCanonicalWoPrimaryStage,
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
@@ -49,6 +50,7 @@ import {
   isTicketCheckedIn,
   isTicketClosed,
   isTicketInLeaderScopeCanonicalClient,
+  matchesKpiFilter,
   resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
@@ -309,15 +311,42 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     : leaderContractor || 'Konfigurasi Kontraktor Belum Tersedia';
   const displayArea = isSuperAdminRole ? leaderArea || 'Semua Area' : leaderArea || 'Semua Area Sektor';
 
+  const isBackendSummaryMatched = useMemo(() => {
+    if (!kpiSummary || kpiSummary.dateWIB !== todayWIB) return false;
+    if (
+      !isSuperAdminRole &&
+      leaderContractor &&
+      kpiSummary.contractorFilter &&
+      kpiSummary.contractorFilter !== 'ALL' &&
+      !doesContractorScopeMatchCanonical({
+        userContractorId: currentUser?.contractorId,
+        userContractorName: leaderContractor,
+        targetContractorName: kpiSummary.contractorFilter
+      })
+    ) {
+      return false;
+    }
+    if (
+      !isSuperAdminRole &&
+      leaderArea &&
+      kpiSummary.areaFilter &&
+      kpiSummary.areaFilter !== 'ALL' &&
+      !isScopeTextMatch(kpiSummary.areaFilter, leaderArea)
+    ) {
+      return false;
+    }
+    return true;
+  }, [kpiSummary, todayWIB, isSuperAdminRole, currentUser?.contractorId, leaderContractor, leaderArea]);
+
   const freshnessStatus = useMemo(
     () =>
       resolveKpiFreshnessStatus({
         kpiSummary,
         kpiError,
-        isMatchedFilter: Boolean(kpiSummary && kpiSummary.dateWIB === todayWIB),
+        isMatchedFilter: isBackendSummaryMatched,
         hasLocalTickets: (scopedTickets || []).length > 0
       }),
-    [kpiSummary, kpiError, todayWIB, scopedTickets]
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
   );
 
   const quotaAccess = useMemo(
@@ -386,17 +415,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   // Scoped active tickets (today WIB, deduplicated & strict canonical scope)
   const sectorTicketsAll = useMemo(() => {
     if (isLeaderScopeMissing) return [];
-    return dedupeTicketsByCanonicalId(scopedTickets || []).filter(t => {
-      if (currentUser.role === 'super_admin') return true;
-      if (isTicketInLeaderScopeCanonicalClient(t, currentUser)) return true;
-      const directMatch =
-        (t.leaderId && t.leaderId === currentUser.id) ||
-        (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
-      if (!directMatch) return false;
-      const tContr = t.contactorName || t.contractorName || '';
-      return Boolean(leaderContractor && tContr && isScopeTextMatch(tContr, leaderContractor));
-    });
-  }, [scopedTickets, currentUser, isLeaderScopeMissing, leaderContractor]);
+    const deduped = dedupeTicketsByCanonicalId(scopedTickets || []);
+    if (currentUser.role === 'super_admin') return deduped;
+    return deduped.filter(t => isTicketInLeaderScopeCanonicalClient(t, currentUser));
+  }, [scopedTickets, currentUser, isLeaderScopeMissing]);
 
   const todayTickets = useMemo(() => {
     return sectorTicketsAll.filter(t => getTicketAppointmentDate(t) === todayWIB);
@@ -470,9 +492,15 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           const checkedIn = isTicketCheckedIn(t);
           const stage = getCanonicalWoPrimaryStage(t);
 
-          if (stage === 'done') {
+          if (stage === 'complete_done') {
             doneCount += 1;
-          } else if (stage === 'kendala_revisi') {
+          } else if (
+            stage === 'revision' ||
+            stage === 'pending_kendala' ||
+            stage === 'cancel' ||
+            stage === 'reschedule' ||
+            matchesKpiFilter(t, 'kendala_revisi')
+          ) {
             issueOrRevisionCount += 1;
             if (!issueNote) {
               issueNote = t.rejectionReason || t.remarksWOInstaller || t.remarksAgent || t.clusterName || t.area || '';
@@ -783,11 +811,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       const idx = normalizeSlotIndex(t.slotTime);
       const bucket = idx === 1 ? pagi : idx === 2 || idx === 3 ? siang : sore;
       bucket.total += 1;
-      const approval = getTicketCanonicalApprovalStatus(t);
-      const closed = isTicketClosed(t);
-      if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed' || t.statusWOInstaller === 'Installed') {
+      const stage = getCanonicalWoPrimaryStage(t);
+      if (stage === 'complete_done') {
         bucket.done += 1;
-      } else if (!isTicketAssigned(t)) {
+      } else if (stage === 'unassigned') {
         bucket.unassigned += 1;
       } else {
         bucket.inProgress += 1;
@@ -796,9 +823,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
     return [pagi, siang, sore].map(b => {
       const activeOrDone = b.done + b.inProgress;
-      const progressPct = b.total > 0 ? Math.round((activeOrDone / b.total) * 100) : 0;
-      const donePct = b.total > 0 ? Math.round((b.done / b.total) * 100) : 0;
-      const runPct = b.total > 0 ? Math.round((b.inProgress / b.total) * 100) : 0;
+      const progressPct: number | null = b.total > 0 ? Math.round((activeOrDone / b.total) * 100) : null;
+      const donePct: number | null = b.total > 0 ? Math.round((b.done / b.total) * 100) : null;
+      const runPct: number | null = b.total > 0 ? Math.round((b.inProgress / b.total) * 100) : null;
       return { ...b, progressPct, donePct, runPct };
     });
   }, [todayTickets]);
@@ -1166,6 +1193,30 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           }
         ]}
       />
+
+      {kpiError && (
+        <div
+          role="status"
+          className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+            freshnessStatus === 'STALE'
+              ? 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-700/60 text-[#9D661F] dark:text-amber-200'
+              : 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-700/60 text-[#9B2C37] dark:text-rose-200'
+          }`}
+        >
+          <span className="font-semibold">
+            {freshnessStatus === 'STALE'
+              ? `Menampilkan snapshot KPI terakhir (STALE) — pembaruan gagal: ${kpiError}`
+              : `Data ringkasan KPI server gagal dimuat: ${kpiError}`}
+          </span>
+          <button
+            type="button"
+            onClick={handleManualSync}
+            className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {/* ==================================================================== */}
       {/* 2. PRIMARY 3D FLOATING KPI GRID (6 Tactile Cards)                    */}
@@ -1653,10 +1704,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
 
               <div className="w-full h-2 rounded-full bg-[#E4ECF5] dark:bg-[#2A1650] overflow-hidden flex">
-                {slot.donePct > 0 && (
+                {slot.donePct !== null && slot.donePct > 0 && (
                   <div className="bg-emerald-500 h-full transition-all" style={{ width: `${slot.donePct}%` }} />
                 )}
-                {slot.runPct > 0 && (
+                {slot.runPct !== null && slot.runPct > 0 && (
                   <div className="bg-[var(--theme-primary)] dark:bg-[#7135B5] h-full transition-all" style={{ width: `${slot.runPct}%` }} />
                 )}
               </div>

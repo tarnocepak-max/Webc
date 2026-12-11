@@ -75,8 +75,7 @@ import {
   type SearchableInstallerOption
 } from '../common/SearchableInstallerSelect';
 import { AnimatedCount } from '../common/AnimatedCount';
-import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
-import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
+import { DashboardCommandHub, formatWibHourMinute } from '../dashboard/DashboardCommandHub';
 import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal';
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
 import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
@@ -94,6 +93,25 @@ export interface StitchLeaderCommandHubProps {
 }
 
 const isScopeTextMatch = isScopeTextMatchCanonical;
+
+const UPPERCASE_ACRONYMS = new Set(['PT', 'CV', 'TBK', 'DKI', 'DIY', 'JKT', 'BSD', 'PIK', 'SCBD', 'WO']);
+
+const formatNormalCaseLabel = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const lettersOnly = trimmed.replace(/[^a-zA-Z]/g, '');
+  if (!lettersOnly || lettersOnly !== lettersOnly.toUpperCase()) {
+    return trimmed;
+  }
+  return trimmed
+    .split(/(\s+|[-/])/)
+    .map(token => {
+      if (!/[A-Z]/.test(token)) return token;
+      if (UPPERCASE_ACRONYMS.has(token)) return token;
+      return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+    })
+    .join('');
+};
 
 const getInitials = (name?: string): string => {
   const parts = String(name || 'TK')
@@ -373,8 +391,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const [isRefreshingNow, setIsRefreshingNow] = useState(false);
   const [feedFilter, setFeedFilter] = useState<'all' | 'checkin' | 'issue' | 'complete'>('all');
 
-  // Instant Disposition Modal state
+  // Instant Disposition Modal & Hero Area Detail Modal state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [areaSheetOpen, setAreaSheetOpen] = useState(false);
   const [modalTicketId, setModalTicketId] = useState<string>('');
   const [modalInstallerName, setModalInstallerName] = useState<string>('');
   const [modalSlotTime, setModalSlotTime] = useState<string>('');
@@ -1141,30 +1160,45 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     );
   }
 
+  const normalizedSectorLabel = formatNormalCaseLabel(displayArea);
+  const leaderAreaCount = metrics.clusterNames.length;
+  const leaderAreaSummaryText =
+    leaderAreaCount > 0 ? `${leaderAreaCount} area, ${normalizedSectorLabel}` : normalizedSectorLabel;
+  const leaderAreaTooltip =
+    leaderAreaCount > 0
+      ? metrics.clusterNames.map(formatNormalCaseLabel).join(', ')
+      : normalizedSectorLabel;
+  const leaderKpiHourMinute = formatWibHourMinute(lastKpiUpdatedAt);
+
   return (
-    <div className="flex flex-col w-full space-y-4 pb-6">
+    <div className="flex flex-col w-full space-y-3 sm:space-y-4 pb-6">
       {/* ==================================================================== */}
       {/* 1. UNIVERSAL LEADER COMMAND HUB (Purple + Lilac Field Command)       */}
       {/* ==================================================================== */}
       <DashboardCommandHub
         role="leader"
-        headline={`Vendor ${displayContractor} · Sektor ${displayArea}`}
+        headline={leaderContractor ? formatNormalCaseLabel(displayContractor) : 'Kendali Sektor'}
         metadataItems={[
-          formatAppointmentDateDisplay(todayWIB),
-          metrics.clusterNames.length > 0 ? metrics.clusterNames.slice(0, 3).join(', ') : null,
-          `Leader ${displayArea}`
+          {
+            key: 'leader-area-summary',
+            text: leaderAreaSummaryText,
+            title: leaderAreaTooltip,
+            ariaLabel: `Lihat rincian ${leaderAreaSummaryText}`,
+            testId: 'leader-hero-area-summary',
+            onClick: subAreaBreakdown.length > 0 ? () => setAreaSheetOpen(true) : undefined
+          },
+          formatAppointmentDateDisplay(todayWIB)
         ]}
-        isSyncing={isRefreshingNow}
-        onSyncClick={handleManualSync}
-        syncActionLabel="Sync Data"
-        utilitySlot={
-          <KpiFreshnessBadge
-            status={freshnessStatus}
-            lastUpdatedAt={lastKpiUpdatedAt}
-            errorMessage={kpiError}
-            compact
-          />
-        }
+        statusIndicator={{
+          status: freshnessStatus,
+          timeText: leaderKpiHourMinute,
+          title: kpiError
+            ? `KPI ${freshnessStatus}: ${kpiError}`
+            : leaderKpiHourMinute
+            ? `Status KPI ${freshnessStatus} · ${leaderKpiHourMinute} WIB`
+            : `Status KPI ${freshnessStatus}`,
+          testId: `kpi-freshness-badge-${freshnessStatus.toLowerCase()}`
+        }}
         primaryAction={{
           id: 'leader_quick_assign',
           label: 'Disposisi Instan WO',
@@ -2472,6 +2506,31 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       </section>
 
       {/* ==================================================================== */}
+      {/* Hero Area Breakdown Modal (reuses ResponsiveModal pattern)           */}
+      <ResponsiveModal
+        isOpen={areaSheetOpen}
+        onClose={() => setAreaSheetOpen(false)}
+        title="Daftar Area Sektor"
+        subtitle={`${leaderAreaCount} area · ${normalizedSectorLabel}`}
+        size="md"
+      >
+        <ul className="divide-y divide-[var(--mj-border-subtle)] text-xs">
+          {subAreaBreakdown.map(area => (
+            <li
+              key={area.name}
+              className="py-2.5 flex items-center justify-between gap-3"
+            >
+              <span className="font-medium text-[var(--mj-text-primary)] truncate">
+                {formatNormalCaseLabel(area.name)}
+              </span>
+              <span className="font-mono text-[11px] text-[var(--mj-text-secondary)] tabular-nums whitespace-nowrap shrink-0">
+                {area.total} WO{area.unassigned > 0 ? ` · ${area.unassigned} belum assign` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </ResponsiveModal>
+
       {/* 5. INSTANT DISPOSITION MODAL (MANUAL ASSIGNMENT)                     */}
       {/* ==================================================================== */}
       <ResponsiveModal

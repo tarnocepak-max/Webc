@@ -59,7 +59,7 @@ export const COMMAND_HUB_BRAND_RGB = {
  */
 export const COMMAND_HUB_FUNCTION_TONES: Record<CommandHubFunctionKey, CommandHubTone> = {
   overview: 'violet',
-  verification: 'amber',
+  verification: 'violet',
   queue: 'violet',
   assign: 'violet',
   reassign: 'violet',
@@ -224,10 +224,12 @@ const SHARED_BRAND_COLORS = {
 } as const;
 
 const SHARED_CONTAINER_CLASS =
-  'bg-[var(--mj-surface-card)] border border-[var(--mj-border-default)] shadow-[var(--mj-shadow-card),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[var(--mj-shadow-card),inset_0_1px_0_rgba(218,185,255,0.14)]';
+  'bg-[var(--mj-surface-card)] border border-[var(--mj-border-default)]';
 
-const SHARED_TOP_ACCENT_GRADIENT =
-  'linear-gradient(180deg, rgb(163 128 254 / 0.07) 0%, transparent 100%)';
+const SHARED_TOP_ACCENT_GRADIENT = 'none';
+
+const SHARED_ICON_BOX_CLASS =
+  'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)]';
 
 const SHARED_ROLE_TAG_CLASS =
   'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)]';
@@ -235,7 +237,7 @@ const SHARED_ROLE_TAG_CLASS =
 const SHARED_ROLE_TAG_TEXT_CLASS = 'text-[var(--mj-brand-tint-text)]';
 
 const SHARED_PRIMARY_CTA_CLASS =
-  'bg-gradient-to-b from-[var(--mj-brand-primary)] to-[var(--mj-brand-primary-strong)] hover:brightness-105 text-white border border-white/15 shadow-[0_1px_2px_rgba(22,13,41,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] active:scale-[0.99]';
+  'bg-[var(--mj-brand-primary)] hover:bg-[var(--mj-brand-primary-strong)] text-white shadow-[0_1px_2px_rgba(22,13,41,0.12)] active:opacity-95';
 
 export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> = {
   superadmin: {
@@ -248,8 +250,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
     colors: { ...SHARED_BRAND_COLORS },
     containerClass: SHARED_CONTAINER_CLASS,
     topAccentGradientStyle: SHARED_TOP_ACCENT_GRADIENT,
-    iconBoxClass:
-      'bg-gradient-to-b from-[var(--mj-brand-primary)] to-[var(--mj-brand-primary-strong)] text-white border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]',
+    iconBoxClass: SHARED_ICON_BOX_CLASS,
     roleTagClass: SHARED_ROLE_TAG_CLASS,
     roleTagTextClass: SHARED_ROLE_TAG_TEXT_CLASS,
     primaryCtaClass: SHARED_PRIMARY_CTA_CLASS,
@@ -266,8 +267,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
     colors: { ...SHARED_BRAND_COLORS },
     containerClass: SHARED_CONTAINER_CLASS,
     topAccentGradientStyle: SHARED_TOP_ACCENT_GRADIENT,
-    iconBoxClass:
-      'bg-[var(--mj-brand-primary)] text-white border border-[var(--mj-brand-lilac)]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]',
+    iconBoxClass: SHARED_ICON_BOX_CLASS,
     roleTagClass: SHARED_ROLE_TAG_CLASS,
     roleTagTextClass: SHARED_ROLE_TAG_TEXT_CLASS,
     primaryCtaClass: SHARED_PRIMARY_CTA_CLASS,
@@ -284,8 +284,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
     colors: { ...SHARED_BRAND_COLORS },
     containerClass: SHARED_CONTAINER_CLASS,
     topAccentGradientStyle: SHARED_TOP_ACCENT_GRADIENT,
-    iconBoxClass:
-      'bg-[var(--mj-brand-dark)] dark:bg-[#3A1E6D] text-[var(--mj-brand-soft)] border border-[var(--mj-brand-lilac)]/30 shadow-[inset_0_1px_0_rgba(218,185,255,0.24)]',
+    iconBoxClass: SHARED_ICON_BOX_CLASS,
     roleTagClass: SHARED_ROLE_TAG_CLASS,
     roleTagTextClass: SHARED_ROLE_TAG_TEXT_CLASS,
     primaryCtaClass: SHARED_PRIMARY_CTA_CLASS,
@@ -302,8 +301,7 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
     colors: { ...SHARED_BRAND_COLORS },
     containerClass: SHARED_CONTAINER_CLASS,
     topAccentGradientStyle: SHARED_TOP_ACCENT_GRADIENT,
-    iconBoxClass:
-      'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(218,185,255,0.16)]',
+    iconBoxClass: SHARED_ICON_BOX_CLASS,
     roleTagClass: SHARED_ROLE_TAG_CLASS,
     roleTagTextClass: SHARED_ROLE_TAG_TEXT_CLASS,
     primaryCtaClass: SHARED_PRIMARY_CTA_CLASS,

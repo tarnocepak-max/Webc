@@ -18,18 +18,6 @@ test('Superadmin DashboardCommandHub Overdue WO button prevents mid-word wrappin
       role: 'super_admin',
       headline: 'Center Command Hub',
       metadataItems: ['Selasa, 9 Des 2026', 'All Vendor • All Area'],
-      syncStatus: {
-        state: 'connected',
-        label: 'Realtime',
-        shortLabel: 'Live',
-        detailLabel: 'Supabase Realtime Connected',
-        isLiveSse: true,
-        isPollingFallback: false,
-        lastUpdatedWib: '12:00 WIB',
-        dotClass: 'bg-emerald-500',
-        textClass: 'text-emerald-700',
-        pillClass: 'bg-emerald-50'
-      },
       primaryAction: {
         id: 'import-wo',
         label: 'Import Data WO Hari Ini',
@@ -55,7 +43,8 @@ test('Superadmin DashboardCommandHub Overdue WO button prevents mid-word wrappin
           label: 'Overdue WO',
           icon: React.createElement('span', null, 'O'),
           onClick: () => {},
-          badgeCount: 2763
+          badgeCount: 2763,
+          badgeTone: 'danger'
         },
         {
           id: 'ticket-master',
@@ -84,7 +73,8 @@ test('Superadmin DashboardCommandHub Overdue WO button prevents mid-word wrappin
   assert.ok(html.includes('data-target-value="2763"'));
   assert.ok(html.includes('break-normal [overflow-wrap:normal]'));
   assert.ok(html.includes('whitespace-nowrap shrink-0'));
-  assert.ok(html.includes('grid-cols-1 min-[380px]:grid-cols-2 xl:grid-cols-4'));
+  assert.ok(html.includes('grid-cols-2 xl:grid-cols-4'));
+  assert.ok(html.includes('col-start-2 row-start-1 justify-self-end self-start'));
   assert.ok(html.includes('grid-cols-1 min-[380px]:grid-cols-3'));
   assert.equal(html.includes('min-w-0 flex-1 text-[12px] sm:text-[12.5px] font-bold leading-snug break-words'), false);
 

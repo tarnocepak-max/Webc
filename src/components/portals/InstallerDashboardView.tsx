@@ -57,8 +57,6 @@ import {
   X,
   CalendarClock,
   Wrench,
-  Wifi,
-  WifiOff,
   Search,
   Eye,
   Bell,
@@ -310,11 +308,6 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     return formatAppointmentDateDisplay(todayWIB) || todayWIB;
   }, [todayWIB]);
 
-  const firstName = useMemo(() => {
-    const raw = (currentUser.name || 'Teknisi').trim();
-    return raw.split(/\s+/)[0] || raw;
-  }, [currentUser.name]);
-
   const modalTargetTicket = useMemo(() => {
     if (modalTargetTicketId) {
       const found = todayTickets.find(t => t.id === modalTargetTicketId);
@@ -451,32 +444,22 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   };
 
   return (
-    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-4 pb-24 sm:pb-8">
+    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-3 sm:space-y-4 pb-24 sm:pb-8">
       {/* =============================================================== */}
       {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Purple + Lilac)      */}
       {/* =============================================================== */}
       <DashboardCommandHub
         role="installer"
-        headline={`Halo, ${firstName}`}
+        headline="Tugas Lapangan"
         metadataItems={[
           shortTodayLabel,
-          currentUser.username ? `@${currentUser.username}` : null,
           derivedArea,
-          currentUser.contractor || getWibGreeting()
+          currentUser.contractor || null
         ]}
-        utilitySlot={
-          <span
-            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold border whitespace-nowrap w-full sm:w-auto transition-colors ${
-              isOnline
-                ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
-                : 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
-            }`}
-            title="Status Jaringan Lapangan"
-          >
-            {isOnline ? <Wifi className="w-3.5 h-3.5 shrink-0" /> : <WifiOff className="w-3.5 h-3.5 shrink-0" />}
-            <span>{isOnline ? 'SIAP KERJA' : 'OFFLINE'}</span>
-          </span>
-        }
+        statusIndicator={{
+          status: isOnline ? 'ONLINE' : 'OFFLINE',
+          title: 'Status Jaringan Lapangan'
+        }}
         primaryAction={
           activeHeroTicket && !activeHeroTicket.checkInAt
             ? {

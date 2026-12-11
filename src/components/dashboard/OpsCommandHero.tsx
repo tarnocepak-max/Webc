@@ -26,10 +26,9 @@ import { DropdownActionItem } from '../common/ActionDropdownMenu';
 import { StitchOpsCommandCenter } from './StitchOpsCommandCenter';
 import { StitchDispatchWorkspace } from './StitchDispatchWorkspace';
 import { DispatchVerificationDesk } from './DispatchVerificationDesk';
-import { DashboardCommandHub, CommandHubAction, CommandHubTabItem } from './DashboardCommandHub';
+import { DashboardCommandHub, CommandHubAction, CommandHubTabItem, formatWibHourMinute } from './DashboardCommandHub';
 import { WoDistributionMixCard } from './WoDistributionMixCard';
 import { AnimatedCount } from '../common/AnimatedCount';
-import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
 
@@ -60,6 +59,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     kpiError,
     isKpiLoading,
     isDataLoading,
+    databaseStatus,
     overdueSummary,
     todayWIB,
     refreshDatabaseData,
@@ -255,6 +255,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           label: 'Overdue WO',
           icon: <AlertTriangle className="w-3.5 h-3.5" />,
           badgeCount: overdueSummary.totalOverdue,
+          badgeTone: 'danger',
           onClick: () => onNavigate('overdue_wo')
         },
         {
@@ -266,7 +267,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       ];
 
       return {
-        headline: currentUser.name ? `Operasional Dispatch · ${currentUser.name}` : 'Pusat Kendali Dispatch',
+        headline: 'Operasional Dispatch',
         metadataItems: [
           formattedDate,
           kpiAreaFilter !== 'ALL' ? `Area: ${kpiAreaFilter}` : currentUser.area ? `Area: ${currentUser.area}` : null,
@@ -281,7 +282,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     const primaryAction: CommandHubAction = canImport
       ? {
           id: 'admin_import',
-          label: '+ Import Data WO',
+          label: 'Import Data WO',
           icon: <CloudDownload className="w-4 h-4" />,
           onClick: () => onNavigate('import')
         }
@@ -291,6 +292,15 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           icon: <Layers className="w-4 h-4" />,
           onClick: () => onNavigate('tickets')
         };
+
+    const syncHealthIconTone =
+      databaseStatus === 'connected'
+        ? 'success'
+        : databaseStatus === 'error'
+        ? 'danger'
+        : databaseStatus === 'offline'
+        ? 'warning'
+        : 'default';
 
     const quickActions: CommandHubAction[] = [
       {
@@ -305,6 +315,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               id: 'admin_health',
               label: 'Sync Health',
               icon: <Database className="w-3.5 h-3.5" />,
+              iconTone: syncHealthIconTone as CommandHubAction['iconTone'],
               onClick: () => onNavigate('system_health')
             }
           ]
@@ -314,6 +325,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         label: 'Overdue WO',
         icon: <AlertTriangle className="w-3.5 h-3.5" />,
         badgeCount: overdueSummary.totalOverdue,
+        badgeTone: 'danger',
         onClick: () => onNavigate('overdue_wo')
       },
       {
@@ -325,12 +337,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     ];
 
     return {
-      headline: currentUser.name ? `Kendali Operasional · ${currentUser.name}` : 'Kendali Operasional MoraJaws',
+      headline: 'Kendali Operasional',
       metadataItems: [
         formattedDate,
+        `${effectiveSummary.byVendor.length} vendor`,
         kpiContractorFilter !== 'ALL' ? `Vendor: ${kpiContractorFilter}` : null,
-        kpiAreaFilter !== 'ALL' ? `Area: ${kpiAreaFilter}` : null,
-        `${effectiveSummary.byVendor.length} Vendor Terpantau`
+        kpiAreaFilter !== 'ALL' ? `Area: ${kpiAreaFilter}` : null
       ],
       primaryAction,
       quickActions
@@ -342,6 +354,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     kpiAreaFilter,
     hasPermission,
     counts,
+    databaseStatus,
     overdueSummary.totalOverdue,
     effectiveSummary.byVendor.length
   ]);
@@ -351,8 +364,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       {
         id: 'overview',
         label: 'Operations Overview',
-        icon: <LayoutGrid className="w-3.5 h-3.5" />,
-        tone: 'violet'
+        shortLabel: 'Overview',
+        icon: <LayoutGrid className="w-3.5 h-3.5" />
       }
     ];
 
@@ -360,8 +373,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       items.push({
         id: 'verification',
         label: 'Antrean Verifikasi QC',
+        shortLabel: 'Verifikasi',
         icon: <ClipboardCheck className="w-3.5 h-3.5" />,
-        tone: 'amber',
+        badgeVariant: 'pending',
         count: counts.butuhApproval > 0 ? counts.butuhApproval : undefined,
         countLoading: showLoadingPlaceholder
       });
@@ -370,8 +384,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     items.push({
       id: 'queue',
       label: 'Live Queue & Dispatch',
+      shortLabel: 'Queue',
       icon: <Layers className="w-3.5 h-3.5" />,
-      tone: 'violet',
+      badgeVariant: 'neutral',
       count: counts.totalToday,
       showZeroCount: true,
       countLoading: showLoadingPlaceholder
@@ -380,30 +395,31 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     return items;
   }, [currentUser.role, counts.butuhApproval, counts.totalToday, showLoadingPlaceholder]);
 
+  const kpiUpdatedHourMinute = formatWibHourMinute(lastKpiUpdatedAt);
+
   return (
-    <section aria-label="MoraJaws Ops Command Center" className="space-y-4">
+    <section aria-label="MoraJaws Ops Command Center" className="space-y-3 sm:space-y-4">
       {/* Position #1: Universal Dashboard Command Hub (Strictly before all KPI cards & analytics) */}
       <DashboardCommandHub
         role={currentUser.role}
         headline={commandHubConfig.headline}
         metadataItems={commandHubConfig.metadataItems}
-        isSyncing={isSyncingNow}
-        onSyncClick={handleCloudSyncClick}
-        syncActionLabel="Sync Data"
+        statusIndicator={{
+          status: freshnessStatus,
+          timeText: kpiUpdatedHourMinute,
+          title: kpiError
+            ? `KPI ${freshnessStatus}: ${kpiError}`
+            : kpiUpdatedHourMinute
+            ? `Status KPI ${freshnessStatus} · ${kpiUpdatedHourMinute} WIB`
+            : `Status KPI ${freshnessStatus}`,
+          testId: `kpi-freshness-badge-${freshnessStatus.toLowerCase()}`
+        }}
         primaryAction={commandHubConfig.primaryAction}
         quickActions={commandHubConfig.quickActions}
         tabs={commandHubTabs}
         activeTabId={activeView}
         onTabChange={tabId => onChangeView(tabId as OpsCommandViewTab)}
         tabsAriaLabel="Ops Command View Switcher"
-        utilitySlot={
-          <KpiFreshnessBadge
-            status={freshnessStatus}
-            lastUpdatedAt={lastKpiUpdatedAt}
-            errorMessage={kpiError}
-            compact
-          />
-        }
       />
 
       {kpiError && activeView !== 'overview' && (

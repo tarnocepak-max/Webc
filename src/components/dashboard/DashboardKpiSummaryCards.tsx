@@ -25,12 +25,19 @@ import {
   KpiTone
 } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
-import { computeClientKpiSummary, getTicketCanonicalApprovalStatus } from '../../services/woLifecycleService';
+import {
+  computeClientKpiSummary,
+  formatWibTimestampShort,
+  getTicketCanonicalApprovalStatus,
+  isTicketVisibleToInstallerToday,
+  resolveKpiFreshnessStatus
+} from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 
 interface DashboardKpiSummaryCardsProps {
   onDrillDown: (
@@ -71,6 +78,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     scopedTickets,
     todayWIB,
     kpiSummary,
+    lastKpiUpdatedAt,
     isKpiLoading,
     isDataLoading,
     kpiError,
@@ -115,6 +123,26 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const isInstaller = currentUser.role === 'installer';
 
+  const isBackendSummaryMatched = Boolean(
+    kpiSummary &&
+      kpiSummary.dateWIB === todayWIB &&
+      kpiSummary.contractorFilter === kpiContractorFilter &&
+      kpiSummary.areaFilter === kpiAreaFilter
+  );
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: isBackendSummaryMatched,
+        hasLocalTickets: (scopedTickets || []).length > 0
+      }),
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+  );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
+
   // Authoritative backend KPI summary when filters match; instant client mirror otherwise
   const effectiveSummary: WOKpiSummary = useMemo(() => {
     const clientFallback = computeClientKpiSummary(tickets, currentUser, {
@@ -123,19 +151,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       areaFilter: kpiAreaFilter
     });
 
-    if (
-      kpiSummary &&
-      kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.contractorFilter === kpiContractorFilter &&
-      kpiSummary.areaFilter === kpiAreaFilter
-    ) {
+    if (isBackendSummaryMatched && kpiSummary) {
       return kpiSummary;
     }
 
     return clientFallback;
-  }, [kpiSummary, tickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+  }, [isBackendSummaryMatched, kpiSummary, tickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
 
   const c = effectiveSummary.counts;
+  const fdc = effectiveSummary.fieldDispatchCounts;
+  const approvalRateDisplay = c.totalToday > 0 && !isKpiHardError ? c.approvalRatePct : null;
+  const completionRateDisplay = c.totalToday > 0 && !isKpiHardError ? c.completionRatePct : null;
 
   const filteredVendors = useMemo(() => {
     const q = vendorSearch.trim().toLowerCase();
@@ -222,18 +248,18 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       approved_reschedule: c.approvedReschedule,
       approved_cancel: c.approvedCancel,
       revision_rejected: c.revisionRejected,
-      revision_unassigned: c.revisionRejected + c.unassigned,
-      kendala_revisi: c.revisionRejected + c.reportPending + c.reportCancel,
+      revision_unassigned: c.revisionUnassigned ?? (c.revisionRejected + c.unassigned),
+      kendala_revisi: c.kendalaRevisi ?? (c.revisionRejected + c.reportPending + c.reportCancel),
       closed: c.closed,
       unmapped_distribution: c.unmappedDistribution,
-      field_checkin: c.checkedInProgress,
-      field_complete: c.reportComplete,
-      field_requested: c.notCheckedIn,
-      field_reschedule: c.reportReschedule,
-      field_pending: c.reportPending,
-      field_cancel: c.reportCancel
+      field_checkin: fdc?.checkIn ?? c.checkedInProgress,
+      field_complete: fdc?.complete ?? c.reportComplete,
+      field_requested: fdc?.requested ?? c.notCheckedIn,
+      field_reschedule: fdc?.reschedule ?? c.reportReschedule,
+      field_pending: fdc?.pending ?? c.reportPending,
+      field_cancel: fdc?.cancel ?? c.reportCancel
     }),
-    [c]
+    [c, fdc]
   );
 
   const buildCardFromDef = useMemo(() => {
@@ -247,9 +273,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         if (isInstaller) label = 'Total WO Saya Hari Ini';
         sublabel = `Appointment ${todayWIB} (WIB)`;
       } else if (key === 'approved') {
-        sublabel = `Approval Rate: ${c.approvalRatePct}%`;
+        sublabel = approvalRateDisplay !== null ? `Approval Rate: ${approvalRateDisplay}%` : 'Approval Rate: —';
       } else if (key === 'approved_done') {
-        sublabel = `Completion Rate: ${c.completionRatePct}% · Closed`;
+        sublabel = completionRateDisplay !== null ? `Completion Rate: ${completionRateDisplay}% · Closed` : 'Completion Rate: — · Closed';
       }
 
       const isActionable =
@@ -270,7 +296,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         isActionable
       };
     };
-  }, [c.approvalRatePct, c.completionRatePct, isInstaller, todayWIB, valueMap]);
+  }, [approvalRateDisplay, completionRateDisplay, isInstaller, todayWIB, valueMap]);
 
   const tier2LifecycleCards = useMemo(
     () => DASHBOARD_TIER2_LIFECYCLE_KEYS.map(buildCardFromDef),
@@ -295,10 +321,16 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const approvalPreviewQueue = useMemo(() => {
     const source = scopedTickets || tickets || [];
+    const seenIds = new Set<string>();
     return source
       .filter(t => {
         if (!t || t.isArchived || t.isDeleted) return false;
-        if (getTicketAppointmentDate(t) !== todayWIB) return false;
+        const uniq = String(t.id || t.woNumber || '').trim();
+        if (!uniq || seenIds.has(uniq)) return false;
+        const matchesDate = isInstaller
+          ? isTicketVisibleToInstallerToday(t, todayWIB)
+          : getTicketAppointmentDate(t) === todayWIB;
+        if (!matchesDate) return false;
         if (kpiContractorFilter !== 'ALL') {
           const v = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
           if (v !== kpiContractorFilter.trim().toLowerCase()) return false;
@@ -307,7 +339,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           const a = String(t.area || '').trim().toLowerCase();
           if (a !== kpiAreaFilter.trim().toLowerCase()) return false;
         }
-        return getTicketCanonicalApprovalStatus(t) === 'BUTUH APPROVAL';
+        if (getTicketCanonicalApprovalStatus(t) !== 'BUTUH APPROVAL') return false;
+        seenIds.add(uniq);
+        return true;
       })
       .slice()
       .sort(
@@ -316,7 +350,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           new Date(a.updatedAt || a.createdAt).getTime()
       )
       .slice(0, 5);
-  }, [scopedTickets, tickets, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+  }, [scopedTickets, tickets, todayWIB, kpiContractorFilter, kpiAreaFilter, isInstaller]);
 
   const handleCardClick = (filterKey: WOKpiFilterKey) => {
     onDrillDown(filterKey, {
@@ -352,7 +386,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         </div>
         <div className="mt-2 flex items-baseline justify-between gap-2">
           <span className={`text-2xl font-extrabold tracking-tight font-mono tabular-nums ${toneStyles.valueText}`}>
-            <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
+            <AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />
           </span>
           <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
             Detail <ChevronRight className="w-3 h-3" />
@@ -373,7 +407,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         key={card.key}
         type="button"
         title={`${card.label} — ${card.sublabel}`}
-        aria-label={`${card.label}: ${card.value} Work Order`}
+        aria-label={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
         className={`group min-w-0 text-left rounded-xl p-3 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[88px] flex flex-col justify-between border ${toneStyles.cardBorder} ${toneStyles.borderHover} shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
       >
@@ -393,7 +427,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         </div>
         <div className="mt-1.5 flex items-baseline justify-between gap-1.5">
           <span className={`text-xl font-extrabold tracking-tight font-mono tabular-nums leading-none ${toneStyles.valueText}`}>
-            <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
+            <AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />
           </span>
           <ChevronRight className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </div>
@@ -414,7 +448,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     const ApprovalIcon = KPI_ICON_MAP[approvalDef.icon];
     const UnassignedIcon = KPI_ICON_MAP[unassignedDef.icon];
 
-    const assignedPct = c.totalToday > 0 ? Math.round((c.assigned / c.totalToday) * 100) : 0;
+    const assignedPct = c.totalToday > 0 && !isKpiHardError ? Math.round((c.assigned / c.totalToday) * 100) : null;
     const approvalTone = getKpiToneStyles(approvalDef.tone, c.butuhApproval > 0);
     const unassignedTone = getKpiToneStyles(unassignedDef.tone, c.unassigned > 0);
 
@@ -437,7 +471,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           <div className="rounded-2xl p-4 border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white/95 dark:bg-[#241145]/90 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] flex flex-col justify-between gap-3">
             <button
               type="button"
-              aria-label={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${c.totalToday} Work Order`}
+              aria-label={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${isKpiHardError ? '—' : c.totalToday} Work Order`}
               onClick={() => handleCardClick('total_today')}
               className="group text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] rounded-lg"
             >
@@ -457,10 +491,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
               <div className="mt-3 flex items-baseline justify-between gap-2">
                 <span className="text-3xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
-                  <AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-0.5">
-                  Completion {c.completionRatePct}% <ChevronRight className="w-3.5 h-3.5" />
+                <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-0.5 tabular-nums">
+                  Completion {completionRateDisplay !== null ? `${completionRateDisplay}%` : '—'} <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               </div>
             </button>
@@ -472,7 +506,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   onClick={() => handleCardClick('assigned')}
                   className="px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#190B2E] border border-[var(--theme-border)] dark:border-[#4A258D] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-white font-semibold cursor-pointer tabular-nums"
                 >
-                  {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono">{c.assigned}</strong>
+                  {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
                 </button>
               )}
               <button
@@ -480,7 +514,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 onClick={() => handleCardClick('not_checked_in')}
                 className="px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#190B2E] border border-[var(--theme-border)] dark:border-[#4A258D] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-white font-semibold cursor-pointer tabular-nums"
               >
-                {KPI_DEFINITIONS.not_checked_in.label}: <strong className="font-mono">{c.notCheckedIn}</strong>
+                {KPI_DEFINITIONS.not_checked_in.label}: <strong className="font-mono"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
               </button>
             </div>
           </div>
@@ -488,7 +522,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {/* Card 2: Butuh Approval */}
           <button
             type="button"
-            aria-label={`${approvalDef.label}: ${c.butuhApproval} Work Order`}
+            aria-label={`${approvalDef.label}: ${isKpiHardError ? '—' : c.butuhApproval} Work Order`}
             onClick={() => handleCardClick('butuh_approval')}
             className={`group text-left rounded-2xl p-4 border transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] ${approvalTone.cardBorder} ${approvalTone.borderHover}`}
           >
@@ -508,7 +542,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
             <div className="flex items-baseline justify-between gap-2">
               <span className={`text-3xl font-extrabold tracking-tight font-mono tabular-nums ${approvalTone.valueText}`}>
-                <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />
+                <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} isLoading={showLoadingPlaceholder} />
               </span>
               <span
                 className={`px-2 py-0.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 ${
@@ -522,7 +556,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
 
             <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <span>Approval Rate: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{c.approvalRatePct}%</strong></span>
+              <span>Approval Rate: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{approvalRateDisplay !== null ? `${approvalRateDisplay}%` : '—'}</strong></span>
               <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
                 Buka <ChevronRight className="w-3.5 h-3.5" />
               </span>
@@ -533,7 +567,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {!isInstaller ? (
             <button
               type="button"
-              aria-label={`${unassignedDef.label}: ${c.unassigned} Work Order`}
+              aria-label={`${unassignedDef.label}: ${isKpiHardError ? '—' : c.unassigned} Work Order`}
               onClick={() => handleCardClick('unassigned')}
               className={`group text-left rounded-2xl p-4 border transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] ${unassignedTone.cardBorder} ${unassignedTone.borderHover}`}
             >
@@ -553,7 +587,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
               <div className="flex items-baseline justify-between gap-2">
                 <span className={`text-3xl font-extrabold tracking-tight font-mono tabular-nums ${unassignedTone.valueText}`}>
-                  <AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.unassigned} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 ${
@@ -567,7 +601,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
 
               <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                <span>Sudah Assign: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{assignedPct}%</strong></span>
+                <span>Sudah Assign: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{assignedPct !== null ? `${assignedPct}%` : '—'}</strong></span>
                 <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
                   Disposisi <ChevronRight className="w-3.5 h-3.5" />
                 </span>
@@ -576,7 +610,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           ) : (
             <button
               type="button"
-              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${c.checkedInProgress} Work Order`}
+              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${isKpiHardError ? '—' : c.checkedInProgress} Work Order`}
               onClick={() => handleCardClick('checked_in_progress')}
               className="group text-left rounded-2xl p-4 border border-[var(--theme-primary-border)] dark:border-[#4A258D]/70 bg-white/95 dark:bg-[#241145]/85 transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3"
             >
@@ -594,10 +628,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </span>
               </div>
               <div className="text-3xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
-                <AnimatedCount value={c.checkedInProgress} isLoading={showLoadingPlaceholder} />
+                <AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} isLoading={showLoadingPlaceholder} />
               </div>
               <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                <span>Selesai Closed: <strong className="font-mono">{c.closed}</strong></span>
+                <span>Selesai Closed: <strong className="font-mono"><AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} /></strong></span>
                 <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
                   Detail <ChevronRight className="w-3.5 h-3.5" />
                 </span>
@@ -1695,8 +1729,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
                         Monitoring Status Operasional
                       </h2>
+                      <KpiFreshnessBadge
+                        status={freshnessStatus}
+                        lastUpdatedAt={lastKpiUpdatedAt}
+                        errorMessage={kpiError}
+                      />
                       <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#1E7A57] dark:text-emerald-200 border border-[#B7E4CC] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
-                        Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · {KPI_DEFINITIONS.report_complete.shortLabel}: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
+                        Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · {KPI_DEFINITIONS.report_complete.shortLabel}: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
                       </span>
                     </div>
                   </div>
@@ -1783,13 +1822,18 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-primary-soft)] dark:bg-[#7135B5] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-border)] dark:border-white/15">
                       <Activity className="w-3.5 h-3.5" />
-                      <span>WO Lifecycle Live KPI</span>
+                      <span>WO Lifecycle KPI</span>
                     </span>
+                    <KpiFreshnessBadge
+                      status={freshnessStatus}
+                      lastUpdatedAt={lastKpiUpdatedAt}
+                      errorMessage={kpiError}
+                    />
                     <span className="text-xs font-mono font-semibold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
                       WIB: {todayWIB}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
-                      Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
+                      Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   </div>
                   <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
@@ -1897,17 +1941,23 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
             )}
 
-            {/* Error State Banner */}
+            {/* Error / Stale KPI State Banner */}
             {kpiError && (
-              <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#9B2C37] dark:text-rose-200">
-                <div className="flex items-center gap-2">
+              <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#9B2C37] dark:text-rose-200">
+                <div className="flex items-center gap-2 min-w-0">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Sinkronisasi KPI backend tertunda ({kpiError}). Menampilkan perhitungan sinkron lokal.</span>
+                  <span className="break-words">
+                    {freshnessStatus === 'STALE'
+                      ? `Pembaruan KPI terbaru gagal (${kpiError}). Menampilkan snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} (STALE).`
+                      : freshnessStatus === 'ESTIMASI'
+                      ? `Sinkronisasi KPI backend tertunda (${kpiError}). Menampilkan angka estimasi dari data lokal sinkron.`
+                      : `Data KPI gagal dimuat (${kpiError}). Silakan coba lagi.`}
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => refreshKpiSummary()}
-                  className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer"
+                  className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0"
                 >
                   Coba Lagi
                 </button>

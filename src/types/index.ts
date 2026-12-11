@@ -1539,6 +1539,8 @@ export interface WOKpiSummary {
     approvalRatePct: number;
     completionRatePct: number;
     revisionRejected: number;
+    revisionUnassigned?: number;
+    kendalaRevisi?: number;
     closed: number;
     unmappedDistribution: number;
   };
@@ -1548,6 +1550,8 @@ export interface WOKpiSummary {
   byLeader: WOKpiLeaderBreakdown[];
   byInstaller: WOKpiInstallerBreakdown[];
 }
+
+export type KpiFreshnessStatus = 'LIVE' | 'STALE' | 'ESTIMASI' | 'ERROR';
 
 export interface ProgressReportHistoryItem {
   id: string;

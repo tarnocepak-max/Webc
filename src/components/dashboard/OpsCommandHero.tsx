@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
-import { computeClientKpiSummary } from '../../services/woLifecycleService';
+import { computeClientKpiSummary, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
@@ -29,6 +29,7 @@ import { DispatchVerificationDesk } from './DispatchVerificationDesk';
 import { DashboardCommandHub, CommandHubAction, CommandHubTabItem } from './DashboardCommandHub';
 import { WoDistributionMixCard } from './WoDistributionMixCard';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
 
@@ -55,6 +56,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     currentUser,
     scopedTickets,
     kpiSummary,
+    lastKpiUpdatedAt,
+    kpiError,
     isKpiLoading,
     isDataLoading,
     overdueSummary,
@@ -74,6 +77,26 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
 
   const [isSyncingNow, setIsSyncingNow] = useState(false);
 
+  const isBackendSummaryMatched = Boolean(
+    kpiSummary &&
+      kpiSummary.dateWIB === todayWIB &&
+      kpiSummary.contractorFilter === kpiContractorFilter &&
+      kpiSummary.areaFilter === kpiAreaFilter
+  );
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: isBackendSummaryMatched,
+        hasLocalTickets: (scopedTickets || []).length > 0
+      }),
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+  );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
+
   const effectiveSummary: WOKpiSummary = useMemo(() => {
     const fallback = computeClientKpiSummary(scopedTickets, currentUser, {
       dateWIB: todayWIB,
@@ -81,24 +104,19 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       areaFilter: kpiAreaFilter
     });
 
-    if (
-      kpiSummary &&
-      kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.contractorFilter === kpiContractorFilter &&
-      kpiSummary.areaFilter === kpiAreaFilter
-    ) {
+    if (isBackendSummaryMatched && kpiSummary) {
       return kpiSummary;
     }
 
     return fallback;
-  }, [kpiSummary, scopedTickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+  }, [isBackendSummaryMatched, kpiSummary, scopedTickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
 
   const counts = effectiveSummary.counts;
   const completedCount = counts.approvedDone ?? 0;
   const approvalPct =
-    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approved / counts.totalToday) * 100)) : counts.approvalRatePct || 0;
+    counts.totalToday > 0 && !isKpiHardError ? Math.min(100, Math.round((counts.approved / counts.totalToday) * 100)) : null;
   const completionPct =
-    counts.totalToday > 0 ? Math.min(100, Math.round((completedCount / counts.totalToday) * 100)) : counts.completionRatePct || 0;
+    counts.totalToday > 0 && !isKpiHardError ? Math.min(100, Math.round((completedCount / counts.totalToday) * 100)) : null;
 
   // Build real 7-point hourly/status distribution curve from scopedTickets (zero fabricated metrics)
   const sparklineData = useMemo(() => {
@@ -364,6 +382,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         activeTabId={activeView}
         onTabChange={tabId => onChangeView(tabId as OpsCommandViewTab)}
         tabsAriaLabel="Ops Command View Switcher"
+        utilitySlot={
+          <KpiFreshnessBadge
+            status={freshnessStatus}
+            lastUpdatedAt={lastKpiUpdatedAt}
+            errorMessage={kpiError}
+            compact
+          />
+        }
       />
 
       {/* TAB 1: WO DISTRIBUTION MIX (SUPERADMIN), KPI CARDS, THEN ROLE-ADAPTIVE WORKSPACE */}
@@ -427,7 +453,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     {KPI_DEFINITIONS.total_today.label}
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
-                    <AnimatedCount value={counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#1E7A57] dark:text-emerald-200 font-mono text-[11px] font-bold tabular-nums">
@@ -458,7 +484,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
-                  {KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={counts.assigned} isLoading={showLoadingPlaceholder} />
+                  {KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.assigned} isLoading={showLoadingPlaceholder} />
                 </button>
                 <button
                   type="button"
@@ -468,7 +494,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
-                  {KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={counts.unassigned} isLoading={showLoadingPlaceholder} />
+                  {KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.unassigned} isLoading={showLoadingPlaceholder} />
                 </button>
               </div>
             </div>
@@ -492,7 +518,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     {KPI_DEFINITIONS.butuh_approval.label}
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
-                    <AnimatedCount value={counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
                 <span className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
@@ -506,13 +532,13 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     {KPI_DEFINITIONS.approved_done.shortLabel} / {KPI_DEFINITIONS.closed.shortLabel} Dispatch
                   </span>
                   <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                    <AnimatedCount value={completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={isKpiHardError ? null : counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={isKpiHardError ? null : counts.totalToday} isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
                 <div className="mj-tactile-well h-2.5 w-full overflow-hidden p-0.5">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[var(--theme-primary)] to-[#218A63] dark:from-[#7135b5] dark:to-[#16a36a] transition-all duration-500"
-                    style={{ width: `${completionPct}%` }}
+                    style={{ width: `${completionPct ?? 0}%` }}
                   />
                 </div>
               </div>
@@ -526,7 +552,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="text-[#1E7A57] dark:text-emerald-300 hover:underline cursor-pointer"
                 >
-                  {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
+                  {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={isKpiHardError ? null : counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
                 </button>
                 <button
                   type="button"
@@ -536,7 +562,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="text-[#9B2C37] dark:text-rose-300 hover:underline cursor-pointer"
                 >
-                  {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={counts.revisionRejected} isLoading={showLoadingPlaceholder} />
+                  {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} isLoading={showLoadingPlaceholder} />
                 </button>
               </div>
             </div>
@@ -560,7 +586,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     {KPI_DEFINITIONS.checked_in_progress.label}
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
-                    <AnimatedCount value={counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
               </div>
@@ -575,7 +601,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               >
                 <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">{KPI_DEFINITIONS.not_checked_in.label}:</span>
                 <span className="font-bold text-[#9D661F] dark:text-amber-300">
-                  <AnimatedCount value={counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
 

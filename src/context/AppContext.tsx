@@ -47,7 +47,12 @@ import {
   classifyWorkOrder,
   summarizeWorkOrderClassifications
 } from '../services/woClassificationService';
-import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
+import {
+  dedupeTicketsByCanonicalId,
+  isTicketInInstallerScopeCanonicalClient,
+  isTicketInLeaderScopeCanonicalClient,
+  isTicketVisibleToInstallerToday
+} from '../services/woLifecycleService';
 import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
 import { shouldShowSyncLoadingToast } from '../utils/syncToastPolicy';
 import { clearLoginNavigationState } from '../utils/loginLanding';
@@ -4112,7 +4117,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!opts?.silent) {
         setIsKpiLoading(true);
       }
-      setKpiError(null);
       try {
         const res = await supabaseDb.fetchDashboardKpiSummary(
           {
@@ -4126,10 +4130,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         if (res.success && res.data) {
+          setKpiError(null);
           setKpiSummary(res.data);
           setLastKpiUpdatedAt(new Date().toISOString());
         } else if (res.error) {
-          // Preserve last valid kpiSummary on error (never reset KPIs to 0)
+          // Preserve last valid kpiSummary and surface error so UI marks snapshot STALE/ERROR
           setKpiError(res.error.message || 'Gagal memuat ringkasan KPI');
         }
       } catch (err: any) {
@@ -4867,87 +4872,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const canImport = currentUser.role === 'super_admin';
   const canEditWOData = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
 
-  // Role Scoped Work Orders (Strict RBAC)
+  // Role Scoped Work Orders (Strict Canonical RBAC Parity with Backend `scopeTicketsForUser`)
   const scopedTickets = React.useMemo(() => {
-    return tickets.filter(t => {
-      if (!t || t.isDeleted) return false;
-      if (!currentUser || !currentUser.role) return false;
-      // 1. Super Admin and Dispatch have system-wide visibility
-      if (currentUser.role === 'super_admin' || currentUser.role === 'dispatch') return true;
+    if (!currentUser || !currentUser.role) return [];
+    const uniqueByKey = new Map<string, Ticket>();
+    for (const t of tickets || []) {
+      if (!t || t.isDeleted) continue;
+      const key = String(t.id || t.woNumber || '').trim();
+      if (!key) continue;
+      uniqueByKey.set(key, t);
+    }
 
-      const ticketContractor = String(t.contactorName || t.contractorName || '').toLowerCase().trim();
+    const deduped = Array.from(uniqueByKey.values());
+    if (currentUser.role === 'super_admin' || currentUser.role === 'dispatch') {
+      return deduped;
+    }
 
-      // 2. Leader / Korlap: Strictly limited to their contractor (ID or name) and area
-      if (currentUser.role === 'leader') {
-        return isTicketInLeaderScope(t, currentUser);
-      }
+    if (currentUser.role === 'leader') {
+      return dedupeTicketsByCanonicalId(deduped).filter(t => {
+        if (isTicketInLeaderScopeCanonicalClient(t, currentUser)) return true;
+        const directLeaderAssigned =
+          (t.leaderId && t.leaderId === currentUser.id) ||
+          (t.leaderName &&
+            currentUser.name &&
+            String(t.leaderName).trim().toLowerCase() === String(currentUser.name).trim().toLowerCase());
+        if (!directLeaderAssigned) return false;
+        const cName = t.contactorName || t.contractorName || '';
+        if (!currentUser.contractor && !currentUser.contractorId) return false;
+        return isContractorScopeMatchClient(currentUser.contractorId, currentUser.contractor, t.contractorId, cName);
+      });
+    }
 
-      // 3. Installer / Teknisi: STRICTLY LIMITED to tickets explicitly assigned to this technician AND today WIB (or active checked-in)!
-      if (currentUser.role === 'installer') {
-        if (t.isArchived) return false;
-        if (!isTicketVisibleToInstallerToday(t, todayWIB)) return false;
-        const myId = String(currentUser.id || '').trim();
-        if (!myId) return false;
+    if (currentUser.role === 'installer') {
+      return dedupeTicketsByCanonicalId(deduped).filter(
+        t =>
+          isTicketInInstallerScopeCanonicalClient(t, currentUser) &&
+          isTicketVisibleToInstallerToday(t, todayWIB)
+      );
+    }
 
-        // Enforce contractor match when user has contractor configured
-        const uContrId = String(currentUser.contractorId || '').toLowerCase().trim();
-        const uContrName = String(currentUser.contractor || '').toLowerCase().trim();
-        const tContrId = String(t.contractorId || '').toLowerCase().trim();
-        const tContrName = ticketContractor;
-        if (uContrId || uContrName) {
-          if (!tContrId && !tContrName) return false;
-          const contrMatch =
-            (uContrId && tContrId && uContrId === tContrId) ||
-            (uContrName && tContrName && (tContrName === uContrName || tContrName.includes(uContrName) || uContrName.includes(tContrName)));
-          if (!contrMatch) return false;
-        }
-
-        const ticketAssignedIds = [
-          t.installerId,
-          (t as any).installerUid,
-          t.assignedToUid,
-          (t as any).assignedToId
-        ]
-          .map(v => String(v || '').trim())
-          .filter(Boolean);
-
-        const fbUid = String((currentUser as any).firebaseUid || '').trim();
-        const myUsername = String(currentUser.username || '').trim().toLowerCase();
-
-        // When explicit installer ID/UID exists on ticket, require strict identity match
-        if (ticketAssignedIds.length > 0) {
-          return ticketAssignedIds.some(
-            aid => aid === myId || (Boolean(fbUid) && aid === fbUid)
-          );
-        }
-
-        const assignedToRaw = String(t.assignedTo || '').trim();
-        if (assignedToRaw && (assignedToRaw === myId || (fbUid && assignedToRaw === fbUid) || (myUsername && assignedToRaw.toLowerCase() === myUsername))) {
-          return true;
-        }
-
-        // Fallback only when no explicit ID fields exist on legacy ticket records (exact normalized name/phone only)
-        const myName = String(currentUser.name || '').toLowerCase().trim();
-        const cleanMyName = myName.replace(/\(.*?\)/g, '').trim();
-        const ticketInst = String(t.installerName || '').toLowerCase().trim();
-        const cleanTicketInst = ticketInst.replace(/\(.*?\)/g, '').trim();
-        if (!ticketInst && !assignedToRaw) return false;
-
-        const exactNameMatch = Boolean(
-          (ticketInst && (ticketInst === myName || (cleanMyName && cleanTicketInst === cleanMyName))) ||
-          (myUsername && ticketInst === myUsername)
-        );
-        const phoneMatch = Boolean(
-          currentUser.phone &&
-          t.installerContact &&
-          String(t.installerContact).replace(/\D/g, '') === String(currentUser.phone).replace(/\D/g, '')
-        );
-
-        return exactNameMatch || phoneMatch;
-      }
-
-      return false;
-    });
+    return [];
   }, [tickets, currentUser, todayWIB]);
 
   // Active today's Work Orders (Strict Asia/Jakarta appointmentDate === todayWIB; never createdAt)

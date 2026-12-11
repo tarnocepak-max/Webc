@@ -40,11 +40,16 @@ import { getTicketAppointmentDate, formatAppointmentDateDisplay } from '../../se
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import {
   computeSharedOperationalMetrics,
+  dedupeTicketsByCanonicalId,
+  getCanonicalWoPrimaryStage,
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
+  hasValidLeaderScope,
   isTicketAssigned,
   isTicketCheckedIn,
-  isTicketClosed
+  isTicketClosed,
+  isTicketInLeaderScopeCanonicalClient,
+  resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import { getNeonBadgeToneClasses } from '../common/Badge';
@@ -66,6 +71,7 @@ import {
   type SearchableInstallerOption
 } from '../common/SearchableInstallerSelect';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
 import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal';
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
@@ -276,9 +282,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     contractorsList,
     areasList,
     kpiSummary,
+    lastKpiUpdatedAt,
+    kpiError,
     isKpiLoading,
     isDataLoading,
     refreshDatabaseData,
+    refreshKpiSummary,
     assignTicketPersonnel,
     bulkAssignPersonnel,
     setActiveKpiDrilldown,
@@ -292,12 +301,24 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const { triggerRefresh } = useAnimation();
 
   const isSuperAdminRole = currentUser?.role === 'super_admin';
+  const isLeaderScopeMissing = currentUser?.role === 'leader' && !hasValidLeaderScope(currentUser);
   const leaderContractor = String(currentUser?.contractor || '').trim();
-  const leaderArea = currentUser?.area || '';
+  const leaderArea = String(currentUser?.area || '').trim();
   const displayContractor = isSuperAdminRole
     ? leaderContractor || contractorsList?.[0] || 'Belum Terpetakan'
-    : leaderContractor || 'Kontraktor Belum Terikat';
-  const displayArea = leaderArea || areasList?.[0] || 'Semua Area';
+    : leaderContractor || 'Konfigurasi Kontraktor Belum Tersedia';
+  const displayArea = isSuperAdminRole ? leaderArea || 'Semua Area' : leaderArea || 'Semua Area Sektor';
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: Boolean(kpiSummary && kpiSummary.dateWIB === todayWIB),
+        hasLocalTickets: (scopedTickets || []).length > 0
+      }),
+    [kpiSummary, kpiError, todayWIB, scopedTickets]
+  );
 
   const quotaAccess = useMemo(
     () => resolveLeaderQuotaAccess(currentUser),
@@ -362,22 +383,20 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     };
   }, [isSuperAdminRole, quotaAccess.canFetch, quotaAccess.contractorScope, quotaAccess.unavailableReason]);
 
-  // Scoped active tickets (today WIB)
+  // Scoped active tickets (today WIB, deduplicated & strict canonical scope)
   const sectorTicketsAll = useMemo(() => {
-    return (scopedTickets || []).filter(t => {
-      if (!t || t.isArchived || t.isDeleted) return false;
+    if (isLeaderScopeMissing) return [];
+    return dedupeTicketsByCanonicalId(scopedTickets || []).filter(t => {
       if (currentUser.role === 'super_admin') return true;
+      if (isTicketInLeaderScopeCanonicalClient(t, currentUser)) return true;
+      const directMatch =
+        (t.leaderId && t.leaderId === currentUser.id) ||
+        (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
+      if (!directMatch) return false;
       const tContr = t.contactorName || t.contractorName || '';
-      if (leaderContractor && tContr && !isScopeTextMatch(tContr, leaderContractor)) return false;
-      if (leaderArea && t.area && !isScopeTextMatch(t.area, leaderArea)) {
-        const directMatch =
-          (t.leaderId && t.leaderId === currentUser.id) ||
-          (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
-        if (!directMatch) return false;
-      }
-      return true;
+      return Boolean(leaderContractor && tContr && isScopeTextMatch(tContr, leaderContractor));
     });
-  }, [scopedTickets, currentUser.role, currentUser.id, currentUser.name, leaderContractor, leaderArea]);
+  }, [scopedTickets, currentUser, isLeaderScopeMissing, leaderContractor]);
 
   const todayTickets = useMemo(() => {
     return sectorTicketsAll.filter(t => getTicketAppointmentDate(t) === todayWIB);
@@ -424,7 +443,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     issueOrRevisionCount: number;
     issueNote: string;
     avgDbm: number | null;
-    housePhotoPct: number;
+    housePhotoPct: number | null;
     activeTickets: Ticket[];
   }
 
@@ -447,20 +466,20 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
         instTickets.forEach(t => {
           const approval = getTicketCanonicalApprovalStatus(t);
-          const rep = getTicketCanonicalReportStatus(t);
           const closed = isTicketClosed(t);
           const checkedIn = isTicketCheckedIn(t);
+          const stage = getCanonicalWoPrimaryStage(t);
 
-          if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed' || t.statusWOInstaller === 'Installed') {
+          if (stage === 'done') {
             doneCount += 1;
-          } else if (approval === 'REVISION' || t.statusWOInstaller === 'Pending Technical' || t.statusWOInstaller === 'Failed / Cancelled' || rep === 'PENDING') {
+          } else if (stage === 'kendala_revisi') {
             issueOrRevisionCount += 1;
             if (!issueNote) {
               issueNote = t.rejectionReason || t.remarksWOInstaller || t.remarksAgent || t.clusterName || t.area || '';
             }
-          } else if (approval === 'BUTUH APPROVAL') {
+          } else if (stage === 'butuh_approval') {
             approvalPendingCount += 1;
-          } else if (checkedIn) {
+          } else if (stage === 'checked_in') {
             checkedInCount += 1;
           } else {
             otwAssignedCount += 1;
@@ -483,7 +502,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         });
 
         const avgDbm = dbmVals.length > 0 ? dbmVals.reduce((a, b) => a + b, 0) / dbmVals.length : null;
-        const housePhotoPct = houseEligible > 0 ? Math.round((houseValid / houseEligible) * 100) : 100;
+        const housePhotoPct = houseEligible > 0 ? Math.round((houseValid / houseEligible) * 100) : null;
 
         return {
           summary,
@@ -518,9 +537,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       ? 0
       : technicianSummaries.reduce((acc, s) => acc + s.maxLimit, 0);
     const capacityFillPct =
-      totalDailyCapacity > 0
+      !isLeaderQuotaUnavailable && totalDailyCapacity > 0
         ? Math.min(100, Math.round((counts.assigned / totalDailyCapacity) * 1000) / 10)
-        : 0;
+        : null;
 
     const checkedInProgress = counts.checkedInProgress;
     const otwAssigned = shared.otwAssignedCount;
@@ -530,19 +549,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     const revisionCount = counts.revisionRejected;
     const pendingTechnicalCount = shared.pendingTechnicalCount;
     const kendalaRevisiTotal = shared.kendalaRevisiCount;
-    const slaPct = counts.completionRatePct;
+    const slaPct = shared.slaPct;
     const avgDurationMin = shared.completedAvgDurationMin;
 
     const houseValidCount = shared.houseValidCount;
     const houseEligibleCount = shared.houseEligibleCount;
-    const houseGeotagPct =
-      houseEligibleCount > 0 ? Math.round((houseValidCount / houseEligibleCount) * 1000) / 10 : 100;
+    const houseGeotagPct = shared.houseGeotagPct;
 
-    const submittedReportsCount = shared.submittedReportsCount;
-    const ftrRatePct =
-      submittedReportsCount > 0
-        ? Math.max(0, Math.round(((submittedReportsCount - revisionCount) / submittedReportsCount) * 1000) / 10)
-        : 100;
+    const ftrNumerator = shared.ftrNumerator;
+    const ftrDenominator = shared.ftrDenominator;
+    const ftrRatePct = shared.ftrRatePct;
 
     const avgRxDbm =
       shared.rxDbmValues.length > 0
@@ -551,8 +567,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
     const avgLoadPerTech =
       myInstallers.length > 0
-        ? (counts.assigned / myInstallers.length).toFixed(1)
-        : '0.0';
+        ? Number((counts.assigned / myInstallers.length).toFixed(1))
+        : null;
 
     const oldestUnassigned = unassignedTickets
       .slice()
@@ -591,6 +607,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       houseValidCount,
       houseEligibleCount,
       houseGeotagPct,
+      ftrNumerator,
+      ftrDenominator,
       ftrRatePct,
       avgRxLabel: avgRxDbm !== null ? `${avgRxDbm.toFixed(1)} dBm` : '-',
       avgLoadPerTech,
@@ -684,6 +702,15 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     });
 
     const rows = Array.from(groups.values()).sort((a, b) => b.total - a.total);
+    if (isLeaderQuotaUnavailable || metrics.totalDailyCapacity <= 0) {
+      return rows.slice(0, 4).map(r => ({
+        ...r,
+        capacity: null as number | null,
+        pct: null as number | null,
+        spare: null as number | null
+      }));
+    }
+
     const totalSectorCapacity = Math.max(metrics.totalDailyCapacity, metrics.total, 1);
     const totalAssignedWeight = Math.max(
       rows.reduce((sum, r) => sum + r.total, 0),
@@ -695,16 +722,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         r.total,
         Math.round((r.total / totalAssignedWeight) * totalSectorCapacity)
       );
-      const pct = proportionalCap > 0 ? Math.min(100, Math.round((r.assigned / proportionalCap) * 1000) / 10) : 0;
+      const pct = proportionalCap > 0 ? Math.min(100, Math.round((r.assigned / proportionalCap) * 1000) / 10) : null;
       const spare = Math.max(0, proportionalCap - r.assigned);
       return {
         ...r,
-        capacity: proportionalCap,
-        pct,
-        spare
+        capacity: proportionalCap as number | null,
+        pct: pct as number | null,
+        spare: spare as number | null
       };
     });
-  }, [todayTickets, displayArea, metrics.totalDailyCapacity, metrics.total]);
+  }, [todayTickets, displayArea, isLeaderQuotaUnavailable, metrics.totalDailyCapacity, metrics.total]);
 
   // Live Feed Tickets sorted by recency & status filter
   const liveFeedTickets = useMemo(() => {
@@ -852,7 +879,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     try {
       await triggerRefresh(
         async () => {
-          await refreshDatabaseData();
+          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
         },
         'Refreshing Sector Telemetry...',
         'Menyinkronkan kapasitas teknisi dan antrean sektor',
@@ -901,7 +928,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         'Menunggu QC': r.approvalPendingCount,
         'Revisi / Kendala': r.issueOrRevisionCount,
         'Avg Rx (dBm)': r.avgDbm !== null ? r.avgDbm.toFixed(1) : '-',
-        'Foto Geotag Valid (%)': `${r.housePhotoPct}%`
+        'Foto Geotag Valid (%)': r.housePhotoPct !== null ? `${r.housePhotoPct}%` : '—'
       }));
 
       const wb = XLSX.utils.book_new();
@@ -1040,7 +1067,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
   const gradeInfo = useMemo(() => {
     const pct = metrics.slaPct;
-    if (metrics.total === 0) {
+    if (metrics.total === 0 || pct === null) {
       return { grade: 'STANDBY', cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#dab9ff]' };
     }
     if (pct >= 95) return { grade: 'GRADE A+', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' };
@@ -1060,6 +1087,25 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       .join(', ');
   }, [subAreaBreakdown, displayArea]);
 
+  if (isLeaderScopeMissing) {
+    return (
+      <section
+        data-testid="leader-scope-unavailable"
+        className="rounded-2xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/70 p-6 text-center space-y-3 my-2"
+      >
+        <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-[#9D661F] dark:text-amber-300 flex items-center justify-center mx-auto">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+          Konfigurasi Scope Leader Belum Tersedia
+        </h2>
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-amber-100/90 max-w-lg mx-auto leading-relaxed">
+          Akun Leader Anda belum terikat ke data Kontraktor yang sah. Sistem menonaktifkan ringkasan sektor sementara agar tidak menampilkan data dari kontraktor atau area yang keliru. Hubungi Super Admin untuk melengkapi profil Kontraktor dan Area Anda.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <div className="flex flex-col w-full space-y-4 pb-6">
       {/* ==================================================================== */}
@@ -1075,6 +1121,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         ]}
         isSyncing={isRefreshingNow}
         onSyncClick={handleManualSync}
+        utilitySlot={
+          <KpiFreshnessBadge
+            status={freshnessStatus}
+            lastUpdatedAt={lastKpiUpdatedAt}
+            errorMessage={kpiError}
+            compact
+          />
+        }
         primaryAction={{
           id: 'leader_quick_assign',
           label: 'Disposisi Instan WO',
@@ -1522,7 +1576,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-normal">
-                  ({metrics.avgRxLabel !== '-' ? `${metrics.avgRxLabel} avg` : 'OPM Standby'})
+                  ({metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}{metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})
                 </span>
               </div>
             </div>
@@ -1765,7 +1819,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                             {!hasIssue && avgDbm === null && (
                               <>
                                 <span>•</span>
-                                <span>Foto Rumah: {housePhotoPct}%</span>
+                                <span>Foto Rumah: {housePhotoPct !== null ? `${housePhotoPct}%` : '—'}</span>
                               </>
                             )}
                           </div>
@@ -2326,20 +2380,38 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           {area.name}
                         </span>
                         <span className={`font-mono text-[11px] font-bold shrink-0 tabular-nums ${textCls}`}>
-                          {area.assigned} / {area.capacity} WO{' '}
-                          <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] font-normal">({area.pct}%)</span>
+                          {area.capacity !== null && area.pct !== null ? (
+                            <>
+                              {area.assigned} / {area.capacity} WO{' '}
+                              <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] font-normal">({area.pct}%)</span>
+                            </>
+                          ) : (
+                            <>
+                              {area.assigned} WO{' '}
+                              <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] font-normal">(Kuota belum tersedia)</span>
+                            </>
+                          )}
                         </span>
                       </div>
                       <div className="w-full bg-[#E4ECF5] dark:bg-[#2A1650] rounded-full h-2.5 overflow-hidden shadow-inner">
                         <div
                           className={`bg-gradient-to-r ${barCls} h-2.5 rounded-full transition-all duration-500`}
-                          style={{ width: `${area.pct}%` }}
+                          style={{ width: `${area.pct ?? 0}%` }}
                         />
                       </div>
                       <div className="flex justify-between items-center text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1">
                         <span>
-                          Sisa Slot: <strong className="text-[var(--theme-text-primary)] dark:text-white">{area.spare} WO</strong>
-                          {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
+                          {area.spare !== null ? (
+                            <>
+                              Sisa Slot: <strong className="text-[var(--theme-text-primary)] dark:text-white">{area.spare} WO</strong>
+                              {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
+                            </>
+                          ) : (
+                            <>
+                              Kuota belum tersedia
+                              {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
+                            </>
+                          )}
                         </span>
                         {area.issues > 0 ? (
                           <span className="text-amber-700 dark:text-amber-300 font-semibold">
@@ -2366,7 +2438,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                     Target Harian {displayContractor}
                   </div>
                   <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] tabular-nums">
-                    SLA Penyelesaian Saat Ini: {metrics.slaPct}% (Target &ge;95%)
+                    SLA Penyelesaian Saat Ini: {metrics.slaPct !== null ? `${metrics.slaPct}%` : '—'} (Target &ge;95%)
                   </div>
                 </div>
               </div>

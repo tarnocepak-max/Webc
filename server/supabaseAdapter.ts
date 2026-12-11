@@ -1856,6 +1856,7 @@ export interface DbPaginatedWorkOrdersOptions extends GetWorkOrdersOptions {
   sortDir?: 'asc' | 'desc';
   userRole?: string;
   userId?: string;
+  userFirebaseUid?: string;
   userContractor?: string;
 }
 
@@ -1949,25 +1950,44 @@ export async function getWorkOrdersFromSupabasePaginated(
     }
     // DB-level role scoping pushdown (defense-in-depth alongside scopeTicketsForUser)
     if (options.userRole === 'installer' && options.userId) {
-      const safeUid = sanitizePostgrestQuotedValue(options.userId);
-      const installerOrParts: string[] = [];
-      if (useExtendedInstallerCols) {
-        if (!missingWorkOrderColumnsCache.has('installer_id')) {
-          installerOrParts.push(`installer_id.eq.${safeUid}`);
-        }
-        if (!missingWorkOrderColumnsCache.has('installer_uid')) {
-          installerOrParts.push(`installer_uid.eq.${safeUid}`);
-        }
-        if (!missingWorkOrderColumnsCache.has('assigned_to_uid')) {
-          installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
-        }
-      }
-      installerOrParts.push(
-        `payload->>installerId.eq.${safeUid}`,
-        `payload->>installerUid.eq.${safeUid}`,
-        `payload->>assignedToUid.eq.${safeUid}`
+      const candidateUids = Array.from(
+        new Set(
+          [options.userId, options.userFirebaseUid]
+            .map(v => String(v || '').trim())
+            .filter(Boolean)
+        )
       );
-      q = q.or(installerOrParts.join(','));
+      const installerOrParts: string[] = [];
+      for (const uid of candidateUids) {
+        const safeUid = sanitizePostgrestQuotedValue(uid);
+        if (useExtendedInstallerCols) {
+          if (!missingWorkOrderColumnsCache.has('installer_id')) {
+            installerOrParts.push(`installer_id.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has('installer_user_id')) {
+            installerOrParts.push(`installer_user_id.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has('installer_uid')) {
+            installerOrParts.push(`installer_uid.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has('assigned_to_uid')) {
+            installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has('assigned_to_id')) {
+            installerOrParts.push(`assigned_to_id.eq.${safeUid}`);
+          }
+        }
+        installerOrParts.push(
+          `payload->>installerId.eq.${safeUid}`,
+          `payload->>installerUserId.eq.${safeUid}`,
+          `payload->>installerUid.eq.${safeUid}`,
+          `payload->>assignedToUid.eq.${safeUid}`,
+          `payload->>assignedToId.eq.${safeUid}`
+        );
+      }
+      if (installerOrParts.length > 0) {
+        q = q.or(installerOrParts.join(','));
+      }
     } else if (options.userRole === 'leader' && options.userContractor) {
       const lc = sanitizePostgrestIlikeTerm(options.userContractor);
       if (lc) {
@@ -2043,6 +2063,71 @@ export async function getWorkOrdersFromSupabasePaginated(
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
+}
+
+/**
+ * Fetches ALL matching paginated installer work orders across pages (500 rows/page)
+ * so installer KPIs and work-order lists never stop at the first 500 rows.
+ */
+export async function getAllInstallerWorkOrdersFromSupabasePaginated(
+  options: Omit<DbPaginatedWorkOrdersOptions, 'page' | 'limit' | 'offset'> = {},
+  fetchPageFn: (opts: DbPaginatedWorkOrdersOptions) => Promise<SupabaseOpResult<DbPaginatedWorkOrdersResult>> = getWorkOrdersFromSupabasePaginated
+): Promise<SupabaseOpResult<DbPaginatedWorkOrdersResult>> {
+  const PAGE_LIMIT = 500;
+  const MAX_PAGES = 50;
+  const firstRes = await fetchPageFn({
+    ...options,
+    page: 1,
+    limit: PAGE_LIMIT,
+    offset: 0
+  });
+  if (!firstRes.success || !firstRes.data) {
+    return firstRes;
+  }
+
+  const dedupedMap = new Map<string, any>();
+  for (const t of firstRes.data.tickets || []) {
+    const key = String(t?.id || t?.woNumber || '').trim();
+    if (key) dedupedMap.set(key, t);
+  }
+
+  const declaredTotalPages = Math.max(
+    1,
+    Number(firstRes.data.totalPages || Math.ceil((firstRes.data.total || 0) / PAGE_LIMIT))
+  );
+  const maxPagesToFetch = Math.min(MAX_PAGES, declaredTotalPages);
+
+  for (let currentPage = 2; currentPage <= maxPagesToFetch; currentPage++) {
+    const nextRes = await fetchPageFn({
+      ...options,
+      page: currentPage,
+      limit: PAGE_LIMIT,
+      offset: (currentPage - 1) * PAGE_LIMIT
+    });
+    if (!nextRes.success || !nextRes.data) {
+      return nextRes;
+    }
+    const rows = nextRes.data.tickets || [];
+    for (const t of rows) {
+      const key = String(t?.id || t?.woNumber || '').trim();
+      if (key) dedupedMap.set(key, t);
+    }
+    if (rows.length < PAGE_LIMIT) {
+      break;
+    }
+  }
+
+  const allTickets = Array.from(dedupedMap.values());
+  return {
+    success: true,
+    data: {
+      tickets: allTickets,
+      total: Math.max(firstRes.data.total || 0, allTickets.length),
+      page: 1,
+      limit: Math.max(PAGE_LIMIT, allTickets.length),
+      totalPages: 1
+    }
+  };
 }
 
 export async function getWorkOrdersByImportJobFromSupabase(

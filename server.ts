@@ -53,6 +53,7 @@ import {
   deleteUserInSupabase,
   getWorkOrdersFromSupabase,
   getWorkOrdersFromSupabasePaginated,
+  getAllInstallerWorkOrdersFromSupabasePaginated,
   getWorkOrdersByImportJobFromSupabase,
   getClassifiedWorkOrdersFromSupabase,
   getTicketMyRepublicDailyCandidatesFromSupabase,
@@ -12265,14 +12266,13 @@ export async function createExpressApp(options?: {
       let rawTickets: any[] = [];
       if (isSupabaseMode()) {
         const sbResult = user.role === 'installer'
-          ? await getWorkOrdersFromSupabasePaginated({
-              page: 1,
-              limit: 500,
+          ? await getAllInstallerWorkOrdersFromSupabasePaginated({
               includeArchived: false,
               includeDeleted: false,
               lightweight: false,
               userRole: 'installer',
               userId: user.id,
+              userFirebaseUid: (user as any).firebaseUid,
               userContractor: user.contractor || user.contractorId
             })
           : await getWorkOrdersFromSupabase({
@@ -17020,27 +17020,44 @@ export async function createExpressApp(options?: {
         if (usePaginated) {
           const reqLimit = limit ? Math.min(500, Math.max(1, parseInt(limit, 10) || 100)) : 100;
           const reqPage = page ? Math.max(1, parseInt(page, 10) || 1) : 1;
-          const sbPaged = await getWorkOrdersFromSupabasePaginated({
-            area,
-            contractorId,
-            contractor,
-            installerName,
-            statusWOAgent,
-            statusWOInstaller,
-            appointmentDate: isInstallerRole ? undefined : normalizedApptDate,
-            appointmentDateFrom: isInstallerRole ? undefined : normalizedDateFrom,
-            appointmentDateTo: isInstallerRole ? undefined : normalizedDateTo,
-            search,
-            includeArchived: isInstallerRole ? false : includeArchived === 'true',
-            includeDeleted: isInstallerRole ? false : includeDeleted === 'true',
-            limit: isInstallerRole ? 500 : reqLimit,
-            offset: isInstallerRole ? undefined : (offset ? parseInt(offset, 10) : undefined),
-            page: isInstallerRole ? 1 : reqPage,
-            lightweight: lightweight !== 'false',
-            userRole: user.role,
-            userId: user.id,
-            userContractor: user.contractor
-          });
+          const sbPaged = isInstallerRole
+            ? await getAllInstallerWorkOrdersFromSupabasePaginated({
+                area,
+                contractorId,
+                contractor,
+                installerName,
+                statusWOAgent,
+                statusWOInstaller,
+                search,
+                includeArchived: false,
+                includeDeleted: false,
+                lightweight: lightweight !== 'false',
+                userRole: user.role,
+                userId: user.id,
+                userFirebaseUid: (user as any).firebaseUid,
+                userContractor: user.contractor || user.contractorId
+              })
+            : await getWorkOrdersFromSupabasePaginated({
+                area,
+                contractorId,
+                contractor,
+                installerName,
+                statusWOAgent,
+                statusWOInstaller,
+                appointmentDate: normalizedApptDate,
+                appointmentDateFrom: normalizedDateFrom,
+                appointmentDateTo: normalizedDateTo,
+                search,
+                includeArchived: includeArchived === 'true',
+                includeDeleted: includeDeleted === 'true',
+                limit: reqLimit,
+                offset: offset ? parseInt(offset, 10) : undefined,
+                page: reqPage,
+                lightweight: lightweight !== 'false',
+                userRole: user.role,
+                userId: user.id,
+                userContractor: user.contractor
+              });
           if (!sbPaged.success) {
             if (!isLocalJsonModeAllowed()) {
               return res.status(503).json({
@@ -21779,26 +21796,44 @@ export async function createExpressApp(options?: {
       );
       if (isSupabaseMode() && !isAllLimit && !hasClientOnlyFilters) {
         const isInstallerRole = req.user!.role === 'installer';
-        const pagedRes = await getWorkOrdersFromSupabasePaginated({
-          page: isInstallerRole ? 1 : page,
-          limit: isInstallerRole ? 500 : limit,
-          includeArchived,
-          area: qArea && qArea.toLowerCase() !== 'all' ? qArea : undefined,
-          contractor: qContractor && qContractor.toLowerCase() !== 'all' ? qContractor : undefined,
-          statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== 'all' ? qStatusAgent : undefined,
-          statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== 'all' ? qStatusInstaller : undefined,
-          appointmentDate: isInstallerRole ? undefined : (qApptDate || undefined),
-          appointmentDateFrom: isInstallerRole ? undefined : (qApptDateFrom || undefined),
-          appointmentDateTo: isInstallerRole ? undefined : (qApptDateTo || undefined),
-          search: qSearch || undefined,
-          updatedSince: qUpdatedSince || undefined,
-          sortBy,
-          sortDir,
-          lightweight: phase === 'critical',
-          userRole: req.user!.role,
-          userId: req.user!.id,
-          userContractor: req.user!.contractor || req.user!.contractorId
-        });
+        const pagedRes = isInstallerRole
+          ? await getAllInstallerWorkOrdersFromSupabasePaginated({
+              includeArchived: false,
+              includeDeleted: false,
+              area: qArea && qArea.toLowerCase() !== 'all' ? qArea : undefined,
+              contractor: qContractor && qContractor.toLowerCase() !== 'all' ? qContractor : undefined,
+              statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== 'all' ? qStatusAgent : undefined,
+              statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== 'all' ? qStatusInstaller : undefined,
+              search: qSearch || undefined,
+              updatedSince: qUpdatedSince || undefined,
+              sortBy,
+              sortDir,
+              lightweight: phase === 'critical',
+              userRole: req.user!.role,
+              userId: req.user!.id,
+              userFirebaseUid: (req.user as any).firebaseUid,
+              userContractor: req.user!.contractor || req.user!.contractorId
+            })
+          : await getWorkOrdersFromSupabasePaginated({
+              page,
+              limit,
+              includeArchived,
+              area: qArea && qArea.toLowerCase() !== 'all' ? qArea : undefined,
+              contractor: qContractor && qContractor.toLowerCase() !== 'all' ? qContractor : undefined,
+              statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== 'all' ? qStatusAgent : undefined,
+              statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== 'all' ? qStatusInstaller : undefined,
+              appointmentDate: qApptDate || undefined,
+              appointmentDateFrom: qApptDateFrom || undefined,
+              appointmentDateTo: qApptDateTo || undefined,
+              search: qSearch || undefined,
+              updatedSince: qUpdatedSince || undefined,
+              sortBy,
+              sortDir,
+              lightweight: phase === 'critical',
+              userRole: req.user!.role,
+              userId: req.user!.id,
+              userContractor: req.user!.contractor || req.user!.contractorId
+            });
 
         if (pagedRes.success && pagedRes.data) {
           const scopedPaged = scopeTicketsForUser(pagedRes.data.tickets, req.user!, todayWIB).map((t: any) =>

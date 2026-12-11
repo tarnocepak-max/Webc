@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { Ticket } from '../../types';
+import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import {
   Building2,
   MapPin,
@@ -701,11 +702,11 @@ export const ContractorAreaRecapView: React.FC = () => {
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 px-1">
           <div>
-            <div className="inline-flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
               <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]">
-                REKAPITULASI OPERASIONAL
+                Rekapitulasi Operasional
               </span>
-              <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2]">{activeScopeSubtitle}</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">{activeScopeSubtitle}</span>
             </div>
             <h2 className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1">
               Rekap Work Order (Mitra &amp; Area)
@@ -737,8 +738,8 @@ export const ContractorAreaRecapView: React.FC = () => {
           {/* KPI 1: Total WO Masuk */}
           <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                TOTAL WO MASUK
+              <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                {KPI_DEFINITIONS.total_today.shortLabel} Masuk
               </span>
               <span className="w-7 h-7 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] flex items-center justify-center shrink-0">
                 <Layers className="w-3.5 h-3.5" />
@@ -748,8 +749,8 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="font-display text-2xl sm:text-3xl font-extrabold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {grandTotal.totalWO}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF]">
-                {executionRates.assignPct}% Assign
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF]">
+                {executionRates.assignPct}% {KPI_DEFINITIONS.assigned.label}
               </span>
             </div>
             <div className="h-1 w-full rounded-full bg-[var(--theme-border)] dark:bg-[#2E1654] overflow-hidden">
@@ -757,11 +758,11 @@ export const ContractorAreaRecapView: React.FC = () => {
             </div>
           </div>
 
-          {/* KPI 2: HIGHLIGHTED HERO CARD */}
+          {/* KPI 2: Complete */}
           <div className="rounded-2xl p-4 bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#480123] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#7135B5]/50 shadow-sm dark:shadow-[0_10px_24px_-6px_rgba(53,16,94,0.45)] flex flex-col justify-between gap-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                TOTAL SELESAI / COMPLETE
+              <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                Total {KPI_DEFINITIONS.report_complete.shortLabel}
               </span>
               <span className="w-7 h-7 rounded-lg bg-white/80 dark:bg-white/15 border border-[var(--theme-primary-border)] dark:border-white/20 text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -780,11 +781,11 @@ export const ContractorAreaRecapView: React.FC = () => {
             </div>
           </div>
 
-          {/* KPI 3: Dalam Proses / Check-in */}
+          {/* KPI 3: Check-in / Progress */}
           <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between gap-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                DALAM PROSES / CHECK-IN
+              <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                {KPI_DEFINITIONS.checked_in_progress.label}
               </span>
               <span className="w-7 h-7 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] flex items-center justify-center shrink-0">
                 <Gauge className="w-3.5 h-3.5" />
@@ -794,7 +795,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="font-display text-2xl sm:text-3xl font-extrabold font-mono text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
                 {grandTotal.uncomplete}
               </span>
-              <span className="text-xs font-mono font-bold text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+              <span className="text-xs font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 {grandTotal.totalWO > 0 ? Math.round((grandTotal.uncomplete / grandTotal.totalWO) * 1000) / 10 : 0}%
               </span>
             </div>
@@ -806,11 +807,17 @@ export const ContractorAreaRecapView: React.FC = () => {
             </div>
           </div>
 
-          {/* KPI 4: Belum Di-Assign / Pending Queue */}
-          <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between gap-2.5">
+          {/* KPI 4: Belum Assign */}
+          <div
+            className={`rounded-2xl p-4 flex flex-col justify-between gap-2.5 border ${
+              grandTotal.unassign > 0
+                ? 'border-[#F2CF95] dark:border-amber-700/75 bg-[#FFFDF7] dark:bg-amber-950/20 shadow-sm'
+                : 'card-3d-lavender'
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                BELUM DI-ASSIGN
+              <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                {KPI_DEFINITIONS.unassigned.label}
               </span>
               <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <Clock className="w-3.5 h-3.5" />
@@ -820,7 +827,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="font-display text-2xl sm:text-3xl font-extrabold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {grandTotal.unassign}
               </span>
-              <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-400">
+              <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300">
                 {grandTotal.totalWO > 0 ? Math.round((grandTotal.unassign / grandTotal.totalWO) * 1000) / 10 : 0}%
               </span>
             </div>
@@ -832,11 +839,17 @@ export const ContractorAreaRecapView: React.FC = () => {
             </div>
           </div>
 
-          {/* KPI 5: Cancel (Maroon) */}
-          <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between gap-2.5 col-span-2 sm:col-span-1">
+          {/* KPI 5: Cancel */}
+          <div
+            className={`rounded-2xl p-4 flex flex-col justify-between gap-2.5 col-span-2 sm:col-span-1 border ${
+              grandTotal.cancel > 0
+                ? 'border-[#F3C5CA] dark:border-rose-700/75 bg-[#FFF9FA] dark:bg-rose-950/20 shadow-sm'
+                : 'card-3d-lavender'
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#881337] dark:text-rose-300">
-                CANCEL
+              <span className="text-xs font-bold text-[#881337] dark:text-rose-300">
+                {KPI_DEFINITIONS.report_cancel.shortLabel}
               </span>
               <span className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-[#881337] dark:text-rose-300 flex items-center justify-center shrink-0">
                 <XCircle className="w-3.5 h-3.5" />
@@ -846,7 +859,7 @@ export const ContractorAreaRecapView: React.FC = () => {
               <span className="font-display text-2xl sm:text-3xl font-extrabold font-mono text-[#881337] dark:text-rose-300 tabular-nums">
                 {grandTotal.cancel}
               </span>
-              <span className="text-xs font-mono font-bold text-[#881337]/80 dark:text-rose-400">
+              <span className="text-xs font-mono font-bold text-[#881337] dark:text-rose-300">
                 {grandTotal.totalWO > 0 ? Math.round((grandTotal.cancel / grandTotal.totalWO) * 1000) / 10 : 0}%
               </span>
             </div>
@@ -864,8 +877,8 @@ export const ContractorAreaRecapView: React.FC = () => {
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-[0.07em] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
-              TREN HARIAN (7 HARI HINGGA {endDate || todayWIB})
+            <div className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+              Tren Harian (7 Hari hingga {endDate || todayWIB})
             </div>
               <h3 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />

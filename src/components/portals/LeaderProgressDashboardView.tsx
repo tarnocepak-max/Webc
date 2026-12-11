@@ -19,7 +19,6 @@ import {
   Clock,
   CheckCircle2,
   AlertTriangle,
-  XCircle,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -49,6 +48,8 @@ import { StatusBadge } from '../common/Badge';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { PaginationBar } from '../common/PaginationBar';
 import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
+import { LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiDefinitions';
+import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { AnimatedCount } from '../common/AnimatedCount';
 import {
   HeaderCategoryDropdown,
@@ -660,98 +661,58 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         </div>
       )}
 
-      {/* 6-Card Stitch Status KPI Grid (Unassign, Menunggu/Untouch, Check-in/Progress, Complete, Pending/Kendala, Cancel) */}
+      {/* 6-Card Status KPI Grid sourced from shared KPI dictionary */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
-        {[
-          {
-            key: 'unassign' as const,
-            label: 'UNASSIGN',
-            count: statCounts.unassign,
-            icon: Inbox,
-            barColor: 'bg-[var(--theme-text-muted)] dark:bg-[#7D7484]',
-            badgeColor: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
-            activeCls: 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#7135B5] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#7135B5]/30'
-          },
-          {
-            key: 'untouch' as const,
-            label: 'MENUNGGU',
-            count: statCounts.untouch,
-            icon: Clock,
-            barColor: 'bg-[var(--theme-primary)] dark:bg-[#58149C]',
-            badgeColor: 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]',
-            activeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#58149C] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#58149C]/30'
-          },
-          {
-            key: 'assign' as const,
-            label: 'CHECK-IN',
-            count: statCounts.assign,
-            icon: RefreshCw,
-            barColor: 'bg-[#2E7D8B] dark:bg-[#7C3AED]',
-            badgeColor: 'text-[#2E7D8B] dark:text-[#D8B4FE]',
-            activeCls: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2a174a] border-[#2E7D8B] dark:border-[#7C3AED] ring-2 ring-[#2E7D8B]/25 dark:ring-[#7C3AED]/30'
-          },
-          {
-            key: 'complete' as const,
-            label: 'COMPLETE',
-            count: statCounts.complete,
-            icon: CheckCircle2,
-            barColor: 'bg-[#218A63] dark:bg-emerald-500',
-            badgeColor: 'text-[#218A63] dark:text-emerald-400',
-            activeCls: 'bg-[#E4F5EC] dark:bg-emerald-950/40 border-[#218A63] dark:border-emerald-500 ring-2 ring-emerald-500/25'
-          },
-          {
-            key: 'uncomplete' as const,
-            label: 'PENDING',
-            count: statCounts.uncomplete,
-            icon: AlertTriangle,
-            barColor: 'bg-amber-500',
-            badgeColor: 'text-[#9D661F] dark:text-amber-400',
-            activeCls: 'bg-[#FFF2D9] dark:bg-amber-950/40 border-amber-500 ring-2 ring-amber-500/25'
-          },
-          {
-            key: 'cancel' as const,
-            label: 'CANCEL',
-            count: statCounts.cancel,
-            icon: XCircle,
-            barColor: 'bg-[#D45B66] dark:bg-[#881337]',
-            badgeColor: 'text-[#9B2C37] dark:text-rose-400',
-            activeCls: 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#D45B66] dark:border-[#881337] ring-2 ring-[#D45B66]/25 dark:ring-[#881337]/25'
-          }
-        ].map(tile => {
-          const IconComp = tile.icon;
-          const pct = statCounts.total > 0 ? Math.min(100, Math.round((tile.count / statCounts.total) * 100)) : 0;
-          const isActive = selectedCategory === tile.key;
+        {LEADER_PROGRESS_KPI_ITEMS.map(item => {
+          const IconComp = KPI_ICON_MAP[item.icon];
+          const countMap: Record<typeof item.category, number> = {
+            unassign: statCounts.unassign,
+            untouch: statCounts.untouch,
+            assign: statCounts.assign,
+            complete: statCounts.complete,
+            uncomplete: statCounts.uncomplete,
+            cancel: statCounts.cancel
+          };
+          const count = countMap[item.category];
+          const pct = statCounts.total > 0 ? Math.min(100, Math.round((count / statCounts.total) * 100)) : 0;
+          const isActive = selectedCategory === item.category;
+          const isActionAttention =
+            (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') && count > 0;
+          const toneStyle = getKpiToneStyles(item.tone, isActionAttention);
+
           return (
             <button
-              key={tile.key}
+              key={item.category}
               type="button"
               onClick={() => {
-                setSelectedCategory(isActive ? 'all' : tile.key);
+                setSelectedCategory(isActive ? 'all' : item.category);
                 setCurrentPage(1);
               }}
+              aria-pressed={isActive}
+              aria-label={`${item.label}: ${count} WO (${pct}%)`}
               className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 isActive
-                  ? `${tile.activeCls} shadow-sm`
-                  : 'bg-white dark:bg-[#1A0E2E] border-[var(--theme-border)] dark:border-purple-900/60 hover:border-[var(--theme-primary)]/50 dark:hover:border-[#7135B5]/50'
+                  ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#7135B5] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#7135B5]/30 shadow-sm'
+                  : `${toneStyle.cardBorder} ${toneStyle.borderHover}`
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-extrabold tracking-wider uppercase text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
-                  {tile.label}
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-100 leading-snug">
+                  {item.label}
                 </span>
-                <IconComp className={`w-3.5 h-3.5 shrink-0 ${tile.badgeColor}`} />
+                <IconComp className={`w-4 h-4 shrink-0 ${toneStyle.iconText}`} />
               </div>
               <div className="mt-2 flex items-baseline justify-between gap-1">
-                <span className="text-xl sm:text-2xl font-bold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                  <AnimatedCount value={tile.count} isLoading={showLoadingPlaceholder} />
+                <span className={`text-xl sm:text-2xl font-bold font-mono tabular-nums ${toneStyle.valueText}`}>
+                  <AnimatedCount value={count} isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className={`text-[10px] font-mono font-bold ${tile.badgeColor}`}>
+                <span className="text-[11px] font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                   <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
-              <div className="mt-2 h-1 w-full rounded-full bg-[var(--theme-bg-secondary)] dark:bg-purple-950 overflow-hidden">
+              <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--theme-bg-secondary)] dark:bg-purple-950 overflow-hidden">
                 <div
-                  className={`h-full ${tile.barColor} rounded-full transition-all`}
+                  className={`h-full ${toneStyle.barColor} rounded-full transition-all`}
                   style={{ width: `${pct}%` }}
                 />
               </div>

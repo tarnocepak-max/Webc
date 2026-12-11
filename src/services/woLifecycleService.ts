@@ -10,6 +10,9 @@ import type {
 } from '../types/index.ts';
 import { getTicketAppointmentDate, getJakartaDateString } from './appointmentDateParser.ts';
 import { isWoCompletedOrClosed } from './woClassificationService.ts';
+import { KPI_FILTER_LABELS, KPI_DEFINITIONS } from '../constants/kpiDefinitions.ts';
+
+export { KPI_FILTER_LABELS, KPI_DEFINITIONS };
 
 export type CanonicalReportStatus = 'PENDING' | 'COMPLETE' | 'RESCHEDULE' | 'CANCEL' | 'NONE';
 export type CanonicalApprovalStatus = 'NONE' | 'BUTUH APPROVAL' | 'APPROVED' | 'REVISION';
@@ -681,6 +684,296 @@ export function scopeTicketsForRoleClient(tickets: Ticket[], user: User | null |
   return [];
 }
 
+export function computeKpiCountsFromScopedTickets(scoped: Ticket[]): WOKpiSummary['counts'] {
+  const deduped = dedupeTicketsByCanonicalId(scoped || []);
+  const counts: WOKpiSummary['counts'] = {
+    totalToday: deduped.length,
+    unassigned: 0,
+    assigned: 0,
+    notCheckedIn: 0,
+    checkedInProgress: 0,
+    reportPending: 0,
+    reportComplete: 0,
+    reportReschedule: 0,
+    reportCancel: 0,
+    butuhApproval: 0,
+    approved: 0,
+    approvedDone: 0,
+    approvedPending: 0,
+    approvedReschedule: 0,
+    approvedCancel: 0,
+    approvalRatePct: 0,
+    completionRatePct: 0,
+    revisionRejected: 0,
+    closed: 0,
+    unmappedDistribution: 0
+  };
+
+  deduped.forEach(t => {
+    const assigned = isTicketAssigned(t);
+    const checkedIn = isTicketCheckedIn(t);
+    const reportStatus = getTicketCanonicalReportStatus(t);
+    const approvalStatus = getTicketCanonicalApprovalStatus(t);
+    const approvedOutcome = getTicketDispatchWoAgentOutcome(t);
+    const closed = isTicketClosed(t);
+    const unmapped = isTicketUnmappedDistribution(t);
+
+    if (assigned) counts.assigned++; else counts.unassigned++;
+    if (!checkedIn && !closed) counts.notCheckedIn++;
+    if (checkedIn && !closed && approvalStatus !== 'APPROVED') counts.checkedInProgress++;
+    if (reportStatus === 'PENDING') counts.reportPending++;
+    else if (reportStatus === 'COMPLETE') counts.reportComplete++;
+    else if (reportStatus === 'RESCHEDULE') counts.reportReschedule++;
+    else if (reportStatus === 'CANCEL') counts.reportCancel++;
+    if (approvalStatus === 'BUTUH APPROVAL') counts.butuhApproval++;
+    else if (approvalStatus === 'APPROVED') {
+      counts.approved++;
+      if (approvedOutcome === 'Done') counts.approvedDone++;
+      else if (approvedOutcome === 'Pending') counts.approvedPending++;
+      else if (approvedOutcome === 'Reschedule') counts.approvedReschedule++;
+      else if (approvedOutcome === 'Cancel') counts.approvedCancel++;
+    } else if (approvalStatus === 'REVISION') counts.revisionRejected++;
+    if (closed) counts.closed++;
+    if (unmapped) counts.unmappedDistribution++;
+  });
+
+  counts.approvalRatePct =
+    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approved / counts.totalToday) * 1000) / 10) : 0;
+  counts.completionRatePct =
+    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approvedDone / counts.totalToday) * 1000) / 10) : 0;
+
+  return counts;
+}
+
+export type WoMapStatusBucket =
+  | 'unassigned'
+  | 'assigned'
+  | 'checkin'
+  | 'in_progress'
+  | 'qc_pending'
+  | 'completed'
+  | 'problem';
+
+/**
+ * Classifies a ticket into a Monitoring Maps bucket strictly using canonical
+ * lifecycle rules so Maps KPI counts match `computeClientKpiSummary`.
+ */
+export function classifyWoMapStatus(ticket: Ticket): WoMapStatusBucket {
+  const approval = getTicketCanonicalApprovalStatus(ticket);
+  if (isTicketClosed(ticket) || approval === 'APPROVED') {
+    return 'completed';
+  }
+  if (matchesKpiFilter(ticket, 'kendala_revisi')) {
+    return 'problem';
+  }
+  if (approval === 'BUTUH APPROVAL') {
+    return 'qc_pending';
+  }
+  if (!isTicketAssigned(ticket)) {
+    return 'unassigned';
+  }
+  if (isTicketCheckedIn(ticket)) {
+    const inst = String(ticket.statusWOInstaller || '').trim();
+    const ws = String(ticket.workSessionStatus || '').trim();
+    if (
+      inst === 'On Site' ||
+      inst === 'In Progress' ||
+      inst === 'PROGRESS' ||
+      ws === 'Sedang Dikerjakan' ||
+      !hasValidHousePhotoCheckIn(ticket)
+    ) {
+      return 'in_progress';
+    }
+    return 'checkin';
+  }
+  return 'assigned';
+}
+
+export interface SharedMapKpiStats {
+  total: number;
+  assigned: number;
+  unassigned: number;
+  checkin: number;
+  inProgress: number;
+  qcPending: number;
+  completed: number;
+  problem: number;
+  withHouseCheckIn: number;
+  withoutHouseCheckIn: number;
+  activeTechCount: number;
+  totalTechCount: number;
+}
+
+export function computeMapKpiStats(
+  tickets: Ticket[],
+  options: { totalTechCount?: number } = {}
+): SharedMapKpiStats {
+  const deduped = dedupeTicketsByCanonicalId(tickets || []);
+  const canonicalCounts = computeKpiCountsFromScopedTickets(deduped);
+
+  let checkin = 0;
+  let inProgress = 0;
+  let problem = 0;
+  let withHouseCheckIn = 0;
+  const activeTechNames = new Set<string>();
+
+  deduped.forEach(t => {
+    const bucket = classifyWoMapStatus(t);
+    if (bucket === 'checkin') checkin++;
+    if (bucket === 'in_progress') inProgress++;
+    if (bucket === 'problem') problem++;
+    if (hasValidHousePhotoCheckIn(t)) withHouseCheckIn++;
+
+    if (t.installerName && ['checkin', 'in_progress', 'qc_pending', 'completed'].includes(bucket)) {
+      activeTechNames.add(t.installerName.toLowerCase().trim());
+    }
+  });
+
+  return {
+    total: canonicalCounts.totalToday,
+    assigned: canonicalCounts.assigned,
+    unassigned: canonicalCounts.unassigned,
+    checkin,
+    inProgress,
+    qcPending: canonicalCounts.butuhApproval,
+    completed: canonicalCounts.closed,
+    problem,
+    withHouseCheckIn,
+    withoutHouseCheckIn: Math.max(0, canonicalCounts.totalToday - withHouseCheckIn),
+    activeTechCount: activeTechNames.size,
+    totalTechCount: options.totalTechCount ?? 0
+  };
+}
+
+export interface SharedOperationalMetrics {
+  counts: WOKpiSummary['counts'];
+  fieldDispatchCounts: FieldDispatchKpiCounts;
+  unassignedTickets: Ticket[];
+  otwAssignedCount: number;
+  kendalaRevisiCount: number;
+  pendingTechnicalCount: number;
+  completedAvgDurationMin: number;
+  houseValidCount: number;
+  houseEligibleCount: number;
+  submittedReportsCount: number;
+  rxDbmValues: number[];
+}
+
+/**
+ * Shared operational KPI aggregator for Command Hub & Role Portals.
+ * Ensures Total, Unassigned, Assigned, Check-in/Progress, Butuh Approval,
+ * Approved/Complete, and Kendala/Revisi match `computeClientKpiSummary` 1:1.
+ */
+export function computeSharedOperationalMetrics(tickets: Ticket[]): SharedOperationalMetrics {
+  const deduped = dedupeTicketsByCanonicalId(tickets || []);
+  const counts = computeKpiCountsFromScopedTickets(deduped);
+  const fieldDispatchCounts = computeFieldDispatchCounts(deduped);
+  const unassignedTickets: Ticket[] = [];
+
+  let otwAssignedCount = 0;
+  let kendalaRevisiCount = 0;
+  let pendingTechnicalCount = 0;
+  let houseValidCount = 0;
+  let houseEligibleCount = 0;
+  let submittedReportsCount = 0;
+  const durationMinsList: number[] = [];
+  const rxDbmValues: number[] = [];
+
+  deduped.forEach(t => {
+    const assigned = isTicketAssigned(t);
+    const checkedIn = isTicketCheckedIn(t);
+    const approval = getTicketCanonicalApprovalStatus(t);
+    const rep = getTicketCanonicalReportStatus(t);
+    const closed = isTicketClosed(t);
+    const isKendala = matchesKpiFilter(t, 'kendala_revisi');
+
+    if (!assigned) {
+      unassignedTickets.push(t);
+    }
+
+    if (checkedIn || closed || approval !== 'NONE') {
+      houseEligibleCount += 1;
+      const validHouse =
+        t.houseLocation?.geotagStatus === 'valid' ||
+        t.technicalReport?.photoSlots?.some(s => s.slotKey === 'customer_house' && s.geotagStatus === 'valid') ||
+        isValidGeoCoordPair(t.houseLocation?.latitude, t.houseLocation?.longitude);
+      if (validHouse) houseValidCount += 1;
+    }
+
+    if (approval !== 'NONE' || rep !== 'NONE' || Boolean(t.technicalReport)) {
+      submittedReportsCount += 1;
+    }
+
+    if (isKendala) {
+      kendalaRevisiCount += 1;
+      if (approval !== 'REVISION') {
+        pendingTechnicalCount += 1;
+      }
+    }
+
+    if (closed || approval === 'APPROVED') {
+      let dur = typeof t.workDurationMinutes === 'number' && t.workDurationMinutes > 0 ? t.workDurationMinutes : 0;
+      if (!dur && t.checkInAt && t.checkOutAt) {
+        const diff = (new Date(t.checkOutAt).getTime() - new Date(t.checkInAt).getTime()) / 60000;
+        if (Number.isFinite(diff) && diff > 0 && diff < 720) dur = diff;
+      }
+      if (dur > 0) durationMinsList.push(dur);
+    } else if (assigned && !checkedIn && approval !== 'BUTUH APPROVAL' && !isKendala) {
+      otwAssignedCount += 1;
+    }
+
+    const rawRx = t.rosetRedamanDbm ?? t.technicalReport?.opticalPowerDbm ?? t.technicalReport?.opticalPowerRx;
+    const parsedRx = rawRx !== undefined && rawRx !== null ? parseFloat(String(rawRx)) : NaN;
+    if (Number.isFinite(parsedRx) && parsedRx < 0 && parsedRx > -50) {
+      rxDbmValues.push(parsedRx);
+    }
+  });
+
+  const completedAvgDurationMin =
+    durationMinsList.length > 0
+      ? durationMinsList.reduce((a, b) => a + b, 0) / durationMinsList.length
+      : 0;
+
+  return {
+    counts,
+    fieldDispatchCounts,
+    unassignedTickets,
+    otwAssignedCount,
+    kendalaRevisiCount,
+    pendingTechnicalCount,
+    completedAvgDurationMin,
+    houseValidCount,
+    houseEligibleCount,
+    submittedReportsCount,
+    rxDbmValues
+  };
+}
+
+export interface InstallerPrimaryKpiCounts {
+  tugasBaru: number;
+  checkIn: number;
+  selesai: number;
+  kendala: number;
+}
+
+export function computeInstallerPrimaryKpiCounts(
+  tickets: Ticket[],
+  fieldCountsOverride?: FieldDispatchKpiCounts
+): InstallerPrimaryKpiCounts {
+  const deduped = dedupeTicketsByCanonicalId(tickets || []);
+  const fieldCounts = fieldCountsOverride || computeFieldDispatchCounts(deduped);
+  let kendala = 0;
+  deduped.forEach(t => {
+    if (matchesKpiFilter(t, 'kendala_revisi')) kendala++;
+  });
+  return {
+    tugasBaru: fieldCounts.requested,
+    checkIn: fieldCounts.checkIn,
+    selesai: fieldCounts.complete,
+    kendala
+  };
+}
+
 export function computeClientKpiSummary(
   tickets: Ticket[],
   user: User,
@@ -705,29 +998,7 @@ export function computeClientKpiSummary(
     return true;
   });
 
-  const counts: WOKpiSummary['counts'] = {
-    totalToday: scoped.length,
-    unassigned: 0,
-    assigned: 0,
-    notCheckedIn: 0,
-    checkedInProgress: 0,
-    reportPending: 0,
-    reportComplete: 0,
-    reportReschedule: 0,
-    reportCancel: 0,
-    butuhApproval: 0,
-    approved: 0,
-    approvedDone: 0,
-    approvedPending: 0,
-    approvedReschedule: 0,
-    approvedCancel: 0,
-    approvalRatePct: 0,
-    completionRatePct: 0,
-    revisionRejected: 0,
-    closed: 0,
-    unmappedDistribution: 0
-  };
-
+  const counts = computeKpiCountsFromScopedTickets(scoped);
   const fieldDispatchCounts = computeFieldDispatchCounts(scoped);
 
   const vendorMap = new Map<string, any>();
@@ -743,25 +1014,6 @@ export function computeClientKpiSummary(
     const approvedOutcome = getTicketDispatchWoAgentOutcome(t);
     const closed = isTicketClosed(t);
     const unmapped = isTicketUnmappedDistribution(t);
-
-    if (assigned) counts.assigned++; else counts.unassigned++;
-    if (!checkedIn && !closed) counts.notCheckedIn++;
-    if (checkedIn && !closed && approvalStatus !== 'APPROVED') counts.checkedInProgress++;
-    if (reportStatus === 'PENDING') counts.reportPending++;
-    else if (reportStatus === 'COMPLETE') counts.reportComplete++;
-    else if (reportStatus === 'RESCHEDULE') counts.reportReschedule++;
-    else if (reportStatus === 'CANCEL') counts.reportCancel++;
-    if (approvalStatus === 'BUTUH APPROVAL') counts.butuhApproval++;
-    else if (approvalStatus === 'APPROVED') {
-      counts.approved++;
-      if (approvedOutcome === 'Done') counts.approvedDone++;
-      else if (approvedOutcome === 'Pending') counts.approvedPending++;
-      else if (approvedOutcome === 'Reschedule') counts.approvedReschedule++;
-      else if (approvedOutcome === 'Cancel') counts.approvedCancel++;
-    }
-    else if (approvalStatus === 'REVISION') counts.revisionRejected++;
-    if (closed) counts.closed++;
-    if (unmapped) counts.unmappedDistribution++;
 
     const vendorName = String(t.contactorName || t.contractorName || 'Tanpa Vendor').trim() || 'Tanpa Vendor';
     if (!vendorMap.has(vendorName)) {
@@ -1152,34 +1404,7 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
   return items.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
 }
 
-export const KPI_FILTER_LABELS: Record<WOKpiFilterKey, string> = {
-  total_today: 'Total WO Hari Ini',
-  unassigned: 'Belum Assign',
-  assigned: 'Sudah Assign',
-  not_checked_in: 'Belum Check-in',
-  checked_in_progress: 'Sudah Check-in / Progress',
-  report_pending: 'Report Pending',
-  report_complete: 'Report Complete',
-  report_reschedule: 'Report Reschedule',
-  report_cancel: 'Report Cancel',
-  butuh_approval: 'Waiting Verification',
-  approved: 'Disetujui (Approved)',
-  approved_done: 'Approved - Done',
-  approved_pending: 'Approved - Pending',
-  approved_reschedule: 'Approved - Reschedule',
-  approved_cancel: 'Approved - Cancel',
-  revision_rejected: 'Perlu Revisi',
-  revision_unassigned: 'Revisi / Unassigned',
-  kendala_revisi: 'Kendala / Revisi',
-  closed: 'Ticket Closed (Verified)',
-  unmapped_distribution: 'Belum Terdistribusi',
-  field_checkin: 'Check-in (Foto Rumah Valid)',
-  field_complete: 'Complete (Report Done)',
-  field_requested: 'Requested (Assigned)',
-  field_reschedule: 'Reschedule',
-  field_pending: 'Pending',
-  field_cancel: 'Cancel'
-};
+// KPI_FILTER_LABELS & KPI_DEFINITIONS are imported and re-exported from ../constants/kpiDefinitions.ts
 
 /**
  * Operational Exception:

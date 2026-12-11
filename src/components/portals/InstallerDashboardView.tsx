@@ -24,8 +24,15 @@ import {
   getTicketCanonicalReportStatus,
   isTicketCheckedIn,
   computeFieldDispatchCounts,
+  computeInstallerPrimaryKpiCounts,
   isTicketVisibleToInstallerToday
 } from '../../services/woLifecycleService';
+import {
+  INSTALLER_PRIMARY_KPI_KEYS,
+  INSTALLER_FIELD_MATRIX_KEYS,
+  KPI_DEFINITIONS
+} from '../../constants/kpiDefinitions';
+import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps, openCoordinatesInGoogleMaps, isValidCoordinatePair } from '../../services/mapsService';
 import {
@@ -52,12 +59,11 @@ import {
   Bell,
   Calendar,
   RefreshCw,
-  XCircle,
   ClipboardList,
-  Hourglass,
   QrCode,
   Gauge,
   ChevronRight,
+  ChevronDown,
   Clock,
   Sparkles
 } from 'lucide-react';
@@ -123,6 +129,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [checkInCameraTicket, setCheckInCameraTicket] = useState<Ticket | null>(null);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const [showAdvancedFieldMatrix, setShowAdvancedFieldMatrix] = useState(false);
 
   // Help / Emergency Modal
   const [modalTargetTicketId, setModalTargetTicketId] = useState<string | null>(null);
@@ -180,6 +187,11 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     }
     return computeFieldDispatchCounts(todayTickets);
   }, [kpiSummary, todayWIB, todayTickets]);
+
+  const primaryKpiCounts = useMemo(
+    () => computeInstallerPrimaryKpiCounts(todayTickets, fieldDispatchCounts),
+    [todayTickets, fieldDispatchCounts]
+  );
 
   const handleFieldKpiDrillDown = (filterKey: WOKpiFilterKey) => {
     setActiveKpiDrilldown({
@@ -734,18 +746,16 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       )}
 
       {/* =============================================================== */}
-      {/* 4. FIELD DISPATCH KPI MATRIX (MATRIKS 6 STATUS WORK ORDER)      */}
+      {/* 4. RINGKASAN 4 KPI UTAMA + TAMPILAN LANJUTAN MATRIKS 6 STATUS   */}
       {/* =============================================================== */}
-      <section aria-label="Field Dispatch Matriks 6 Status Work Order" className="space-y-2.5">
+      <section aria-label="Ringkasan KPI Teknisi dan Matriks 6 Status" className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
-                Field Dispatch
-              </h2>
-            </div>
-            <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5">
-              Matriks 6 Status Work Order · {shortTodayLabel}
+            <h2 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
+              Ringkasan KPI Tugas
+            </h2>
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+              4 Status Utama Teknisi · {shortTodayLabel}
             </p>
           </div>
 
@@ -753,7 +763,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             type="button"
             onClick={() => refreshKpiSummary().catch(() => {})}
             disabled={isKpiLoading}
-            aria-label="Muat Ulang KPI Field Dispatch"
+            aria-label="Muat Ulang KPI Tugas Teknisi"
             className={`mj-btn-installer-neutral mj-btn-xs px-2.5 py-1.5 text-[11px] font-bold gap-1.5 shrink-0 cursor-pointer ${
               isKpiLoading ? 'mj-btn-loading' : ''
             }`}
@@ -776,122 +786,146 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           </div>
         )}
 
-        {/* 6 KPI Cards — Strictly 2 columns on mobile (grid-cols-2 sm:grid-cols-3) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {[
-            {
-              key: 'field_checkin' as WOKpiFilterKey,
-              label: 'Check-in',
-              sublabel: 'Foto Rumah + GPS Valid',
-              value: fieldDispatchCounts.checkIn,
-              icon: Camera,
-              accentBg: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B]',
-              accentBorder: 'border-[var(--theme-primary-border)] dark:border-[#4B386B]',
-              accentText: 'text-[#2E7D8B] dark:text-[#DAB9FF]',
-              dotBg: 'bg-[#2E7D8B] dark:bg-[#7135B5]'
-            },
-            {
-              key: 'field_complete' as WOKpiFilterKey,
-              label: 'Complete',
-              sublabel: 'Teknisi Report = Done',
-              value: fieldDispatchCounts.complete,
-              icon: CheckCircle2,
-              accentBg: 'bg-[#E4F5EC] dark:bg-emerald-950/50',
-              accentBorder: 'border-[#B7E4CC] dark:border-emerald-700/60',
-              accentText: 'text-[#218A63] dark:text-emerald-300',
-              dotBg: 'bg-[#218A63] dark:bg-[#16A36A]'
-            },
-            {
-              key: 'field_requested' as WOKpiFilterKey,
-              label: 'Requested',
-              sublabel: 'Status: REQUESTED',
-              value: fieldDispatchCounts.requested,
-              icon: ClipboardList,
-              accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B]',
-              accentBorder: 'border-[var(--theme-border)] dark:border-[#5B35B1]',
-              accentText: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
-              dotBg: 'bg-[var(--theme-primary)] dark:bg-[#6D28D9]'
-            },
-            {
-              key: 'field_reschedule' as WOKpiFilterKey,
-              label: 'Reschedule',
-              sublabel: 'Report: Reschedule',
-              value: fieldDispatchCounts.reschedule,
-              icon: CalendarClock,
-              accentBg: 'bg-[var(--theme-primary-softer)] dark:bg-[#2A194B]',
-              accentBorder: 'border-[var(--theme-border)] dark:border-[#4B386B]',
-              accentText: 'text-[var(--theme-primary-deep)] dark:text-[#EEDBFF]',
-              dotBg: 'bg-[var(--theme-primary-deep)] dark:bg-[#A380FE]'
-            },
-            {
-              key: 'field_pending' as WOKpiFilterKey,
-              label: 'Pending',
-              sublabel: 'Report: Pending',
-              value: fieldDispatchCounts.pending,
-              icon: Hourglass,
-              accentBg: 'bg-[#FFF2D9] dark:bg-amber-950/50',
-              accentBorder: 'border-[#F2CF95] dark:border-amber-700/60',
-              accentText: 'text-[#9D661F] dark:text-amber-300',
-              dotBg: 'bg-[#D4933E] dark:bg-[#D97706]'
-            },
-            {
-              key: 'field_cancel' as WOKpiFilterKey,
-              label: 'Cancel',
-              sublabel: 'Report: Cancel',
-              value: fieldDispatchCounts.cancel,
-              icon: XCircle,
-              accentBg: 'bg-[#FCE9EB] dark:bg-rose-950/50',
-              accentBorder: 'border-[#F3C5CA] dark:border-rose-800/60',
-              accentText: 'text-[#9B2C37] dark:text-rose-300',
-              dotBg: 'bg-[#D45B66] dark:bg-[#BA1A1A]'
-            }
-          ].map(card => {
-            const IconComp = card.icon;
+        {/* 4 Primary KPIs (2 cols mobile, 4 cols desktop) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {INSTALLER_PRIMARY_KPI_KEYS.map(item => {
+            const IconComp = KPI_ICON_MAP[item.icon];
+            const valueMap: Record<typeof item.id, number> = {
+              tugas_baru: primaryKpiCounts.tugasBaru,
+              checkin: primaryKpiCounts.checkIn,
+              selesai: primaryKpiCounts.selesai,
+              kendala: primaryKpiCounts.kendala
+            };
+            const val = valueMap[item.id];
+            const isActionAttention = item.id === 'kendala' && val > 0;
+            const toneStyle = getKpiToneStyles(item.tone, isActionAttention);
             const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
+
             return (
               <button
-                key={card.key}
+                key={item.id}
                 type="button"
-                onClick={() => handleFieldKpiDrillDown(card.key)}
-                className="card-3d-lavender rounded-2xl p-3 sm:p-3.5 text-left hover:border-[var(--theme-secondary)]/70 dark:hover:border-[#A380FE]/60 active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2"
+                onClick={() => handleFieldKpiDrillDown(item.filterKey)}
+                aria-label={`${item.label}: ${val} WO — ${item.sublabel}`}
+                className={`rounded-2xl border p-3 sm:p-3.5 text-left active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2 ${toneStyle.cardBorder} ${toneStyle.borderHover}`}
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                    <span className={`w-2 h-2 rounded-full shrink-0 mt-1 ${card.dotBg}`} />
-                    <span className="font-display font-bold text-xs sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug break-normal">
-                      {card.label}
-                    </span>
-                  </div>
-                  <div
-                    className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${card.accentBg} ${card.accentBorder} ${card.accentText}`}
-                  >
+                  <span className="font-display font-bold text-xs sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug">
+                    {item.label}
+                  </span>
+                  <div className={`w-7 h-7 rounded-xl border border-transparent flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
                     <IconComp className="w-3.5 h-3.5" />
                   </div>
                 </div>
 
                 <div className="flex items-baseline justify-between gap-1.5">
-                  <span
-                    className={`font-display text-2xl sm:text-[26px] font-extrabold tabular-nums leading-none ${card.accentText}`}
-                  >
+                  <span className={`font-display text-2xl sm:text-[26px] font-extrabold tabular-nums leading-none ${toneStyle.valueText}`}>
                     <AnimatedCount
-                      value={card.value}
+                      value={val}
                       isLoading={showSkeleton}
                       loadingPlaceholder={
                         <span className="inline-block h-7 w-10 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#2A194B] animate-pulse" />
                       }
                     />
                   </span>
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] shrink-0">
-                    WO
-                  </span>
+                  {isActionAttention ? (
+                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${toneStyle.badgeCls}`}>
+                      Perlu Aksi
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0">
+                      WO
+                    </span>
+                  )}
                 </div>
 
-                <span className="text-[10.5px] font-medium text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug break-normal block">
-                  {card.sublabel}
+                <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug block">
+                  {item.sublabel}
                 </span>
               </button>
             );
           })}
+        </div>
+
+        {/* Collapsible Advanced Matrix: Field Dispatch 6-Status Matrix (Collapsed by default) */}
+        <div className="rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFieldMatrix(prev => !prev)}
+            aria-expanded={showAdvancedFieldMatrix}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+          >
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block">
+                Tampilan Lanjutan: Field Dispatch Matriks 6 Status
+              </span>
+              <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] block">
+                Rincian Check-in, Complete, Tugas Baru, Reschedule, Pending, dan Cancel
+              </span>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] transition-transform duration-200 ${
+                showAdvancedFieldMatrix ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {showAdvancedFieldMatrix && (
+            <div className="p-3 pt-1 border-t border-[var(--theme-border)]/70 dark:border-[#35105E] grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {INSTALLER_FIELD_MATRIX_KEYS.map(key => {
+                const def = KPI_DEFINITIONS[key];
+                const IconComp = KPI_ICON_MAP[def.icon];
+                const matrixValueMap: Record<string, number> = {
+                  field_checkin: fieldDispatchCounts.checkIn,
+                  field_complete: fieldDispatchCounts.complete,
+                  field_requested: fieldDispatchCounts.requested,
+                  field_reschedule: fieldDispatchCounts.reschedule,
+                  field_pending: fieldDispatchCounts.pending,
+                  field_cancel: fieldDispatchCounts.cancel
+                };
+                const value = matrixValueMap[key] ?? 0;
+                const isActionAttention = (key === 'field_pending' || key === 'field_cancel') && value > 0;
+                const toneStyle = getKpiToneStyles(def.tone, isActionAttention);
+                const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
+
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleFieldKpiDrillDown(key)}
+                    aria-label={`${def.label}: ${value} WO — ${def.sublabel}`}
+                    className={`rounded-xl border p-3 text-left active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${toneStyle.cardBorder} ${toneStyle.borderHover}`}
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <span className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug">
+                        {def.label}
+                      </span>
+                      <IconComp className={`w-4 h-4 shrink-0 ${toneStyle.iconText}`} />
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-1">
+                      <span className={`font-display text-xl font-extrabold tabular-nums leading-none ${toneStyle.valueText}`}>
+                        <AnimatedCount
+                          value={value}
+                          isLoading={showSkeleton}
+                          loadingPlaceholder={
+                            <span className="inline-block h-6 w-8 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#2A194B] animate-pulse" />
+                          }
+                        />
+                      </span>
+                      <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0">
+                        WO
+                      </span>
+                    </div>
+
+                    <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug block">
+                      {def.sublabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 

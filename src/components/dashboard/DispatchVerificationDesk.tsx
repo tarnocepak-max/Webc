@@ -42,6 +42,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { DispatchApprovalWoAgentStatus, TechnicalPhotoSlot, Ticket, WOKpiSummary } from '../../types/index.ts';
+import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import {
   DISPATCH_APPROVAL_OPTIONS,
   computeClientKpiSummary,
@@ -1160,11 +1161,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         >
           <div className="absolute -right-6 -bottom-6 w-32 h-32 rounded-full bg-[var(--theme-secondary)]/20 dark:bg-[#eedbff]/10 blur-xl pointer-events-none" />
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] uppercase font-bold text-[#2E7D8B] dark:text-[#eedbff] tracking-wider">
-              MENUNGGU VERIFIKASI
+            <span className="text-xs font-bold text-[#2E7D8B] dark:text-[#eedbff]">
+              {KPI_DEFINITIONS.butuh_approval.label}
             </span>
             <span
-              className={`px-2 py-0.5 rounded-full border backdrop-blur text-[10.5px] font-bold flex items-center gap-1 shrink-0 ${
+              className={`px-2 py-0.5 rounded-full border backdrop-blur text-[11px] font-bold flex items-center gap-1 shrink-0 ${
                 queueBuckets.pendingList.length > 0
                   ? 'bg-[#FFF2D9] border-[#C88735]/40 text-[#9D661F] dark:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-200'
                   : 'bg-[#E4F5EC] border-[#218A63]/35 text-[#218A63] dark:bg-emerald-500/20 dark:border-emerald-400/35 dark:text-emerald-200'
@@ -1175,7 +1176,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   queueBuckets.pendingList.length > 0 ? 'bg-[#C88735] dark:bg-amber-400 animate-pulse' : 'bg-[#218A63] dark:bg-emerald-400'
                 }`}
               />
-              <span>{queueBuckets.pendingList.length > 0 ? 'Priority' : 'Synced'}</span>
+              <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
             </span>
           </div>
 
@@ -1186,8 +1187,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               </span>
               <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#dab9ff]/90 mt-1.5 tabular-nums">
-              Backlog Aging Avg:{' '}
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5 tabular-nums">
+              Rata-rata waktu tunggu:{' '}
               {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '0 Menit'}
             </p>
           </div>
@@ -1202,7 +1203,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           </div>
         </button>
 
-        {/* KPI: Perlu Revisi Teknisi */}
+        {/* KPI: Perlu Revisi */}
         <button
           type="button"
           onClick={() => {
@@ -1211,8 +1212,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           }}
           className="text-left card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between cursor-pointer"
         >
-          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-            <span className="text-[11px] uppercase font-bold tracking-wider">PERLU REVISI TEKNISI</span>
+          <div className="flex items-center justify-between text-[var(--theme-text-primary)] dark:text-white">
+            <span className="text-xs font-bold">{KPI_DEFINITIONS.revision_rejected.label}</span>
             <RotateCcw className="w-5 h-5 text-[#C88735] dark:text-amber-400" />
           </div>
           <div className="py-2.5">
@@ -1220,26 +1221,26 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#9D661F] dark:text-amber-300 tabular-nums">
                 <AnimatedCount value={counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5">
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5">
               Redaman FAT/Dropcore &amp; bukti ulang
             </p>
           </div>
           <div className="flex items-center gap-1.5 text-[#9D661F] dark:text-amber-300 text-[11px] font-semibold">
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-            <span>Dispatched for re-proof</span>
+            <span>Dikembalikan ke teknisi</span>
           </div>
         </button>
       </div>
 
-      {/* 2B. Compact Outcome Summary Strip (Done / Pending / Reschedule / Cancel) */}
+      {/* 2B. Compact Outcome Summary Strip (Complete / Pending / Reschedule / Cancel) */}
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-sm">
         {[
-          { label: 'Done', numValue: counts.approvedDone, icon: CheckCircle2, tone: 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60' },
-          { label: 'Pending', numValue: counts.approvedPending, icon: Clock, tone: 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60' },
-          { label: 'Reschedule', numValue: counts.approvedReschedule, icon: CalendarClock, tone: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#dab9ff] dark:border-[#5B35B1]' },
-          { label: 'Cancel', numValue: counts.approvedCancel, icon: X, tone: 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60' }
+          { label: KPI_DEFINITIONS.approved_done.shortLabel, numValue: counts.approvedDone, icon: CheckCircle2, tone: 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60' },
+          { label: KPI_DEFINITIONS.approved_pending.shortLabel, numValue: counts.approvedPending, icon: Clock, tone: 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60' },
+          { label: KPI_DEFINITIONS.approved_reschedule.shortLabel, numValue: counts.approvedReschedule, icon: CalendarClock, tone: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#dab9ff] dark:border-[#5B35B1]' },
+          { label: KPI_DEFINITIONS.approved_cancel.shortLabel, numValue: counts.approvedCancel, icon: X, tone: 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60' }
         ].map(item => {
           const OutcomeIcon = item.icon;
           return (
@@ -1558,8 +1559,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           {/* Quick SLA Verification Aging Distribution Card */}
           <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8] tracking-wider">
-                SLA Verification Aging Distribution
+              <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                Distribusi Aging Verifikasi SLA
               </span>
               <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums">
                 {telemetryStats.targetMetPct}% Target Met

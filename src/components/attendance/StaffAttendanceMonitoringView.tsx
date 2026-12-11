@@ -548,8 +548,8 @@ export const StaffAttendanceMonitoringView: React.FC = () => {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="card-3d-lavender rounded-2xl p-3.5 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]">
-              Total Staff
+            <p className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              Total Staf
             </p>
             <p className="text-2xl font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums mt-0.5">
               {summary.totalStaff}
@@ -571,8 +571,8 @@ export const StaffAttendanceMonitoringView: React.FC = () => {
           }`}
         >
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-              Checked In
+            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+              Sudah Check-in
             </p>
             <p className="text-2xl font-display font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
               {summary.checkedIn}
@@ -594,8 +594,8 @@ export const StaffAttendanceMonitoringView: React.FC = () => {
           }`}
         >
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-              Not Checked In
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+              Belum Check-in
             </p>
             <p className="text-2xl font-display font-extrabold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">
               {summary.notCheckedIn}
@@ -617,7 +617,7 @@ export const StaffAttendanceMonitoringView: React.FC = () => {
           }`}
         >
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-cyan-700 dark:text-cyan-300">
+            <p className="text-xs font-bold text-cyan-700 dark:text-cyan-300">
               Online
             </p>
             <p className="text-2xl font-display font-extrabold text-cyan-700 dark:text-cyan-300 tabular-nums mt-0.5">
@@ -640,7 +640,7 @@ export const StaffAttendanceMonitoringView: React.FC = () => {
           }`}
         >
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
               Offline
             </p>
             <p className="text-2xl font-display font-extrabold text-slate-700 dark:text-slate-200 tabular-nums mt-0.5">

@@ -45,8 +45,16 @@ import { supabaseDb } from '../../services/supabaseDb';
 import { subscribeToGlobalConfigUpdates } from '../../services/globalConfigService';
 import { getTicketAppointmentDate, formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import {
-  getTicketCanonicalApprovalStatus,
-  isTicketClosed
+  CheckCircle2,
+  UserX
+} from 'lucide-react';
+import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
+import {
+  classifyWoMapStatus,
+  computeMapKpiStats,
+  hasValidHousePhotoCheckIn,
+  isTicketClosed,
+  WoMapStatusBucket
 } from '../../services/woLifecycleService';
 import {
   calculateHaversineDistanceMeters,
@@ -67,57 +75,50 @@ interface MonitoringMapsViewProps {
   onNavigate?: (tab: string) => void;
 }
 
-type MapStatusBucket =
-  | 'unassigned'
-  | 'assigned'
-  | 'checkin'
-  | 'in_progress'
-  | 'qc_pending'
-  | 'completed'
-  | 'problem';
+type MapStatusBucket = WoMapStatusBucket;
 
 const STATUS_META: Record<
   MapStatusBucket,
   { label: string; color: string; bgCls: string; textCls: string }
 > = {
   unassigned: {
-    label: 'Belum Assigned',
+    label: KPI_DEFINITIONS.unassigned.label,
     color: '#64748B',
     bgCls: 'bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700',
     textCls: 'text-slate-700 dark:text-slate-200'
   },
   assigned: {
-    label: 'Assigned',
+    label: KPI_DEFINITIONS.assigned.label,
     color: '#4F46E5',
     bgCls: 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800',
     textCls: 'text-indigo-700 dark:text-indigo-300'
   },
   checkin: {
-    label: 'Check-In Foto',
+    label: 'Check-in Foto',
     color: '#7C3AED',
     bgCls: 'bg-purple-50 dark:bg-purple-950/60 border-purple-200 dark:border-purple-800',
     textCls: 'text-purple-700 dark:text-purple-300'
   },
   in_progress: {
-    label: 'On Progress',
+    label: KPI_DEFINITIONS.checked_in_progress.label,
     color: '#2563EB',
     bgCls: 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800',
     textCls: 'text-blue-700 dark:text-blue-300'
   },
   qc_pending: {
-    label: 'QC Validasi',
+    label: KPI_DEFINITIONS.butuh_approval.label,
     color: '#D97706',
     bgCls: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800',
     textCls: 'text-amber-700 dark:text-amber-300'
   },
   completed: {
-    label: 'Completed',
+    label: KPI_DEFINITIONS.report_complete.shortLabel,
     color: '#10B981',
     bgCls: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800',
     textCls: 'text-emerald-700 dark:text-emerald-300'
   },
   problem: {
-    label: 'Kendala Lapangan',
+    label: KPI_DEFINITIONS.kendala_revisi.label,
     color: '#DC2626',
     bgCls: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800',
     textCls: 'text-rose-700 dark:text-rose-300'
@@ -137,53 +138,7 @@ function getHousePhotoUrl(ticket: Ticket): string {
   return slot?.url || '';
 }
 
-function hasVerifiedHouseCheckIn(ticket: Ticket): boolean {
-  const hasHouseCoords = Boolean(
-    ticket.houseLocation &&
-      isValidCoordinatePair(ticket.houseLocation.latitude, ticket.houseLocation.longitude)
-  );
-  const hasHousePhoto = Boolean(getHousePhotoUrl(ticket));
-  return Boolean(hasHouseCoords || hasHousePhoto);
-}
-
-function classifyMapStatus(ticket: Ticket): MapStatusBucket {
-  const approval = getTicketCanonicalApprovalStatus(ticket);
-  if (
-    isTicketClosed(ticket) ||
-    approval === 'APPROVED' ||
-    ticket.statusWOInstaller === 'Completed' ||
-    ticket.statusWOInstaller === 'Installed'
-  ) {
-    return 'completed';
-  }
-  if (
-    ticket.statusWOInstaller === 'Pending Technical' ||
-    ticket.statusWOInstaller === 'Failed / Cancelled' ||
-    ticket.statusWOAgent === 'Cancelled' ||
-    ticket.approvalStatus === 'REJECTED' ||
-    approval === 'REVISION'
-  ) {
-    return 'problem';
-  }
-  if (approval === 'BUTUH APPROVAL') {
-    return 'qc_pending';
-  }
-  if (!ticket.installerName && !ticket.assignedTo) {
-    return 'unassigned';
-  }
-  if (
-    ticket.statusWOInstaller === 'On Site' ||
-    ticket.statusWOInstaller === 'In Progress' ||
-    ticket.statusWOInstaller === 'PROGRESS' ||
-    ticket.workSessionStatus === 'Sedang Dikerjakan'
-  ) {
-    return 'in_progress';
-  }
-  if (hasVerifiedHouseCheckIn(ticket) || Boolean(ticket.checkInAt)) {
-    return 'checkin';
-  }
-  return 'assigned';
-}
+// Map bucket classification and house photo check-in validation live in woLifecycleService.ts
 
 function getTicketMapPosition(
   ticket: Ticket
@@ -556,8 +511,8 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       if (techFilter !== 'ALL' && !isScopeTextMatch(t.installerName, techFilter)) {
         return false;
       }
-      if (checkInFilter === 'VERIFIED' && !hasVerifiedHouseCheckIn(t)) return false;
-      if (checkInFilter === 'MISSING' && hasVerifiedHouseCheckIn(t)) return false;
+      if (checkInFilter === 'VERIFIED' && !hasValidHousePhotoCheckIn(t)) return false;
+      if (checkInFilter === 'MISSING' && hasValidHousePhotoCheckIn(t)) return false;
 
       if (q) {
         const hay = [
@@ -589,55 +544,17 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     searchQuery
   ]);
 
-  // KPI Metrics (100% computed from real data)
+  // KPI Metrics (100% computed via shared woLifecycleService rules)
   const kpiStats = useMemo(() => {
-    let assigned = 0;
-    let unassigned = 0;
-    let checkin = 0;
-    let inProgress = 0;
-    let qcPending = 0;
-    let completed = 0;
-    let problem = 0;
-    let withHouseCheckIn = 0;
-    const activeTechNames = new Set<string>();
-
-    preStatusTickets.forEach(t => {
-      const bucket = classifyMapStatus(t);
-      if (bucket === 'unassigned') unassigned++;
-      else assigned++;
-
-      if (bucket === 'checkin') checkin++;
-      if (bucket === 'in_progress') inProgress++;
-      if (bucket === 'qc_pending') qcPending++;
-      if (bucket === 'completed') completed++;
-      if (bucket === 'problem') problem++;
-      if (hasVerifiedHouseCheckIn(t)) withHouseCheckIn++;
-
-      if (t.installerName && ['checkin', 'in_progress', 'qc_pending', 'completed'].includes(bucket)) {
-        activeTechNames.add(t.installerName.toLowerCase().trim());
-      }
-    });
-
-    return {
-      total: preStatusTickets.length,
-      assigned,
-      unassigned,
-      checkin,
-      inProgress,
-      qcPending,
-      completed,
-      problem,
-      withHouseCheckIn,
-      withoutHouseCheckIn: Math.max(0, preStatusTickets.length - withHouseCheckIn),
-      activeTechCount: activeTechNames.size,
+    return computeMapKpiStats(preStatusTickets, {
       totalTechCount: scopedInstallers.length
-    };
+    });
   }, [preStatusTickets, scopedInstallers.length]);
 
   // Final filtered list after Status Pill filter
   const visibleTickets = useMemo(() => {
     if (statusFilter === 'ALL') return preStatusTickets;
-    return preStatusTickets.filter(t => classifyMapStatus(t) === statusFilter);
+    return preStatusTickets.filter(t => classifyWoMapStatus(t) === statusFilter);
   }, [preStatusTickets, statusFilter]);
 
   // Partition into Geotagged (Plottable on Map) vs Without GPS
@@ -654,7 +571,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     >();
 
     visibleTickets.forEach(t => {
-      const bucket = classifyMapStatus(t);
+      const bucket = classifyWoMapStatus(t);
       const pos = getTicketMapPosition(t);
       const clusterKey = (t.clusterName || t.area || 'Area Umum').trim();
       const prevCluster = clusterMap.get(clusterKey) || {
@@ -1268,7 +1185,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           )
         : null;
     const isSopMatch = deltaMeters !== null ? deltaMeters <= 50 : null;
-    const bucket = classifyMapStatus(selectedTicket);
+    const bucket = classifyWoMapStatus(selectedTicket);
     return {
       regCoords,
       houseLoc,
@@ -1864,19 +1781,21 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('ALL')}
+              aria-label={`${KPI_DEFINITIONS.total_today.shortLabel} Area: ${kpiStats.total} tiket`}
               className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
                 statusFilter === 'ALL'
                   ? 'border-[var(--theme-primary)] dark:border-[#7C3AED] ring-2 ring-[var(--theme-primary)]/20 dark:ring-[#7C3AED]/20'
                   : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
               }`}
             >
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                Total WO Area
+              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
+                <span>{KPI_DEFINITIONS.total_today.shortLabel} Area</span>
+                <Layers className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
               </div>
               <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
-                {kpiStats.total} <span className="text-xs font-semibold text-[var(--theme-text-muted)]">Tiket</span>
+                {kpiStats.total} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
               </div>
-              <div className="text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold mt-1">
+              <div className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold mt-1">
                 {mappedEntries.length} terpetakan di GIS
               </div>
             </button>
@@ -1884,79 +1803,102 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('assigned')}
+              aria-label={`${KPI_DEFINITIONS.assigned.label}: ${kpiStats.assigned} tiket`}
               className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
                 statusFilter === 'assigned'
                   ? 'border-[var(--theme-primary)] dark:border-[#7C3AED] ring-2 ring-[var(--theme-primary)]/20 dark:ring-[#7C3AED]/20'
                   : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
               }`}
             >
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                WO Ter-Assign
+              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
+                <span>{KPI_DEFINITIONS.assigned.label}</span>
+                <UserCheck className="w-3.5 h-3.5 text-[#246A77] dark:text-[#DAB9FF] shrink-0" />
               </div>
-              <div className="font-display text-2xl font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mt-1 tabular-nums">
-                {kpiStats.assigned} <span className="text-xs font-semibold text-[var(--theme-text-muted)]">Tiket</span>
+              <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
+                {kpiStats.assigned} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
               </div>
-              <div className="text-[10.5px] text-emerald-600 dark:text-emerald-300 font-semibold mt-1">
-                {kpiStats.total > 0 ? Math.round((kpiStats.assigned / kpiStats.total) * 100) : 0}% Terdistribusi
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-1">
+                {kpiStats.total > 0 ? Math.round((kpiStats.assigned / kpiStats.total) * 100) : 0}% terdistribusi
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => setStatusFilter('unassigned')}
+              aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${kpiStats.unassigned} tiket`}
               className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
                 statusFilter === 'unassigned'
-                  ? 'border-rose-500 ring-2 ring-rose-500/20'
-                  : 'border-rose-200 dark:border-rose-900/60'
+                  ? 'border-amber-500 ring-2 ring-amber-500/20'
+                  : kpiStats.unassigned > 0
+                  ? 'border-[#F2CF95] dark:border-amber-700/75 bg-[#FFFDF7] dark:bg-amber-950/20'
+                  : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
               }`}
             >
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-300">
-                Belum Assigned
+              <div className={`text-xs font-bold flex items-center justify-between gap-1.5 ${kpiStats.unassigned > 0 ? 'text-[#9D661F] dark:text-amber-300' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+                <span>{KPI_DEFINITIONS.unassigned.label}</span>
+                {kpiStats.unassigned > 0 ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#9D661F] dark:text-amber-300 shrink-0" />
+                ) : (
+                  <UserX className="w-3.5 h-3.5 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0" />
+                )}
               </div>
-              <div className="font-display text-2xl font-extrabold text-rose-600 dark:text-rose-300 mt-1 tabular-nums">
+              <div className={`font-display text-2xl font-extrabold mt-1 tabular-nums ${kpiStats.unassigned > 0 ? 'text-[#9D661F] dark:text-amber-300' : 'text-[var(--theme-text-primary)] dark:text-white'}`}>
                 {kpiStats.unassigned} <span className="text-xs font-semibold">Tiket</span>
               </div>
-              <div className="text-[10.5px] text-rose-600 dark:text-rose-300 font-semibold mt-1">
-                {kpiStats.unassigned > 0 ? 'Perlu Tindakan Leader' : 'Semua ter-assign'}
+              <div className={`text-[11px] font-semibold mt-1 inline-flex items-center gap-1 ${kpiStats.unassigned > 0 ? 'text-[#8A5616] dark:text-amber-200' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                <span>{kpiStats.unassigned > 0 ? 'Perlu tindakan Leader' : 'Semua ter-assign'}</span>
               </div>
             </button>
 
             <div className="mj-tactile-card p-3.5 border border-[var(--theme-border)] dark:border-[#3b1d78]">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                Teknisi Tim Bertugas
+              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
+                <span>Teknisi Bertugas</span>
+                <Activity className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
               </div>
               <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
                 {kpiStats.activeTechCount}
-                <span className="text-sm font-semibold text-[var(--theme-text-muted)]">/{kpiStats.totalTechCount}</span>
+                <span className="text-sm font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">/{kpiStats.totalTechCount}</span>
               </div>
-              <div className="text-[10.5px] text-emerald-600 dark:text-emerald-300 font-semibold mt-1">
-                {kpiStats.withHouseCheckIn} Check-In Foto Rumah
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-1">
+                {kpiStats.withHouseCheckIn} check-in foto rumah
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => setStatusFilter('completed')}
+              aria-label={`${KPI_DEFINITIONS.report_complete.shortLabel} vs ${KPI_DEFINITIONS.kendala_revisi.shortLabel}: ${kpiStats.completed} complete, ${kpiStats.problem} kendala`}
               className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
                 isCompactUI ? 'col-span-2' : ''
               } ${
                 statusFilter === 'completed'
                   ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                  : kpiStats.problem > 0
+                  ? 'border-[#F3C5CA] dark:border-rose-700/75'
                   : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
               }`}
             >
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                Selesai vs Kendala
+              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
+                <span>{KPI_DEFINITIONS.report_complete.shortLabel} vs {KPI_DEFINITIONS.kendala_revisi.shortLabel}</span>
+                {kpiStats.problem > 0 ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#9B2C37] dark:text-rose-300 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                )}
               </div>
               <div className="flex items-baseline gap-2 mt-1 tabular-nums">
-                <span className="font-display text-2xl font-extrabold text-emerald-600 dark:text-emerald-300">
+                <span className="font-display text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">
                   {kpiStats.completed}
                 </span>
-                <span className="text-xs text-[var(--theme-text-muted)]">Done</span>
-                <span className="font-display text-xl font-extrabold text-rose-600 dark:text-rose-300">
+                <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  {KPI_DEFINITIONS.report_complete.shortLabel}
+                </span>
+                <span className={`font-display text-xl font-extrabold ${kpiStats.problem > 0 ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-white'}`}>
                   {kpiStats.problem}
                 </span>
-                <span className="text-xs text-[var(--theme-text-muted)]">Kendala</span>
+                <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  {KPI_DEFINITIONS.kendala_revisi.shortLabel}
+                </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mt-2 flex">
                 <div
@@ -1992,38 +1934,45 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('ALL')}
+              aria-label={`${KPI_DEFINITIONS.total_today.shortLabel}: ${kpiStats.total}`}
               className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'ALL'
                   ? 'bg-[var(--theme-primary)] border-[var(--theme-primary-deep)] dark:bg-[#58149c] dark:border-[#58149c] text-white'
                   : 'bg-[var(--theme-bg)] dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
               }`}
             >
-              Total WO Aktif: <strong className="font-mono">{kpiStats.total}</strong>
+              {KPI_DEFINITIONS.total_today.shortLabel}: <strong className="font-mono">{kpiStats.total}</strong>
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'assigned' ? 'ALL' : 'assigned')}
+              aria-label={`${KPI_DEFINITIONS.assigned.label}: ${kpiStats.assigned}`}
               className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'assigned'
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-indigo-700 dark:text-indigo-300'
+                  ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary)]'
+                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
               }`}
             >
-              Assigned: <strong className="font-mono">{kpiStats.assigned}</strong>
+              {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono">{kpiStats.assigned}</strong>
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'unassigned' ? 'ALL' : 'unassigned')}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+              aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${kpiStats.unassigned}`}
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
                 statusFilter === 'unassigned'
                   ? 'bg-amber-600 text-white border-amber-600'
-                  : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                  : kpiStats.unassigned > 0
+                  ? 'bg-[#FFF2D9] dark:bg-amber-950/60 border-[#F2CF95] dark:border-amber-700 text-[#9D661F] dark:text-amber-200'
+                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
               }`}
             >
-              Belum Assigned: <strong className="font-mono">{kpiStats.unassigned}</strong>
+              {kpiStats.unassigned > 0 && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+              <span>{KPI_DEFINITIONS.unassigned.label}:</span>
+              <strong className="font-mono">{kpiStats.unassigned}</strong>
             </button>
             {!isCompactUI && (
-              <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>
                   Live GPS Teknisi:{' '}
@@ -2036,42 +1985,49 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'in_progress' ? 'ALL' : 'in_progress')}
+              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${kpiStats.inProgress + kpiStats.checkin}`}
               className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'in_progress'
                   ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#5B289B] dark:border-[#5B289B] text-white'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]'
+                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
               }`}
             >
-              Bertugas: <strong className="font-mono">{kpiStats.inProgress + kpiStats.checkin}</strong>
+              {KPI_DEFINITIONS.checked_in_progress.label}: <strong className="font-mono">{kpiStats.inProgress + kpiStats.checkin}</strong>
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'completed' ? 'ALL' : 'completed')}
+              aria-label={`${KPI_DEFINITIONS.report_complete.shortLabel}: ${kpiStats.completed}`}
               className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 statusFilter === 'completed'
                   ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-emerald-700 dark:text-emerald-300'
+                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
               }`}
             >
-              Selesai: <strong className="font-mono">{kpiStats.completed}</strong>
+              {KPI_DEFINITIONS.report_complete.shortLabel}: <strong className="font-mono">{kpiStats.completed}</strong>
             </button>
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'problem' ? 'ALL' : 'problem')}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+              aria-label={`${KPI_DEFINITIONS.kendala_revisi.shortLabel}: ${kpiStats.problem}`}
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
                 statusFilter === 'problem'
                   ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                  : kpiStats.problem > 0
+                  ? 'bg-[#FCE9EB] dark:bg-rose-950/60 border-[#F3C5CA] dark:border-rose-700 text-[#9B2C37] dark:text-rose-200'
+                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
               }`}
             >
-              Kendala: <strong className="font-mono">{kpiStats.problem}</strong>
+              {kpiStats.problem > 0 && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+              <span>{KPI_DEFINITIONS.kendala_revisi.shortLabel}:</span>
+              <strong className="font-mono">{kpiStats.problem}</strong>
             </button>
           </div>
 
-          <div className="flex items-center justify-end gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+          <div className="flex items-center justify-end gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
             {!isCompactUI && (
               <span>
-                Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#7C3AED]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
+                Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
               </span>
             )}
             <button

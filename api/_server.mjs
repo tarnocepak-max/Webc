@@ -18694,6 +18694,330 @@ function extractProgressReportHistoryFromTickets(tickets) {
   return items.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
 }
 
+// src/constants/kpiDefinitions.ts
+var KPI_DEFINITIONS = {
+  total_today: {
+    key: "total_today",
+    label: "Total WO Hari Ini",
+    shortLabel: "Total WO",
+    sublabel: "Volume appointment harian (WIB)",
+    tone: "neutral",
+    icon: "layers",
+    tier: 1
+  },
+  unassigned: {
+    key: "unassigned",
+    label: "Belum Assign",
+    shortLabel: "Belum Assign",
+    sublabel: "Menunggu Leader pilih teknisi",
+    tone: "warning",
+    icon: "user_x",
+    tier: 1
+  },
+  assigned: {
+    key: "assigned",
+    label: "Sudah Assign",
+    shortLabel: "Sudah Assign",
+    sublabel: "Teknisi sudah ditugaskan",
+    tone: "info",
+    icon: "user_check",
+    tier: 2
+  },
+  not_checked_in: {
+    key: "not_checked_in",
+    label: "Belum Check-in",
+    shortLabel: "Belum Check-in",
+    sublabel: "Menunggu check-in teknisi di lokasi",
+    tone: "neutral",
+    icon: "clock",
+    tier: 2
+  },
+  checked_in_progress: {
+    key: "checked_in_progress",
+    label: "Check-in / Progress",
+    shortLabel: "Check-in / Progress",
+    sublabel: "Sedang dikerjakan di lapangan",
+    tone: "info",
+    icon: "activity",
+    tier: 2
+  },
+  report_pending: {
+    key: "report_pending",
+    label: "Report Pending",
+    shortLabel: "Pending",
+    sublabel: "Laporan teknisi: Pending",
+    tone: "warning",
+    icon: "file_warning",
+    tier: 2
+  },
+  report_complete: {
+    key: "report_complete",
+    label: "Report Complete",
+    shortLabel: "Complete",
+    sublabel: "Laporan teknisi: Complete",
+    tone: "success",
+    icon: "check_circle",
+    tier: 2
+  },
+  report_reschedule: {
+    key: "report_reschedule",
+    label: "Report Reschedule",
+    shortLabel: "Reschedule",
+    sublabel: "Laporan teknisi: Reschedule",
+    tone: "info",
+    icon: "calendar_clock",
+    tier: 2
+  },
+  report_cancel: {
+    key: "report_cancel",
+    label: "Report Cancel",
+    shortLabel: "Cancel",
+    sublabel: "Laporan teknisi: Cancel",
+    tone: "danger",
+    icon: "x_circle",
+    tier: 2
+  },
+  butuh_approval: {
+    key: "butuh_approval",
+    label: "Butuh Approval",
+    shortLabel: "Butuh Approval",
+    sublabel: "Antrean verifikasi Dispatch",
+    tone: "warning",
+    icon: "clipboard_check",
+    tier: 1
+  },
+  approved: {
+    key: "approved",
+    label: "Approved",
+    shortLabel: "Approved",
+    sublabel: "Sudah disetujui Dispatch",
+    tone: "success",
+    icon: "check_circle",
+    tier: 3
+  },
+  approved_done: {
+    key: "approved_done",
+    label: "Approved - Complete",
+    shortLabel: "Complete",
+    sublabel: "Hasil Dispatch: Complete \xB7 Closed",
+    tone: "success",
+    icon: "check_circle",
+    tier: 3
+  },
+  approved_pending: {
+    key: "approved_pending",
+    label: "Approved - Pending",
+    shortLabel: "Pending",
+    sublabel: "Hasil Dispatch: Pending \xB7 Closed",
+    tone: "warning",
+    icon: "clock",
+    tier: 3
+  },
+  approved_reschedule: {
+    key: "approved_reschedule",
+    label: "Approved - Reschedule",
+    shortLabel: "Reschedule",
+    sublabel: "Hasil Dispatch: Reschedule \xB7 Closed",
+    tone: "info",
+    icon: "calendar_clock",
+    tier: 3
+  },
+  approved_cancel: {
+    key: "approved_cancel",
+    label: "Approved - Cancel",
+    shortLabel: "Cancel",
+    sublabel: "Hasil Dispatch: Cancel \xB7 Closed",
+    tone: "danger",
+    icon: "x_circle",
+    tier: 3
+  },
+  revision_rejected: {
+    key: "revision_rejected",
+    label: "Perlu Revisi",
+    shortLabel: "Perlu Revisi",
+    sublabel: "Dikembalikan ke teknisi",
+    tone: "danger",
+    icon: "rotate_ccw",
+    tier: 3
+  },
+  revision_unassigned: {
+    key: "revision_unassigned",
+    label: "Revisi / Belum Assign",
+    shortLabel: "Revisi / Belum Assign",
+    sublabel: "Butuh revisi atau penugasan teknisi",
+    tone: "warning",
+    icon: "alert_triangle",
+    tier: 3
+  },
+  kendala_revisi: {
+    key: "kendala_revisi",
+    label: "Kendala / Revisi",
+    shortLabel: "Kendala",
+    sublabel: "Revisi Dispatch atau kendala teknis",
+    tone: "danger",
+    icon: "alert_triangle",
+    tier: 2
+  },
+  closed: {
+    key: "closed",
+    label: "Ticket Closed",
+    shortLabel: "Closed",
+    sublabel: "Finalisasi verifikasi Dispatch",
+    tone: "neutral",
+    icon: "lock",
+    tier: 3
+  },
+  unmapped_distribution: {
+    key: "unmapped_distribution",
+    label: "Belum Terdistribusi",
+    shortLabel: "Unmapped",
+    sublabel: "Belum masuk scope Leader",
+    tone: "warning",
+    icon: "alert_triangle",
+    tier: 2
+  },
+  field_checkin: {
+    key: "field_checkin",
+    label: "Check-in",
+    shortLabel: "Check-in",
+    sublabel: "Foto Rumah + GPS Valid",
+    tone: "info",
+    icon: "camera",
+    tier: 2
+  },
+  field_complete: {
+    key: "field_complete",
+    label: "Complete",
+    shortLabel: "Complete",
+    sublabel: "Laporan teknisi: Complete",
+    tone: "success",
+    icon: "check_circle",
+    tier: 2
+  },
+  field_requested: {
+    key: "field_requested",
+    label: "Tugas Baru",
+    shortLabel: "Tugas Baru",
+    sublabel: "Sudah assign, menunggu check-in",
+    tone: "neutral",
+    icon: "clipboard_list",
+    tier: 2
+  },
+  field_reschedule: {
+    key: "field_reschedule",
+    label: "Reschedule",
+    shortLabel: "Reschedule",
+    sublabel: "Laporan teknisi: Reschedule",
+    tone: "info",
+    icon: "calendar_clock",
+    tier: 2
+  },
+  field_pending: {
+    key: "field_pending",
+    label: "Pending",
+    shortLabel: "Pending",
+    sublabel: "Laporan teknisi: Pending",
+    tone: "warning",
+    icon: "hourglass",
+    tier: 2
+  },
+  field_cancel: {
+    key: "field_cancel",
+    label: "Cancel",
+    shortLabel: "Cancel",
+    sublabel: "Laporan teknisi: Cancel",
+    tone: "danger",
+    icon: "x_circle",
+    tier: 2
+  }
+};
+var KPI_FILTER_LABELS = Object.keys(KPI_DEFINITIONS).reduce(
+  (acc, key) => {
+    const k = key;
+    acc[k] = KPI_DEFINITIONS[k].label;
+    return acc;
+  },
+  {}
+);
+var INSTALLER_PRIMARY_KPI_KEYS = [
+  {
+    id: "tugas_baru",
+    filterKey: "field_requested",
+    label: KPI_DEFINITIONS.field_requested.label,
+    sublabel: KPI_DEFINITIONS.field_requested.sublabel,
+    tone: "neutral",
+    icon: "clipboard_list"
+  },
+  {
+    id: "checkin",
+    filterKey: "field_checkin",
+    label: KPI_DEFINITIONS.field_checkin.label,
+    sublabel: KPI_DEFINITIONS.field_checkin.sublabel,
+    tone: "info",
+    icon: "camera"
+  },
+  {
+    id: "selesai",
+    filterKey: "field_complete",
+    label: "Selesai",
+    sublabel: "Laporan selesai atau Approved",
+    tone: "success",
+    icon: "check_circle"
+  },
+  {
+    id: "kendala",
+    filterKey: "kendala_revisi",
+    label: "Kendala",
+    sublabel: KPI_DEFINITIONS.kendala_revisi.sublabel,
+    tone: "danger",
+    icon: "alert_triangle"
+  }
+];
+var LEADER_PROGRESS_KPI_ITEMS = [
+  {
+    category: "unassign",
+    kpiKey: "unassigned",
+    label: KPI_DEFINITIONS.unassigned.label,
+    tone: KPI_DEFINITIONS.unassigned.tone,
+    icon: "inbox"
+  },
+  {
+    category: "untouch",
+    kpiKey: "not_checked_in",
+    label: KPI_DEFINITIONS.not_checked_in.shortLabel,
+    tone: "info",
+    icon: "clock"
+  },
+  {
+    category: "assign",
+    kpiKey: "checked_in_progress",
+    label: KPI_DEFINITIONS.checked_in_progress.label,
+    tone: KPI_DEFINITIONS.checked_in_progress.tone,
+    icon: "activity"
+  },
+  {
+    category: "complete",
+    kpiKey: "report_complete",
+    label: KPI_DEFINITIONS.report_complete.shortLabel,
+    tone: KPI_DEFINITIONS.report_complete.tone,
+    icon: "check_circle"
+  },
+  {
+    category: "uncomplete",
+    kpiKey: "report_pending",
+    label: KPI_DEFINITIONS.report_pending.shortLabel,
+    tone: KPI_DEFINITIONS.report_pending.tone,
+    icon: "alert_triangle"
+  },
+  {
+    category: "cancel",
+    kpiKey: "report_cancel",
+    label: KPI_DEFINITIONS.report_cancel.shortLabel,
+    tone: KPI_DEFINITIONS.report_cancel.tone,
+    icon: "x_circle"
+  }
+];
+
 // src/services/woLifecycleService.ts
 function normalizeDispatchWoAgentStatus2(rawValue) {
   const s = String(rawValue || "").trim().toUpperCase();

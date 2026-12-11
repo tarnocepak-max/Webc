@@ -3,26 +3,28 @@ import {
   Activity,
   AlertTriangle,
   Building2,
-  CalendarClock,
-  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   ClipboardCheck,
-  Clock,
-  FileWarning,
   Filter,
   History,
   Layers,
-  Lock,
   MapPin,
   RefreshCw,
-  RotateCcw,
   UserCheck,
-  UserX,
-  Users,
-  XCircle,
-  ChevronRight
+  Users
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types';
+import {
+  DASHBOARD_TIER1_HEADLINE_KEYS,
+  DASHBOARD_TIER2_LIFECYCLE_KEYS,
+  DASHBOARD_TIER3_APPROVAL_KEYS,
+  KPI_DEFINITIONS,
+  KpiTone
+} from '../../constants/kpiDefinitions';
+import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { computeClientKpiSummary, getTicketCanonicalApprovalStatus } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
@@ -46,13 +48,12 @@ interface DashboardKpiSummaryCardsProps {
 interface KpiCardDef {
   key: WOKpiFilterKey;
   label: string;
+  shortLabel: string;
   sublabel: string;
   value: number;
+  tone: KpiTone;
   icon: React.ComponentType<{ className?: string }>;
-  accentBg: string;
-  accentText: string;
-  borderHover: string;
-  pillColor?: string;
+  isActionable?: boolean;
 }
 
 export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> = ({
@@ -92,6 +93,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   const [perspective, setPerspective] = useState<'overview' | 'vendor' | 'area' | 'leader' | 'installer' | 'approval_queue'>(
     initialPerspective
   );
+  const [isApprovalSectionOpen, setIsApprovalSectionOpen] = useState<boolean>(false);
   const [unifiedDetailExpanded, setUnifiedDetailExpanded] = useState<boolean>(true);
 
   // Interactive table header search/filter/sort state for breakdown tables
@@ -202,214 +204,94 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     });
   }, [effectiveSummary.byInstaller, installerSearch, installerVendorFilter, installerAreaFilter, installerSort]);
 
-  const allCards: KpiCardDef[] = useMemo(
-    () => [
-      {
-        key: 'total_today',
-        label: isInstaller ? 'Total WO Saya Hari Ini' : 'Total WO Hari Ini',
-        sublabel: `Appointment ${todayWIB} (WIB)`,
-        value: c.totalToday,
-        icon: Layers,
-        accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459]',
-        accentText: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
-        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
-      },
-      {
-        key: 'unassigned',
-        label: 'Belum Assign',
-        sublabel: 'Menunggu Leader pilih teknisi',
-        value: c.unassigned,
-        icon: UserX,
-        accentBg: 'bg-[var(--theme-bg)] dark:bg-[#241145]',
-        accentText: 'text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]',
-        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE]/60'
-      },
-      {
-        key: 'assigned',
-        label: 'Sudah Assign',
-        sublabel: 'Teknisi sudah ditugaskan',
-        value: c.assigned,
-        icon: UserCheck,
-        accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459]',
-        accentText: 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]',
-        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
-      },
-      {
-        key: 'not_checked_in',
-        label: 'Belum Check-in',
-        sublabel: 'Belum kirim chat PROGRESS',
-        value: c.notCheckedIn,
-        icon: Clock,
-        accentBg: 'bg-[var(--theme-bg)] dark:bg-[#241145]',
-        accentText: 'text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]',
-        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE]/60'
-      },
-      {
-        key: 'checked_in_progress',
-        label: 'Sudah Check-in / Progress',
-        sublabel: 'Sedang dikerjakan di lapangan',
-        value: c.checkedInProgress,
-        icon: Activity,
-        accentBg: 'bg-[var(--theme-secondary-soft)] dark:bg-[#35105E]',
-        accentText: 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]',
-        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
-      },
-      {
-        key: 'report_pending',
-        label: 'Report Pending',
-        sublabel: 'Status Pembaruan: PENDING',
-        value: c.reportPending,
-        icon: FileWarning,
-        accentBg: 'bg-[#FFF2D9] dark:bg-amber-950/60',
-        accentText: 'text-[#9D661F] dark:text-amber-300',
-        borderHover: 'hover:border-[#F2CF95] dark:hover:border-amber-400'
-      },
-      {
-        key: 'report_complete',
-        label: 'Report Complete',
-        sublabel: 'Status Pembaruan: COMPLETE',
-        value: c.reportComplete,
-        icon: CheckCircle2,
-        accentBg: 'bg-[#E4F5EC] dark:bg-emerald-950/60',
-        accentText: 'text-[#218A63] dark:text-emerald-300',
-        borderHover: 'hover:border-[#B7E4CC] dark:hover:border-emerald-400'
-      },
-      {
-        key: 'report_reschedule',
-        label: 'Report Reschedule',
-        sublabel: 'Status Pembaruan: RESCHEDULE',
-        value: c.reportReschedule,
-        icon: CalendarClock,
-        accentBg: 'bg-[#E7F1FB] dark:bg-sky-950/60',
-        accentText: 'text-[#3E81C6] dark:text-[#38BDF8]',
-        borderHover: 'hover:border-[#C6DDF6] dark:hover:border-sky-400'
-      },
-      {
-        key: 'report_cancel',
-        label: 'Report Cancel',
-        sublabel: 'Status Pembaruan: CANCEL',
-        value: c.reportCancel,
-        icon: XCircle,
-        accentBg: 'bg-[#FCE9EB] dark:bg-rose-950/60',
-        accentText: 'text-[#9B2C37] dark:text-rose-300',
-        borderHover: 'hover:border-[#F3C5CA] dark:hover:border-rose-400'
-      },
-      {
-        key: 'butuh_approval',
-        label: 'Butuh Approval',
-        sublabel: 'Antrean review Dispatch',
-        value: c.butuhApproval,
-        icon: ClipboardCheck,
-        accentBg: 'bg-[#FFF2D9] dark:bg-orange-950/60',
-        accentText: 'text-[#C88735] dark:text-orange-300',
-        borderHover: 'hover:border-[#F2CF95] dark:hover:border-orange-400'
-      },
-      {
-        key: 'approved',
-        label: 'Approved',
-        sublabel: `Approval Rate: ${c.approvalRatePct}%`,
-        value: c.approved,
-        icon: CheckCircle2,
-        accentBg: 'bg-[#E4F5EC] dark:bg-emerald-950/60',
-        accentText: 'text-[#218A63] dark:text-emerald-300',
-        borderHover: 'hover:border-[#B7E4CC] dark:hover:border-emerald-400'
-      },
-      {
-        key: 'approved_done',
-        label: 'Dispatch: Done',
-        sublabel: `Completion Rate: ${c.completionRatePct}% · Closed`,
-        value: c.approvedDone,
-        icon: CheckCircle2,
-        accentBg: 'bg-[#E4F5EC] dark:bg-emerald-950/60',
-        accentText: 'text-[#218A63] dark:text-emerald-300',
-        borderHover: 'hover:border-[#B7E4CC] dark:hover:border-emerald-500'
-      },
-      {
-        key: 'approved_pending',
-        label: 'Dispatch: Pending',
-        sublabel: 'Approved - Pending · Closed',
-        value: c.approvedPending,
-        icon: Clock,
-        accentBg: 'bg-[#FFF2D9] dark:bg-amber-950/60',
-        accentText: 'text-[#9D661F] dark:text-amber-300',
-        borderHover: 'hover:border-[#F2CF95] dark:hover:border-amber-400'
-      },
-      {
-        key: 'approved_reschedule',
-        label: 'Dispatch: Reschedule',
-        sublabel: 'Approved - Reschedule · Closed',
-        value: c.approvedReschedule,
-        icon: CalendarClock,
-        accentBg: 'bg-[#E7F1FB] dark:bg-sky-950/60',
-        accentText: 'text-[#3E81C6] dark:text-[#38BDF8]',
-        borderHover: 'hover:border-[#C6DDF6] dark:hover:border-sky-400'
-      },
-      {
-        key: 'approved_cancel',
-        label: 'Dispatch: Cancel',
-        sublabel: 'Approved - Cancel · Closed',
-        value: c.approvedCancel,
-        icon: XCircle,
-        accentBg: 'bg-[#FCE9EB] dark:bg-rose-950/60',
-        accentText: 'text-[#9B2C37] dark:text-rose-300',
-        borderHover: 'hover:border-[#F3C5CA] dark:hover:border-rose-400'
-      },
-      {
-        key: 'revision_rejected',
-        label: 'Revisi / Rejected',
-        sublabel: 'Dikembalikan ke teknisi',
-        value: c.revisionRejected,
-        icon: RotateCcw,
-        accentBg: 'bg-[#FCE9EB] dark:bg-rose-950/60',
-        accentText: 'text-[#9B2C37] dark:text-rose-300',
-        borderHover: 'hover:border-[#F3C5CA] dark:hover:border-rose-400'
-      },
-      {
-        key: 'closed',
-        label: 'Ticket Closed',
-        sublabel: 'Finalisasi verifikasi Dispatch',
-        value: c.closed,
-        icon: Lock,
-        accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E]',
-        accentText: 'text-[var(--theme-primary-deep)] dark:text-white',
-        borderHover: 'hover:border-[var(--theme-primary)] dark:hover:border-[#58149C]'
+  const valueMap: Record<WOKpiFilterKey, number> = useMemo(
+    () => ({
+      total_today: c.totalToday,
+      unassigned: c.unassigned,
+      assigned: c.assigned,
+      not_checked_in: c.notCheckedIn,
+      checked_in_progress: c.checkedInProgress,
+      report_pending: c.reportPending,
+      report_complete: c.reportComplete,
+      report_reschedule: c.reportReschedule,
+      report_cancel: c.reportCancel,
+      butuh_approval: c.butuhApproval,
+      approved: c.approved,
+      approved_done: c.approvedDone,
+      approved_pending: c.approvedPending,
+      approved_reschedule: c.approvedReschedule,
+      approved_cancel: c.approvedCancel,
+      revision_rejected: c.revisionRejected,
+      revision_unassigned: c.revisionRejected + c.unassigned,
+      kendala_revisi: c.revisionRejected + c.reportPending + c.reportCancel,
+      closed: c.closed,
+      unmapped_distribution: c.unmappedDistribution,
+      field_checkin: c.checkedInProgress,
+      field_complete: c.reportComplete,
+      field_requested: c.notCheckedIn,
+      field_reschedule: c.reportReschedule,
+      field_pending: c.reportPending,
+      field_cancel: c.reportCancel
+    }),
+    [c]
+  );
+
+  const buildCardFromDef = useMemo(() => {
+    return (key: WOKpiFilterKey): KpiCardDef => {
+      const def = KPI_DEFINITIONS[key];
+      const value = valueMap[key] ?? 0;
+      let label = def.label;
+      let sublabel = def.sublabel;
+
+      if (key === 'total_today') {
+        if (isInstaller) label = 'Total WO Saya Hari Ini';
+        sublabel = `Appointment ${todayWIB} (WIB)`;
+      } else if (key === 'approved') {
+        sublabel = `Approval Rate: ${c.approvalRatePct}%`;
+      } else if (key === 'approved_done') {
+        sublabel = `Completion Rate: ${c.completionRatePct}% · Closed`;
       }
-    ],
-    [c, isInstaller, todayWIB]
-  );
 
-  const visibleCards = useMemo(() => {
-    if (isInstaller) {
-      // Installer does not assign WOs, focus on operational & report lifecycle
-      return allCards.filter(card => card.key !== 'unassigned' && card.key !== 'assigned');
-    }
-    return allCards;
-  }, [allCards, isInstaller]);
+      const isActionable =
+        (key === 'butuh_approval' ||
+          key === 'unassigned' ||
+          key === 'revision_rejected' ||
+          key === 'kendala_revisi') &&
+        value > 0;
 
-  const APPROVAL_CARD_KEYS = useMemo(
-    () =>
-      new Set<WOKpiFilterKey>([
-        'butuh_approval',
-        'approved',
-        'approved_done',
-        'approved_pending',
-        'approved_reschedule',
-        'approved_cancel',
-        'revision_rejected',
-        'closed'
-      ]),
-    []
-  );
+      return {
+        key,
+        label,
+        shortLabel: def.shortLabel,
+        sublabel,
+        value,
+        tone: def.tone,
+        icon: KPI_ICON_MAP[def.icon],
+        isActionable
+      };
+    };
+  }, [c.approvalRatePct, c.completionRatePct, isInstaller, todayWIB, valueMap]);
 
-  const operationalCards = useMemo(
-    () => visibleCards.filter(card => !APPROVAL_CARD_KEYS.has(card.key)),
-    [visibleCards, APPROVAL_CARD_KEYS]
+  const tier2LifecycleCards = useMemo(
+    () => DASHBOARD_TIER2_LIFECYCLE_KEYS.map(buildCardFromDef),
+    [buildCardFromDef]
   );
 
   const approvalCards = useMemo(
-    () => visibleCards.filter(card => APPROVAL_CARD_KEYS.has(card.key)),
-    [visibleCards, APPROVAL_CARD_KEYS]
+    () => DASHBOARD_TIER3_APPROVAL_KEYS.map(buildCardFromDef),
+    [buildCardFromDef]
   );
+
+  const fullModeCards = useMemo(() => {
+    const keys: WOKpiFilterKey[] = [
+      'total_today',
+      ...(isInstaller ? ([] as WOKpiFilterKey[]) : (['unassigned', 'assigned'] as WOKpiFilterKey[])),
+      'not_checked_in',
+      ...DASHBOARD_TIER2_LIFECYCLE_KEYS,
+      ...DASHBOARD_TIER3_APPROVAL_KEYS
+    ];
+    return keys.map(buildCardFromDef);
+  }, [buildCardFromDef, isInstaller]);
 
   const approvalPreviewQueue = useMemo(() => {
     const source = scopedTickets || tickets || [];
@@ -445,32 +327,38 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const renderKpiCardButton = (card: KpiCardDef) => {
     const Icon = card.icon;
+    const toneStyles = getKpiToneStyles(card.tone, Boolean(card.isActionable));
     return (
       <button
         key={card.key}
         type="button"
+        aria-label={`${card.label}: ${card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
-        className={`card-3d-lavender group text-left rounded-xl p-3.5 transition-all hover:-translate-y-0.5 active:translate-y-0.5 cursor-pointer ${card.borderHover} focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[96px] flex flex-col justify-between`}
+        className={`group min-w-0 text-left rounded-xl p-3.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer border ${toneStyles.cardBorder} ${toneStyles.borderHover} focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[104px] flex flex-col justify-between shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
       >
-        <div className="flex items-start justify-between gap-2">
-          <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+        <div className="flex items-start justify-between gap-2 min-w-0">
+          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug">
             {card.label}
           </span>
           <span
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${card.accentBg} ${card.accentText}`}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+              card.isActionable
+                ? `${toneStyles.iconBg} ${toneStyles.iconText}`
+                : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+            }`}
           >
             <Icon className="w-3.5 h-3.5" />
           </span>
         </div>
         <div className="mt-2 flex items-baseline justify-between gap-2">
-          <span className="text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
+          <span className={`text-2xl font-extrabold tracking-tight font-mono tabular-nums ${toneStyles.valueText}`}>
             <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
           </span>
-          <span className="text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
+          <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
             Detail <ChevronRight className="w-3 h-3" />
           </span>
         </div>
-        <p className="mt-1 text-[10px] leading-snug text-[var(--theme-text-muted)] dark:text-[#A79BC0] break-normal">
+        <p className="mt-1.5 text-[11px] leading-snug text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] break-normal">
           {card.sublabel}
         </p>
       </button>
@@ -479,44 +367,253 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const renderCompactKpiTile = (card: KpiCardDef) => {
     const Icon = card.icon;
-    const isUrgentApproval = card.key === 'butuh_approval' && card.value > 0;
+    const toneStyles = getKpiToneStyles(card.tone, Boolean(card.isActionable));
     return (
       <button
         key={card.key}
         type="button"
         title={`${card.label} — ${card.sublabel}`}
+        aria-label={`${card.label}: ${card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
-        className={`group min-w-0 text-left rounded-xl p-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[70px] flex flex-col justify-between border ${
-          isUrgentApproval
-            ? 'bg-[#FFF9ED] dark:bg-orange-950/30 border-[#F2CF95] dark:border-orange-700/70 hover:border-[#C88735]'
-            : 'bg-white/95 dark:bg-[#241145]/85 border-[var(--theme-primary-border)] dark:border-[#4A258D]/70 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A380FE]/70'
-        } shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
+        className={`group min-w-0 text-left rounded-xl p-3 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[88px] flex flex-col justify-between border ${toneStyles.cardBorder} ${toneStyles.borderHover} shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
       >
-        <div className="flex items-start justify-between gap-1.5 min-w-0">
-          <span className="text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug break-normal">
+        <div className="flex items-start justify-between gap-2 min-w-0">
+          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
             {card.label}
           </span>
           <span
-            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${card.accentBg} ${card.accentText}`}
+            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+              card.isActionable
+                ? `${toneStyles.iconBg} ${toneStyles.iconText}`
+                : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+            }`}
           >
-            <Icon className="w-3 h-3" />
+            <Icon className="w-3.5 h-3.5" />
           </span>
         </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-1">
-          <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums leading-none">
+        <div className="mt-1.5 flex items-baseline justify-between gap-1.5">
+          <span className={`text-xl font-extrabold tracking-tight font-mono tabular-nums leading-none ${toneStyles.valueText}`}>
             <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
           </span>
-          <ChevronRight className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </div>
+        <p className="mt-1 text-[11px] leading-snug text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+          {card.sublabel}
+        </p>
       </button>
+    );
+  };
+
+  const renderTier1HeadlineGrid = () => {
+    const [totalKey, approvalKey, unassignedKey] = DASHBOARD_TIER1_HEADLINE_KEYS;
+    const totalDef = KPI_DEFINITIONS[totalKey];
+    const approvalDef = KPI_DEFINITIONS[approvalKey];
+    const unassignedDef = KPI_DEFINITIONS[unassignedKey];
+
+    const TotalIcon = KPI_ICON_MAP[totalDef.icon];
+    const ApprovalIcon = KPI_ICON_MAP[approvalDef.icon];
+    const UnassignedIcon = KPI_ICON_MAP[unassignedDef.icon];
+
+    const assignedPct = c.totalToday > 0 ? Math.round((c.assigned / c.totalToday) * 100) : 0;
+    const approvalTone = getKpiToneStyles(approvalDef.tone, c.butuhApproval > 0);
+    const unassignedTone = getKpiToneStyles(unassignedDef.tone, c.unassigned > 0);
+
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-1.5 h-4 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
+            <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              Ringkasan Utama Operasional
+            </h3>
+          </div>
+          <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+            Fokus antrean dan volume harian (WIB {todayWIB})
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Card 1: Total WO Hari Ini */}
+          <div className="rounded-2xl p-4 border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white/95 dark:bg-[#241145]/90 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] flex flex-col justify-between gap-3">
+            <button
+              type="button"
+              aria-label={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${c.totalToday} Work Order`}
+              onClick={() => handleCardClick('total_today')}
+              className="group text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] rounded-lg"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                    {isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}
+                  </div>
+                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                    Appointment {todayWIB} (WIB)
+                  </div>
+                </div>
+                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <TotalIcon className="w-4 h-4" />
+                </span>
+              </div>
+
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <span className="text-3xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
+                  <AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} />
+                </span>
+                <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-0.5">
+                  Completion {c.completionRatePct}% <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+            </button>
+
+            <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex flex-wrap items-center gap-2 text-[11px]">
+              {!isInstaller && (
+                <button
+                  type="button"
+                  onClick={() => handleCardClick('assigned')}
+                  className="px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#190B2E] border border-[var(--theme-border)] dark:border-[#4A258D] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-white font-semibold cursor-pointer tabular-nums"
+                >
+                  {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono">{c.assigned}</strong>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleCardClick('not_checked_in')}
+                className="px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#190B2E] border border-[var(--theme-border)] dark:border-[#4A258D] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-white font-semibold cursor-pointer tabular-nums"
+              >
+                {KPI_DEFINITIONS.not_checked_in.label}: <strong className="font-mono">{c.notCheckedIn}</strong>
+              </button>
+            </div>
+          </div>
+
+          {/* Card 2: Butuh Approval */}
+          <button
+            type="button"
+            aria-label={`${approvalDef.label}: ${c.butuhApproval} Work Order`}
+            onClick={() => handleCardClick('butuh_approval')}
+            className={`group text-left rounded-2xl p-4 border transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] ${approvalTone.cardBorder} ${approvalTone.borderHover}`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                  {approvalDef.label}
+                </div>
+                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                  {approvalDef.sublabel}
+                </div>
+              </div>
+              <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${approvalTone.iconBg} ${approvalTone.iconText}`}>
+                <ApprovalIcon className="w-4 h-4" />
+              </span>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span className={`text-3xl font-extrabold tracking-tight font-mono tabular-nums ${approvalTone.valueText}`}>
+                <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 ${
+                  c.butuhApproval > 0
+                    ? approvalTone.badgeCls
+                    : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800/60'
+                }`}
+              >
+                {c.butuhApproval > 0 ? 'Perlu Review' : 'Antrean Bersih'}
+              </span>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <span>Approval Rate: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{c.approvalRatePct}%</strong></span>
+              <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
+                Buka <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+          </button>
+
+          {/* Card 3: Belum Assign (atau Belum Check-in untuk Installer) */}
+          {!isInstaller ? (
+            <button
+              type="button"
+              aria-label={`${unassignedDef.label}: ${c.unassigned} Work Order`}
+              onClick={() => handleCardClick('unassigned')}
+              className={`group text-left rounded-2xl p-4 border transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] ${unassignedTone.cardBorder} ${unassignedTone.borderHover}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                    {unassignedDef.label}
+                  </div>
+                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                    {unassignedDef.sublabel}
+                  </div>
+                </div>
+                <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${unassignedTone.iconBg} ${unassignedTone.iconText}`}>
+                  <UnassignedIcon className="w-4 h-4" />
+                </span>
+              </div>
+
+              <div className="flex items-baseline justify-between gap-2">
+                <span className={`text-3xl font-extrabold tracking-tight font-mono tabular-nums ${unassignedTone.valueText}`}>
+                  <AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} />
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 ${
+                    c.unassigned > 0
+                      ? unassignedTone.badgeCls
+                      : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800/60'
+                  }`}
+                >
+                  {c.unassigned > 0 ? 'Perlu Assign' : 'Terdisposisi'}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <span>Sudah Assign: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{assignedPct}%</strong></span>
+                <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
+                  Disposisi <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${c.checkedInProgress} Work Order`}
+              onClick={() => handleCardClick('checked_in_progress')}
+              className="group text-left rounded-2xl p-4 border border-[var(--theme-primary-border)] dark:border-[#4A258D]/70 bg-white/95 dark:bg-[#241145]/85 transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                    {KPI_DEFINITIONS.checked_in_progress.label}
+                  </div>
+                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                    {KPI_DEFINITIONS.checked_in_progress.sublabel}
+                  </div>
+                </div>
+                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <Activity className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="text-3xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
+                <AnimatedCount value={c.checkedInProgress} isLoading={showLoadingPlaceholder} />
+              </div>
+              <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <span>Selesai Closed: <strong className="font-mono">{c.closed}</strong></span>
+                <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
+                  Detail <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+            </button>
+          )}
+        </div>
+      </div>
     );
   };
 
   const renderApprovalPreviewPanel = () => (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase tracking-wider">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
         <span>
-          Antrean Terbaru Butuh Approval (<AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} /> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />)
+          Antrean Terbaru {KPI_DEFINITIONS.butuh_approval.label} (<AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} /> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />)
         </span>
         <span className="font-mono text-[var(--theme-primary)] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
       </div>
@@ -570,7 +667,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const perspectiveTabs = [
     ...(sectionMode === 'full'
-      ? [{ id: 'overview', label: `${visibleCards.length} KPI Summary Cards`, icon: Layers }]
+      ? [{ id: 'overview', label: `Ringkasan KPI (${fullModeCards.length})`, icon: Layers }]
       : []),
     { id: 'vendor', label: `Perspektif Vendor / Kontraktor (${effectiveSummary.byVendor.length})`, icon: Building2 },
     { id: 'area', label: `Per Area (${effectiveSummary.byArea.length})`, icon: MapPin },
@@ -1596,10 +1693,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
-                        Ringkasan KPI Operasional
+                        Monitoring Status Operasional
                       </h2>
-                      <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
-                        Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
+                      <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#1E7A57] dark:text-emerald-200 border border-[#B7E4CC] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
+                        Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · {KPI_DEFINITIONS.report_complete.shortLabel}: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
                       </span>
                     </div>
                   </div>
@@ -1842,8 +1939,19 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
             {/* Operational Status KPI Cards Grid (when operational_and_approval mode) */}
             {sectionMode === 'operational_and_approval' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-9 gap-3">
-                {operationalCards.map(renderKpiCardButton)}
+              <div className="space-y-4">
+                {renderTier1HeadlineGrid()}
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-4 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                      Alur Eksekusi &amp; Laporan Teknisi
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    {tier2LifecycleCards.map(renderKpiCardButton)}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1852,45 +1960,48 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'unified_compact' && (
             <div
               data-testid="dashboard-unified-kpi-group"
-              className="rounded-2xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-[var(--theme-surface)] dark:bg-[#190B2E]/95 shadow-[0_4px_18px_-6px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-3.5"
+              className="rounded-2xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-[var(--theme-surface)] dark:bg-[#190B2E]/95 shadow-[0_4px_18px_-6px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-4"
             >
-              {/* Cluster 1: Operational Execution Lifecycle (9 KPIs) */}
-              <div className="space-y-2">
+              {/* Tier 1: Headline (3 Large Cards) */}
+              {renderTier1HeadlineGrid()}
+
+              {/* Tier 2: Operational Lifecycle (Medium, max 5 cols) */}
+              <div className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-4 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
-                      Ringkasan Eksekusi Operasional
+                    <span className="w-1.5 h-4 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                      Alur Eksekusi &amp; Laporan Teknisi
                     </h3>
                   </div>
-                  <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]/70 text-[10.5px] font-mono font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] tabular-nums">
-                    Total Hari Ini: <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                  <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    Status lapangan aktif sebelum finalisasi Dispatch
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-9 gap-2">
-                  {operationalCards.map(renderCompactKpiTile)}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  {tier2LifecycleCards.map(renderCompactKpiTile)}
                 </div>
               </div>
 
-              {/* Cluster 2: Approval & Verification QC (8 KPIs) */}
+              {/* Tier 3: Approval & Verification QC (8 Cards, Collapsible & Closed by Default) */}
               <div
                 data-testid="dashboard-approval-work-order"
-                className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-2"
+                className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="w-1.5 h-4 rounded-full bg-[#A380FE] dark:bg-[#D8B4FE]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
-                      Verifikasi, Approval &amp; Penutupan
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                      Approval Work Order
                     </h3>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
                         c.butuhApproval > 0
-                          ? 'bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-orange-950/70 dark:text-orange-200 dark:border-orange-800'
-                          : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                          ? 'bg-[#FFF2D9] text-[#8A5616] border-[#F2CF95] dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700/70'
+                          : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800/60'
                       }`}
                     >
-                      <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> Menunggu Approval
+                      <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}
                     </span>
                   </div>
 
@@ -1913,11 +2024,23 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         <span>Buka Antrean Verifikasi QC</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      aria-expanded={isApprovalSectionOpen}
+                      onClick={() => setIsApprovalSectionOpen(prev => !prev)}
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white dark:bg-[#241145] text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#2E1459]"
+                    >
+                      <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
+                      {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
-                  {approvalCards.map(renderCompactKpiTile)}
-                </div>
+
+                {isApprovalSectionOpen && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    {approvalCards.map(renderCompactKpiTile)}
+                  </div>
+                )}
               </div>
 
               {/* Integrated Segmented Control for Vendor / Area / Leader / Teknisi / Antrean Approval */}
@@ -1970,15 +2093,15 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
           )}
 
-          {/* Position 2: Approval Work Order (legacy operational_and_approval mode) */}
+          {/* Position 2: Approval Work Order (operational_and_approval mode, Collapsible Closed by Default) */}
           {sectionMode === 'operational_and_approval' && (
             <div
               data-testid="dashboard-approval-work-order"
               className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border border-[var(--theme-border)] dark:border-[#5B35B1]"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#FFF2D9] dark:bg-orange-950/60 border border-[#F2CF95] dark:border-orange-800 text-[#C88735] dark:text-orange-300 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-300 flex items-center justify-center shrink-0">
                     <ClipboardCheck className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
@@ -1987,13 +2110,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         Approval Work Order
                       </h2>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
                           c.butuhApproval > 0
-                            ? 'bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-orange-950/70 dark:text-orange-200 dark:border-orange-800'
-                            : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                            ? 'bg-[#FFF2D9] text-[#8A5616] border-[#F2CF95] dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800'
+                            : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800'
                         }`}
                       >
-                        <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> Menunggu Approval
+                        <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}
                       </span>
                     </div>
                   </div>
@@ -2018,12 +2141,23 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       <span>Buka Antrean Verifikasi QC</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    aria-expanded={isApprovalSectionOpen}
+                    onClick={() => setIsApprovalSectionOpen(prev => !prev)}
+                    className="px-3 py-2 rounded-xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white dark:bg-[#241145] text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
+                    {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
-                {approvalCards.map(renderKpiCardButton)}
-              </div>
+              {isApprovalSectionOpen && (
+                <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {approvalCards.map(renderKpiCardButton)}
+                </div>
+              )}
 
               {approvalPreviewQueue.length > 0 && (
                 <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
@@ -2065,18 +2199,48 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         </div>
       )}
 
-      {/* Perspective: 17 KPI Summary Cards (full mode) */}
+      {/* Perspective: 3-Tier KPI Summary Cards (full mode) */}
       {sectionMode === 'full' && perspective === 'overview' && (
-        <div
-          className={`grid gap-3 ${
-            isInstaller
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
-              : compact
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7'
-              : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7'
-          }`}
-        >
-          {visibleCards.map(renderKpiCardButton)}
+        <div className="space-y-4">
+          {renderTier1HeadlineGrid()}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-4 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
+              <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                Alur Eksekusi &amp; Laporan Teknisi
+              </h3>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {tier2LifecycleCards.map(renderKpiCardButton)}
+            </div>
+          </div>
+          <div
+            data-testid="dashboard-approval-work-order"
+            className="card-3d-lavender rounded-2xl p-4 space-y-3 border border-[var(--theme-border)] dark:border-[#5B35B1]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-4 rounded-full bg-[#A380FE] dark:bg-[#D8B4FE]" />
+                <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                  Approval Work Order
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-expanded={isApprovalSectionOpen}
+                onClick={() => setIsApprovalSectionOpen(prev => !prev)}
+                className="px-3 py-1.5 rounded-xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white dark:bg-[#241145] text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
+                {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+            {isApprovalSectionOpen && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {approvalCards.map(renderKpiCardButton)}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

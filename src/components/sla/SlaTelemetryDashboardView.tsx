@@ -27,6 +27,7 @@ import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { supabaseDb } from '../../services/supabaseDb';
+import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import type { Ticket } from '../../types/index';
 import type {
   SlaActionType,
@@ -801,24 +802,24 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           />
           <div>
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 Kepatuhan SLA Global
               </span>
               {kpis.complianceGap !== null ? (
                 <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                  className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
                     kpis.complianceGap >= 0
-                      ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-[#16A36A]/15 dark:text-[#16A36A]'
+                      ? 'bg-[#E4F5EC] text-[#1E7A57] dark:bg-[#16A36A]/15 dark:text-emerald-300'
                       : kpis.complianceStatus === 'CRITICAL'
-                      ? 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-[#DC4C5A]/15 dark:text-[#DC4C5A]'
-                      : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-[#E59A27]'
+                      ? 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-[#DC4C5A]/15 dark:text-rose-300'
+                      : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-amber-300'
                   }`}
                 >
-                  {kpis.complianceGap >= 0 ? 'ON TARGET' : `GAP ${kpis.complianceGap}%`}
+                  {kpis.complianceGap >= 0 ? 'On Target' : `Gap ${kpis.complianceGap}%`}
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] shrink-0">
-                  NO DATA
+                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0">
+                  Belum Ada Data
                 </span>
               )}
             </div>
@@ -830,17 +831,17 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 isLoading={isLoading}
                 className="font-display text-[26px] font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none"
               />
-              <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">Target {kpis.globalTarget.toFixed(1)}%</span>
+              <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Target {kpis.globalTarget.toFixed(1)}%</span>
             </div>
           </div>
           <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
             <span
               className={`font-semibold flex items-center gap-1 ${
                 kpis.complianceStatus === 'ON_TARGET'
-                  ? 'text-[#218A63] dark:text-[#16A36A]'
+                  ? 'text-[#1E7A57] dark:text-emerald-300'
                   : kpis.complianceStatus === 'NO_DATA'
-                  ? 'text-[var(--theme-text-secondary)] dark:text-[#766B83]'
-                  : 'text-[#9D661F] dark:text-[#E59A27]'
+                  ? 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                  : 'text-[#9D661F] dark:text-amber-300'
               }`}
             >
               {kpis.complianceStatus === 'ON_TARGET' ? (
@@ -858,7 +859,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                   : 'Perlu Perhatian'}
               </span>
             </span>
-            <span className="font-mono text-[11px] text-[var(--theme-text-muted)] tabular-nums">
+            <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
               <AnimatedCount value={kpis.compliantWoCount} isLoading={isLoading} />/<AnimatedCount value={kpis.evaluatedWoCount} isLoading={isLoading} /> Sesuai
             </span>
           </div>
@@ -868,10 +869,10 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         <div className="card-3d-lavender rounded-xl p-3.5 flex flex-col justify-between relative overflow-hidden">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
-                Total WO Terdistribusi
+              <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                {KPI_DEFINITIONS.total_today.shortLabel} Terdistribusi
               </span>
-              <BarChart3 className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#7135B5] shrink-0" />
+              <BarChart3 className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <AnimatedCount
@@ -885,13 +886,13 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
             </div>
           </div>
           <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-3 gap-1 text-center font-mono text-[11px]">
-            <div className="bg-[#E4F5EC] dark:bg-[#16A36A]/10 rounded py-0.5 text-[#218A63] dark:text-[#16A36A] font-bold" title={`${kpis.okCount} WO Tepat Waktu`}>
+            <div className="bg-[#E4F5EC] dark:bg-[#16A36A]/10 rounded py-0.5 text-[#1E7A57] dark:text-emerald-300 font-bold" title={`${kpis.okCount} WO Tepat Waktu`}>
               <AnimatedCount value={kpis.okCount} suffix=" OK" isLoading={isLoading} />
             </div>
             <div className="bg-[var(--theme-primary-soft)] dark:bg-[#35105E] rounded py-0.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-bold" title={`${kpis.wipCount} WO Dalam Pengerjaan`}>
               <AnimatedCount value={kpis.wipCount} suffix=" WIP" isLoading={isLoading} />
             </div>
-            <div className="bg-[#FCE9EB] dark:bg-[#DC4C5A]/10 rounded py-0.5 text-[#9B2C37] dark:text-[#DC4C5A] font-bold" title={`${kpis.latCount} WO Terkendala`}>
+            <div className="bg-[#FCE9EB] dark:bg-[#DC4C5A]/10 rounded py-0.5 text-[#9B2C37] dark:text-rose-300 font-bold" title={`${kpis.latCount} WO Terkendala`}>
               <AnimatedCount value={kpis.latCount} suffix=" LAT" isLoading={isLoading} />
             </div>
           </div>
@@ -902,19 +903,19 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           <div className="absolute -right-3 -top-3 w-16 h-16 rounded-full bg-[#218A63]/10 pointer-events-none" />
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 First-Time-Right (FTR)
               </span>
               <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
                   kpis.ftrStatus === 'STABIL'
-                    ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-[#16A36A]/15 dark:text-[#16A36A]'
+                    ? 'bg-[#E4F5EC] text-[#1E7A57] dark:bg-[#16A36A]/15 dark:text-emerald-300'
                     : kpis.ftrStatus === 'NO_DATA'
-                    ? 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)]'
-                    : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-[#E59A27]'
+                    ? 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                    : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-amber-300'
                 }`}
               >
-                {kpis.ftrStatus}
+                {kpis.ftrStatus === 'NO_DATA' ? 'Belum Ada Data' : kpis.ftrStatus}
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
@@ -923,14 +924,14 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 decimals={1}
                 suffix="%"
                 isLoading={isLoading}
-                className="font-display text-[26px] font-extrabold text-[#218A63] dark:text-[#16A36A] leading-none"
+                className="font-display text-[26px] font-extrabold text-[#1E7A57] dark:text-emerald-300 leading-none"
               />
-              <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">Target {kpis.ftrTarget.toFixed(0)}%</span>
+              <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Target {kpis.ftrTarget.toFixed(0)}%</span>
             </div>
           </div>
           <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
             <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Zero-Rework Instalasi</span>
-            <span className="font-mono text-[11px] text-[#218A63] dark:text-[#16A36A] font-bold">
+            <span className="font-mono text-[11px] text-[#1E7A57] dark:text-emerald-300 font-bold">
               <AnimatedCount value={kpis.ftrPassCount} suffix=" Pass" isLoading={isLoading} />
             </span>
           </div>
@@ -940,7 +941,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         <div className="card-3d-lavender rounded-xl p-3.5 flex flex-col justify-between relative overflow-hidden">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 Kepatuhan Foto &amp; OPM
               </span>
               <Award className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
@@ -953,7 +954,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 isLoading={isLoading}
                 className="font-display text-[26px] font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none"
               />
-              <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">Eviden {kpis.requiredPhotoCount} Titik</span>
+              <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Eviden {kpis.requiredPhotoCount} Titik</span>
             </div>
           </div>
           <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
@@ -971,7 +972,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           </div>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#9B2C37] dark:text-[#DC4C5A] uppercase tracking-wider">
+              <span className="text-xs font-bold text-[#9B2C37] dark:text-rose-300">
                 Kritis (&lt;{telemetry.config.criticalRemainingMinutes} Mnt SLA)
               </span>
               <span className="flex h-2 w-2 relative shrink-0">
@@ -980,16 +981,16 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-extrabold text-[#9B2C37] dark:text-[#DC4C5A] tabular-nums leading-none">
+              <span className="font-display text-[26px] font-extrabold text-[#9B2C37] dark:text-rose-300 tabular-nums leading-none">
                 <AnimatedCount value={kpis.criticalBreachCount} isLoading={isLoading} />{' '}
                 <span className="text-base font-bold">WO</span>
               </span>
-              <span className="font-mono text-[11px] text-[#D45B66] font-bold">Overdue Risk</span>
+              <span className="font-mono text-[11px] text-[#9B2C37] dark:text-rose-200 font-bold">Risiko Overdue</span>
             </div>
           </div>
           <div className="mt-3 pt-2 border-t border-[#F3C5CA] dark:border-rose-900/50 flex items-center justify-between text-xs relative z-10">
-            <span className="text-[#9B2C37] dark:text-[#DC4C5A] font-semibold">Tindakan Cepat</span>
-            <span className="px-1.5 py-0.5 rounded bg-[#D45B66] dark:bg-[#DC4C5A] text-white text-[10px] font-bold">
+            <span className="text-[#9B2C37] dark:text-rose-300 font-semibold">Tindakan Cepat</span>
+            <span className="px-2 py-0.5 rounded bg-[#D45B66] dark:bg-[#DC4C5A] text-white text-[11px] font-bold">
               <AnimatedCount value={kpis.criticalVendorCount} suffix=" Vendor" isLoading={isLoading} />
             </span>
           </div>

@@ -39,12 +39,14 @@ import { Ticket, User, WOKpiFilterKey } from '../../types/index.ts';
 import { getTicketAppointmentDate, formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import {
+  computeSharedOperationalMetrics,
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
   isTicketAssigned,
   isTicketCheckedIn,
   isTicketClosed
 } from '../../services/woLifecycleService';
+import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import { getNeonBadgeToneClasses } from '../common/Badge';
 import {
   buildTechnicianCapacitySummaries,
@@ -505,106 +507,51 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       });
   }, [technicianSummaries, todayTickets]);
 
-  // Primary & Secondary KPI Metrics computed strictly from live data
+  // Primary & Secondary KPI Metrics computed strictly from shared woLifecycleService metrics
   const metrics = useMemo(() => {
-    const total = todayTickets.length;
-    const unassignedTickets = todayTickets.filter(t => !isTicketAssigned(t));
-    const assignedTickets = todayTickets.filter(t => isTicketAssigned(t));
-
-    let checkedInProgress = 0;
-    let otwAssigned = 0;
-    let butuhApproval = 0;
-    let complete = 0;
-    let revisionCount = 0;
-    let pendingTechnicalCount = 0;
-
-    let houseValidCount = 0;
-    let houseEligibleCount = 0;
-    const durationMinsList: number[] = [];
-    const rxDbmList: number[] = [];
-    let submittedReportsCount = 0;
-
-    todayTickets.forEach(t => {
-      const assigned = isTicketAssigned(t);
-      const checkedIn = isTicketCheckedIn(t);
-      const approval = getTicketCanonicalApprovalStatus(t);
-      const rep = getTicketCanonicalReportStatus(t);
-      const closed = isTicketClosed(t);
-
-      if (checkedIn || closed || approval !== 'NONE') {
-        houseEligibleCount += 1;
-        const validHouse =
-          t.houseLocation?.geotagStatus === 'valid' ||
-          t.technicalReport?.photoSlots?.some(s => s.slotKey === 'customer_house' && s.geotagStatus === 'valid') ||
-          isValidCoordinatePair(t.houseLocation?.latitude, t.houseLocation?.longitude);
-        if (validHouse) houseValidCount += 1;
-      }
-
-      if (approval !== 'NONE' || rep !== 'NONE' || Boolean(t.technicalReport)) {
-        submittedReportsCount += 1;
-      }
-
-      if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed' || t.statusWOInstaller === 'Installed') {
-        complete += 1;
-        let dur = typeof t.workDurationMinutes === 'number' && t.workDurationMinutes > 0 ? t.workDurationMinutes : 0;
-        if (!dur && t.checkInAt && t.checkOutAt) {
-          const diff = (new Date(t.checkOutAt).getTime() - new Date(t.checkInAt).getTime()) / 60000;
-          if (Number.isFinite(diff) && diff > 0 && diff < 720) dur = diff;
-        }
-        if (dur > 0) durationMinsList.push(dur);
-      } else if (approval === 'BUTUH APPROVAL') {
-        butuhApproval += 1;
-      } else if (approval === 'REVISION') {
-        revisionCount += 1;
-      } else if (
-        t.statusWOInstaller === 'Pending Technical' ||
-        t.statusWOInstaller === 'Failed / Cancelled' ||
-        rep === 'PENDING' ||
-        rep === 'CANCEL'
-      ) {
-        pendingTechnicalCount += 1;
-      } else if (assigned) {
-        if (checkedIn) checkedInProgress += 1;
-        else otwAssigned += 1;
-      }
-
-      const rawRx = t.rosetRedamanDbm ?? t.technicalReport?.opticalPowerDbm ?? t.technicalReport?.opticalPowerRx;
-      const parsedRx = rawRx !== undefined && rawRx !== null ? parseFloat(String(rawRx)) : NaN;
-      if (Number.isFinite(parsedRx) && parsedRx < 0 && parsedRx > -50) {
-        rxDbmList.push(parsedRx);
-      }
-    });
+    const shared = computeSharedOperationalMetrics(todayTickets);
+    const { counts } = shared;
+    const total = counts.totalToday;
+    const unassignedTickets = shared.unassignedTickets;
 
     const totalDailyCapacity = isLeaderQuotaUnavailable
       ? 0
       : technicianSummaries.reduce((acc, s) => acc + s.maxLimit, 0);
     const capacityFillPct =
       totalDailyCapacity > 0
-        ? Math.min(100, Math.round((assignedTickets.length / totalDailyCapacity) * 1000) / 10)
+        ? Math.min(100, Math.round((counts.assigned / totalDailyCapacity) * 1000) / 10)
         : 0;
 
-    const progressLapanganTotal = checkedInProgress + otwAssigned;
-    const kendalaRevisiTotal = revisionCount + pendingTechnicalCount;
-    const slaPct = total > 0 ? Math.round((complete / total) * 1000) / 10 : 0;
-    const avgDurationMin =
-      durationMinsList.length > 0
-        ? durationMinsList.reduce((a, b) => a + b, 0) / durationMinsList.length
-        : 0;
+    const checkedInProgress = counts.checkedInProgress;
+    const otwAssigned = shared.otwAssignedCount;
+    const progressLapanganTotal = checkedInProgress;
+    const butuhApproval = counts.butuhApproval;
+    const complete = counts.approvedDone;
+    const revisionCount = counts.revisionRejected;
+    const pendingTechnicalCount = shared.pendingTechnicalCount;
+    const kendalaRevisiTotal = shared.kendalaRevisiCount;
+    const slaPct = counts.completionRatePct;
+    const avgDurationMin = shared.completedAvgDurationMin;
 
+    const houseValidCount = shared.houseValidCount;
+    const houseEligibleCount = shared.houseEligibleCount;
     const houseGeotagPct =
       houseEligibleCount > 0 ? Math.round((houseValidCount / houseEligibleCount) * 1000) / 10 : 100;
 
+    const submittedReportsCount = shared.submittedReportsCount;
     const ftrRatePct =
       submittedReportsCount > 0
         ? Math.max(0, Math.round(((submittedReportsCount - revisionCount) / submittedReportsCount) * 1000) / 10)
         : 100;
 
     const avgRxDbm =
-      rxDbmList.length > 0 ? rxDbmList.reduce((a, b) => a + b, 0) / rxDbmList.length : null;
+      shared.rxDbmValues.length > 0
+        ? shared.rxDbmValues.reduce((a, b) => a + b, 0) / shared.rxDbmValues.length
+        : null;
 
     const avgLoadPerTech =
       myInstallers.length > 0
-        ? (assignedTickets.length / myInstallers.length).toFixed(1)
+        ? (counts.assigned / myInstallers.length).toFixed(1)
         : '0.0';
 
     const oldestUnassigned = unassignedTickets
@@ -628,7 +575,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     return {
       total,
       unassignedTickets,
-      assignedCount: assignedTickets.length,
+      assignedCount: counts.assigned,
       checkedInProgress,
       otwAssigned,
       progressLapanganTotal,
@@ -653,7 +600,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       availableTechsCount,
       clusterNames
     };
-  }, [todayTickets, technicianSummaries, myInstallers.length]);
+  }, [todayTickets, technicianSummaries, myInstallers.length, isLeaderQuotaUnavailable]);
 
   // Radar GIS Pins derived from real todayTickets coordinates
   const radarPins: MapRadarPin[] = useMemo(() => {
@@ -1169,17 +1116,26 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* ==================================================================== */}
       {/* 2. PRIMARY 3D FLOATING KPI GRID (6 Tactile Cards)                    */}
       {/* ==================================================================== */}
-      <section className={`grid gap-3 ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
-        {/* Card 1: TOTAL MASUK */}
+      <section aria-label="Ringkasan KPI Utama Leader" className={`grid gap-3 ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
+        {/* Card 1: TOTAL WO HARI INI */}
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`${KPI_DEFINITIONS.total_today.label}: ${metrics.total} WO`}
           onClick={() => navigateWithDrilldown('total_today', 'all')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05),inset_0_1px_0_rgba(255,255,255,0.95)] hover:shadow-[0_6px_16px_rgba(var(--theme-primary-deep-rgb),0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-[var(--theme-primary-border)] dark:border-b-[#d0bcff] cursor-pointer"
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              navigateWithDrilldown('total_today', 'all');
+            }
+          }}
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05),inset_0_1px_0_rgba(255,255,255,0.95)] hover:shadow-[0_6px_16px_rgba(var(--theme-primary-deep-rgb),0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tracking-wider">
-              Total Masuk
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+              {KPI_DEFINITIONS.total_today.label}
             </span>
-            <Inbox className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+            <Inbox className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
           </div>
           <div className="my-2">
             <div
@@ -1187,12 +1143,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               <AnimatedCount value={metrics.total} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
+              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
-            <div className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 mt-1.5">
-              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 mt-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
               {isLeaderQuotaUnavailable ? (
-                <span className="text-rose-600 dark:text-rose-300 font-semibold">Kapasitas: Tidak tersedia</span>
+                <span className="text-[#9B2C37] dark:text-rose-300 font-semibold">Kapasitas: Tidak tersedia</span>
               ) : (
                 <span>Kapasitas Sektor: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
               )}
@@ -1212,10 +1168,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
         </div>
 
-        {/* Card 2: UNASSIGNED */}
+        {/* Card 2: BELUM ASSIGN (Actionable when > 0) */}
         <div
           role="button"
           tabIndex={0}
+          aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${metrics.unassignedTickets.length} WO`}
           onClick={() => navigateWithDrilldown('unassigned', 'unassigned')}
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -1225,21 +1182,22 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           }}
           className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border relative overflow-hidden cursor-pointer hover:-translate-y-0.5 ${
             metrics.unassignedTickets.length > 0
-              ? 'border-amber-200 dark:border-amber-700/60 border-b-2 border-b-amber-400 shadow-[0_2px_10px_rgba(245,158,11,0.12)]'
-              : 'border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-emerald-400 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+              ? 'border-amber-300 dark:border-amber-700/70 shadow-[0_2px_10px_rgba(245,158,11,0.12)]'
+              : 'border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-amber-800 dark:text-amber-300 tracking-wider">
-              Unassigned
+          <div className="flex items-center justify-between gap-1.5">
+            <span className={`text-xs font-bold leading-snug ${metrics.unassignedTickets.length > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+              {KPI_DEFINITIONS.unassigned.label}
             </span>
             {metrics.unassignedTickets.length > 0 ? (
-              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-300/60 animate-pulse">
-                KRITIS
+              <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-amber-100 dark:bg-amber-950/75 text-amber-900 dark:text-amber-200 border border-amber-300/70 inline-flex items-center gap-1 shrink-0">
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <span>Perlu Assign</span>
               </span>
             ) : (
-              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
-                TERDISPOSISI
+              <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 shrink-0">
+                Terdisposisi
               </span>
             )}
           </div>
@@ -1247,16 +1205,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             <div
               className={`text-2xl font-extrabold leading-none tracking-tight tabular-nums ${
                 metrics.unassignedTickets.length > 0
-                  ? 'text-amber-600 dark:text-amber-300'
-                  : 'text-emerald-600 dark:text-emerald-300'
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : 'text-[var(--theme-text-primary)] dark:text-white'
               }`}
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
-            <div className="text-[11px] text-amber-900 dark:text-amber-200/90 font-medium flex items-center gap-1 mt-1.5">
-              <Clock className="w-3 h-3 text-amber-600 shrink-0" />
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-medium flex items-center gap-1 mt-1.5">
+              <Clock className="w-3 h-3 text-amber-700 dark:text-amber-300 shrink-0" />
               <span>
                 {metrics.unassignedTickets.length > 0
                   ? `Antre terlama: ${metrics.oldestUnassignedWait}`
@@ -1277,23 +1235,32 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             className={`w-full py-1.5 text-[11px] text-center cursor-pointer ${
               metrics.unassignedTickets.length > 0
                 ? 'mj-btn-leader-warning mj-btn-xs'
-                : 'mj-btn-leader-success mj-btn-xs'
+                : 'mj-btn-leader-neutral mj-btn-xs'
             }`}
           >
             {metrics.unassignedTickets.length > 0 ? 'Assign Sekarang' : 'Lihat Penugasan'}
           </button>
         </div>
 
-        {/* Card 3: PROGRESS LAPANGAN */}
+        {/* Card 3: CHECK-IN / PROGRESS */}
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${metrics.progressLapanganTotal} WO`}
           onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_16px_rgba(46,125,139,0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-[#5BB5C5] dark:border-b-[#a380fe] cursor-pointer"
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              navigateWithDrilldown('checked_in_progress', 'in_progress');
+            }
+          }}
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_16px_rgba(46,125,139,0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tracking-wider">
-              Progress Lapangan
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+              {KPI_DEFINITIONS.checked_in_progress.label}
             </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-[#2E7D8B] dark:bg-[#7135B5] ring-4 ring-[var(--theme-secondary-soft)] dark:ring-[#35105E]" />
+            <Compass className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
           </div>
           <div className="my-2">
             <div
@@ -1301,49 +1268,66 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
+              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
-            <div className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1.5 leading-snug">
-              <strong className="text-[#2E7D8B] dark:text-[#dab9ff]">
-                <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-In" isLoading={showLoadingPlaceholder} />
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1.5 leading-snug">
+              <strong className="text-[#2E7D8B] dark:text-[#DAB9FF]">
+                <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
               </strong>
-              <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
-                • <AnimatedCount value={metrics.otwAssigned} suffix=" Assigned/OTW" isLoading={showLoadingPlaceholder} />
+              <span>
+                • <AnimatedCount value={metrics.otwAssigned} suffix=" Menunggu Check-in" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
           <div className="flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
             <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
-            <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Camera className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
           </div>
         </div>
 
-        {/* Card 4: VERIFIKASI NOC */}
+        {/* Card 4: BUTUH APPROVAL (Actionable when > 0) */}
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`${KPI_DEFINITIONS.butuh_approval.label}: ${metrics.butuhApproval} WO`}
           onClick={() => navigateWithDrilldown('butuh_approval', 'all')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_16px_rgba(var(--theme-primary-deep-rgb),0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-[var(--theme-primary-border)] dark:border-b-[#a380fe] cursor-pointer"
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              navigateWithDrilldown('butuh_approval', 'all');
+            }
+          }}
+          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
+            metrics.butuhApproval > 0
+              ? 'border-amber-300 dark:border-amber-700/70 shadow-[0_2px_10px_rgba(245,158,11,0.12)]'
+              : 'border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+          }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tracking-wider">
-              Verifikasi NOC
+          <div className="flex items-center justify-between gap-1.5">
+            <span className={`text-xs font-bold leading-snug ${metrics.butuhApproval > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+              {KPI_DEFINITIONS.butuh_approval.label}
             </span>
-            <ClipboardCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#A78BFA]" />
+            <ClipboardCheck className={`w-4 h-4 shrink-0 ${metrics.butuhApproval > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'}`} />
           </div>
           <div className="my-2">
             <div
-              className="text-2xl font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] leading-none tracking-tight tabular-nums"
+              className={`text-2xl font-extrabold leading-none tracking-tight tabular-nums ${
+                metrics.butuhApproval > 0
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : 'text-[var(--theme-text-primary)] dark:text-white'
+              }`}
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
+              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
             <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5">
-              QC OPM &amp; Redaman Dispatch
+              {metrics.butuhApproval > 0 ? 'Menunggu verifikasi Dispatch' : 'Antrean QC bersih'}
             </div>
           </div>
           <div className="w-full bg-[var(--theme-primary-soft)] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-[var(--theme-primary)] dark:bg-[#A78BFA] h-1.5 rounded-full transition-all"
+              className={`${metrics.butuhApproval > 0 ? 'bg-amber-500 dark:bg-amber-400' : 'bg-[var(--theme-primary)] dark:bg-[#A78BFA]'} h-1.5 rounded-full transition-all`}
               style={{
                 width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
               }}
@@ -1353,26 +1337,35 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
         {/* Card 5: COMPLETE */}
         <div
-          onClick={() => navigateWithDrilldown('approved', 'completed')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(16,185,129,0.08)] hover:shadow-[0_6px_14px_rgba(16,185,129,0.16)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-emerald-400 cursor-pointer"
+          role="button"
+          tabIndex={0}
+          aria-label={`${KPI_DEFINITIONS.approved_done.shortLabel}: ${metrics.complete} WO`}
+          onClick={() => navigateWithDrilldown('approved_done', 'completed')}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              navigateWithDrilldown('approved_done', 'completed');
+            }
+          }}
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_14px_rgba(16,185,129,0.14)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-emerald-800 dark:text-emerald-300 tracking-wider">
-              Complete
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+              {KPI_DEFINITIONS.approved_done.shortLabel}
             </span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
           </div>
           <div className="my-2">
             <div
-              className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 leading-none tracking-tight tabular-nums"
+              className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               <AnimatedCount value={metrics.complete} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-emerald-800/70 dark:text-emerald-200/80">WO</span>
+              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
-            <div className="text-[11px] text-emerald-800 dark:text-emerald-200 flex items-center justify-between mt-1.5 tabular-nums">
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between mt-1.5 tabular-nums">
               <span>
-                SLA: <strong><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
+                Completion: <strong><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
               </span>
               <span>
                 Avg: <strong>{metrics.avgDurationLabel}</strong>
@@ -1380,36 +1373,53 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             </div>
           </div>
           <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>Terverifikasi / Selesai</span>
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Approved - Complete</span>
           </div>
         </div>
 
-        {/* Card 6: KENDALA / REVISI */}
+        {/* Card 6: KENDALA / REVISI (Actionable when > 0) */}
         <div
+          role="button"
+          tabIndex={0}
+          aria-label={`${KPI_DEFINITIONS.kendala_revisi.label}: ${metrics.kendalaRevisiTotal} WO`}
           onClick={() => navigateWithDrilldown('kendala_revisi', 'all')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_8px_rgba(239,68,68,0.08)] hover:shadow-[0_6px_14px_rgba(239,68,68,0.14)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-rose-400 cursor-pointer"
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              navigateWithDrilldown('kendala_revisi', 'all');
+            }
+          }}
+          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
+            metrics.kendalaRevisiTotal > 0
+              ? 'border-rose-300 dark:border-rose-700/70 shadow-[0_2px_10px_rgba(239,68,68,0.12)]'
+              : 'border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+          }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-rose-800 dark:text-rose-300 tracking-wider">
-              Kendala / Revisi
+          <div className="flex items-center justify-between gap-2">
+            <span className={`text-xs font-bold leading-snug ${metrics.kendalaRevisiTotal > 0 ? 'text-rose-900 dark:text-rose-200' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+              {KPI_DEFINITIONS.kendala_revisi.label}
             </span>
-            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+            <AlertTriangle className={`w-4 h-4 shrink-0 ${metrics.kendalaRevisiTotal > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`} />
           </div>
           <div className="my-2">
             <div
-              className="text-2xl font-extrabold text-rose-600 dark:text-rose-300 leading-none tracking-tight tabular-nums"
+              className={`text-2xl font-extrabold leading-none tracking-tight tabular-nums ${
+                metrics.kendalaRevisiTotal > 0
+                  ? 'text-rose-700 dark:text-rose-300'
+                  : 'text-[var(--theme-text-primary)] dark:text-white'
+              }`}
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
             </div>
             <div className="text-[11px] flex flex-col gap-0.5 mt-1.5">
-              <span className="text-amber-700 dark:text-amber-300 font-semibold">
+              <span className="text-amber-800 dark:text-amber-300 font-semibold">
                 <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-rose-700 dark:text-rose-300 font-semibold">
-                <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Batal" isLoading={showLoadingPlaceholder} />
+                <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
@@ -1443,12 +1453,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <Users2 className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
                 Kapasitas Armada
               </div>
               <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
                 <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
-                <span className="text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold">
+                <span className="text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
                   (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
                 </span>
               </div>
@@ -1464,12 +1474,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <Scale className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
                 Rata-rata Beban
               </div>
               <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-normal">
                   {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
                 </span>
               </div>
@@ -1485,7 +1495,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <Camera className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
                 Geotag Photo Rate
               </div>
               <div className="text-xs sm:text-sm text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums leading-snug">
@@ -1499,19 +1509,19 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
           <button
             type="button"
-            onClick={() => navigateWithDrilldown('approved', 'completed')}
+            onClick={() => navigateWithDrilldown('approved_done', 'completed')}
             className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-emerald-500/40 transition-all cursor-pointer text-left"
           >
             <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-800 dark:text-emerald-300 shrink-0">
               <Wrench className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
                 Splicing 1st-Time Right
               </div>
               <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-normal">
                   ({metrics.avgRxLabel !== '-' ? `${metrics.avgRxLabel} avg` : 'OPM Standby'})
                 </span>
               </div>

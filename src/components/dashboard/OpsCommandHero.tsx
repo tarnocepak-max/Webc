@@ -17,6 +17,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
+import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import { computeClientKpiSummary } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
@@ -422,15 +423,15 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
-                    TODAY OPERATIONAL VOLUME
+                  <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                    {KPI_DEFINITIONS.total_today.label}
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 font-mono text-[10px] font-bold tabular-nums">
-                  <AnimatedCount value={completionPct} suffix="% Done" isLoading={showLoadingPlaceholder} />
+                <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#1E7A57] dark:text-emerald-200 font-mono text-[11px] font-bold tabular-nums">
+                  <AnimatedCount value={completionPct} suffix={`% ${KPI_DEFINITIONS.report_complete.shortLabel}`} isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
 
@@ -448,7 +449,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 ))}
               </svg>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
                 <button
                   type="button"
                   onClick={e => {
@@ -457,7 +458,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
-                  Assigned: <AnimatedCount value={counts.assigned} isLoading={showLoadingPlaceholder} />
+                  {KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={counts.assigned} isLoading={showLoadingPlaceholder} />
                 </button>
                 <button
                   type="button"
@@ -467,7 +468,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
-                  Belum Assign: <AnimatedCount value={counts.unassigned} isLoading={showLoadingPlaceholder} />
+                  {KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={counts.unassigned} isLoading={showLoadingPlaceholder} />
                 </button>
               </div>
             </div>
@@ -487,8 +488,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary)] dark:text-[#dab9ff]">
-                    DISPATCH APPROVAL FUNNEL
+                  <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                    {KPI_DEFINITIONS.butuh_approval.label}
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
@@ -501,9 +502,11 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-semibold">
-                  <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Done / Closed Dispatch</span>
+                  <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    {KPI_DEFINITIONS.approved_done.shortLabel} / {KPI_DEFINITIONS.closed.shortLabel} Dispatch
+                  </span>
                   <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                    <AnimatedCount value={completedCount} suffix=" Done" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={counts.closed} suffix=" Closed" isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
                 <div className="mj-tactile-well h-2.5 w-full overflow-hidden p-0.5">
@@ -514,16 +517,16 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
                 <button
                   type="button"
                   onClick={e => {
                     e.stopPropagation();
                     onDrillDown?.('approved');
                   }}
-                  className="text-[#218A63] dark:text-emerald-300 hover:underline cursor-pointer"
+                  className="text-[#1E7A57] dark:text-emerald-300 hover:underline cursor-pointer"
                 >
-                  Approved: <AnimatedCount value={counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
+                  {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
                 </button>
                 <button
                   type="button"
@@ -533,7 +536,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="text-[#9B2C37] dark:text-rose-300 hover:underline cursor-pointer"
                 >
-                  Revisi: <AnimatedCount value={counts.revisionRejected} isLoading={showLoadingPlaceholder} />
+                  {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={counts.revisionRejected} isLoading={showLoadingPlaceholder} />
                 </button>
               </div>
             </div>
@@ -553,8 +556,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                    FIELD EXECUTION
+                  <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                    {KPI_DEFINITIONS.checked_in_progress.label}
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
@@ -570,7 +573,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 }}
                 className="mj-tactile-well w-full p-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums hover:ring-1 hover:ring-[#C88735]/40 cursor-pointer text-left"
               >
-                <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Belum Check-in:</span>
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">{KPI_DEFINITIONS.not_checked_in.label}:</span>
                 <span className="font-bold text-[#9D661F] dark:text-amber-300">
                   <AnimatedCount value={counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
                 </span>

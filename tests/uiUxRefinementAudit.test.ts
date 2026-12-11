@@ -74,14 +74,15 @@ test('Superadmin DashboardCommandHub Overdue WO button prevents mid-word wrappin
   assert.ok(html.includes('break-normal [overflow-wrap:normal]'));
   assert.ok(html.includes('whitespace-nowrap shrink-0'));
   assert.ok(html.includes('grid-cols-2 xl:grid-cols-4'));
-  assert.ok(html.includes('col-start-2 row-start-1 justify-self-end self-start'));
+  assert.ok(html.includes('bg-[#BA1A1A] text-white'));
+  assert.ok(html.includes('truncate break-normal [overflow-wrap:normal]'));
   assert.ok(html.includes('grid-cols-1 min-[380px]:grid-cols-3'));
   assert.equal(html.includes('min-w-0 flex-1 text-[12px] sm:text-[12.5px] font-bold leading-snug break-words'), false);
 
   // Tabs & Superadmin title preserved
   assert.ok(html.includes('Operations Overview'));
   assert.ok(html.includes('Antrean Verifikasi QC'));
-  assert.ok(html.includes('SUPER ADMIN'));
+  assert.ok(html.includes('Super Admin'));
 });
 
 test('WoDistributionMixCard supports narrow 320px responsive layout without truncated category labels', () => {

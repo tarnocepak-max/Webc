@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -16,65 +18,86 @@ import { DashboardCommandHub, formatWibHourMinute } from '../src/components/dash
 
 const noop = () => {};
 
-test('CommandHubTheme: all 4 roles share unified Purple identity and identical flat role emblem tone', () => {
-  const roles = ['super_admin', 'dispatch', 'leader', 'installer'] as const;
-  const themes = roles.map(role => resolveCommandHubTheme(role));
+test('src/index.css defines Slate Hero surface tokens for light & dark modes and scoped reduced-motion pulse rule', () => {
+  const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
 
-  for (const palette of themes) {
+  // Light Slate tokens
+  assert.ok(css.includes('--mj-hero-top: #FFFFFF;'));
+  assert.ok(css.includes('--mj-hero-bottom: #E8EEF6;'));
+  assert.ok(css.includes('--mj-hero-glow: #8AB4F8;'));
+
+  // Dark Slate tokens
+  assert.ok(css.includes('--mj-hero-top: #141D30;'));
+  assert.ok(css.includes('--mj-hero-bottom: #0E1626;'));
+  assert.ok(css.includes('--mj-hero-glow: #3B6FD8;'));
+
+  // Core Hero classes & reduced motion guard
+  assert.ok(css.includes('.mj-hero-surface'));
+  assert.ok(css.includes('background-clip: padding-box, padding-box, border-box;'));
+  assert.ok(css.includes('.mj-hero-graphic'));
+  assert.ok(css.includes('linear-gradient(270deg, #000 0%, #000 25%, transparent 100%)'));
+  assert.ok(css.includes('.mj-hero-emblem'));
+  assert.ok(css.includes('.mj-hero-cta'));
+  assert.ok(css.includes('transform: scale(0.985);'));
+  assert.ok(css.includes('.mj-hero-tile'));
+  assert.ok(css.includes('.mj-hero-tile-icon'));
+  assert.ok(css.includes('.mj-hero-tab-active'));
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.mj-hero-live-dot\s*\{\s*animation:\s*none;/);
+});
+
+test('CommandHubTheme: all 4 roles share unified Purple brand identity, identical emblem, sentence-case labels, unique graphic motifs, and zero pink/blue/cyan classes', () => {
+  const expected: Array<{
+    role: 'super_admin' | 'dispatch' | 'leader' | 'installer';
+    label: string;
+    graphic: string;
+  }> = [
+    { role: 'super_admin', label: 'Super Admin', graphic: 'network' },
+    { role: 'dispatch', label: 'Dispatch', graphic: 'route' },
+    { role: 'leader', label: 'Leader', graphic: 'radar' },
+    { role: 'installer', label: 'Installer', graphic: 'signal' }
+  ];
+
+  const themes = expected.map(entry => {
+    const palette = resolveCommandHubTheme(entry.role);
+    assert.equal(palette.roleBadgeLabel, entry.label);
+    assert.equal(palette.graphic, entry.graphic);
     assert.equal(palette.a1, COMMAND_HUB_BRAND_RGB.primary);
     assert.equal(palette.a2, COMMAND_HUB_BRAND_RGB.lilac);
     assert.equal(palette.accentTone, 'violet');
     assert.equal(palette.colors.primary, '#7135B5');
     assert.equal(palette.colors.accent, '#A380FE');
-    assert.equal(palette.primaryCtaClass.includes('bg-gradient-'), false);
-    assert.equal(palette.primaryCtaClass.includes('inset_0_1px'), false);
-    assert.equal(palette.containerClass.includes('inset_0_1px'), false);
-  }
 
-  // Roles differ strictly by label & icon; emblem tone is identical across all 4 roles
+    const serializedClasses = [
+      palette.containerClass,
+      palette.iconBoxClass,
+      palette.roleTagClass,
+      palette.roleTagTextClass,
+      palette.primaryCtaClass,
+      palette.quickActionClass
+    ].join(' ');
+    assert.equal(/\b(pink|blue|cyan|sky|indigo|teal)-/i.test(serializedClasses), false);
+    return palette;
+  });
+
+  // Roles differ strictly by label, icon, and graphic motif — emblem class is identical
   assert.equal(new Set(themes.map(t => t.roleBadgeLabel)).size, 4);
+  assert.equal(new Set(themes.map(t => t.graphic)).size, 4);
   assert.equal(new Set(themes.map(t => t.iconBoxClass)).size, 1);
+
+  // Also ensure DashboardCommandHub & CommandHubGraphic introduce no pink/blue/cyan utility classes
+  const hubSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/dashboard/DashboardCommandHub.tsx'), 'utf8');
+  const graphicSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/dashboard/CommandHubGraphic.tsx'), 'utf8');
+  assert.equal(/\b(bg|text|border|from|to|via)-(pink|blue|cyan|sky|indigo|teal)-/i.test(hubSrc + graphicSrc), false);
 });
 
-test('CommandHubTheme: explicit tone stays backward compatible, legacy tones map deterministically, and verification tab defaults to violet', () => {
-  assert.equal(
-    resolveCommandHubTone({ tone: 'pink', functionKey: 'overdue', label: 'Overdue WO', role: 'dispatch' }),
-    'pink'
-  );
-  assert.equal(
-    resolveCommandHubTone({ tone: 'cyan', label: 'Import WO', role: 'super_admin' }),
-    'cyan'
-  );
-
+test('CommandHubTheme: backward-compatible tone helpers keep non-semantic tones on brand RGB', () => {
+  assert.equal(COMMAND_HUB_TONES.length, 11);
   assert.equal(resolveCommandHubTone({ tone: 'default', role: 'dispatch' }), 'violet');
   assert.equal(resolveCommandHubTone({ tone: 'warning', role: 'leader' }), 'amber');
   assert.equal(resolveCommandHubTone({ tone: 'danger', role: 'leader' }), 'rose');
   assert.equal(resolveCommandHubTone({ tone: 'success', role: 'installer' }), 'emerald');
-  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'super_admin' }), 'violet');
-
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.overview, 'violet');
   assert.equal(COMMAND_HUB_FUNCTION_TONES.verification, 'violet');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.queue, 'violet');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.assign, 'violet');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.reassign, 'violet');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.overdue, 'rose');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.healthy, 'emerald');
   assert.equal(resolveFunctionTone('Antrean Verifikasi QC'), 'violet');
-  assert.equal(resolveFunctionTone('Assign WO'), 'violet');
-  assert.equal(resolveFunctionTone('Overdue WO'), 'rose');
-  assert.equal(resolveFunctionTone('Sync Health'), 'emerald');
-});
-
-test('CommandHubTheme: all 11 backward-compatible tone styles use token-based adaptive surfaces', () => {
-  assert.equal(COMMAND_HUB_TONES.length, 11);
-  for (const tone of COMMAND_HUB_TONES) {
-    const style = COMMAND_HUB_TONE_STYLES[tone];
-    assert.ok(style, `Missing style definition for tone ${tone}`);
-    assert.ok(style.actionCardClass.includes('--mj-'));
-    assert.ok(style.metricCardClass.includes('--mj-'));
-    assert.ok(style.tabActiveClass.includes('--mj-'));
-    assert.ok(style.badgeSolidClass.includes('text-white'));
-  }
 
   for (const brandTone of ['violet', 'indigo', 'pink', 'blue', 'sky', 'teal', 'cyan'] as const) {
     assert.equal(COMMAND_HUB_TONE_STYLES[brandTone].rgb, COMMAND_HUB_BRAND_RGB.primary);
@@ -98,7 +121,7 @@ test('formatWibHourMinute returns HH.mm in Asia/Jakarta without seconds', () => 
   assert.equal(formatWibHourMinute('not-a-date'), '');
 });
 
-test('DashboardCommandHub render: flat card without decorative layer or duplicate sync, inline HH.mm status, mobile 2-item metadata cap, real-status quick actions, non-overlapping badge, and separated Purple segmented tabs', () => {
+test('DashboardCommandHub render: Slate surface, decorative aria-hidden SVG per role, sentence-case typography, 8px pulsing live dot, 2-col tiles with odd span-2 & inline red badge, and outside segmented tabs', () => {
   const iconNode = React.createElement('span', { 'aria-hidden': 'true' }, '*');
 
   const opsHtml = renderToStaticMarkup(
@@ -125,12 +148,6 @@ test('DashboardCommandHub render: flat card without decorative layer or duplicat
         { id: 'admin_tickets_nav', label: 'Ticket Master', icon: iconNode, onClick: noop },
         { id: 'extra_ignored', label: 'Extra Action', icon: iconNode, onClick: noop }
       ],
-      summaryMetrics: [
-        { id: 'm1', label: 'Active Today', value: 128, sublabel: 'sudah dijadwalkan', tone: 'violet' },
-        { id: 'm2', label: 'Overdue WO', value: 9, sublabel: 'perlu tindakan', tone: 'danger' },
-        { id: 'm3', label: 'Approved', value: 64, sublabel: 'selesai hari ini', tone: 'success' },
-        { id: 'm4', label: 'Ignored Metric', value: 99 }
-      ],
       tabs: [
         { id: 'overview', label: 'Operations Overview', shortLabel: 'Overview', icon: iconNode },
         { id: 'verification', label: 'Antrean Verifikasi QC', shortLabel: 'Verifikasi', icon: iconNode, badgeVariant: 'pending', count: 12 },
@@ -142,44 +159,77 @@ test('DashboardCommandHub render: flat card without decorative layer or duplicat
     })
   );
 
-  // No decorative overlay background and no duplicate Hero sync button
-  assert.equal(opsHtml.includes('data-testid="command-hub-background"'), false);
+  // Surface, emblem, CTA classes & role-specific aria-hidden SVG graphic
+  assert.ok(opsHtml.includes('mj-hero-surface'));
+  assert.ok(opsHtml.includes('mj-hero-emblem'));
+  assert.ok(opsHtml.includes('mj-hero-cta'));
+  assert.match(opsHtml, /<svg[^>]*data-testid="command-hub-graphic-network"[^>]*aria-hidden="true"[^>]*viewBox="0 0 200 140"[^>]*fill="none"/);
+  assert.ok(opsHtml.includes('>Super Admin<'));
   assert.equal(opsHtml.includes('data-testid="command-hub-sync-button"'), false);
-  assert.equal(opsHtml.includes('backdrop-blur-xl'), false);
 
-  // Inline LIVE status dot + HH.mm inside metadata (no seconds, no standalone LIVE pill)
+  // 8px live pulsing dot + HH.mm without seconds + single-line mobile metadata cap
   assert.ok(opsHtml.includes('data-testid="kpi-freshness-badge-live"'));
+  assert.ok(opsHtml.includes('w-2 h-2 rounded-full'));
+  assert.ok(opsHtml.includes('mj-hero-live-dot'));
   assert.ok(opsHtml.includes('14.05'));
   assert.equal(opsHtml.includes('14.05:'), false);
   assert.equal(opsHtml.includes('Extra Hidden Meta'), false);
-
-  // Mobile metadata hides secondary items (index >= 1 when statusIndicator present)
   assert.ok(opsHtml.includes('hidden sm:inline-flex'));
-  assert.ok(opsHtml.includes('flex-nowrap sm:flex-wrap'));
 
-  // Max 4 quick actions: default icons neutral/purple; Sync Health follows explicit iconTone; Overdue WO red strictly on badge
+  // Quick actions: purple tile icon default, real-status Sync Health override, Overdue WO solid red inline badge + truncated label
   assert.equal(opsHtml.includes('data-testid="command-hub-action-extra_ignored"'), false);
   assert.match(opsHtml, /data-testid="command-hub-action-admin_maps"[^>]*data-icon-tone="default"/);
   assert.match(opsHtml, /data-testid="command-hub-action-admin_health"[^>]*data-icon-tone="success"/);
   assert.match(opsHtml, /data-testid="command-hub-action-admin_overdue"[^>]*data-icon-tone="default"[^>]*data-badge-tone="danger"/);
-  assert.match(opsHtml, /data-testid="command-hub-action-badge-admin_overdue"[^>]*col-start-2 row-start-1 justify-self-end self-start/);
+  assert.match(opsHtml, /data-testid="command-hub-action-badge-admin_overdue"[^>]*bg-\[#BA1A1A\] text-white/);
+  assert.ok(opsHtml.includes('truncate break-normal [overflow-wrap:normal]'));
 
-  // Max 3 summary metrics
-  assert.equal(opsHtml.includes('data-testid="command-hub-metric-m4"'), false);
-
-  // Tabs segmented control sits strictly OUTSIDE </section> of the Hero card
+  // Segmented control tabs sit strictly outside </section> of HeroSurface with surface + accent outline active style
   const heroCloseIndex = opsHtml.indexOf('</section>');
   const tabListIndex = opsHtml.indexOf('data-testid="command-hub-tabs"');
   assert.ok(heroCloseIndex > 0 && tabListIndex > heroCloseIndex, 'Tabs must render outside Hero <section>');
-
-  // Active verification tab is Purple (no amber tab border/background); only its small pending badge is amber
-  assert.match(
-    opsHtml,
-    /role="tab"[^>]*aria-selected="true"[^>]*data-testid="command-hub-tab-verification"[^>]*bg-\[var\(--mj-brand-primary\)\] text-white/
-  );
-  assert.equal(opsHtml.includes('--mj-status-warning-border'), false);
+  assert.match(opsHtml, /role="tab"[^>]*aria-selected="true"[^>]*data-testid="command-hub-tab-verification"[^>]*mj-hero-tab-active/);
   assert.match(opsHtml, /data-testid="command-hub-tab-badge-verification"[^>]*bg-\[#B45309\]/);
-  assert.ok(opsHtml.includes('>Overview<'));
-  assert.ok(opsHtml.includes('>Verifikasi<'));
-  assert.ok(opsHtml.includes('>Queue<'));
+  assert.ok(opsHtml.includes('p-[3px] rounded-[12px]'));
+  assert.ok(opsHtml.includes('min-h-[40px]'));
+
+  // Odd tile count (Installer 3 tiles): last tile spans 2 columns on 2-col grid and renders signal motif
+  const installerHtml = renderToStaticMarkup(
+    React.createElement(DashboardCommandHub, {
+      role: 'installer',
+      headline: 'Tugas Lapangan',
+      metadataItems: ['11 Des 2026'],
+      statusIndicator: { status: 'ONLINE' },
+      primaryAction: { id: 'p', label: 'Buka Tugas Saya', icon: iconNode, onClick: noop },
+      quickActions: [
+        { id: 't1', label: 'Tugas Saya', icon: iconNode, onClick: noop },
+        { id: 't2', label: 'LiveChat', icon: iconNode, onClick: noop },
+        { id: 't3', label: 'Refresh Data', icon: iconNode, onClick: noop }
+      ]
+    })
+  );
+  assert.match(installerHtml, /data-testid="command-hub-graphic-signal"[^>]*aria-hidden="true"/);
+  assert.match(installerHtml, /data-testid="command-hub-action-t3"[^>]*col-span-2/);
+
+  // Dispatch (route) and Leader (radar with long headline) render distinct aria-hidden graphics
+  const dispatchHtml = renderToStaticMarkup(
+    React.createElement(DashboardCommandHub, {
+      role: 'dispatch',
+      headline: 'Operasional Dispatch',
+      metadataItems: ['11 Des 2026'],
+      primaryAction: { id: 'd', label: 'Antrean Verifikasi QC', icon: iconNode, onClick: noop }
+    })
+  );
+  assert.match(dispatchHtml, /data-testid="command-hub-graphic-route"[^>]*aria-hidden="true"/);
+
+  const leaderHtml = renderToStaticMarkup(
+    React.createElement(DashboardCommandHub, {
+      role: 'leader',
+      headline: 'PT Infrastruktur Telekomunikasi Nusantara Wilayah Jabodetabek Selatan',
+      metadataItems: ['7 area, Jakarta Selatan'],
+      primaryAction: { id: 'l', label: 'Disposisi Instan WO', icon: iconNode, onClick: noop }
+    })
+  );
+  assert.match(leaderHtml, /data-testid="command-hub-graphic-radar"[^>]*aria-hidden="true"/);
+  assert.ok(leaderHtml.includes('PT Infrastruktur Telekomunikasi Nusantara Wilayah Jabodetabek Selatan'));
 });

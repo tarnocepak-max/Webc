@@ -2,6 +2,8 @@ import { UserRole } from '../types/index.ts';
 
 export type CommandHubThemeKey = 'superadmin' | 'dispatch' | 'leader' | 'installer';
 
+export type CommandHubGraphicVariant = 'network' | 'route' | 'radar' | 'signal';
+
 export type CommandHubTone =
   | 'violet'
   | 'blue'
@@ -195,6 +197,7 @@ export const COMMAND_HUB_TONE_STYLES: Record<CommandHubTone, CommandHubToneStyle
 
 export interface RoleCommandHubPalette {
   key: CommandHubThemeKey;
+  graphic: CommandHubGraphicVariant;
   commandTitle: string;
   roleBadgeLabel: string;
   /** Primary & lilac RGB channel triplets aligned with canonical brand tokens */
@@ -223,27 +226,25 @@ const SHARED_BRAND_COLORS = {
   soft: '#DAB9FF'
 } as const;
 
-const SHARED_CONTAINER_CLASS =
-  'bg-[var(--mj-surface-card)] border border-[var(--mj-border-default)]';
+const SHARED_CONTAINER_CLASS = 'mj-hero-surface';
 
 const SHARED_TOP_ACCENT_GRADIENT = 'none';
 
-const SHARED_ICON_BOX_CLASS =
-  'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)]';
+const SHARED_ICON_BOX_CLASS = 'mj-hero-emblem';
 
 const SHARED_ROLE_TAG_CLASS =
   'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)]';
 
 const SHARED_ROLE_TAG_TEXT_CLASS = 'text-[var(--mj-brand-tint-text)]';
 
-const SHARED_PRIMARY_CTA_CLASS =
-  'bg-[var(--mj-brand-primary)] hover:bg-[var(--mj-brand-primary-strong)] text-white shadow-[0_1px_2px_rgba(22,13,41,0.12)] active:opacity-95';
+const SHARED_PRIMARY_CTA_CLASS = 'mj-hero-cta';
 
 export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> = {
   superadmin: {
     key: 'superadmin',
-    commandTitle: 'MORAJAWS CENTRAL COMMAND',
-    roleBadgeLabel: 'SUPER ADMIN',
+    graphic: 'network',
+    commandTitle: 'MoraJaws Central Command',
+    roleBadgeLabel: 'Super Admin',
     a1: COMMAND_HUB_BRAND_RGB.primary,
     a2: COMMAND_HUB_BRAND_RGB.lilac,
     accentTone: 'violet',
@@ -259,8 +260,9 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
 
   dispatch: {
     key: 'dispatch',
-    commandTitle: 'DISPATCH COMMAND CENTER',
-    roleBadgeLabel: 'DISPATCH',
+    graphic: 'route',
+    commandTitle: 'Dispatch Command Center',
+    roleBadgeLabel: 'Dispatch',
     a1: COMMAND_HUB_BRAND_RGB.primary,
     a2: COMMAND_HUB_BRAND_RGB.lilac,
     accentTone: 'violet',
@@ -276,8 +278,9 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
 
   leader: {
     key: 'leader',
-    commandTitle: 'LEADER COMMAND HUB',
-    roleBadgeLabel: 'LEADER',
+    graphic: 'radar',
+    commandTitle: 'Leader Command Hub',
+    roleBadgeLabel: 'Leader',
     a1: COMMAND_HUB_BRAND_RGB.primary,
     a2: COMMAND_HUB_BRAND_RGB.lilac,
     accentTone: 'violet',
@@ -293,8 +296,9 @@ export const commandHubTheme: Record<CommandHubThemeKey, RoleCommandHubPalette> 
 
   installer: {
     key: 'installer',
-    commandTitle: 'STATUS JARINGAN LAPANGAN',
-    roleBadgeLabel: 'INSTALLER',
+    graphic: 'signal',
+    commandTitle: 'Status Jaringan Lapangan',
+    roleBadgeLabel: 'Installer',
     a1: COMMAND_HUB_BRAND_RGB.primary,
     a2: COMMAND_HUB_BRAND_RGB.lilac,
     accentTone: 'violet',

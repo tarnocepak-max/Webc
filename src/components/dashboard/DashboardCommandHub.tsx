@@ -9,6 +9,7 @@ import {
   resolveCommandHubToneStyle
 } from '../../config/commandHubTheme';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { CommandHubGraphic } from './CommandHubGraphic';
 
 export type CommandHubSemanticTone = 'default' | 'success' | 'warning' | 'danger';
 
@@ -101,6 +102,8 @@ export interface DashboardCommandHubProps {
   activeTabId?: string;
   onTabChange?: (tabId: string) => void;
   tabsAriaLabel?: string;
+  /** Optional compact slot in the Hero header top-right (e.g., manual sync action when no global top bar refresh exists). */
+  headerActionSlot?: React.ReactNode;
   utilitySlot?: React.ReactNode;
   className?: string;
 }
@@ -125,17 +128,13 @@ export function formatWibHourMinute(isoInput?: string | null): string {
 }
 
 const ACTION_ICON_TONE_CLASSES: Record<CommandHubSemanticTone, string> = {
-  default: 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)]',
-  success: 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)]',
-  warning: 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)]',
-  danger: 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)]'
-};
-
-const ACTION_BADGE_TONE_CLASSES: Record<CommandHubSemanticTone, string> = {
-  default: 'bg-[var(--mj-brand-primary)] text-white',
-  success: 'bg-[#0F6B46] dark:bg-emerald-600 text-white',
-  warning: 'bg-[#B45309] dark:bg-amber-500 text-white dark:text-[#1A102B]',
-  danger: 'bg-[#B91C1C] dark:bg-rose-600 text-white'
+  default: 'mj-hero-tile-icon',
+  success:
+    'w-8 h-8 rounded-[10px] border border-[var(--mj-status-success-border)] bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)]',
+  warning:
+    'w-8 h-8 rounded-[10px] border border-[var(--mj-status-warning-border)] bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)]',
+  danger:
+    'w-8 h-8 rounded-[10px] border border-[var(--mj-status-danger-border)] bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)]'
 };
 
 const STATUS_DOT_CLASSES: Record<CommandHubStatusIndicator['status'], string> = {
@@ -171,14 +170,14 @@ function formatStatusIndicatorText(indicator: CommandHubStatusIndicator): string
 function getRoleDefaultIcon(role: UserRole) {
   switch (role) {
     case 'super_admin':
-      return <Command className="w-[18px] h-[18px] sm:w-5 sm:h-5" />;
+      return <Command className="w-[22px] h-[22px]" />;
     case 'dispatch':
-      return <Radio className="w-[18px] h-[18px] sm:w-5 sm:h-5" />;
+      return <Radio className="w-[22px] h-[22px]" />;
     case 'leader':
-      return <Compass className="w-[18px] h-[18px] sm:w-5 sm:h-5" />;
+      return <Compass className="w-[22px] h-[22px]" />;
     case 'installer':
     default:
-      return <Wrench className="w-[18px] h-[18px] sm:w-5 sm:h-5" />;
+      return <Wrench className="w-[22px] h-[22px]" />;
   }
 }
 
@@ -206,6 +205,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
   activeTabId,
   onTabChange,
   tabsAriaLabel,
+  headerActionSlot,
   utilitySlot,
   className = ''
 }) => {
@@ -251,48 +251,58 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
       : visibleQuickActions.length === 2
       ? 'grid-cols-2'
       : visibleQuickActions.length === 3
-      ? 'grid-cols-3'
+      ? 'grid-cols-2 lg:grid-cols-3'
       : 'grid-cols-2 xl:grid-cols-4';
 
+  const isOddQuickActionCount = visibleQuickActions.length > 1 && visibleQuickActions.length % 2 === 1;
   const statusText = statusIndicator ? formatStatusIndicatorText(statusIndicator) : '';
+  const isLivePulsing = statusIndicator?.status === 'LIVE' || statusIndicator?.status === 'ONLINE';
 
   return (
     <div className="w-full max-w-full space-y-2.5 min-w-0">
+      {/* HeroSurface: Slate background with radial glow + 140deg gradient border */}
       <section
         data-testid="dashboard-command-hub"
         data-role-theme={theme.key}
+        data-hero-graphic={theme.graphic}
         aria-label={title || theme.commandTitle}
-        className={`w-full max-w-full rounded-[20px] sm:rounded-[22px] transition-colors duration-200 ${theme.containerClass} ${className}`}
+        className={`w-full max-w-full transition-colors duration-200 ${theme.containerClass} ${className}`}
       >
-        <div className="p-3.5 sm:p-5 space-y-3 sm:space-y-3.5 min-w-0">
-          {/* TOP HEADER ROW: Unified Purple Role Emblem + Role Label + Title + Single-Line Mobile Metadata */}
+        {/* HeroGraphic: static masked SVG line motif anchored top-right */}
+        <CommandHubGraphic variant={theme.graphic} />
+
+        <div className="relative z-10 p-4 space-y-3.5 min-w-0">
+          {/* HeroHeader: uniform 46px Purple emblem + sentence-case role label + headline + optional headerActionSlot */}
           <div className="flex items-start gap-3 min-w-0">
             <div
               data-testid="command-hub-role-emblem"
-              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${theme.iconBoxClass}`}
+              className={`flex items-center justify-center shrink-0 mt-0.5 ${theme.iconBoxClass}`}
               aria-hidden="true"
             >
               {getRoleDefaultIcon(role)}
             </div>
 
             <div className="min-w-0 flex-1">
-              <span
-                className={`block text-[11px] font-bold uppercase tracking-[0.06em] leading-none whitespace-nowrap ${theme.roleTagTextClass}`}
-              >
-                {title || theme.roleBadgeLabel}
-              </span>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span
+                  className={`block text-[12.5px] font-semibold leading-tight whitespace-nowrap ${theme.roleTagTextClass}`}
+                >
+                  {title || theme.roleBadgeLabel}
+                </span>
+                {headerActionSlot && <div className="shrink-0">{headerActionSlot}</div>}
+              </div>
 
-              <h1 className="font-display text-[17px] sm:text-[20px] font-extrabold text-[var(--mj-text-primary)] tracking-tight leading-snug mt-1 truncate sm:whitespace-normal sm:break-words">
+              <h1 className="font-display text-[20px] font-bold text-[var(--mj-text-primary)] tracking-tight leading-snug mt-0.5 break-words">
                 {headline}
               </h1>
 
-              {/* INLINE METADATA: Max 1 line (2 items) on mobile; negative-margin dot clip guarantees "·" never strands at start of a wrapped line */}
+              {/* HeroMeta: single-line metadata on mobile (max 2 items) + 8px gently pulsing live status dot */}
               {hasAnyMeta && (
                 <div
                   data-testid="command-hub-metadata"
-                  className="mt-0.5 overflow-hidden py-0.5 -my-0.5 min-w-0"
+                  className="mt-1 overflow-hidden py-0.5 -my-0.5 min-w-0"
                 >
-                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-y-0.5 -ml-3.5 text-xs text-[var(--mj-text-secondary)] font-medium tabular-nums leading-snug min-w-0">
+                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-y-0.5 -ml-3.5 text-[13px] text-[var(--mj-text-secondary)] font-medium tabular-nums leading-snug min-w-0">
                     {cleanMeta.map((item, index) => {
                       const visibilityClass =
                         index >= mobileTextMetaCap ? 'hidden sm:inline-flex' : 'inline-flex';
@@ -354,7 +364,9 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                         <span className="inline-flex items-center gap-1.5">
                           <span
                             aria-hidden="true"
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT_CLASSES[statusIndicator.status]}`}
+                            className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT_CLASSES[statusIndicator.status]} ${
+                              isLivePulsing ? 'mj-hero-live-dot' : ''
+                            }`}
                           />
                           <span>{statusText}</span>
                         </span>
@@ -366,7 +378,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
             </div>
           </div>
 
-          {/* PRIMARY CTA (Solid Purple, single icon, flat surface with subtle shadow) */}
+          {/* PrimaryCTA: subtle vertical Purple gradient, inset white highlight, single icon, active scale 0.985 */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
             {utilitySlot && <div className="shrink-0 w-full sm:w-auto">{utilitySlot}</div>}
 
@@ -376,7 +388,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
               onClick={primaryAction.onClick}
               disabled={primaryAction.disabled || primaryAction.loading}
               title={primaryAction.title}
-              className={`w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-[13.5px] sm:text-sm font-bold transition-colors duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${theme.primaryCtaClass}`}
+              className={`w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[14px] font-bold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${theme.primaryCtaClass}`}
             >
               {primaryAction.loading ? (
                 <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none shrink-0" />
@@ -385,7 +397,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
               )}
               <span className="truncate break-normal leading-snug">{primaryAction.label}</span>
               {typeof primaryAction.badgeCount === 'number' && (
-                <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white font-mono text-[11px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[12px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0">
                   <AnimatedCount
                     value={primaryAction.badgeCount}
                     suffix={primaryAction.badgeSuffix}
@@ -395,16 +407,16 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
             </button>
           </div>
 
-          {/* QUICK ACTIONS: Compact grid on mobile with badge pinned top-right (never overlaps label) */}
+          {/* QuickActions: 2-column grid (last odd tile spans 2 columns), purple 32px icon chips, inline solid red numeric badge */}
           {visibleQuickActions.length > 0 && (
             <div
               data-testid="command-hub-quick-actions"
               className={`grid ${quickActionGridColsClass} gap-2 min-w-0`}
             >
-              {visibleQuickActions.map(action => {
+              {visibleQuickActions.map((action, idx) => {
                 const iconTone: CommandHubSemanticTone = action.iconTone ?? 'default';
-                const badgeTone: CommandHubSemanticTone = action.badgeTone ?? 'default';
                 const hasBadge = typeof action.badgeCount === 'number' && action.badgeCount > 0;
+                const isOddLastTile = isOddQuickActionCount && idx === visibleQuickActions.length - 1;
 
                 return (
                   <button
@@ -412,30 +424,30 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                     type="button"
                     data-testid={`command-hub-action-${action.id}`}
                     data-icon-tone={iconTone}
-                    data-badge-tone={hasBadge ? badgeTone : undefined}
+                    data-badge-tone={hasBadge ? 'danger' : undefined}
                     onClick={action.onClick}
                     disabled={action.disabled || action.loading}
                     title={action.title || action.label}
-                    className="grid grid-cols-[auto_1fr] grid-rows-[auto_auto] sm:flex sm:items-center gap-x-2 gap-y-1.5 sm:gap-2.5 text-left min-w-0 min-h-[58px] sm:min-h-[48px] px-2.5 py-2 sm:px-3 rounded-xl border border-[var(--mj-border-subtle)] bg-[var(--mj-surface-subtle)] hover:bg-[var(--mj-surface-hover)] hover:border-[var(--mj-border-default)] text-[var(--mj-text-primary)] transition-colors duration-150 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)]"
+                    className={`mj-hero-tile flex items-center gap-2 min-w-0 px-2.5 sm:px-3 py-2 text-left cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${
+                      isOddLastTile ? 'col-span-2 lg:col-span-1' : ''
+                    }`}
                   >
-                    <span
-                      className={`col-start-1 row-start-1 w-7 h-7 sm:w-8 sm:h-8 rounded-lg grid place-items-center shrink-0 ${ACTION_ICON_TONE_CLASSES[iconTone]}`}
-                    >
+                    <span className={`grid place-items-center shrink-0 ${ACTION_ICON_TONE_CLASSES[iconTone]}`}>
                       {action.loading ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
+                        <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
                       ) : (
                         action.icon
                       )}
                     </span>
 
-                    <span className="col-span-2 row-start-2 sm:flex-1 min-w-0 text-[12px] sm:text-[13px] font-semibold leading-tight sm:leading-snug truncate break-normal [overflow-wrap:normal]">
+                    <span className="min-w-0 flex-1 text-[13.5px] font-semibold leading-tight truncate break-normal [overflow-wrap:normal]">
                       {action.label}
                     </span>
 
                     {hasBadge && (
                       <span
                         data-testid={`command-hub-action-badge-${action.id}`}
-                        className={`col-start-2 row-start-1 justify-self-end self-start sm:self-center sm:ml-auto px-1.5 py-0.5 rounded-full font-mono text-[10.5px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0 ${ACTION_BADGE_TONE_CLASSES[badgeTone]}`}
+                        className="ml-auto px-2 py-0.5 rounded-full bg-[#BA1A1A] text-white font-mono text-[12px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0"
                       >
                         <AnimatedCount
                           value={action.badgeCount!}
@@ -532,13 +544,13 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
         </div>
       </section>
 
-      {/* SEPARATED SEGMENTED CONTROL TABS: Outside Hero card, single container border, Purple active / neutral inactive, amber reserved solely for small pending badge */}
+      {/* HeroTabs: segmented control outside the Hero card (surface-2, radius 12, padding 3; active = surface + purple text + accent 45% outline) */}
       {visibleTabs.length > 0 && (
         <div
           role="tablist"
           aria-label={tabsAriaLabel || 'Tampilan dashboard'}
           data-testid="command-hub-tabs"
-          className="flex items-center gap-1 p-1 rounded-xl border border-[var(--mj-border-subtle)] bg-[var(--mj-surface-subtle)] overflow-x-auto no-scrollbar snap-x snap-mandatory max-w-full"
+          className="flex items-center gap-1 p-[3px] rounded-[12px] bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] overflow-x-auto no-scrollbar snap-x snap-mandatory max-w-full"
         >
           {visibleTabs.map(tabItem => {
             const isActive = activeTabId ? activeTabId === tabItem.id : false;
@@ -562,9 +574,9 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                     onTabChange(tabItem.id);
                   }
                 }}
-                className={`flex-1 min-w-max min-h-[38px] sm:min-h-[40px] snap-start inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border-0 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${
+                className={`flex-1 min-w-max min-h-[40px] snap-start inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[9px] border-0 text-[12.5px] sm:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${
                   isActive
-                    ? 'bg-[var(--mj-brand-primary)] text-white shadow-[0_1px_2px_rgba(22,13,41,0.12)]'
+                    ? 'mj-hero-tab-active'
                     : 'bg-transparent text-[var(--mj-text-secondary)] hover:bg-[var(--mj-surface-hover)] hover:text-[var(--mj-text-primary)]'
                 }`}
               >
@@ -584,11 +596,11 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                 {shouldShowCount && (
                   <span
                     data-testid={`command-hub-tab-badge-${tabItem.id}`}
-                    className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                    className={`px-1.5 py-0.5 rounded-full font-mono text-[10.5px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0 ${
                       isPendingBadge
                         ? 'bg-[#B45309] dark:bg-amber-500 text-white dark:text-[#1A102B]'
                         : isActive
-                        ? 'bg-white/20 text-white'
+                        ? 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)]'
                         : 'bg-[var(--mj-surface-card)] text-[var(--mj-text-secondary)]'
                     }`}
                   >

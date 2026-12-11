@@ -17,11 +17,11 @@ export const CollapsedFloatingTooltip: React.FC<CollapsedFloatingTooltipProps> =
       id={id}
       role="tooltip"
       style={{ top: tooltip.top, left: tooltip.left }}
-      className="fixed -translate-y-1/2 z-[70] pointer-events-none px-3 py-1.5 rounded-xl mj-sb-tooltip dark:bg-[#1A1034]/95 dark:border dark:border-white/[0.16] dark:text-white dark:shadow-[0_14px_32px_rgba(0,0,0,0.45)] flex items-center gap-2 whitespace-nowrap transition-opacity duration-150"
+      className="fixed -translate-y-1/2 z-[70] pointer-events-none px-3 py-1.5 rounded-xl mj-sb-tooltip flex items-center gap-2 whitespace-nowrap transition-opacity duration-150"
     >
       <span className="text-xs font-semibold tracking-tight">{tooltip.label}</span>
       {tooltip.badgeText !== undefined && (
-        <span className="px-1.5 py-0.5 rounded-full text-xs leading-none font-mono font-bold tabular-nums bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)] dark:bg-[#7135b5] dark:text-white">
+        <span className="px-1.5 py-0.5 rounded-full text-xs leading-none font-mono font-bold tabular-nums bg-[var(--sb-tooltip-badge-bg)] text-[var(--sb-tooltip-badge-text)]">
           {tooltip.badgeText}
         </span>
       )}

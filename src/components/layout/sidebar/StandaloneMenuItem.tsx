@@ -29,16 +29,16 @@ interface StandaloneMenuItemProps {
 
 const BADGE_CLASSES = {
   rose: {
-    active: 'bg-[var(--sb-badge-danger-bg)] text-[var(--sb-badge-danger-text)] dark:bg-[#BD2B3D] dark:text-white',
-    idle: 'bg-[var(--sb-badge-danger-bg)] text-[var(--sb-badge-danger-text)] dark:bg-[#BD2B3D] dark:text-white'
+    active: 'bg-[var(--sb-badge-danger-bg)] text-[var(--sb-badge-danger-text)]',
+    idle: 'bg-[var(--sb-badge-danger-bg)] text-[var(--sb-badge-danger-text)]'
   },
   amber: {
-    active: 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)] dark:bg-[#E59A27]/30 dark:text-[#FDE68A]',
-    idle: 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)] dark:bg-[#E59A27]/25 dark:text-[#FBBF24]'
+    active: 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)]',
+    idle: 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)]'
   },
   purple: {
-    active: 'bg-[var(--sb-badge-neutral-active-bg)] text-[var(--sb-badge-neutral-active-text)] dark:bg-[var(--sb-badge-neutral-active-bg)] dark:text-white',
-    idle: 'bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)] border border-[var(--theme-sb-border)] dark:border-transparent dark:bg-[#35105E] dark:text-[#D8B4FE]'
+    active: 'bg-[var(--sb-badge-neutral-active-bg)] text-[var(--sb-badge-neutral-active-text)]',
+    idle: 'bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)] border border-[var(--sb-badge-neutral-border)]'
   }
 } as const;
 
@@ -100,12 +100,12 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         {badgeInfo && (
           <span
             aria-label={badgeAriaLabel}
-            className={`absolute -top-1 -right-1 min-w-[20px] w-auto h-[20px] px-1 rounded-full text-xs leading-none font-mono font-bold flex items-center justify-center tabular-nums whitespace-nowrap ring-2 ring-[var(--theme-sb-bg)] dark:ring-[#160D29] ${
+            className={`absolute -top-1 -right-1 min-w-[20px] w-auto h-[20px] px-1 rounded-full text-xs leading-none font-mono font-bold flex items-center justify-center tabular-nums whitespace-nowrap ring-2 ring-[var(--sb-badge-mini-ring)] ${
               resolvedBadgeColor === 'rose'
-                ? 'bg-[var(--sb-badge-danger-bg)] dark:bg-[#BD2B3D] text-white'
+                ? 'bg-[var(--sb-badge-danger-bg)] text-[var(--sb-badge-danger-text)]'
                 : resolvedBadgeColor === 'amber'
-                ? 'bg-[var(--sb-badge-warning-solid-bg)] dark:bg-[#B45309] text-white'
-                : 'bg-[var(--sb-badge-neutral-active-bg)] dark:bg-[#7b1eca] text-white'
+                ? 'bg-[var(--sb-badge-warning-solid-bg)] text-[var(--sb-badge-warning-solid-text)]'
+                : 'bg-[var(--sb-badge-neutral-solid-bg)] text-[var(--sb-badge-neutral-solid-text)]'
             }`}
           >
             {badgeDisplayText}

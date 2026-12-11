@@ -73,12 +73,12 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
           aria-label={badgeAriaLabel}
           className={`ml-1 px-1.5 py-0.5 text-xs leading-none font-mono font-bold rounded-full tabular-nums shrink-0 ${
             resolvedBadgeColor === 'rose'
-              ? 'bg-[var(--sb-badge-danger-bg)] dark:bg-[#BD2B3D] text-white'
+              ? 'bg-[var(--sb-badge-danger-bg)] text-[var(--sb-badge-danger-text)]'
               : isActive
-              ? 'bg-[var(--sb-badge-neutral-active-bg)] text-[var(--sb-badge-neutral-active-text)] dark:bg-[var(--sb-badge-neutral-active-bg)] dark:text-white'
+              ? 'bg-[var(--sb-badge-neutral-active-bg)] text-[var(--sb-badge-neutral-active-text)]'
               : resolvedBadgeColor === 'amber'
-              ? 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)] dark:bg-[#E59A27]/25 dark:text-[#FBBF24]'
-              : 'bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)] dark:bg-[#35105E] dark:text-[#D8B4FE]'
+              ? 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)]'
+              : 'bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)]'
           }`}
         >
           {badgeDisplayText}

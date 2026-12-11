@@ -349,7 +349,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
       <div
         ref={containerRef}
         data-testid="sidebar-user-footer"
-        className="relative p-2 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] flex flex-col items-center gap-1.5 shrink-0"
+        className="relative p-2 border-t border-[var(--sb-divider)] flex flex-col items-center gap-1.5 shrink-0"
       >
         <button
           ref={triggerRef}
@@ -401,7 +401,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
     <div
       ref={containerRef}
       data-testid="sidebar-user-footer"
-      className="relative p-3 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] shrink-0"
+      className="relative p-3 border-t border-[var(--sb-divider)] shrink-0"
     >
       {popoverMenuNode}
 

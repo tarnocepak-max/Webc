@@ -366,7 +366,7 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
   assert.deepEqual(PHASE1_MENU_SNAPSHOT.installer, PHASE0_BASELINE_MENU_SNAPSHOT.installer);
 });
 
-test('Fase 0 Baseline styling metrics remain untouched during Fase 1 (Phase 2 handles styling)', () => {
+test('Fase 3C styling threshold: Sidebar.tsx and sidebar/* enforce 0 dark:*-[#hex] classes', () => {
   const root = process.cwd();
   const sidebarPath = path.join(root, 'src/components/layout/Sidebar.tsx');
   const sidebarDir = path.join(root, 'src/components/layout/sidebar');
@@ -388,12 +388,14 @@ test('Fase 0 Baseline styling metrics remain untouched during Fase 1 (Phase 2 ha
     totalDarkHex += matches.length;
   }
 
-  assert.ok(
-    counts['src/components/layout/Sidebar.tsx'].darkHexClasses <= 38,
-    `Sidebar.tsx darkHexClasses (${counts['src/components/layout/Sidebar.tsx'].darkHexClasses}) must not exceed baseline 38`
+  assert.equal(
+    counts['src/components/layout/Sidebar.tsx'].darkHexClasses,
+    0,
+    `Sidebar.tsx darkHexClasses (${counts['src/components/layout/Sidebar.tsx'].darkHexClasses}) must be 0 in Fase 3C`
   );
-  assert.ok(
-    totalDarkHex <= 111,
-    `Total sidebar darkHexClasses (${totalDarkHex}) must not exceed baseline 111`
+  assert.equal(
+    totalDarkHex,
+    0,
+    `Total sidebar darkHexClasses (${totalDarkHex}) must be 0 in Fase 3C`
   );
 });

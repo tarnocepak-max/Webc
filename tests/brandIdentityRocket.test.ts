@@ -91,11 +91,16 @@ test('Sidebar uses compact Mora identity + rocket + minimal fiber optic without 
 
   const brandSrc = read('src/components/layout/sidebar/SidebarBrand.tsx');
   assert.match(brandSrc, /<MoraSidebarLogo/);
-  assert.match(brandSrc, /bg-gradient-to-br from-\[#230E3D\]/);
-  assert.match(brandSrc, /#7135B5/);
-  assert.match(brandSrc, /#A380FE/);
-  assert.match(brandSrc, /#DAB9FF/);
+  assert.match(brandSrc, /mj-sb-brand-mini-btn/);
+  assert.match(brandSrc, /mj-sb-brand-mini-sheen/);
+  assert.match(brandSrc, /mj-sb-brand-mini-glow/);
   assert.doesNotMatch(brandSrc, /#22D3EE/i);
+
+  const cssSrc = read('src/index.css');
+  assert.match(cssSrc, /--sb-brand-mini-bg:\s*linear-gradient\(to bottom right,\s*#230E3D,\s*#4C1D95,\s*#7135B5\)/);
+  assert.match(cssSrc, /--sb-brand-mini-bg:\s*linear-gradient\(to bottom right,\s*#160D29,\s*#35105E,\s*#7135B5\)/);
+  assert.match(cssSrc, /--sb-brand-mini-border:\s*rgba\(163,\s*128,\s*254,/);
+  assert.match(cssSrc, /--sb-brand-mini-sheen:\s*linear-gradient\(to right,\s*rgba\(218,\s*185,\s*255,/);
 });
 
 test('Top Bar displays Rocket symbol on the left with thin fiber trail and zero Mora/MoraJaws text', () => {

@@ -38,7 +38,7 @@ export const SidebarCollapseButton: React.FC<SidebarCollapseButtonProps> = ({
         type="button"
         onClick={onCloseDrawer}
         data-sidebar-close="true"
-        className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B9A5D8] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0 ${SIDEBAR_FOCUS_RING_CLASS}`}
+        className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl mj-sb-collapse-btn transition-all duration-200 cursor-pointer shrink-0 ${SIDEBAR_FOCUS_RING_CLASS}`}
         title="Tutup Menu"
         aria-label="Tutup Menu"
       >
@@ -57,7 +57,7 @@ export const SidebarCollapseButton: React.FC<SidebarCollapseButtonProps> = ({
         onMouseLeave={() => onTooltipHide?.()}
         onBlur={() => onTooltipHide?.()}
         aria-describedby={activeTooltipTriggerId === expandTriggerId ? tooltipId : undefined}
-        className={`w-9 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0 ${SIDEBAR_FOCUS_RING_CLASS}`}
+        className={`w-9 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn transition-all duration-200 cursor-pointer shrink-0 ${SIDEBAR_FOCUS_RING_CLASS}`}
         title="Perluas Sidebar"
         aria-label="Perluas Sidebar"
       >
@@ -70,7 +70,7 @@ export const SidebarCollapseButton: React.FC<SidebarCollapseButtonProps> = ({
     <button
       type="button"
       onClick={onCollapse}
-      className={`w-8 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0 ${SIDEBAR_FOCUS_RING_CLASS}`}
+      className={`w-8 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn transition-all duration-200 cursor-pointer shrink-0 ${SIDEBAR_FOCUS_RING_CLASS}`}
       title="Mode Ikon Ringkas (76px)"
       aria-label="Mode Ikon Ringkas"
     >

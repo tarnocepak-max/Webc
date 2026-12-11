@@ -86,8 +86,16 @@ function relativeLuminance(rgb: RgbColor): number {
   return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
 }
 
-export function computeContrastRatio(foreground: string, background: string): number {
-  const bgRgb = parseColor(background);
+export function computeContrastRatio(
+  foreground: string,
+  background: string,
+  compositeBackdrop?: string
+): number {
+  const rawBgRgb = parseColor(background);
+  const bgRgb =
+    rawBgRgb.a < 1 && compositeBackdrop
+      ? blendOver(rawBgRgb, parseColor(compositeBackdrop))
+      : rawBgRgb;
   const rawFgRgb = parseColor(foreground);
   const fgRgb = rawFgRgb.a < 1 ? blendOver(rawFgRgb, bgRgb) : rawFgRgb;
   const l1 = relativeLuminance(fgRgb);
@@ -373,6 +381,7 @@ function evaluateThemePairs(
     threshold: number;
     fgKey: string;
     bgKey: string;
+    compositeBgKey?: string;
     optionalInBaseline?: boolean;
   }> = [
     {
@@ -605,6 +614,197 @@ function evaluateThemePairs(
       threshold: 3.0,
       fgKey: '--sb-ring',
       bgKey: '--sb-soft-bg'
+    },
+    {
+      pairId: 'mini_control_icon_on_bg',
+      label: 'Ikon kontrol collapse/expand vs bg kontrol',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-primary',
+      bgKey: '--sb-control-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'drawer_close_icon_on_bg',
+      label: 'Ikon tutup drawer vs bg kontrol',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-control-muted-text',
+      bgKey: '--sb-control-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'control_hover_text_on_hover_bg',
+      label: 'Ikon kontrol hover vs hover bg kontrol',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-control-hover-text',
+      bgKey: '--sb-control-hover-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_icon_on_bg',
+      label: 'Ikon pencarian vs permukaan search',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-search-icon',
+      bgKey: '--sb-search-surface',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_input_text_on_bg',
+      label: 'Teks input pencarian vs permukaan search',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-search-text',
+      bgKey: '--sb-search-surface',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_focus_text_on_bg',
+      label: 'Teks input pencarian vs bg search fokus',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-search-text',
+      bgKey: '--sb-search-focus-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_clear_hover_on_soft',
+      label: 'Tombol clear search hover vs soft',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-search-clear-hover-text',
+      bgKey: '--sb-soft',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'kbd_text_on_bg',
+      label: 'Hint shortcut keyboard vs bg kbd',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-kbd-text',
+      bgKey: '--sb-kbd-bg',
+      compositeBgKey: '--sb-search-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'label_accent_on_panel',
+      label: 'Label subbagian aksen vs bg panel',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-label-accent',
+      bgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_count_on_panel',
+      label: 'Teks jumlah hasil search vs bg panel',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-search-count-text',
+      bgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_group_on_panel',
+      label: 'Header grup hasil search vs bg panel',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-search-group-text',
+      bgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'search_error_on_panel',
+      label: 'Pesan error search WO vs bg panel',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-badge-warning-text',
+      bgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'wo_title_on_card',
+      label: 'ID Work Order search vs kartu WO',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-wo-title',
+      bgKey: '--sb-wo-card-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'wo_customer_on_card',
+      label: 'Nama pelanggan WO vs kartu WO',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-text-primary',
+      bgKey: '--sb-wo-card-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'wo_meta_on_card',
+      label: 'Meta ID/kontraktor WO vs kartu WO',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-text-secondary',
+      bgKey: '--sb-wo-card-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'wo_status_on_card',
+      label: 'Status WO vs kartu WO',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-wo-status-text',
+      bgKey: '--sb-wo-card-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'wo_card_hover_title',
+      label: 'ID Work Order search vs hover kartu WO',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-wo-title',
+      bgKey: '--sb-wo-card-hover-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'badge_neutral_solid',
+      label: 'Badge netral mini teks vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-badge-neutral-solid-text',
+      bgKey: '--sb-badge-neutral-solid-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'tooltip_badge',
+      label: 'Badge tooltip teks vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-tooltip-badge-text',
+      bgKey: '--sb-tooltip-badge-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'drawer_text_on_bg',
+      label: 'Teks utama vs permukaan drawer',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-text-primary',
+      bgKey: '--sb-drawer-bg',
+      compositeBgKey: '--sb-panel-bg',
+      optionalInBaseline: true
     }
   ];
 
@@ -618,7 +818,10 @@ function evaluateThemePairs(
       }
       throw new Error(`Missing token ${spec.fgKey} or ${spec.bgKey} for theme "${theme}"`);
     }
-    const ratio = computeContrastRatio(foreground, background);
+    const compositeBackdrop = spec.compositeBgKey
+      ? vars[spec.compositeBgKey] || vars['--sb-panel-bg']
+      : vars['--sb-panel-bg'];
+    const ratio = computeContrastRatio(foreground, background, compositeBackdrop);
     results.push({
       theme,
       pairId: spec.pairId,

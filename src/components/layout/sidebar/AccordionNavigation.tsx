@@ -154,8 +154,8 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                 <div
                   className={`space-y-0.5 pl-2.5 pr-1 ml-2 border-l py-1 transition-colors duration-200 ${
                     hasActiveChild
-                      ? 'border-[var(--theme-primary-border)] dark:border-white/25'
-                      : 'border-[var(--theme-sb-border)] dark:border-white/[0.10]'
+                      ? 'border-[var(--sb-tree-line-active)]'
+                      : 'border-[var(--sb-tree-line)]'
                   }`}
                 >
                   {cat.submenus.map(sub => {

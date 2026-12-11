@@ -1,7 +1,11 @@
 import React from 'react';
 import { KeyRound, LogOut, Shield, User as UserIcon } from 'lucide-react';
 import { User, UserRole } from '../../../types/index.ts';
-import { TooltipHoverHandler, TooltipLeaveHandler } from './SidebarTypes';
+import {
+  SIDEBAR_FOCUS_RING_CLASS,
+  TooltipHoverHandler,
+  TooltipLeaveHandler
+} from './SidebarTypes';
 import { RoleBadge } from '../../common/Badge';
 
 interface SidebarUserProfileProps {
@@ -57,14 +61,19 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
   if (isMiniMode) {
     return (
       <div className="p-2 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] flex flex-col items-center gap-1.5 shrink-0">
-        <div
+        <button
+          type="button"
+          onClick={onOpenProfile}
           onMouseEnter={e => onTooltipShow?.(e, `${displayName} (${roleLabel})`)}
+          onFocus={e => onTooltipShow?.(e, `${displayName} (${roleLabel})`)}
           onMouseLeave={() => onTooltipHide?.()}
-          className="w-11 h-11 rounded-[14px] mj-sb-profile-card dark:bg-white/[0.06] dark:border dark:border-white/[0.14] flex items-center justify-center text-[12px] font-extrabold text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+          onBlur={() => onTooltipHide?.()}
+          className={`w-11 h-11 rounded-[14px] mj-sb-profile-card dark:bg-white/[0.06] dark:border dark:border-white/[0.14] flex items-center justify-center text-[12px] font-extrabold text-[var(--theme-sb-primary)] dark:text-[#D8B4FE] cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
           title={`${displayName} (${roleLabel})`}
+          aria-label={`${displayName} (${roleLabel})`}
         >
           {initials}
-        </div>
+        </button>
 
         {onOpenProfile && (
           <button
@@ -74,7 +83,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
             onFocus={e => onTooltipShow?.(e, 'Profil Saya')}
             onMouseLeave={() => onTooltipHide?.()}
             onBlur={() => onTooltipHide?.()}
-            className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+            className={`w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
             aria-label="Profil Saya"
           >
             <UserIcon className="w-4 h-4" />
@@ -88,7 +97,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onFocus={e => onTooltipShow?.(e, 'Ganti Password')}
           onMouseLeave={() => onTooltipHide?.()}
           onBlur={() => onTooltipHide?.()}
-          className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+          className={`w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
           aria-label="Ganti Password"
         >
           <KeyRound className="w-4 h-4" />
@@ -102,7 +111,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
             onFocus={e => onTooltipShow?.(e, 'Kelola Sesi Staf')}
             onMouseLeave={() => onTooltipHide?.()}
             onBlur={() => onTooltipHide?.()}
-            className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+            className={`w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
             aria-label="Kelola Sesi Staf"
           >
             <Shield className="w-4 h-4" />
@@ -116,7 +125,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onFocus={e => onTooltipShow?.(e, 'Keluar / Logout')}
           onMouseLeave={() => onTooltipHide?.()}
           onBlur={() => onTooltipHide?.()}
-          className="w-11 h-9 rounded-xl text-[#D45B66] dark:text-rose-300 hover:bg-[#FCE9EB] dark:hover:bg-[#DC4C5A] dark:hover:text-white flex items-center justify-center transition-colors duration-200 cursor-pointer"
+          className={`w-11 h-9 rounded-xl text-[#D45B66] dark:text-rose-300 hover:bg-[#FCE9EB] dark:hover:bg-[#DC4C5A] dark:hover:text-white flex items-center justify-center transition-colors duration-200 cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
           aria-label="Keluar / Logout"
         >
           <LogOut className="w-4 h-4" />
@@ -152,7 +161,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onClick={onOpenProfile}
           className={`w-full flex items-center justify-center gap-1.5 px-3 ${
             isDrawerMode ? 'min-h-[44px]' : 'py-2'
-          } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+          } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${SIDEBAR_FOCUS_RING_CLASS}`}
         >
           <UserIcon className="w-3.5 h-3.5 text-[var(--theme-sb-primary)] dark:text-[#B99AFF] shrink-0" />
           <span>Profil Saya & Cuti</span>
@@ -165,7 +174,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onClick={onChangePassword}
           className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 ${
             isDrawerMode ? 'min-h-[44px]' : 'py-2'
-          } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+          } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${SIDEBAR_FOCUS_RING_CLASS}`}
           title="Ganti Password Akun"
         >
           <KeyRound className="w-3.5 h-3.5 text-[var(--theme-sb-primary)] dark:text-[#B99AFF] shrink-0" />
@@ -178,7 +187,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
             onClick={onOpenSessions}
             className={`flex items-center justify-center gap-1.5 px-2.5 ${
               isDrawerMode ? 'min-h-[44px]' : 'py-2'
-            } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+            } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${SIDEBAR_FOCUS_RING_CLASS}`}
             title="Kelola Sesi Staf Aktif"
           >
             <span>Sesi</span>
@@ -190,7 +199,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onClick={onLogout}
           className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 ${
             isDrawerMode ? 'min-h-[44px]' : 'py-2'
-          } rounded-xl bg-[#FCE9EB]/90 hover:bg-[#D45B66] text-[#B43340] hover:text-white border border-[#D45B66]/25 dark:bg-[#DC4C5A]/20 dark:text-rose-200 dark:border-transparent dark:hover:bg-[#DC4C5A]/50 text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+          } rounded-xl bg-[#FCE9EB]/90 hover:bg-[#D45B66] text-[#B43340] hover:text-white border border-[#D45B66]/25 dark:bg-[#DC4C5A]/20 dark:text-rose-200 dark:border-transparent dark:hover:bg-[#DC4C5A]/50 text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${SIDEBAR_FOCUS_RING_CLASS}`}
           title="Keluar / Logout"
         >
           <LogOut className="w-3.5 h-3.5 shrink-0" />

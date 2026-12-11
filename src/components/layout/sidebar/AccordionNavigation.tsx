@@ -2,7 +2,11 @@ import React from 'react';
 import { ChevronDown, Settings } from 'lucide-react';
 import { AccordionSubmenu } from './AccordionSubmenu';
 import { StandaloneMenuItem } from './StandaloneMenuItem';
-import { SidebarBadgeInfo, WorkspaceCategoryWithSubmenus } from './SidebarTypes';
+import {
+  SIDEBAR_FOCUS_RING_CLASS,
+  SidebarBadgeInfo,
+  WorkspaceCategoryWithSubmenus
+} from './SidebarTypes';
 import { ColoredNavIcon } from './ColoredNavIcon';
 import { resolveNavCategoryPalette } from './navIconPalette';
 
@@ -68,6 +72,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
         const hasActiveChild = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
         const catPalette = resolveNavCategoryPalette(cat.id, cat.id, cat.colorKey);
         const isSystemAdmin = cat.id === 'system_admin';
+        const panelId = `sidebar-accordion-panel-${cat.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 
         return (
           <div
@@ -81,18 +86,19 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                 type="button"
                 onClick={() => onToggleGroup(cat.id, 'accordion')}
                 aria-expanded={isOpen}
+                aria-controls={panelId}
                 className={
                   isSystemAdmin
                     ? `group relative overflow-hidden w-full flex items-center justify-between gap-2 px-2.5 ${
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
-                      } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-colors duration-200 ${
+                      } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-colors duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         isOpen || hasActiveChild
                           ? 'bg-[var(--theme-sb-soft-end)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white'
                           : 'bg-[var(--theme-sb-soft)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] hover:bg-[var(--theme-sb-soft-hover)] dark:bg-[#22123F]/75 dark:border-[#35105E]/80 dark:text-[#CEC0E8] dark:hover:bg-[#2D1754] dark:hover:text-white'
                       }`
                     : `group w-full flex items-center justify-between gap-2 px-2.5 ${
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
-                      } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-all duration-200 ${
+                      } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         hasActiveChild
                           ? `backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${catPalette.accordionActiveTriggerClass}`
                           : `border-transparent text-[var(--theme-sb-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-sb-text-primary)] dark:hover:text-white hover:-translate-y-[0.5px] ${catPalette.hoverRowClass}`
@@ -165,14 +171,16 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
             )}
 
             <div
+              id={panelId}
               className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
                 isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
               }`}
+              inert={!isOpen}
               aria-hidden={!isOpen}
             >
               <div className="overflow-hidden">
                 <div
-                  className={`space-y-0.5 pl-2.5 ml-2 border-l py-0.5 transition-colors duration-200 ${
+                  className={`space-y-0.5 pl-2.5 pr-1 ml-2 border-l py-1 transition-colors duration-200 ${
                     isSystemAdmin
                       ? 'border-[var(--theme-sb-border)] dark:border-white/[0.12]'
                       : hasActiveChild

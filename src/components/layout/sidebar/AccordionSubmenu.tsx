@@ -1,5 +1,5 @@
 import React from 'react';
-import { SidebarBadgeInfo } from './SidebarTypes';
+import { SIDEBAR_FOCUS_RING_CLASS, SidebarBadgeInfo } from './SidebarTypes';
 import { ColoredNavIcon } from './ColoredNavIcon';
 import { resolveNavCategoryPalette } from './navIconPalette';
 
@@ -36,7 +36,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
       style={isActive ? { boxShadow: palette.activeGlowShadow } : undefined}
       className={`group w-full flex items-center gap-2 px-2.5 ${
         isDrawerMode ? 'min-h-[44px] py-2' : 'py-1.5'
-      } rounded-[12px] text-[12.5px] cursor-pointer transition-all duration-200 ${
+      } rounded-[12px] text-[12.5px] cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
         isActive
           ? `backdrop-blur-md font-bold ${palette.activeRowClass}`
           : isHighlighted

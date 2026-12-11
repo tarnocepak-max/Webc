@@ -19,6 +19,7 @@ import { ColoredNavIcon, SidebarIconGradientDefs } from './sidebar/ColoredNavIco
 import { resolveNavCategoryPalette } from './sidebar/navIconPalette';
 import {
   FloatingTooltipState,
+  SIDEBAR_FOCUS_RING_CLASS,
   SidebarBadgeInfo,
   WorkspaceCategoryWithSubmenus
 } from './sidebar/SidebarTypes';
@@ -141,6 +142,37 @@ const isSubmenuActive = (subId: string, activeTab: string): boolean =>
       activeTab === 'sheets_sync')) ||
   (subId === 'contractor_recap' && activeTab === 'rekap_laporan') ||
   (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings' || activeTab === 'templates'));
+
+export const SIDEBAR_FOCUS_SEARCH_EVENT = 'morajaws:focus-sidebar-search';
+
+export interface SidebarFocusSearchEventDetail {
+  focusSearch?: boolean;
+  expandIfCollapsed?: boolean;
+  source?: 'mini-button' | 'shortcut' | 'external';
+}
+
+let pendingSidebarSearchFocusAt = 0;
+const PENDING_SEARCH_FOCUS_TTL_MS = 2000;
+
+export function dispatchSidebarFocusSearchEvent(
+  detail: SidebarFocusSearchEventDetail = { focusSearch: true }
+): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<SidebarFocusSearchEventDetail>(SIDEBAR_FOCUS_SEARCH_EVENT, { detail })
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(SIDEBAR_FOCUS_SEARCH_EVENT, (event: Event) => {
+    const detail = (event as CustomEvent<SidebarFocusSearchEventDetail | undefined>).detail;
+    if (detail?.focusSearch === false) {
+      pendingSidebarSearchFocusAt = 0;
+      return;
+    }
+    pendingSidebarSearchFocusAt = Date.now();
+  });
+}
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
@@ -312,22 +344,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  // Focus Sidebar Search Input when triggered via Ctrl+K / custom event
+  // Focus Sidebar Search Input when triggered via Ctrl+K / custom event with payload
   useEffect(() => {
     if (sidebarState === 'closed' || isInstaller) return;
     const focusSearch = () => {
+      pendingSidebarSearchFocusAt = 0;
       setTimeout(() => {
         searchInputRef.current?.focus();
       }, 40);
     };
-    if ((window as any).__mjFocusSidebarSearch) {
-      (window as any).__mjFocusSidebarSearch = false;
+    if (
+      !isMiniMode &&
+      pendingSidebarSearchFocusAt > 0 &&
+      Date.now() - pendingSidebarSearchFocusAt <= PENDING_SEARCH_FOCUS_TTL_MS
+    ) {
       focusSearch();
     }
-    const handler = () => focusSearch();
-    window.addEventListener('morajaws:focus-sidebar-search', handler);
-    return () => window.removeEventListener('morajaws:focus-sidebar-search', handler);
-  }, [sidebarState, isInstaller]);
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<SidebarFocusSearchEventDetail | undefined>).detail;
+      if (detail?.focusSearch === false) return;
+      if (isMiniMode) {
+        if (detail?.expandIfCollapsed) {
+          pendingSidebarSearchFocusAt = Date.now();
+          onChangeState('expanded');
+        }
+        return;
+      }
+      focusSearch();
+    };
+    window.addEventListener(SIDEBAR_FOCUS_SEARCH_EVENT, handler);
+    return () => window.removeEventListener(SIDEBAR_FOCUS_SEARCH_EVENT, handler);
+  }, [sidebarState, isInstaller, isMiniMode, onChangeState]);
 
   // Live RBAC-filtered Menus & Submenus search (including legacy & SetupHub aliases)
   const matchedMenus = useMemo(() => {
@@ -487,6 +534,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onExpand={() => onChangeState('expanded')}
         onCollapse={() => onChangeState('minimized')}
         onCloseDrawer={() => onChangeState('closed')}
+        onTooltipShow={handleTooltipShow}
+        onTooltipHide={handleTooltipHide}
       />
 
       {/* Global Search Bar */}
@@ -495,14 +544,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => {
-              (window as any).__mjFocusSidebarSearch = true;
+              dispatchSidebarFocusSearchEvent({
+                focusSearch: true,
+                expandIfCollapsed: true,
+                source: 'mini-button'
+              });
               onChangeState('expanded');
             }}
             onMouseEnter={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)')}
             onFocus={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)')}
             onMouseLeave={handleTooltipHide}
             onBlur={handleTooltipHide}
-            className="w-11 h-10 rounded-[14px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer"
+            className={`w-11 h-10 rounded-[14px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
             aria-label="Cari di Sidebar"
           >
             <Search className="w-4 h-4" />
@@ -526,7 +579,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               placeholder="Cari menu, fitur, No. WO..."
               aria-label="Global Search Sidebar"
               data-testid="sidebar-global-search"
-              className="w-full pl-8 pr-12 py-2 rounded-[12px] text-xs mj-sb-search-input dark:bg-[#22123F] dark:hover:bg-[#2A1650] dark:focus:bg-[#2A1650] dark:text-white dark:placeholder-[#8B8495] dark:border dark:border-[#35105E] dark:focus:border-[#A78BFA]/70 dark:focus:ring-2 dark:focus:ring-[#7135b5]/20 outline-none transition-all duration-200"
+              className={`w-full pl-8 pr-12 py-2 rounded-[12px] text-xs mj-sb-search-input dark:bg-[#22123F] dark:hover:bg-[#2A1650] dark:focus:bg-[#2A1650] dark:text-white dark:placeholder-[#8B8495] dark:border dark:border-[#35105E] dark:focus:border-[#A78BFA]/70 dark:focus:ring-2 dark:focus:ring-[#7135b5]/20 transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS}`}
             />
             {searchQuery ? (
               <button
@@ -535,7 +588,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setSearchQuery('');
                   searchInputRef.current?.focus();
                 }}
-                className="absolute right-2 p-1 rounded-md text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] hover:text-[var(--theme-sb-primary)] dark:hover:text-white hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] transition-colors cursor-pointer"
+                className={`absolute right-2 p-1 rounded-md text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] hover:text-[var(--theme-sb-primary)] dark:hover:text-white hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] transition-colors cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
                 title="Bersihkan pencarian"
                 aria-label="Bersihkan pencarian"
               >
@@ -614,7 +667,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="space-y-1">
               <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
                 <span>Menu &amp; Fitur</span>
-                <span className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]">{matchedMenus.length}</span>
+                <span
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+                >
+                  {matchedMenus.length}
+                  <span className="sr-only"> hasil Menu &amp; Fitur</span>
+                </span>
               </div>
               {matchedMenus.length === 0 ? (
                 <p className="px-2.5 py-1.5 text-[11px] text-[var(--theme-sb-text-secondary)] italic">
@@ -636,7 +696,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       style={isActive ? { boxShadow: itemPalette.activeGlowShadow } : undefined}
                       className={`group w-full flex items-center gap-2.5 px-2.5 ${
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
-                      } rounded-[12px] text-xs cursor-pointer transition-all duration-200 ${
+                      } rounded-[12px] text-xs cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         isActive
                           ? `backdrop-blur-md font-bold ${itemPalette.activeRowClass}`
                           : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
@@ -673,9 +733,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
                 <span>Work Order</span>
                 {isSearching ? (
-                  <Loader2 className="w-3 h-3 animate-spin text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]" />
+                  <span aria-live="polite" aria-atomic="true" className="inline-flex items-center">
+                    <Loader2
+                      className="w-3 h-3 animate-spin text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+                      aria-hidden="true"
+                    />
+                    <span className="sr-only">Mencari Work Order...</span>
+                  </span>
                 ) : (
-                  <span className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]">{searchResults.length}</span>
+                  <span
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+                  >
+                    {searchResults.length}
+                    <span className="sr-only"> hasil Work Order</span>
+                  </span>
                 )}
               </div>
 
@@ -704,7 +777,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onChangeState('closed');
                         }
                       }}
-                      className="w-full text-left px-2.5 py-2 rounded-[12px] bg-[var(--theme-sb-bg)] dark:bg-[#1E1236]/80 hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] border border-[var(--theme-sb-border)] dark:border-[#35105E]/70 transition-colors cursor-pointer space-y-1"
+                      className={`w-full text-left px-2.5 py-2 rounded-[12px] bg-[var(--theme-sb-bg)] dark:bg-[#1E1236]/80 hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] border border-[var(--theme-sb-border)] dark:border-[#35105E]/70 transition-colors cursor-pointer space-y-1 ${SIDEBAR_FOCUS_RING_CLASS}`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="font-mono text-[11px] font-bold text-[var(--theme-sb-primary)] dark:text-white truncate">

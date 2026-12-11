@@ -3645,6 +3645,31 @@ html:not(.dark) {
   --mj-sb-glass-border: var(--theme-sb-border);
   --mj-sb-text-primary: var(--theme-sb-text-primary);
   --mj-sb-text-secondary: var(--theme-sb-text-secondary);
+  --sb-ring: #7135B5;
+}
+
+html:not(.dark)[data-mj-accent="indigo"] {
+  --sb-ring: #7135B5;
+}
+
+html:not(.dark)[data-mj-accent="blue"] {
+  --sb-ring: #1D63D8;
+}
+
+html:not(.dark)[data-mj-accent="emerald"] {
+  --sb-ring: #0B6B4A;
+}
+
+html:not(.dark)[data-mj-accent="slate"] {
+  --sb-ring: #3D4E63;
+}
+
+html:not(.dark)[data-mj-accent="violet"] {
+  --sb-ring: #7C3AED;
+}
+
+html.dark {
+  --sb-ring: #C4B5FD;
 }
 
 html:not(.dark) .mj-floating-sidebar-surface {

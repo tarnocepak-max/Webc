@@ -788,22 +788,31 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             };
             const val = valueMap[item.id];
             const isActionAttention = item.id === 'kendala' && val > 0;
-            const toneStyle = getKpiToneStyles(item.tone, isActionAttention);
+            const itemFamily = KPI_DEFINITIONS[item.filterKey]?.family || 'work';
+            const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
             const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
 
             return (
               <button
                 key={item.id}
                 type="button"
+                data-kpi-family={itemFamily}
                 onClick={() => handleFieldKpiDrillDown(item.filterKey)}
                 aria-label={`${item.label}: ${val} WO — ${item.sublabel}`}
                 className={`rounded-2xl border p-3 sm:p-3.5 text-left active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2 ${toneStyle.cardBorder} ${toneStyle.borderHover}`}
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <span className="font-display font-bold text-xs sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug">
-                    {item.label}
-                  </span>
-                  <div className={`w-7 h-7 rounded-xl border border-transparent flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
+                  <div className="min-w-0 space-y-1">
+                    {toneStyle.cornerTag && (
+                      <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
+                        {toneStyle.cornerTag}
+                      </span>
+                    )}
+                    <span className={`block font-display font-bold text-xs sm:text-[13px] leading-snug ${toneStyle.labelText}`}>
+                      {item.label}
+                    </span>
+                  </div>
+                  <div className={`w-7 h-7 ${toneStyle.iconShape} border border-transparent flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
                     <IconComp className="w-3.5 h-3.5" />
                   </div>
                 </div>
@@ -823,13 +832,13 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       Perlu Aksi
                     </span>
                   ) : (
-                    <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0">
+                    <span className={`text-[11px] font-semibold shrink-0 ${toneStyle.sublabelText}`}>
                       WO
                     </span>
                   )}
                 </div>
 
-                <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug block">
+                <span className={`text-[11px] font-medium leading-snug block ${toneStyle.sublabelText}`}>
                   {item.sublabel}
                 </span>
               </button>
@@ -875,22 +884,33 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 };
                 const value = matrixValueMap[key] ?? 0;
                 const isActionAttention = (key === 'field_pending' || key === 'field_cancel') && value > 0;
-                const toneStyle = getKpiToneStyles(def.tone, isActionAttention);
+                const defFamily = def.family || 'work';
+                const toneStyle = getKpiToneStyles(def.tone, isActionAttention, defFamily);
                 const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
 
                 return (
                   <button
                     key={key}
                     type="button"
+                    data-kpi-family={defFamily}
                     onClick={() => handleFieldKpiDrillDown(key)}
                     aria-label={`${def.label}: ${value} WO — ${def.sublabel}`}
                     className={`rounded-xl border p-3 text-left active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${toneStyle.cardBorder} ${toneStyle.borderHover}`}
                   >
                     <div className="flex items-start justify-between gap-2 min-w-0">
-                      <span className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug">
-                        {def.label}
+                      <div className="min-w-0 space-y-1">
+                        {toneStyle.cornerTag && (
+                          <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
+                            {toneStyle.cornerTag}
+                          </span>
+                        )}
+                        <span className={`block font-display font-bold text-xs leading-snug ${toneStyle.labelText}`}>
+                          {def.label}
+                        </span>
+                      </div>
+                      <span className={`w-6 h-6 ${toneStyle.iconShape} flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
+                        <IconComp className="w-3.5 h-3.5 shrink-0" />
                       </span>
-                      <IconComp className={`w-4 h-4 shrink-0 ${toneStyle.iconText}`} />
                     </div>
 
                     <div className="flex items-baseline justify-between gap-1">
@@ -903,12 +923,12 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                           }
                         />
                       </span>
-                      <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0">
+                      <span className={`text-[11px] font-semibold shrink-0 ${toneStyle.sublabelText}`}>
                         WO
                       </span>
                     </div>
 
-                    <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug block">
+                    <span className={`text-[11px] font-medium leading-snug block ${toneStyle.sublabelText}`}>
                       {def.sublabel}
                     </span>
                   </button>

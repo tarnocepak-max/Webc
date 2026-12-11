@@ -167,6 +167,65 @@
   --mj-status-closed-text: #334155;
   --mj-status-closed-dot: #64748B;
 
+  /* Status Family Tokens: Report (Field — solid saturated 3D, Light WCAG AA >= 4.5:1 on hi stop) */
+  --mj-report-rim: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --mj-report-drop: 0 3px 5px -1px rgba(15, 23, 42, 0.16);
+  --mj-report-tile-bg: rgba(255, 255, 255, 0.20);
+  --mj-report-warn-tile-bg: rgba(43, 26, 0, 0.14);
+
+  --mj-report-ok: #15803d;
+  --mj-report-ok-hi: #1d8644;
+  --mj-report-ok-edge: #0f5a2b;
+  --mj-report-ok-text: #ffffff;
+
+  --mj-report-warn: #f59e0b;
+  --mj-report-warn-hi: #f6aa28;
+  --mj-report-warn-edge: #ac6f08;
+  --mj-report-warn-text: #2b1a00;
+
+  --mj-report-bad: #be123c;
+  --mj-report-bad-hi: #c22048;
+  --mj-report-bad-edge: #850d2a;
+  --mj-report-bad-text: #ffffff;
+
+  --mj-report-info: #0369a1;
+  --mj-report-info-hi: #1272a7;
+  --mj-report-info-edge: #024a71;
+  --mj-report-info-text: #ffffff;
+
+  --mj-report-idle: #475569;
+  --mj-report-idle-hi: #525f72;
+  --mj-report-idle-edge: #323b4a;
+  --mj-report-idle-text: #ffffff;
+
+  /* Status Family Tokens: Verification (Control — calm embossed tint 13%, Light WCAG AA >= 4.5:1 on card & subtle surfaces) */
+  --mj-verify-rim: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+
+  --mj-verify-ok: #25695b;
+  --mj-verify-ok-bg: rgba(37, 105, 91, 0.13);
+  --mj-verify-ok-border: rgba(37, 105, 91, 0.30);
+  --mj-verify-ok-edge: rgba(37, 105, 91, 0.50);
+
+  --mj-verify-warn: #7c5410;
+  --mj-verify-warn-bg: rgba(124, 84, 16, 0.13);
+  --mj-verify-warn-border: rgba(124, 84, 16, 0.30);
+  --mj-verify-warn-edge: rgba(124, 84, 16, 0.50);
+
+  --mj-verify-bad: #a2453d;
+  --mj-verify-bad-bg: rgba(162, 69, 61, 0.13);
+  --mj-verify-bad-border: rgba(162, 69, 61, 0.30);
+  --mj-verify-bad-edge: rgba(162, 69, 61, 0.50);
+
+  --mj-verify-info: #4a5fa8;
+  --mj-verify-info-bg: rgba(74, 95, 168, 0.13);
+  --mj-verify-info-border: rgba(74, 95, 168, 0.30);
+  --mj-verify-info-edge: rgba(74, 95, 168, 0.50);
+
+  --mj-verify-idle: #4b5563;
+  --mj-verify-idle-bg: rgba(75, 85, 99, 0.13);
+  --mj-verify-idle-border: rgba(75, 85, 99, 0.30);
+  --mj-verify-idle-edge: rgba(75, 85, 99, 0.50);
+
   /* Legacy Brand Aliases (Backward Compatible) */
   --mj-dark-purple: #342b4e;
   --mj-deep-purple: var(--mj-brand-dark);
@@ -275,6 +334,65 @@ html.dark {
   --mj-status-closed-border: rgba(148, 163, 184, 0.32);
   --mj-status-closed-text: #CBD5E1;
   --mj-status-closed-dot: #94A3B8;
+
+  /* Status Family Tokens: Report (Field — solid saturated 3D, Dark WCAG AA >= 4.5:1; hi=+12% white, edge=+30% black) */
+  --mj-report-rim: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  --mj-report-drop: 0 3px 6px -1px rgba(4, 2, 12, 0.42);
+  --mj-report-tile-bg: rgba(4, 20, 10, 0.14);
+  --mj-report-warn-tile-bg: rgba(43, 26, 0, 0.14);
+
+  --mj-report-ok: #22c55e;
+  --mj-report-ok-hi: #3dcc71;
+  --mj-report-ok-edge: #188a42;
+  --mj-report-ok-text: #04140a;
+
+  --mj-report-warn: #fbbf24;
+  --mj-report-warn-hi: #fbc73e;
+  --mj-report-warn-edge: #b08619;
+  --mj-report-warn-text: #2b1a00;
+
+  --mj-report-bad: #fb4b6e;
+  --mj-report-bad-hi: #fb617f;
+  --mj-report-bad-edge: #b0354d;
+  --mj-report-bad-text: #04140a;
+
+  --mj-report-info: #38bdf8;
+  --mj-report-info-hi: #50c5f9;
+  --mj-report-info-edge: #2784ae;
+  --mj-report-info-text: #04140a;
+
+  --mj-report-idle: #8b97aa;
+  --mj-report-idle-hi: #99a3b4;
+  --mj-report-idle-edge: #616a77;
+  --mj-report-idle-text: #04140a;
+
+  /* Status Family Tokens: Verification (Control — calm embossed tint 13%, Dark WCAG AA >= 4.5:1 on card/subtle/elevated) */
+  --mj-verify-rim: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+
+  --mj-verify-ok: #7cc4b4;
+  --mj-verify-ok-bg: rgba(124, 196, 180, 0.13);
+  --mj-verify-ok-border: rgba(124, 196, 180, 0.30);
+  --mj-verify-ok-edge: rgba(124, 196, 180, 0.50);
+
+  --mj-verify-warn: #e0b765;
+  --mj-verify-warn-bg: rgba(224, 183, 101, 0.13);
+  --mj-verify-warn-border: rgba(224, 183, 101, 0.30);
+  --mj-verify-warn-edge: rgba(224, 183, 101, 0.50);
+
+  --mj-verify-bad: #e59a92;
+  --mj-verify-bad-bg: rgba(229, 154, 146, 0.13);
+  --mj-verify-bad-border: rgba(229, 154, 146, 0.30);
+  --mj-verify-bad-edge: rgba(229, 154, 146, 0.50);
+
+  --mj-verify-info: #9fb0e6;
+  --mj-verify-info-bg: rgba(159, 176, 230, 0.13);
+  --mj-verify-info-border: rgba(159, 176, 230, 0.30);
+  --mj-verify-info-edge: rgba(159, 176, 230, 0.50);
+
+  --mj-verify-idle: #a3acba;
+  --mj-verify-idle-bg: rgba(163, 172, 186, 0.13);
+  --mj-verify-idle-border: rgba(163, 172, 186, 0.30);
+  --mj-verify-idle-edge: rgba(163, 172, 186, 0.50);
 
   /* Softened Aurora Background Tokens (Dark Mode — reduced pink/cyan/indigo noise) */
   --mj-aurora-bg-color: var(--mj-surface-canvas);
@@ -1070,6 +1188,141 @@ html.dark .tab-3d-idle:hover {
   border-top: 1px solid rgba(255, 255, 255, 0.5);
   box-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.1);
 }
+
+/* -------------------------------------------------------------
+   Status Family 3D Badge & KPI Surface Primitives (Token-Backed)
+   - Report (field): full 3D pill, subtle vertical gradient, 2px solid bottom edge
+   - Verification (control): light embossed rounded-md, 13% tint, 1px bottom edge, no gloss
+   - Work (operational): flat neutral outline, zero shadow
+   ------------------------------------------------------------- */
+.mj-badge-report {
+  border: 1px solid transparent;
+  background: linear-gradient(180deg, var(--_mj-r-hi) 0%, var(--_mj-r-base) 100%);
+  color: var(--_mj-r-text);
+  box-shadow: var(--mj-report-rim), 0 2px 0 0 var(--_mj-r-edge), var(--mj-report-drop);
+}
+.mj-badge-report-ok {
+  --_mj-r-base: var(--mj-report-ok);
+  --_mj-r-hi: var(--mj-report-ok-hi);
+  --_mj-r-edge: var(--mj-report-ok-edge);
+  --_mj-r-text: var(--mj-report-ok-text);
+}
+.mj-badge-report-warn {
+  --_mj-r-base: var(--mj-report-warn);
+  --_mj-r-hi: var(--mj-report-warn-hi);
+  --_mj-r-edge: var(--mj-report-warn-edge);
+  --_mj-r-text: var(--mj-report-warn-text);
+}
+.mj-badge-report-bad {
+  --_mj-r-base: var(--mj-report-bad);
+  --_mj-r-hi: var(--mj-report-bad-hi);
+  --_mj-r-edge: var(--mj-report-bad-edge);
+  --_mj-r-text: var(--mj-report-bad-text);
+}
+.mj-badge-report-info {
+  --_mj-r-base: var(--mj-report-info);
+  --_mj-r-hi: var(--mj-report-info-hi);
+  --_mj-r-edge: var(--mj-report-info-edge);
+  --_mj-r-text: var(--mj-report-info-text);
+}
+.mj-badge-report-idle {
+  --_mj-r-base: var(--mj-report-idle);
+  --_mj-r-hi: var(--mj-report-idle-hi);
+  --_mj-r-edge: var(--mj-report-idle-edge);
+  --_mj-r-text: var(--mj-report-idle-text);
+}
+
+.mj-badge-verify {
+  background-color: var(--_mj-v-bg);
+  color: var(--_mj-v-fg);
+  border: 1px solid var(--_mj-v-border);
+  box-shadow: var(--mj-verify-rim), 0 1px 0 0 var(--_mj-v-edge);
+}
+.mj-badge-verify-dot {
+  background-color: var(--_mj-v-fg);
+}
+.mj-badge-verify-ok {
+  --_mj-v-fg: var(--mj-verify-ok);
+  --_mj-v-bg: var(--mj-verify-ok-bg);
+  --_mj-v-border: var(--mj-verify-ok-border);
+  --_mj-v-edge: var(--mj-verify-ok-edge);
+}
+.mj-badge-verify-warn {
+  --_mj-v-fg: var(--mj-verify-warn);
+  --_mj-v-bg: var(--mj-verify-warn-bg);
+  --_mj-v-border: var(--mj-verify-warn-border);
+  --_mj-v-edge: var(--mj-verify-warn-edge);
+}
+.mj-badge-verify-bad {
+  --_mj-v-fg: var(--mj-verify-bad);
+  --_mj-v-bg: var(--mj-verify-bad-bg);
+  --_mj-v-border: var(--mj-verify-bad-border);
+  --_mj-v-edge: var(--mj-verify-bad-edge);
+}
+.mj-badge-verify-info {
+  --_mj-v-fg: var(--mj-verify-info);
+  --_mj-v-bg: var(--mj-verify-info-bg);
+  --_mj-v-border: var(--mj-verify-info-border);
+  --_mj-v-edge: var(--mj-verify-info-edge);
+}
+.mj-badge-verify-idle {
+  --_mj-v-fg: var(--mj-verify-idle);
+  --_mj-v-bg: var(--mj-verify-idle-bg);
+  --_mj-v-border: var(--mj-verify-idle-border);
+  --_mj-v-edge: var(--mj-verify-idle-edge);
+}
+
+.mj-badge-work {
+  background-color: transparent;
+  color: var(--mj-text-secondary);
+  border: 1px solid var(--mj-border-default);
+  box-shadow: none;
+}
+
+/* Status Family KPI Card Surfaces */
+.mj-kpi-report {
+  border-color: var(--_mj-r-edge);
+  background: linear-gradient(180deg, var(--_mj-r-hi) 0%, var(--_mj-r-base) 100%);
+  color: var(--_mj-r-text);
+  box-shadow: var(--mj-report-rim), 0 3px 0 0 var(--_mj-r-edge), var(--mj-shadow-card);
+}
+.mj-kpi-report:hover {
+  filter: brightness(1.03);
+}
+.mj-kpi-verify {
+  background-color: var(--_mj-v-bg);
+  border-color: var(--_mj-v-border);
+  border-left-width: 4px;
+  border-left-color: var(--_mj-v-fg);
+  box-shadow: var(--mj-verify-rim), var(--mj-shadow-card);
+}
+.mj-kpi-verify:hover {
+  border-color: var(--_mj-v-edge);
+  border-left-color: var(--_mj-v-fg);
+}
+.mj-kpi-work {
+  background-color: var(--mj-surface-card);
+  border-color: var(--mj-border-default);
+  border-style: dashed;
+  box-shadow: none;
+}
+.mj-kpi-work:hover {
+  border-color: var(--mj-border-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-badge-report,
+  .mj-badge-verify,
+  .mj-badge-work,
+  .mj-kpi-report,
+  .mj-kpi-verify,
+  .mj-kpi-work {
+    transition: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}
+
 
 .tactile-chip {
   background: linear-gradient(180deg, #ffffff 0%, #f8f1ff 100%);

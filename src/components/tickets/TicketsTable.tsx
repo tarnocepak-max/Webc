@@ -954,8 +954,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                         {renderSortIcon('contractor')}
                       </button>
                     </th>
-                    <th className="py-3.5 px-4 whitespace-nowrap">Report Teknisi</th>
-                    <th className="py-3.5 px-4 whitespace-nowrap">Status Operasional</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Status kerja</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Report teknisi</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Verifikasi Dispatch</th>
                     <th className="py-3.5 px-4 whitespace-nowrap text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -1016,30 +1017,35 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                           </div>
                         </td>
 
-                        <td className="py-3.5 px-4 max-w-[200px] space-y-1">
-                          {reportInstaller !== '-' || canonicalReport !== 'NONE' ? (
-                            <StatusBadge status={reportInstaller !== '-' ? reportInstaller : canonicalReport} variant="report" />
-                          ) : (
-                            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Belum ada laporan</span>
-                          )}
-                        </td>
-
                         <td className="py-3.5 px-4 whitespace-nowrap space-y-1">
                           <div className="flex flex-wrap items-center gap-1">
                             <StatusInstallerBadge status={ticket.statusWOInstaller} />
-                            {canonicalApproval !== 'NONE' && (
-                              <StatusApprovalBadge
-                                status={ticket.approvalStatus}
-                                dispatchApprovalStatus={ticket.dispatchApprovalStatus}
-                                woAgentStatus={ticket.statusWOAgent}
-                                reportStatus={ticket.reportStatusLabel}
-                              />
-                            )}
                           </div>
                           {ticket.statusWOAgent && (
                             <div className="flex flex-wrap items-center gap-1">
                               <StatusAgentBadge status={ticket.statusWOAgent} />
                             </div>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 max-w-[200px] space-y-1">
+                          {reportInstaller !== '-' || canonicalReport !== 'NONE' ? (
+                            <StatusBadge status={reportInstaller !== '-' ? reportInstaller : canonicalReport} variant="report" />
+                          ) : (
+                            <span className="text-[11px] text-[var(--mj-text-muted)]">Belum ada laporan</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 whitespace-nowrap space-y-1">
+                          {canonicalApproval !== 'NONE' ? (
+                            <StatusApprovalBadge
+                              status={ticket.approvalStatus}
+                              dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                              woAgentStatus={ticket.statusWOAgent}
+                              reportStatus={ticket.reportStatusLabel}
+                            />
+                          ) : (
+                            <span className="text-[11px] text-[var(--mj-text-muted)]">—</span>
                           )}
                         </td>
 

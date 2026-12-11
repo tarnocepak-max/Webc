@@ -265,7 +265,7 @@ test('resolveUnifiedStatusVisual enforces distinct Neon Exclusive color mapping 
     ),
     ''
   );
-  assert.ok(renderToStaticMarkup(React.createElement(StatusBadge, { status: 'APPROVED', variant: 'approval' })).includes('APPROVED'));
+  assert.ok(renderToStaticMarkup(React.createElement(StatusBadge, { status: 'APPROVED', variant: 'approval' })).includes('Approved'));
 
   // 7. Verify all 13 main statuses produce 13 distinct tones & container styles
   const thirteenStatuses: Array<[string, NeonStatusToneKey]> = [

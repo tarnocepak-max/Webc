@@ -32,7 +32,7 @@ import {
   getDispatchApprovalHistoryList,
   getReopenHistoryList
 } from '../../services/ticketMyRepublicHelpers';
-import { StatusApprovalBadge, getNeonBadgeToneClasses } from '../common/Badge';
+import { StatusApprovalBadge } from '../common/Badge';
 
 interface DispatchApprovalReviewModalProps {
   ticket: Ticket | null;
@@ -328,10 +328,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                   {ticket.woNumber}
                 </span>
                 {evaluation.isCurrentlyReopened ? (
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-all duration-200 backdrop-blur-sm ${getNeonBadgeToneClasses('amber_neon').container}`}>
-                    <RotateCcw className="w-3 h-3" />
-                    Re-opened (Active)
-                  </span>
+                  <StatusApprovalBadge status="RE-OPENED (ACTIVE)" />
                 ) : (
                   <StatusApprovalBadge
                     status={ticket.approvalStatus || 'APPROVED'}

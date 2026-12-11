@@ -21,6 +21,11 @@ import {
   UserRole
 } from '../../types';
 import { resolveTechnicianReportStatus } from '../../services/woLifecycleService';
+import type { StatusFamily } from '../../constants/kpiDefinitions.ts';
+
+export type { StatusFamily };
+
+export type BadgeFamilyTone = 'ok' | 'warn' | 'bad' | 'info' | 'idle';
 
 export type StatusBadgeVariant =
   | 'auto'
@@ -69,6 +74,7 @@ export interface UnifiedStatusVisualResolution {
   style: string;
   dot?: string;
   hidden?: boolean;
+  family?: StatusFamily;
 }
 
 export interface ApprovalOutcomeContext {
@@ -200,14 +206,16 @@ function getStatusIndicatorIcon(
 function buildVisual(
   label: string,
   tone: NeonStatusToneKey,
-  showDot = true
+  showDot = true,
+  family?: StatusFamily
 ): UnifiedStatusVisualResolution {
   const palette = getNeonBadgeToneClasses(tone);
   return {
     label,
     tone: palette.tone,
     style: palette.container,
-    dot: showDot ? palette.dot : undefined
+    dot: showDot ? palette.dot : undefined,
+    family
   };
 }
 
@@ -242,17 +250,22 @@ export function resolveUnifiedStatusVisual(
   }
 
   // 1. Compound Dispatch Approval Outcomes (highest specificity)
-  if (u === 'APPROVED - DONE' || u === 'APPROVED-DONE') {
-    return buildVisual('APPROVED - DONE', 'emerald_neon');
+  if (u === 'APPROVED - DONE' || u === 'APPROVED-DONE' || u === 'APPROVED - COMPLETE' || u === 'APPROVED · COMPLETE') {
+    return buildVisual('Approved · Complete', 'emerald_neon', true, 'verification');
   }
-  if (u === 'APPROVED - PENDING' || u === 'APPROVED-PENDING') {
-    return buildVisual('APPROVED - PENDING', 'amber_neon');
+  if (u === 'APPROVED - PENDING' || u === 'APPROVED-PENDING' || u === 'APPROVED · PENDING') {
+    return buildVisual('Approved · Pending', 'amber_neon', true, 'verification');
   }
-  if (u === 'APPROVED - RESCHEDULE' || u === 'APPROVED-RESCHEDULE') {
-    return buildVisual('APPROVED - RESCHEDULE', 'blue_neon');
+  if (u === 'APPROVED - RESCHEDULE' || u === 'APPROVED-RESCHEDULE' || u === 'APPROVED · RESCHEDULE') {
+    return buildVisual('Approved · Reschedule', 'blue_neon', true, 'verification');
   }
-  if (u === 'APPROVED - CANCEL' || u === 'APPROVED-CANCEL' || u === 'APPROVED - CANCELLED') {
-    return buildVisual('APPROVED - CANCEL', 'crimson_neon');
+  if (
+    u === 'APPROVED - CANCEL' ||
+    u === 'APPROVED-CANCEL' ||
+    u === 'APPROVED - CANCELLED' ||
+    u === 'APPROVED · CANCEL'
+  ) {
+    return buildVisual('Approved · Cancel', 'crimson_neon', true, 'verification');
   }
 
   // 2. Plain APPROVED with optional Dispatch / WO Agent / Report context
@@ -265,18 +278,18 @@ export function resolveUnifiedStatusVisual(
       resolveOutcomeCategoryFromValue(context?.reportStatus);
 
     if (outcome === 'RESCHEDULE') {
-      return buildVisual('APPROVED - RESCHEDULE', 'blue_neon');
+      return buildVisual('Approved · Reschedule', 'blue_neon', true, 'verification');
     }
     if (outcome === 'PENDING') {
-      return buildVisual('APPROVED - PENDING', 'amber_neon');
+      return buildVisual('Approved · Pending', 'amber_neon', true, 'verification');
     }
     if (outcome === 'CANCEL') {
-      return buildVisual('APPROVED - CANCEL', 'crimson_neon');
+      return buildVisual('Approved · Cancel', 'crimson_neon', true, 'verification');
     }
     if (explicitUpper === 'APPROVED - DONE' || outcome === 'DONE') {
-      return buildVisual('APPROVED - DONE', 'emerald_neon');
+      return buildVisual('Approved · Complete', 'emerald_neon', true, 'verification');
     }
-    return buildVisual('APPROVED', 'lime_neon');
+    return buildVisual('Approved', 'lime_neon', true, 'verification');
   }
 
   // Suppressed WO VERIFIED badge (history actionType/text & proof chips remain unaffected)
@@ -285,11 +298,16 @@ export function resolveUnifiedStatusVisual(
       label: '',
       tone: 'slate_neutral',
       style: '',
-      hidden: true
+      hidden: true,
+      family: 'verification'
     };
   }
 
-  // 3. Waiting Approval -> Orange Neon & Revision / Rejected -> Pink Neon
+  // 3. Re-opened, Waiting Approval -> Warning & Revision / Rejected -> Danger
+  if (u === 'RE-OPENED' || u === 'REOPENED' || u === 'RE-OPENED (ACTIVE)') {
+    return buildVisual('Re-opened (Active)', 'amber_neon', true, 'verification');
+  }
+
   if (
     u === 'BUTUH APPROVAL' ||
     u === 'WAITING APPROVAL' ||
@@ -298,7 +316,7 @@ export function resolveUnifiedStatusVisual(
     u === 'MENUNGGU QC DISPATCH'
   ) {
     const label = u === 'WAITING APPROVAL' ? 'WAITING APPROVAL' : 'BUTUH APPROVAL';
-    return buildVisual(label, 'orange_neon');
+    return buildVisual(label, 'orange_neon', true, 'verification');
   }
 
   if (
@@ -308,7 +326,7 @@ export function resolveUnifiedStatusVisual(
     u === 'REVISION / REJECTED' ||
     u === 'PERLU REVISI'
   ) {
-    return buildVisual('REVISION / REJECTED', 'pink_neon');
+    return buildVisual('Revision', 'pink_neon', true, 'verification');
   }
 
   // 4. CLOSED
@@ -401,17 +419,128 @@ export function resolveUnifiedStatusVisual(
   return buildVisual(u, 'slate_neutral', false);
 }
 
+export const BADGE_SHARED_BASE_CLASS =
+  'inline-flex items-center gap-1 whitespace-nowrap max-w-full min-w-0 shrink-0 uppercase tracking-[0.02em] tabular-nums select-none';
+
+export const BADGE_FAMILY_SHAPE_CLASSES: Record<StatusFamily, string> = {
+  report: 'rounded-full font-bold mj-badge-report',
+  verification: 'rounded-md font-semibold mj-badge-verify',
+  work: 'rounded-full font-medium mj-badge-work'
+};
+
+/** Legacy combined base class retained for backward compatibility across external imports */
 export const UNIFIED_BADGE_BASE_CLASS =
   'inline-flex items-center gap-1 font-semibold uppercase tracking-[0.02em] tabular-nums border rounded-full whitespace-nowrap max-w-full min-w-0 shrink-0 transition-colors duration-150';
 
-const STATUS_BADGE_SIZE_CLASSES: Record<'xs' | 'sm', string> = {
+export const STATUS_BADGE_SIZE_CLASSES: Record<'xs' | 'sm', string> = {
   sm: 'px-2.5 py-1 text-[11px] sm:text-xs leading-[15px]',
   xs: 'px-2 py-0.5 text-[11px] leading-[15px]'
 };
 
+const REPORT_TONE_CLASS_MAP: Record<BadgeFamilyTone, string> = {
+  ok: 'mj-badge-report-ok',
+  warn: 'mj-badge-report-warn',
+  bad: 'mj-badge-report-bad',
+  info: 'mj-badge-report-info',
+  idle: 'mj-badge-report-idle'
+};
+
+const VERIFY_TONE_CLASS_MAP: Record<BadgeFamilyTone, string> = {
+  ok: 'mj-badge-verify-ok',
+  warn: 'mj-badge-verify-warn',
+  bad: 'mj-badge-verify-bad',
+  info: 'mj-badge-verify-info',
+  idle: 'mj-badge-verify-idle'
+};
+
+export function mapToneToFamilyTone(
+  tone: NeonStatusToneKey | SemanticStatusToneKey | BadgeFamilyTone | 'neutral'
+): BadgeFamilyTone {
+  if (tone === 'ok' || tone === 'warn' || tone === 'bad' || tone === 'info' || tone === 'idle') {
+    return tone;
+  }
+  if (tone === 'neutral') return 'idle';
+  const semantic: SemanticStatusToneKey =
+    tone in LEGACY_TONE_ALIAS_MAP
+      ? LEGACY_TONE_ALIAS_MAP[tone as NeonStatusToneKey]
+      : (tone as SemanticStatusToneKey);
+  switch (semantic) {
+    case 'success':
+      return 'ok';
+    case 'warning':
+      return 'warn';
+    case 'danger':
+      return 'bad';
+    case 'info':
+      return 'info';
+    case 'assigned':
+    case 'closed':
+    default:
+      return 'idle';
+  }
+}
+
+/**
+ * Single source of truth for Status Family badge visual classes (no hardcoded hex, no backdrop-filter).
+ */
+export function getBadgeFamilyClasses(
+  family: StatusFamily,
+  tone: NeonStatusToneKey | SemanticStatusToneKey | BadgeFamilyTone | 'neutral',
+  size: 'xs' | 'sm' = 'xs'
+): string {
+  const familyTone = mapToneToFamilyTone(tone);
+  const sizeCls = STATUS_BADGE_SIZE_CLASSES[size] || STATUS_BADGE_SIZE_CLASSES.xs;
+  if (family === 'report') {
+    return `${BADGE_SHARED_BASE_CLASS} ${sizeCls} ${BADGE_FAMILY_SHAPE_CLASSES.report} ${REPORT_TONE_CLASS_MAP[familyTone]}`;
+  }
+  if (family === 'verification') {
+    return `${BADGE_SHARED_BASE_CLASS} ${sizeCls} ${BADGE_FAMILY_SHAPE_CLASSES.verification} ${VERIFY_TONE_CLASS_MAP[familyTone]}`;
+  }
+  return `${BADGE_SHARED_BASE_CLASS} ${sizeCls} ${BADGE_FAMILY_SHAPE_CLASSES.work}`;
+}
+
+function resolveStatusBadgeFamily(
+  variant: StatusBadgeVariant,
+  visual: UnifiedStatusVisualResolution,
+  explicitFamily?: StatusFamily
+): StatusFamily {
+  if (explicitFamily) return explicitFamily;
+  if (variant === 'report') return 'report';
+  if (variant === 'approval') return 'verification';
+  if (variant === 'wo_installer' || variant === 'wo_agent' || variant === 'assignment' || variant === 'checkin') {
+    return 'work';
+  }
+  return visual.family || 'work';
+}
+
+function formatReportDisplayLabel(label: string): string {
+  const upper = label.trim().toUpperCase();
+  if (upper === 'DONE' || upper === 'COMPLETE' || upper === 'COMPLETED') return 'Complete';
+  if (upper === 'PENDING') return 'Pending';
+  if (upper === 'RESCHEDULE') return 'Reschedule';
+  if (upper === 'CANCEL' || upper === 'CANCELLED' || upper === 'CANCELED') return 'Cancel';
+  return label;
+}
+
+function getReportIndicatorIcon(
+  tone: NeonStatusToneKey,
+  label: string
+): React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }> {
+  const familyTone = mapToneToFamilyTone(tone);
+  const upper = label.toUpperCase();
+  if (familyTone === 'ok') return CheckCircle2;
+  if (familyTone === 'warn') return Clock;
+  if (familyTone === 'info') return CalendarClock;
+  if (familyTone === 'bad') {
+    return upper.includes('UNSUCCESS') ? ShieldAlert : XCircle;
+  }
+  return FileText;
+}
+
 interface StatusBadgeProps {
   status?: string | null;
   variant?: StatusBadgeVariant;
+  family?: StatusFamily;
   size?: 'xs' | 'sm';
   className?: string;
   displayRole?: 'installer' | 'leader' | 'dispatch' | 'super_admin';
@@ -423,6 +552,7 @@ interface StatusBadgeProps {
 export const StatusBadge: React.FC<StatusBadgeProps> = ({
   status,
   variant = 'auto',
+  family: explicitFamily,
   size = 'xs',
   className = '',
   displayRole,
@@ -439,13 +569,19 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot, tone } = visual;
-  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
+  const { label, dot, tone } = visual;
+  const family = resolveStatusBadgeFamily(variant, visual, explicitFamily);
+  const displayLabel = family === 'report' ? formatReportDisplayLabel(label) : label;
+  const badgeClasses = getBadgeFamilyClasses(family, tone, size);
+  const ReportIcon = family === 'report' && dot ? getReportIndicatorIcon(tone, label) : null;
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
-      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
-      <span className="truncate">{label}</span>
+    <span data-status-family={family} className={`${badgeClasses} ${className}`.trim()}>
+      {family === 'report' && ReportIcon && <ReportIcon aria-hidden className="w-3 h-3 shrink-0" />}
+      {family === 'verification' && dot && (
+        <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />
+      )}
+      <span className="truncate">{displayLabel}</span>
     </span>
   );
 };
@@ -460,13 +596,11 @@ export const StatusAgentBadge: React.FC<{
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot, tone } = visual;
-  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
+  const badgeClasses = getBadgeFamilyClasses('work', visual.tone, size);
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
-      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
-      <span className="truncate">{label}</span>
+    <span data-status-family="work" className={`${badgeClasses} ${className}`.trim()}>
+      <span className="truncate">{visual.label}</span>
     </span>
   );
 };
@@ -482,13 +616,11 @@ export const StatusInstallerBadge: React.FC<{
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot, tone } = visual;
-  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
+  const badgeClasses = getBadgeFamilyClasses('work', visual.tone, size);
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
-      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
-      <span className="truncate">{label}</span>
+    <span data-status-family="work" className={`${badgeClasses} ${className}`.trim()}>
+      <span className="truncate">{visual.label}</span>
     </span>
   );
 };
@@ -552,12 +684,12 @@ export const StatusApprovalBadge: React.FC<{
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot, tone } = visual;
-  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
+  const { label, dot, tone } = visual;
+  const badgeClasses = getBadgeFamilyClasses('verification', tone, size);
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
-      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
+    <span data-status-family="verification" className={`${badgeClasses} ${className}`.trim()}>
+      {dot && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />}
       <span className="truncate">{label}</span>
     </span>
   );
@@ -730,7 +862,10 @@ export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> =
   className = ''
 }) => {
   const resolved = resolveTechnicianReportStatus(ticket);
-  const palette = getNeonBadgeToneClasses(resolved.tone);
+  const displayLabel =
+    resolved.key === 'REPORT_SUBMITTED'
+      ? 'Complete'
+      : formatReportDisplayLabel(resolved.label);
 
   const IconComp =
     resolved.key === 'REPORT_SUBMITTED'
@@ -740,17 +875,18 @@ export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> =
       : resolved.key === 'REPORT_RESCHEDULE'
       ? CalendarClock
       : resolved.key === 'REPORT_UNSUCCESS'
-      ? ShieldAlert
+      ? XCircle
       : resolved.key === 'REPORT_REVISION'
       ? RotateCcw
       : FileText;
 
-  const badgeSizeClass = STATUS_BADGE_SIZE_CLASSES[size];
+  const badgeClasses = getBadgeFamilyClasses('report', resolved.tone, size);
 
   return (
     <div
       data-testid="status-report-teknisi-badge"
       data-report-status-key={resolved.key}
+      data-status-family="report"
       title={resolved.detail}
       className={`inline-flex flex-wrap items-center gap-1.5 max-w-full ${className}`.trim()}
     >
@@ -759,11 +895,9 @@ export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> =
           STATUS REPORT TEKNISI
         </span>
       )}
-      <span
-        className={`${UNIFIED_BADGE_BASE_CLASS} ${badgeSizeClass} ${palette.container}`}
-      >
-        <IconComp className="w-3 h-3 shrink-0" />
-        <span className="truncate">{resolved.label}</span>
+      <span data-status-family="report" className={badgeClasses}>
+        <IconComp aria-hidden className="w-3 h-3 shrink-0" />
+        <span className="truncate">{displayLabel}</span>
       </span>
     </div>
   );

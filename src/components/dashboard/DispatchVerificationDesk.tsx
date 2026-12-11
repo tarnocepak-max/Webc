@@ -1460,10 +1460,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               <span>SLA KRITIS</span>
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded bg-[#FFF2D9] dark:bg-amber-500/15 text-[#9D661F] dark:text-amber-200 text-[10.5px] font-semibold inline-flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#C88735] dark:bg-amber-500 animate-pulse" />
-                              <span>Menunggu Approval</span>
-                            </span>
+                            <StatusApprovalBadge
+                              status={ticket.approvalStatus || 'BUTUH APPROVAL'}
+                              dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                              woAgentStatus={ticket.statusWOAgent}
+                              reportStatus={ticket.reportStatusLabel}
+                            />
                           )
                         ) : (
                           <StatusApprovalBadge

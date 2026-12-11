@@ -2,6 +2,7 @@ import type { WOKpiFilterKey } from '../types/index.ts';
 
 export type KpiTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 export type KpiTier = 1 | 2 | 3;
+export type StatusFamily = 'report' | 'verification' | 'work';
 
 export type KpiIconName =
   | 'layers'
@@ -30,6 +31,7 @@ export interface KpiDefinition {
   tone: KpiTone;
   icon: KpiIconName;
   tier: KpiTier;
+  family?: StatusFamily;
 }
 
 /**
@@ -53,7 +55,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Volume appointment harian (WIB)',
     tone: 'neutral',
     icon: 'layers',
-    tier: 1
+    tier: 1,
+    family: 'work'
   },
   unassigned: {
     key: 'unassigned',
@@ -62,7 +65,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Menunggu Leader pilih teknisi',
     tone: 'warning',
     icon: 'user_x',
-    tier: 1
+    tier: 1,
+    family: 'work'
   },
   assigned: {
     key: 'assigned',
@@ -71,7 +75,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Teknisi sudah ditugaskan',
     tone: 'info',
     icon: 'user_check',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   not_checked_in: {
     key: 'not_checked_in',
@@ -80,7 +85,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Menunggu check-in teknisi di lokasi',
     tone: 'neutral',
     icon: 'clock',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   checked_in_progress: {
     key: 'checked_in_progress',
@@ -89,7 +95,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Sedang dikerjakan di lapangan',
     tone: 'info',
     icon: 'activity',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   report_pending: {
     key: 'report_pending',
@@ -98,7 +105,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Pending',
     tone: 'warning',
     icon: 'file_warning',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   report_complete: {
     key: 'report_complete',
@@ -107,7 +115,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Complete',
     tone: 'success',
     icon: 'check_circle',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   report_reschedule: {
     key: 'report_reschedule',
@@ -116,7 +125,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Reschedule',
     tone: 'info',
     icon: 'calendar_clock',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   report_cancel: {
     key: 'report_cancel',
@@ -125,7 +135,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Cancel',
     tone: 'danger',
     icon: 'x_circle',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   butuh_approval: {
     key: 'butuh_approval',
@@ -134,7 +145,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Antrean verifikasi Dispatch',
     tone: 'warning',
     icon: 'clipboard_check',
-    tier: 1
+    tier: 1,
+    family: 'verification'
   },
   approved: {
     key: 'approved',
@@ -143,43 +155,48 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Sudah disetujui Dispatch',
     tone: 'success',
     icon: 'check_circle',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   approved_done: {
     key: 'approved_done',
     label: 'Approved - Complete',
-    shortLabel: 'Complete',
+    shortLabel: 'Approved · Complete',
     sublabel: 'Hasil Dispatch: Complete · Closed',
     tone: 'success',
     icon: 'check_circle',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   approved_pending: {
     key: 'approved_pending',
     label: 'Approved - Pending',
-    shortLabel: 'Pending',
+    shortLabel: 'Approved · Pending',
     sublabel: 'Hasil Dispatch: Pending · Closed',
     tone: 'warning',
     icon: 'clock',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   approved_reschedule: {
     key: 'approved_reschedule',
     label: 'Approved - Reschedule',
-    shortLabel: 'Reschedule',
+    shortLabel: 'Approved · Reschedule',
     sublabel: 'Hasil Dispatch: Reschedule · Closed',
     tone: 'info',
     icon: 'calendar_clock',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   approved_cancel: {
     key: 'approved_cancel',
     label: 'Approved - Cancel',
-    shortLabel: 'Cancel',
+    shortLabel: 'Approved · Cancel',
     sublabel: 'Hasil Dispatch: Cancel · Closed',
     tone: 'danger',
     icon: 'x_circle',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   revision_rejected: {
     key: 'revision_rejected',
@@ -188,7 +205,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Dikembalikan ke teknisi',
     tone: 'danger',
     icon: 'rotate_ccw',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   revision_unassigned: {
     key: 'revision_unassigned',
@@ -197,7 +215,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Butuh revisi atau penugasan teknisi',
     tone: 'warning',
     icon: 'alert_triangle',
-    tier: 3
+    tier: 3,
+    family: 'work'
   },
   kendala_revisi: {
     key: 'kendala_revisi',
@@ -206,7 +225,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Revisi Dispatch atau kendala teknis',
     tone: 'danger',
     icon: 'alert_triangle',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   closed: {
     key: 'closed',
@@ -215,7 +235,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Finalisasi verifikasi Dispatch',
     tone: 'neutral',
     icon: 'lock',
-    tier: 3
+    tier: 3,
+    family: 'verification'
   },
   unmapped_distribution: {
     key: 'unmapped_distribution',
@@ -224,7 +245,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Belum masuk scope Leader',
     tone: 'warning',
     icon: 'alert_triangle',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   // Catatan semantik KPI Field:
   // - field_checkin: aktivitas (non-eksklusif) — dapat beririsan dengan status laporan; jangan dijumlahkan ke total WO unik.
@@ -237,7 +259,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Aktivitas · Foto Rumah + GPS Valid',
     tone: 'info',
     icon: 'camera',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   field_complete: {
     key: 'field_complete',
@@ -246,7 +269,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Complete',
     tone: 'success',
     icon: 'check_circle',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   field_requested: {
     key: 'field_requested',
@@ -255,7 +279,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Sudah assign, menunggu check-in',
     tone: 'neutral',
     icon: 'clipboard_list',
-    tier: 2
+    tier: 2,
+    family: 'work'
   },
   field_reschedule: {
     key: 'field_reschedule',
@@ -264,7 +289,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Reschedule',
     tone: 'info',
     icon: 'calendar_clock',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   field_pending: {
     key: 'field_pending',
@@ -273,7 +299,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Pending',
     tone: 'warning',
     icon: 'hourglass',
-    tier: 2
+    tier: 2,
+    family: 'report'
   },
   field_cancel: {
     key: 'field_cancel',
@@ -282,7 +309,8 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     sublabel: 'Laporan teknisi: Cancel',
     tone: 'danger',
     icon: 'x_circle',
-    tier: 2
+    tier: 2,
+    family: 'report'
   }
 };
 

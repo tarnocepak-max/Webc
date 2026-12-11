@@ -6,11 +6,27 @@ import { clearChunkReloadGuard, registerVitePreloadErrorHandler } from './utils/
 
 registerVitePreloadErrorHandler();
 
-createRoot(document.getElementById('root')!).render(
-  <MoraJawsErrorBoundary>
-    <App />
-  </MoraJawsErrorBoundary>
-);
+const root = createRoot(document.getElementById('root')!);
+
+if (
+  import.meta.env.DEV &&
+  typeof window !== 'undefined' &&
+  window.location.pathname === '/__dev/status-family-preview'
+) {
+  import('./components/dev/StatusFamilyPreviewPage').then(({ StatusFamilyPreviewPage }) => {
+    root.render(
+      <MoraJawsErrorBoundary>
+        <StatusFamilyPreviewPage />
+      </MoraJawsErrorBoundary>
+    );
+  });
+} else {
+  root.render(
+    <MoraJawsErrorBoundary>
+      <App />
+    </MoraJawsErrorBoundary>
+  );
+}
 
 if (typeof window !== 'undefined') {
   (window as any).__MORAJAWS_MARK_BOOTED__?.();

@@ -58,7 +58,7 @@ import {
   matchesContractorAndAreaFilterCanonical,
   resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
-import { LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiDefinitions';
+import { KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
@@ -730,12 +730,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           const isActive = selectedCategory === item.category;
           const isActionAttention =
             (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') && count > 0;
-          const toneStyle = getKpiToneStyles(item.tone, isActionAttention);
+          const itemFamily = KPI_DEFINITIONS[item.kpiKey]?.family || 'work';
+          const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
 
           return (
             <button
               key={item.category}
               type="button"
+              data-kpi-family={itemFamily}
               onClick={() => {
                 setSelectedCategory(isActive ? 'all' : item.category);
                 setCurrentPage(1);
@@ -744,27 +746,42 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               aria-label={`${item.label}: ${count} WO (${pct !== null ? `${pct}%` : '—'})`}
               className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 isActive
-                  ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#7135B5] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#7135B5]/30 shadow-sm'
+                  ? `${toneStyle.cardBorder} ring-2 ring-[var(--mj-brand-primary)] ring-offset-1 ring-offset-[var(--mj-surface-canvas)]`
                   : `${toneStyle.cardBorder} ${toneStyle.borderHover}`
               }`}
             >
               <div className="flex items-start justify-between gap-1.5">
-                <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-100 leading-snug">
-                  {item.label}
+                <div className="min-w-0 space-y-1">
+                  {toneStyle.cornerTag && (
+                    <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
+                      {toneStyle.cornerTag}
+                    </span>
+                  )}
+                  <span className={`block text-xs font-bold leading-snug ${toneStyle.labelText}`}>
+                    {item.label}
+                  </span>
+                </div>
+                <span className={`w-6 h-6 ${toneStyle.iconShape} flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
+                  <IconComp className="w-3.5 h-3.5 shrink-0" />
                 </span>
-                <IconComp className={`w-4 h-4 shrink-0 ${toneStyle.iconText}`} />
               </div>
               <div className="mt-2 flex items-baseline justify-between gap-1">
                 <span className={`text-xl sm:text-2xl font-bold font-mono tabular-nums ${toneStyle.valueText}`}>
                   <AnimatedCount value={count} isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
+                <span className={`text-[11px] font-mono font-bold tabular-nums ${toneStyle.sublabelText}`}>
                   <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
-              <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--theme-bg-secondary)] dark:bg-purple-950 overflow-hidden">
+              <div
+                className={`mt-2 h-1.5 w-full rounded-full overflow-hidden ${
+                  itemFamily === 'report' ? toneStyle.iconBg : 'bg-[var(--mj-surface-subtle)]'
+                }`}
+              >
                 <div
-                  className={`h-full ${toneStyle.barColor} rounded-full transition-all`}
+                  className={`h-full rounded-full transition-all ${
+                    itemFamily === 'report' ? 'bg-current opacity-85' : toneStyle.barColor
+                  }`}
                   style={{ width: `${pct ?? 0}%` }}
                 />
               </div>

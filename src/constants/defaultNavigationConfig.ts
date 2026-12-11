@@ -13,7 +13,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
   categories: [
     {
       id: 'work_order_ops',
-      name: 'Work Order Operations',
+      name: 'Operasi Work Order',
       icon: 'ClipboardList',
       order: 1,
       visible: true,
@@ -22,7 +22,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'contractor_field_ops',
-      name: 'Contractor & Field Operations',
+      name: 'Kontraktor & lapangan',
       icon: 'Building2',
       order: 2,
       visible: true,
@@ -31,7 +31,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'reports_analytics',
-      name: 'Reports & Analytics',
+      name: 'Laporan & analitik',
       icon: 'BarChart3',
       order: 3,
       visible: true,
@@ -40,7 +40,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'database_integrity',
-      name: 'Database & Data Integrity',
+      name: 'Database',
       icon: 'Database',
       order: 4,
       visible: true,
@@ -49,7 +49,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'system_admin',
-      name: 'System Administration',
+      name: 'Administrasi sistem',
       icon: 'Sliders',
       order: 5,
       visible: true,
@@ -224,7 +224,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       visible: true,
       roles: ['super_admin'],
       badgeKey: 'live',
-      badgeColor: 'emerald'
+      badgeColor: 'purple'
     },
 
     // 5. System Administration

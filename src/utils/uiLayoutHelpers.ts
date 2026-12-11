@@ -198,31 +198,31 @@ export const MAIN_STANDALONE_IDS = [
 export const WORKSPACE_ACCORDION_DEFS = [
   {
     id: 'work_order_ops',
-    name: 'Work Order Operations',
+    name: 'Operasi Work Order',
     icon: 'ClipboardList',
     order: 1
   },
   {
     id: 'contractor_field_ops',
-    name: 'Contractor & Field Operations',
+    name: 'Kontraktor & lapangan',
     icon: 'Building2',
     order: 2
   },
   {
     id: 'reports_analytics',
-    name: 'Reports & Analytics',
+    name: 'Laporan & analitik',
     icon: 'BarChart3',
     order: 3
   },
   {
     id: 'database_integrity',
-    name: 'Database & Data Integrity',
+    name: 'Database',
     icon: 'Database',
     order: 4
   },
   {
     id: 'system_admin',
-    name: 'System Administration',
+    name: 'Administrasi sistem',
     icon: 'Sliders',
     order: 5
   }

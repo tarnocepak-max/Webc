@@ -72,6 +72,14 @@ export interface RoleResolvedSidebarModel<
 }
 
 const CANONICAL_DEFAULT_CATEGORY_NAMES: Record<string, string> = {
+  work_order_ops: 'Operasi Work Order',
+  contractor_field_ops: 'Kontraktor & lapangan',
+  reports_analytics: 'Laporan & analitik',
+  database_integrity: 'Database',
+  system_admin: 'Administrasi sistem'
+};
+
+const LEGACY_ENGLISH_CATEGORY_NAMES: Record<string, string> = {
   work_order_ops: 'Work Order Operations',
   contractor_field_ops: 'Contractor & Field Operations',
   reports_analytics: 'Reports & Analytics',
@@ -94,7 +102,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
     groups: [
       {
         id: 'work_order_ops',
-        name: 'Work Order Operations',
+        name: 'Operasi Work Order',
         icon: 'ClipboardList',
         colorKey: 'wo_ops',
         order: 1,
@@ -102,7 +110,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
+        name: 'Kontraktor & lapangan',
         icon: 'Building2',
         colorKey: 'contractor',
         order: 2,
@@ -121,7 +129,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'reports_analytics',
-        name: 'Reports & Analytics',
+        name: 'Laporan & analitik',
         icon: 'BarChart3',
         colorKey: 'reports',
         order: 3,
@@ -129,7 +137,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'database_integrity',
-        name: 'Database & Data Integrity',
+        name: 'Database',
         icon: 'Database',
         colorKey: 'database',
         order: 4,
@@ -137,7 +145,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'system_admin',
-        name: 'System Administration',
+        name: 'Administrasi sistem',
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
@@ -160,7 +168,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
     groups: [
       {
         id: 'work_order_ops',
-        name: 'Work Order Operations',
+        name: 'Operasi Work Order',
         icon: 'ClipboardList',
         colorKey: 'wo_ops',
         order: 1,
@@ -168,7 +176,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
+        name: 'Kontraktor & lapangan',
         icon: 'Building2',
         colorKey: 'contractor',
         order: 2,
@@ -183,7 +191,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'reports_analytics',
-        name: 'Reports & Analytics',
+        name: 'Laporan & analitik',
         icon: 'BarChart3',
         colorKey: 'reports',
         order: 3,
@@ -191,7 +199,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'database_integrity',
-        name: 'Database & Data Integrity',
+        name: 'Database',
         icon: 'Database',
         colorKey: 'database',
         order: 4,
@@ -199,7 +207,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
       },
       {
         id: 'system_admin',
-        name: 'System Administration',
+        name: 'Administrasi sistem',
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
@@ -270,12 +278,17 @@ function resolveGroupDisplayName(
 ): string {
   const cleanPersisted = String(persistedName || '').trim();
   const canonicalName = CANONICAL_DEFAULT_CATEGORY_NAMES[catId];
+  const legacyEnglishName = LEGACY_ENGLISH_CATEGORY_NAMES[catId];
   if (!cleanPersisted || cleanPersisted === catId) {
     return defaultRoleGroupName;
   }
+  const lower = cleanPersisted.toLowerCase();
   // Preserve explicit non-canonical custom group labels edited in Navigation Config,
-  // while using canonical role group display name when persisted matches canonical/default.
-  if (canonicalName && cleanPersisted.toLowerCase() === canonicalName.toLowerCase()) {
+  // while migrating canonical English or Indonesian defaults to defaultRoleGroupName.
+  if (
+    (canonicalName && lower === canonicalName.toLowerCase()) ||
+    (legacyEnglishName && lower === legacyEnglishName.toLowerCase())
+  ) {
     return defaultRoleGroupName;
   }
   return cleanPersisted;

@@ -67,7 +67,7 @@ const TAB_TITLES: Record<string, string> = {
   login_logs: 'Riwayat Sesi Login',
   system_health: 'Kesehatan Sistem',
   database_management: 'Database Application',
-  data_deletion: 'Data Deletion',
+  data_deletion: 'Penghapusan Data',
   data_sync: 'Sinkronisasi Data',
   database_sync: 'Monitoring Sinkronisasi',
   sheets_sync: 'Google Sheets Sync',
@@ -236,7 +236,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   const activePageTitle =
     activeTab === 'dashboard' && currentUser.role === 'leader'
       ? 'Dashboard Leader'
-      : TAB_TITLES[activeTab] || 'Work Order Operations';
+      : TAB_TITLES[activeTab] || 'Operasi Work Order';
   const formattedToday = formatIndonesianWODate(todayWIB);
 
   const getInitials = (name?: string) => {

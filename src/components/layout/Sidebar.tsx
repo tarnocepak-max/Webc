@@ -9,6 +9,7 @@ import {
   formatLeaderUnsignBadge
 } from '../../services/assignmentClientHelpers';
 import { doesMenuMatchSearch, resolveSidebarMenuWorkspace } from '../../utils/menuAccessRules';
+import { evaluateRouteAccess } from '../../utils/routeAccessGuard';
 import { SidebarBrand } from './sidebar/SidebarBrand';
 import { StandaloneMenuItem } from './sidebar/StandaloneMenuItem';
 import { AccordionNavigation } from './sidebar/AccordionNavigation';
@@ -33,6 +34,7 @@ interface SidebarProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   sidebarState: 'expanded' | 'minimized' | 'closed';
   onChangeState: (state: 'expanded' | 'minimized' | 'closed') => void;
+  initialSearchQuery?: string;
 }
 
 const isMainMenuActive = (itemId: string, activeTab: string): boolean =>
@@ -51,6 +53,53 @@ const isSubmenuActive = (subId: string, activeTab: string): boolean =>
       activeTab === 'sheets_sync')) ||
   (subId === 'contractor_recap' && activeTab === 'rekap_laporan') ||
   (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings' || activeTab === 'templates'));
+
+const SIDEBAR_ROLE_DISPLAY_LABELS: Record<string, string> = {
+  super_admin: 'Super Admin',
+  dispatch: 'Dispatch Ops',
+  leader: 'Leader Area',
+  installer: 'Installer'
+};
+
+export function computeInitialOpenWorkspaceGroups(
+  workspaceCategories: WorkspaceCategoryWithSubmenus[],
+  activeTab: string
+): Record<string, boolean> {
+  const initial: Record<string, boolean> = {};
+  let openedFirstWorkspaceGroup = false;
+  workspaceCategories.forEach(cat => {
+    if (cat.displayMode === 'standalone') return;
+    const isFirstWorkspaceGroup = !openedFirstWorkspaceGroup;
+    if (isFirstWorkspaceGroup) {
+      openedFirstWorkspaceGroup = true;
+    }
+    const hasActive = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
+    initial[cat.id] = isFirstWorkspaceGroup || hasActive || cat.mode === 'static';
+  });
+  return initial;
+}
+
+export function computeVisibleRoleMenuCount(
+  mainMenus: Array<{ id: string }>,
+  workspaceCategories: WorkspaceCategoryWithSubmenus[],
+  userRole: string,
+  permissionChecker: (perm: any) => boolean
+): number {
+  const seen = new Set<string>();
+  for (const item of mainMenus) {
+    if (evaluateRouteAccess(item.id, userRole, permissionChecker).allowed) {
+      seen.add(item.id);
+    }
+  }
+  for (const cat of workspaceCategories) {
+    for (const sub of cat.submenus) {
+      if (evaluateRouteAccess(sub.id, userRole, permissionChecker).allowed) {
+        seen.add(sub.id);
+      }
+    }
+  }
+  return seen.size;
+}
 
 export const SIDEBAR_FOCUS_SEARCH_EVENT = 'morajaws:focus-sidebar-search';
 
@@ -88,7 +137,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigate,
   onSelectTicket,
   sidebarState,
-  onChangeState
+  onChangeState,
+  initialSearchQuery = ''
 }) => {
   const {
     currentUser,
@@ -117,7 +167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [searchResults, setSearchResults] = useState<Ticket[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
@@ -208,22 +258,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [navCategories, standaloneMenus, submenuItems, userRole, hasPermission, rolePermissions]
   );
 
+  const visibleRoleMenuCount = useMemo(
+    () => computeVisibleRoleMenuCount(mainMenus, workspaceCategories, userRole, hasPermission),
+    [mainMenus, workspaceCategories, userRole, hasPermission]
+  );
+
   // =========================================================================
   // 3. ACCORDION STATE (Kategori Independen)
   // =========================================================================
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    workspaceCategories.forEach(cat => {
-      if (cat.displayMode === 'standalone') return;
-      const hasActive = cat.submenus.some(sub => isSubmenuActive(sub.id, activeTab));
-      initial[cat.id] =
-        hasActive ||
-        cat.mode === 'static' ||
-        cat.id === 'work_order_ops' ||
-        cat.id === 'leader_team_quota';
-    });
-    return initial;
-  });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
+    computeInitialOpenWorkspaceGroups(workspaceCategories, activeTab)
+  );
+  const lastUserRoleKeyRef = useRef<string>(`${currentUser?.id || ''}:${userRole}`);
+
+  // Reset accordion state when logged-in user or role changes so first workspace group opens
+  useEffect(() => {
+    const nextUserRoleKey = `${currentUser?.id || ''}:${userRole}`;
+    if (lastUserRoleKeyRef.current !== nextUserRoleKey) {
+      lastUserRoleKeyRef.current = nextUserRoleKey;
+      setOpenGroups(computeInitialOpenWorkspaceGroups(workspaceCategories, activeTab));
+    }
+  }, [currentUser?.id, userRole, workspaceCategories, activeTab]);
 
   // Ensure active category expands when activeTab navigates into it
   useEffect(() => {
@@ -323,7 +378,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
     workspaceCategories.forEach(cat => {
       cat.submenus.forEach(sub => {
-        if (doesMenuMatchSearch(sub, q, cat.name)) {
+        if (doesMenuMatchSearch(sub, q, cat.name, cat.id)) {
           results.push({
             id: sub.id,
             categoryId: cat.id,
@@ -539,6 +594,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
+      {/* Role Card above Navigation (hidden in mini mode) */}
+      {!isMiniMode && (
+        <div className="px-3.5 pt-2.5 shrink-0">
+          <div
+            data-testid="sidebar-role-card"
+            className="mj-sb-role-card px-3 py-2 rounded-[12px] flex items-center justify-between gap-2 min-w-0"
+          >
+            <div className="min-w-0">
+              <div
+                className="text-[12.5px] font-bold text-[var(--sb-text-primary)] truncate"
+                title={SIDEBAR_ROLE_DISPLAY_LABELS[userRole] || userRole}
+              >
+                {SIDEBAR_ROLE_DISPLAY_LABELS[userRole] || userRole}
+              </div>
+              <div className="text-xs text-[var(--sb-text-secondary)] truncate tabular-nums">
+                {visibleRoleMenuCount} menu untuk peran ini
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Navigation Viewport */}
       <nav className={`flex-1 ${isMiniMode ? 'px-2 py-3 space-y-2' : 'px-3.5 py-3 space-y-4'} overflow-y-auto scrollbar-thin`}>
         {isMiniMode ? (
@@ -615,8 +692,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
               {matchedMenus.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-xs text-[var(--sb-text-secondary)] italic">
-                  Tidak ada menu yang cocok.
+                <p
+                  data-testid="sidebar-search-menu-empty"
+                  className="px-2.5 py-1.5 text-xs text-[var(--sb-text-secondary)] italic"
+                >
+                  {`Tidak ada menu untuk “${searchQuery.trim()}” di peran ini. Coba kata lain.`}
                 </p>
               ) : (
                 matchedMenus.map(item => {
@@ -712,8 +792,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               {!isSearching && searchResults.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-xs text-[var(--sb-text-secondary)] italic">
-                  Tidak ada Work Order cocok.
+                <p
+                  data-testid="sidebar-search-wo-empty"
+                  className="px-2.5 py-1.5 text-xs text-[var(--sb-text-secondary)] italic"
+                >
+                  {`Tidak ada Work Order untuk “${searchQuery.trim()}”. Coba nomor WO, ID pelanggan, atau nama pelanggan.`}
                 </p>
               ) : (
                 searchResults.map(t => {

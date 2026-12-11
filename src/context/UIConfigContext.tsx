@@ -282,7 +282,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   // 4. KATEGORI: WORK ORDER OPERATIONS & LAPORAN — ACCORDION
   // =========================================================================
-  { id: 'report_data_wo', label: 'Report WO', category: 'Work Order Operations', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'report_data_wo', label: 'Report WO', category: 'Operasi Work Order', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'report_installer', label: 'Report Installer', category: 'Laporan', order: 17, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
   { id: 'audit_logs', label: 'Audit Trail Log', category: 'Laporan', order: 18, visible: true, roles: ['super_admin'] },
   { id: 'login_logs', label: 'Riwayat Sesi Login', category: 'Laporan', order: 19, visible: true, roles: ['super_admin'] },

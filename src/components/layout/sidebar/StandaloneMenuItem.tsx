@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   formatSidebarBadgeText,
+  normalizeSidebarBadgeColor,
   resolveSidebarBadgeAriaLabel,
   SIDEBAR_FOCUS_RING_CLASS,
   SIDEBAR_MINI_TOOLTIP_ID,
@@ -35,10 +36,6 @@ const BADGE_CLASSES = {
     active: 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)] dark:bg-[#E59A27]/30 dark:text-[#FDE68A]',
     idle: 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)] dark:bg-[#E59A27]/25 dark:text-[#FBBF24]'
   },
-  emerald: {
-    active: 'bg-[var(--sb-badge-success-bg)] text-[var(--sb-badge-success-text)] dark:bg-[#16A36A]/30 dark:text-emerald-200',
-    idle: 'bg-[var(--sb-badge-success-bg)] text-[var(--sb-badge-success-text)] dark:bg-[#16A36A]/25 dark:text-emerald-300'
-  },
   purple: {
     active: 'bg-[var(--sb-badge-neutral-active-bg)] text-[var(--sb-badge-neutral-active-text)] dark:bg-[var(--sb-badge-neutral-active-bg)] dark:text-white',
     idle: 'bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)] border border-[var(--theme-sb-border)] dark:border-transparent dark:bg-[#35105E] dark:text-[#D8B4FE]'
@@ -61,6 +58,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
 }) => {
   const badgeDisplayText = badgeInfo ? formatSidebarBadgeText(badgeInfo) : '';
   const badgeAriaLabel = badgeInfo ? resolveSidebarBadgeAriaLabel(id, badgeInfo, label) : undefined;
+  const resolvedBadgeColor = badgeInfo ? normalizeSidebarBadgeColor(badgeInfo.color) : 'purple';
   const triggerId = `nav-${id}`;
 
   if (isMiniMode) {
@@ -103,12 +101,10 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
           <span
             aria-label={badgeAriaLabel}
             className={`absolute -top-1 -right-1 min-w-[20px] w-auto h-[20px] px-1 rounded-full text-xs leading-none font-mono font-bold flex items-center justify-center tabular-nums whitespace-nowrap ring-2 ring-[var(--theme-sb-bg)] dark:ring-[#160D29] ${
-              badgeInfo.color === 'rose'
+              resolvedBadgeColor === 'rose'
                 ? 'bg-[var(--sb-badge-danger-bg)] dark:bg-[#BD2B3D] text-white'
-                : badgeInfo.color === 'amber'
+                : resolvedBadgeColor === 'amber'
                 ? 'bg-[var(--sb-badge-warning-solid-bg)] dark:bg-[#B45309] text-white'
-                : badgeInfo.color === 'emerald'
-                ? 'bg-[var(--sb-badge-success-solid-bg)] dark:bg-[#15744F] text-white'
                 : 'bg-[var(--sb-badge-neutral-active-bg)] dark:bg-[#7b1eca] text-white'
             }`}
           >
@@ -119,7 +115,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
     );
   }
 
-  const badgeTone = badgeInfo ? BADGE_CLASSES[badgeInfo.color][isActive ? 'active' : 'idle'] : '';
+  const badgeTone = badgeInfo ? BADGE_CLASSES[resolvedBadgeColor][isActive ? 'active' : 'idle'] : '';
 
   return (
     <button

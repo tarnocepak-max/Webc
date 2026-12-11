@@ -564,7 +564,7 @@ export const NavigationManagementView: React.FC = () => {
                 <span>Pengaturan Kategori Accordion ({draftConfig.categories.length} Kategori)</span>
               </h3>
               <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]/70 mt-0.5">
-                Kategori utama meliputi Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, dan System Administration.
+                Kategori utama meliputi Operasi Work Order, Kontraktor &amp; lapangan, Laporan &amp; analitik, Database, dan Administrasi sistem.
               </p>
             </div>
             <button
@@ -1281,7 +1281,7 @@ export const NavigationManagementView: React.FC = () => {
       >
         <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]/85 leading-relaxed">
           {confirmDialog?.type === 'reset'
-            ? 'Kembalikan konfigurasi seluruh navigasi MoraJaws ke standar terbaru (Work Order Operations termasuk Report Data WO, tanpa menu Schedule standalone)? Pengaturan di Supabase PostgreSQL akan diperbarui.'
+            ? 'Kembalikan konfigurasi seluruh navigasi MoraJaws ke standar terbaru (Operasi Work Order termasuk Report WO, tanpa menu Schedule standalone)? Pengaturan di Supabase PostgreSQL akan diperbarui.'
             : confirmDialog?.type === 'delete_standalone'
             ? `Menu mandiri "${confirmDialog.name}" akan dihapus dari konfigurasi navigasi. Halaman dan fungsinya tetap aman di sistem.`
             : confirmDialog?.type === 'delete_submenu'

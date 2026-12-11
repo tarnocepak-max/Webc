@@ -143,6 +143,9 @@ export const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) {
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();

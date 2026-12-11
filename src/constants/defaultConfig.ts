@@ -389,7 +389,7 @@ export const DEFAULT_UI_CONFIG: UIConfiguration = {
 export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
   {
     id: 'work_order_ops',
-    name: 'Work Order Operations',
+    name: 'Operasi Work Order',
     icon: 'ClipboardList',
     order: 1,
     isActive: true,
@@ -398,7 +398,7 @@ export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
   },
   {
     id: 'contractor_field_ops',
-    name: 'Contractor & Field Operations',
+    name: 'Kontraktor & lapangan',
     icon: 'Building2',
     order: 2,
     isActive: true,
@@ -407,7 +407,7 @@ export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
   },
   {
     id: 'reports_analytics',
-    name: 'Reports & Analytics',
+    name: 'Laporan & analitik',
     icon: 'BarChart3',
     order: 3,
     isActive: true,
@@ -416,7 +416,7 @@ export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
   },
   {
     id: 'database_integrity',
-    name: 'Database & Data Integrity',
+    name: 'Database',
     icon: 'Database',
     order: 4,
     isActive: true,
@@ -425,7 +425,7 @@ export const DEFAULT_CANONICAL_CATEGORIES: NavCategoryConfig[] = [
   },
   {
     id: 'system_admin',
-    name: 'System Administration',
+    name: 'Administrasi sistem',
     icon: 'Sliders',
     order: 5,
     isActive: true,

@@ -135,15 +135,33 @@ export function resolveMenuDisplayLabel(
 export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
   dashboard: ['dashboard monitoring', 'dashboard leader', 'home', 'beranda'],
   tickets: ['ticket myrepublic', 'work order', 'wo', 'tiket wo'],
-  contact_centre: ['contact centre', 'live chat', 'livechat', 'chat'],
+  contact_centre: ['contact centre', 'live chat', 'livechat', 'chat', 'pesan'],
+  overdue_wo: ['overdue wo', 'terlambat', 'telat', 'jatuh tempo', 'overdue'],
   verification_desk: ['antrean verifikasi', 'verifikasi qc', 'qc desk', 'verification desk', 'verifikasi'],
-  import: ['import data wo', 'import excel', 'import wo'],
+  import: ['import data wo', 'import excel', 'import wo', 'impor'],
+  form_sameday: ['form sameday', 'form sameday express', 'express', 'sameday'],
   report_data_wo: ['report data wo', 'laporan wo', 'report wo'],
-  wo_assignment: ['leader portal', 'assign wo', 'penugasan wo'],
+  wo_assignment: ['leader portal', 'assign wo', 'penugasan wo', 'bagi tugas'],
+  reassign_wo: ['reassign wo', 'pindah tugas', 'alihkan wo'],
+  progress_dashboard: ['dashboard progress wo', 'progres wo', 'kemajuan wo'],
+  contractor_recap: ['rekap total wo per kontraktor', 'rekap laporan', 'rekap kontraktor'],
+  location_basecamp: ['kontraktor & basecamp', 'basecamp', 'lokasi kontraktor', 'mitra'],
+  monitoring_maps: ['monitoring maps', 'peta lapangan', 'peta', 'lokasi teknisi', 'gps'],
+  sla_monitoring: ['monitoring sla kontraktor & vendor', 'sla', 'kepatuhan sla'],
+  quota_settings: ['pengaturan kuota', 'kuota harian', 'quota'],
+  installer_mgmt: ['management installer', 'teknisi', 'pendaftaran teknisi', 'daftar installer'],
+  report_installer: ['report installer', 'laporan teknisi', 'kinerja teknisi'],
+  staff_leave_schedule: ['cuti & jadwal staf', 'cuti', 'jadwal libur', 'izin staf'],
+  database_management: ['database application', 'data deletion', 'hapus data', 'cadangan database'],
+  data_sync: ['sinkronisasi data', 'database sync', 'offline sync', 'google sheets sync', 'sinkronisasi'],
+  audit_logs: ['audit log & history', 'audit trail', 'riwayat aktivitas', 'log audit'],
+  login_logs: ['login log', 'riwayat sesi login', 'sesi masuk'],
+  staff_attendance: ['absensi & monitoring staf', 'absensi', 'kehadiran staf'],
   setup: [
     'app setting',
     'pusat pengaturan',
     'pengaturan',
+    'administrasi sistem',
     'setting',
     'droplist',
     'kategori report',
@@ -155,6 +173,7 @@ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
     'nav config',
     'ui builder',
     'system health',
+    'kesehatan sistem',
     'management user',
     'users',
     'management role',
@@ -166,18 +185,34 @@ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
   ]
 };
 
+export const GROUP_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
+  work_order_ops: ['operasi work order', 'work order operations'],
+  contractor_field_ops: ['kontraktor & lapangan', 'contractor & field operations', 'contractor & area'],
+  reports_analytics: ['laporan & analitik', 'reports & analytics'],
+  database_integrity: ['database', 'database & data integrity'],
+  system_admin: ['administrasi sistem', 'system administration', 'app setting'],
+  leader_team_quota: ['tim & kuota', 'team & quota'],
+  leader_field_monitoring: ['pantauan lapangan', 'field monitoring']
+};
+
 export function doesMenuMatchSearch(
   item: { id?: string; label?: string },
   query: string,
-  groupName?: string
+  groupName?: string,
+  groupId?: string
 ): boolean {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return false;
   const cleanId = String(item.id || '').trim().toLowerCase();
   const cleanLabel = String(item.label || '').trim().toLowerCase();
   const cleanGroup = String(groupName || '').trim().toLowerCase();
+  const cleanGroupId = String(groupId || '').trim();
 
   if (cleanLabel.includes(q) || cleanId.includes(q) || (cleanGroup && cleanGroup.includes(q))) {
+    return true;
+  }
+  const groupAliases = cleanGroupId ? GROUP_SEARCH_ALIASES[cleanGroupId] : undefined;
+  if (Array.isArray(groupAliases) && groupAliases.some(alias => alias.includes(q))) {
     return true;
   }
   const aliases = MENU_SEARCH_ALIASES[cleanId];

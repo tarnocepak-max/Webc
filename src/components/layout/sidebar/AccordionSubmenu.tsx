@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   formatSidebarBadgeText,
+  normalizeSidebarBadgeColor,
   resolveSidebarBadgeAriaLabel,
   SIDEBAR_FOCUS_RING_CLASS,
   SidebarBadgeInfo
@@ -30,6 +31,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
 }) => {
   const badgeDisplayText = badgeInfo ? formatSidebarBadgeText(badgeInfo) : '';
   const badgeAriaLabel = badgeInfo ? resolveSidebarBadgeAriaLabel(id, badgeInfo, label) : undefined;
+  const resolvedBadgeColor = badgeInfo ? normalizeSidebarBadgeColor(badgeInfo.color) : 'purple';
 
   return (
     <button
@@ -70,14 +72,12 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
         <span
           aria-label={badgeAriaLabel}
           className={`ml-1 px-1.5 py-0.5 text-xs leading-none font-mono font-bold rounded-full tabular-nums shrink-0 ${
-            badgeInfo.color === 'rose'
+            resolvedBadgeColor === 'rose'
               ? 'bg-[var(--sb-badge-danger-bg)] dark:bg-[#BD2B3D] text-white'
               : isActive
               ? 'bg-[var(--sb-badge-neutral-active-bg)] text-[var(--sb-badge-neutral-active-text)] dark:bg-[var(--sb-badge-neutral-active-bg)] dark:text-white'
-              : badgeInfo.color === 'amber'
+              : resolvedBadgeColor === 'amber'
               ? 'bg-[var(--sb-badge-warning-bg)] text-[var(--sb-badge-warning-text)] dark:bg-[#E59A27]/25 dark:text-[#FBBF24]'
-              : badgeInfo.color === 'emerald'
-              ? 'bg-[var(--sb-badge-success-bg)] text-[var(--sb-badge-success-text)] dark:bg-[#16A36A]/25 dark:text-emerald-300'
               : 'bg-[var(--sb-badge-neutral-bg)] text-[var(--sb-badge-neutral-text)] dark:bg-[#35105E] dark:text-[#D8B4FE]'
           }`}
         >

@@ -200,6 +200,68 @@ export function migrateLegacyMenuLabel(menuId: string, rawLabel?: string): strin
   return trimmed;
 }
 
+export const FASE_3B_CATEGORY_NAMES: Readonly<Record<string, string>> = {
+  work_order_ops: 'Operasi Work Order',
+  contractor_field_ops: 'Kontraktor & lapangan',
+  reports_analytics: 'Laporan & analitik',
+  database_integrity: 'Database',
+  system_admin: 'Administrasi sistem',
+  leader_team_quota: 'Tim & kuota',
+  leader_field_monitoring: 'Pantauan lapangan'
+};
+
+const LEGACY_CANONICAL_CATEGORY_NAMES: Readonly<Record<string, Set<string>>> = {
+  work_order_ops: new Set([
+    'work_order_ops',
+    'work order operations',
+    'operasi work order'
+  ]),
+  contractor_field_ops: new Set([
+    'contractor_field_ops',
+    'contractor & field operations',
+    'contractor & area',
+    'contractor area',
+    'kontraktor & lapangan'
+  ]),
+  reports_analytics: new Set([
+    'reports_analytics',
+    'reports & analytics',
+    'laporan & analitik',
+    'laporan'
+  ]),
+  database_integrity: new Set([
+    'database_integrity',
+    'database & data integrity',
+    'database'
+  ]),
+  system_admin: new Set([
+    'system_admin',
+    'system administration',
+    'app setting',
+    'administration',
+    'administrasi sistem'
+  ]),
+  leader_team_quota: new Set(['leader_team_quota', 'tim & kuota']),
+  leader_field_monitoring: new Set(['leader_field_monitoring', 'pantauan lapangan'])
+};
+
+/**
+ * Idempotently migrates persisted English workspace category names from DB
+ * to Indonesian canonical names while preserving explicit custom category names.
+ */
+export function migrateLegacyCategoryName(categoryId: string, rawName?: string): string {
+  const cleanId = String(categoryId || '').trim();
+  const trimmed = String(rawName || '').trim();
+  const target = FASE_3B_CATEGORY_NAMES[cleanId];
+  if (!target) return trimmed || cleanId;
+  if (!trimmed) return target;
+  const knownLegacy = LEGACY_CANONICAL_CATEGORY_NAMES[cleanId];
+  if (knownLegacy && knownLegacy.has(trimmed.toLowerCase())) {
+    return target;
+  }
+  return trimmed;
+}
+
 const DEFAULT_SUBMENU_BY_ID = new Map<string, NavSubmenuItem>(
   DEFAULT_SUBMENU_ITEMS.map(item => [item.id, item])
 );
@@ -270,7 +332,7 @@ export function sanitizeNavCategories(categories?: NavCategoryConfig[]): NavCate
       ...def,
       ...existing,
       id: def.id,
-      name: existing.name?.trim() ? existing.name : def.name,
+      name: migrateLegacyCategoryName(def.id, existing.name?.trim() || def.name),
       order: typeof existing.order === 'number' ? existing.order : def.order,
       isActive: existing.isActive !== undefined ? Boolean(existing.isActive) : def.isActive,
       mode: existing.mode || def.mode,

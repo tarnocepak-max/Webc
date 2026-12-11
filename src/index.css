@@ -3671,12 +3671,19 @@ html:not(.dark) {
   --sb-badge-warning-solid-text: #FFFFFF;
   --sb-badge-danger-bg: #BC2C3D;
   --sb-badge-danger-text: #FFFFFF;
-  --sb-badge-success-bg: #E4F5EC;
-  --sb-badge-success-text: #116932;
-  --sb-badge-success-solid-bg: #146C4C;
-  --sb-badge-success-solid-text: #FFFFFF;
   --sb-tooltip-bg: #FFFFFF;
   --sb-tooltip-text: #261442;
+  --sb-role-card-bg: #F3EDFE;
+  --sb-role-card-border: #D8C7FA;
+  --sb-popover-bg: #FFFFFF;
+  --sb-popover-border: #DDD0F6;
+  --sb-popover-text: #261442;
+  --sb-popover-item-hover: #F0EAFE;
+  --sb-logout-bg: #FCE9EB;
+  --sb-logout-text: #A61E2E;
+  --sb-logout-border: #F3C4CA;
+  --sb-logout-hover-bg: #BC2C3D;
+  --sb-logout-hover-text: #FFFFFF;
 }
 
 html:not(.dark)[data-mj-accent="indigo"] {
@@ -3699,6 +3706,12 @@ html:not(.dark)[data-mj-accent="indigo"] {
   --sb-badge-neutral-active-bg: #7135B5;
   --sb-badge-neutral-active-text: #FFFFFF;
   --sb-tooltip-text: #261442;
+  --sb-role-card-bg: #F3EDFE;
+  --sb-role-card-border: #D8C7FA;
+  --sb-popover-bg: #FFFFFF;
+  --sb-popover-border: #DDD0F6;
+  --sb-popover-text: #261442;
+  --sb-popover-item-hover: #F0EAFE;
 }
 
 html:not(.dark)[data-mj-accent="blue"] {
@@ -3721,6 +3734,12 @@ html:not(.dark)[data-mj-accent="blue"] {
   --sb-badge-neutral-active-bg: #1A59C4;
   --sb-badge-neutral-active-text: #FFFFFF;
   --sb-tooltip-text: #162C46;
+  --sb-role-card-bg: #EBF3FE;
+  --sb-role-card-border: #C5DCFA;
+  --sb-popover-bg: #FFFFFF;
+  --sb-popover-border: #C5DCFA;
+  --sb-popover-text: #162C46;
+  --sb-popover-item-hover: #E4EFFD;
 }
 
 html:not(.dark)[data-mj-accent="emerald"] {
@@ -3743,6 +3762,12 @@ html:not(.dark)[data-mj-accent="emerald"] {
   --sb-badge-neutral-active-bg: #0B6B4A;
   --sb-badge-neutral-active-text: #FFFFFF;
   --sb-tooltip-text: #15342B;
+  --sb-role-card-bg: #E8F9F1;
+  --sb-role-card-border: #BCEAD5;
+  --sb-popover-bg: #FFFFFF;
+  --sb-popover-border: #BCEAD5;
+  --sb-popover-text: #15342B;
+  --sb-popover-item-hover: #E2F6ED;
 }
 
 html:not(.dark)[data-mj-accent="slate"] {
@@ -3765,6 +3790,12 @@ html:not(.dark)[data-mj-accent="slate"] {
   --sb-badge-neutral-active-bg: #3D4E63;
   --sb-badge-neutral-active-text: #FFFFFF;
   --sb-tooltip-text: #1A2330;
+  --sb-role-card-bg: #EEF2F7;
+  --sb-role-card-border: #CED8E5;
+  --sb-popover-bg: #FFFFFF;
+  --sb-popover-border: #CED8E5;
+  --sb-popover-text: #1A2330;
+  --sb-popover-item-hover: #E8EDF4;
 }
 
 html:not(.dark)[data-mj-accent="violet"] {
@@ -3787,6 +3818,12 @@ html:not(.dark)[data-mj-accent="violet"] {
   --sb-badge-neutral-active-bg: #6D28D9;
   --sb-badge-neutral-active-text: #FFFFFF;
   --sb-tooltip-text: #271A45;
+  --sb-role-card-bg: #F3ECFF;
+  --sb-role-card-border: #D9C4FC;
+  --sb-popover-bg: #FFFFFF;
+  --sb-popover-border: #D9C4FC;
+  --sb-popover-text: #271A45;
+  --sb-popover-item-hover: #EFE7FF;
 }
 
 html.dark {
@@ -3815,12 +3852,19 @@ html.dark {
   --sb-badge-warning-solid-text: #FFFFFF;
   --sb-badge-danger-bg: #BD2B3D;
   --sb-badge-danger-text: #FFFFFF;
-  --sb-badge-success-bg: #204053;
-  --sb-badge-success-text: #A7F3D0;
-  --sb-badge-success-solid-bg: #15744F;
-  --sb-badge-success-solid-text: #FFFFFF;
   --sb-tooltip-bg: #1A1034;
   --sb-tooltip-text: #FFFFFF;
+  --sb-role-card-bg: #251645;
+  --sb-role-card-border: #4B386B;
+  --sb-popover-bg: #1D1138;
+  --sb-popover-border: #4B386B;
+  --sb-popover-text: #EFE7FF;
+  --sb-popover-item-hover: #35105E;
+  --sb-logout-bg: #45182E;
+  --sb-logout-text: #FFD6DC;
+  --sb-logout-border: #7F263B;
+  --sb-logout-hover-bg: #BD2B3D;
+  --sb-logout-hover-text: #FFFFFF;
 }
 
 html.dark .mj-floating-sidebar-surface,
@@ -3838,6 +3882,12 @@ html.dark .mj-sb-profile-card,
 html.dark .mj-sb-tooltip {
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
+}
+
+html.dark .mj-sb-profile-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 html:not(.dark) .mj-floating-sidebar-surface {
@@ -3944,6 +3994,44 @@ html:not(.dark) .mj-sb-profile-card {
     0 6px 16px -8px rgba(var(--theme-sb-deep-rgb), 0.12);
 }
 
+.mj-sb-role-card {
+  background: var(--sb-role-card-bg);
+  border: 1px solid var(--sb-role-card-border);
+  color: var(--sb-text-primary);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.mj-sb-popover {
+  background: var(--sb-popover-bg);
+  border: 1px solid var(--sb-popover-border);
+  color: var(--sb-popover-text);
+  box-shadow: 0 12px 28px -8px rgba(16, 10, 38, 0.28);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.mj-sb-popover-item {
+  color: var(--sb-popover-text);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mj-sb-popover-item:hover,
+.mj-sb-popover-item:focus-visible {
+  background: var(--sb-popover-item-hover);
+}
+
+.mj-sb-logout-btn {
+  background: var(--sb-logout-bg);
+  color: var(--sb-logout-text);
+  border: 1px solid var(--sb-logout-border);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.mj-sb-logout-btn:hover {
+  background: var(--sb-logout-hover-bg);
+  color: var(--sb-logout-hover-text);
+  border-color: var(--sb-logout-hover-bg);
+}
+
 html:not(.dark) .mj-sb-tooltip {
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(18px);
@@ -3968,6 +4056,11 @@ html:not(.dark) .mj-sb-tooltip {
   .mj-sb-collapse-btn,
   .mj-sb-search-input,
   .mj-sb-tooltip,
+  .mj-sb-role-card,
+  .mj-sb-profile-card,
+  .mj-sb-popover,
+  .mj-sb-popover-item,
+  .mj-sb-logout-btn,
   [data-testid="app-sidebar"],
   [data-testid="app-sidebar"] *,
   [data-testid="app-sidebar"] *::before,

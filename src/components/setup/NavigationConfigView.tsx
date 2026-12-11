@@ -2695,7 +2695,7 @@ export const NavigationConfigView: React.FC = () => {
         }
       >
         <p className="text-xs text-[var(--theme-text-secondary)] dark:text-purple-300 leading-relaxed">
-          Tindakan ini akan mengembalikan susunan 5 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, System Administration) ke konfigurasi standar.
+          Tindakan ini akan mengembalikan susunan 5 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Operasi Work Order, Kontraktor &amp; lapangan, Laporan &amp; analitik, Database, Administrasi sistem) ke konfigurasi standar.
         </p>
       </ResponsiveModal>
 

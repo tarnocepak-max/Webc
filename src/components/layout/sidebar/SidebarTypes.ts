@@ -1,7 +1,14 @@
 import React from 'react';
 import { NavCategoryConfig, NavSubmenuItem, StandaloneMenuItem as StandaloneMenuConfig } from '../../../types/index.ts';
 
-export type BadgeColor = 'rose' | 'amber' | 'emerald' | 'purple';
+export type BadgeColor = 'rose' | 'amber' | 'purple';
+
+export function normalizeSidebarBadgeColor(rawColor?: string | null): BadgeColor {
+  if (rawColor === 'rose' || rawColor === 'amber') {
+    return rawColor;
+  }
+  return 'purple';
+}
 
 export interface SidebarBadgeInfo {
   text: string | number;

@@ -8,6 +8,7 @@ import { DEFAULT_NAVIGATION_CONFIG } from '../constants/defaultNavigationConfig'
 import { supabaseDb, formatSupabaseErrorMessage } from './supabaseDb';
 import {
   FASE_1D_MENU_LABELS,
+  migrateLegacyCategoryName,
   migrateLegacyMenuLabel,
   resolveLegacyCanonicalMenuId
 } from '../utils/navigationDocSanitizer';
@@ -72,7 +73,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     seenCategoryIds.add(id);
     categories.push({
       id,
-      name: c.name || c.title || `Kategori ${idx + 1}`,
+      name: migrateLegacyCategoryName(id, c.name || c.title || `Kategori ${idx + 1}`),
       icon: c.icon || 'FolderTree',
       order: typeof c.order === 'number' ? c.order : idx + 1,
       visible: c.visible !== undefined ? Boolean(c.visible) : c.active !== undefined ? Boolean(c.active) : true,
@@ -80,6 +81,12 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       allowMultipleOpen: c.allowMultipleOpen !== undefined ? Boolean(c.allowMultipleOpen) : true
     });
   }
+
+  const normalizeBadgeTone = (rawColor: any): NavigationStandaloneMenu['badgeColor'] => {
+    if (rawColor === 'emerald') return 'purple';
+    if (rawColor === 'rose' || rawColor === 'amber' || rawColor === 'purple') return rawColor;
+    return undefined;
+  };
 
   const cleanRolesList = (roles: any): NavigationStandaloneMenu['roles'] => {
     if (!Array.isArray(roles)) return undefined;
@@ -118,7 +125,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       visible: m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true,
       roles: cleanRolesList(m.roles) || (canonicalId === 'verification_desk' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: m.badgeKey,
-      badgeColor: m.badgeColor
+      badgeColor: normalizeBadgeTone(m.badgeColor)
     });
   }
 
@@ -143,7 +150,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         visible: overdueDefault.visible !== undefined ? Boolean(overdueDefault.visible) : true,
         roles: cleanRolesList(overdueDefault.roles),
         badgeKey: overdueDefault.badgeKey,
-        badgeColor: overdueDefault.badgeColor
+        badgeColor: normalizeBadgeTone(overdueDefault.badgeColor)
       });
       seenStandaloneIds.add('overdue_wo');
     }
@@ -277,7 +284,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? ['super_admin', 'dispatch', 'leader']
         : cleanedSubRoles || (cleanSubId === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: s.badgeKey,
-      badgeColor: s.badgeColor,
+      badgeColor: normalizeBadgeTone(s.badgeColor),
       highlight: Boolean(s.highlight)
     });
   }
@@ -298,7 +305,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
           : legacySyncVisibleFlags.some(Boolean),
       roles: ['super_admin'],
       badgeKey: syncDefault?.badgeKey,
-      badgeColor: syncDefault?.badgeColor,
+      badgeColor: normalizeBadgeTone(syncDefault?.badgeColor),
       highlight: Boolean((syncDefault as any)?.highlight)
     });
     seenSubmenuIds.add('data_sync');
@@ -396,7 +403,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
           : true,
       roles: legacyRoles || cleanRolesList(verificationDefault?.roles) || ['super_admin', 'dispatch'],
       badgeKey: legacySubVerification?.badgeKey ?? verificationDefault?.badgeKey,
-      badgeColor: legacySubVerification?.badgeColor ?? verificationDefault?.badgeColor
+      badgeColor: normalizeBadgeTone(legacySubVerification?.badgeColor ?? verificationDefault?.badgeColor)
     });
     seenStandaloneIds.add('verification_desk');
   }

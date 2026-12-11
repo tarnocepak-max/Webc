@@ -363,7 +363,8 @@ const BEFORE_THEME_TOKENS: Record<SidebarThemeId, Record<string, string>> = {
 
 function evaluateThemePairs(
   theme: SidebarThemeId,
-  vars: Record<string, string>
+  vars: Record<string, string>,
+  options: { isBaseline?: boolean } = {}
 ): ContrastAuditPairResult[] {
   const specs: Array<{
     pairId: string;
@@ -372,6 +373,7 @@ function evaluateThemePairs(
     threshold: number;
     fgKey: string;
     bgKey: string;
+    optionalInBaseline?: boolean;
   }> = [
     {
       pairId: 'text_primary_on_panel',
@@ -462,6 +464,69 @@ function evaluateThemePairs(
       bgKey: '--sb-tooltip-bg'
     },
     {
+      pairId: 'role_card_text_on_bg',
+      label: 'Kartu peran judul vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-text-primary',
+      bgKey: '--sb-role-card-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'role_card_subtext_on_bg',
+      label: 'Kartu peran subjudul vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-text-secondary',
+      bgKey: '--sb-role-card-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'popover_text_on_bg',
+      label: 'Popover menu teks vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-popover-text',
+      bgKey: '--sb-popover-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'popover_item_on_hover',
+      label: 'Popover menu teks vs hover',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-popover-text',
+      bgKey: '--sb-popover-item-hover',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'popover_icon_on_bg',
+      label: 'Popover menu ikon vs latar',
+      category: 'ui_icon',
+      threshold: 3.0,
+      fgKey: '--sb-primary',
+      bgKey: '--sb-popover-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'logout_text_on_bg',
+      label: 'Tombol Keluar teks vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-logout-text',
+      bgKey: '--sb-logout-bg',
+      optionalInBaseline: true
+    },
+    {
+      pairId: 'logout_hover_text_on_bg',
+      label: 'Tombol Keluar hover teks vs latar',
+      category: 'text',
+      threshold: 4.5,
+      fgKey: '--sb-logout-hover-text',
+      bgKey: '--sb-logout-hover-bg',
+      optionalInBaseline: true
+    },
+    {
       pairId: 'icon_normal_on_panel',
       label: 'Ikon normal (--sb-text-secondary vs --sb-panel-bg)',
       category: 'ui_icon',
@@ -526,22 +591,6 @@ function evaluateThemePairs(
       bgKey: '--sb-badge-danger-bg'
     },
     {
-      pairId: 'badge_success_idle',
-      label: 'Badge sukses teks vs latar',
-      category: 'text',
-      threshold: 4.5,
-      fgKey: '--sb-badge-success-text',
-      bgKey: '--sb-badge-success-bg'
-    },
-    {
-      pairId: 'badge_success_solid',
-      label: 'Badge sukses mini teks vs latar',
-      category: 'text',
-      threshold: 4.5,
-      fgKey: '--sb-badge-success-solid-text',
-      bgKey: '--sb-badge-success-solid-bg'
-    },
-    {
       pairId: 'focus_ring_on_panel',
       label: 'Ring fokus vs panel',
       category: 'ui_icon',
@@ -559,14 +608,18 @@ function evaluateThemePairs(
     }
   ];
 
-  return specs.map(spec => {
+  const results: ContrastAuditPairResult[] = [];
+  for (const spec of specs) {
     const foreground = vars[spec.fgKey];
     const background = vars[spec.bgKey];
     if (!foreground || !background) {
+      if (options.isBaseline && spec.optionalInBaseline) {
+        continue;
+      }
       throw new Error(`Missing token ${spec.fgKey} or ${spec.bgKey} for theme "${theme}"`);
     }
     const ratio = computeContrastRatio(foreground, background);
-    return {
+    results.push({
       theme,
       pairId: spec.pairId,
       label: spec.label,
@@ -576,8 +629,9 @@ function evaluateThemePairs(
       background,
       ratio,
       passed: ratio >= spec.threshold
-    };
-  });
+    });
+  }
+  return results;
 }
 
 export function runSidebarContrastAudit(cssPath?: string): SidebarContrastAuditReport {
@@ -589,7 +643,7 @@ export function runSidebarContrastAudit(cssPath?: string): SidebarContrastAuditR
 
   for (const theme of ALL_THEMES) {
     results.push(...evaluateThemePairs(theme, currentTokens[theme]));
-    beforeResults.push(...evaluateThemePairs(theme, BEFORE_THEME_TOKENS[theme]));
+    beforeResults.push(...evaluateThemePairs(theme, BEFORE_THEME_TOKENS[theme], { isBaseline: true }));
   }
 
   const failures = results.filter(r => !r.passed);

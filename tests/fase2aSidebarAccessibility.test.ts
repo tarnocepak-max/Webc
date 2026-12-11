@@ -16,8 +16,6 @@ import { AppContext } from '../src/context/AppContext.tsx';
 import { UIConfigContext } from '../src/context/UIConfigContext.tsx';
 import { OfflineSyncProvider } from '../src/context/OfflineSyncContext.tsx';
 import { ToastProvider } from '../src/context/ToastContext.tsx';
-import { AnimationProvider } from '../src/context/AnimationContext.tsx';
-import { MoraJawsSoundProvider } from '../src/context/SoundContext.tsx';
 import {
   Sidebar,
   SIDEBAR_FOCUS_SEARCH_EVENT,
@@ -88,36 +86,24 @@ function renderSidebarSsr(options: {
   };
 
   return renderToStaticMarkup(
-    React.createElement(
-      ToastProvider,
-      null,
-      React.createElement(
-        AnimationProvider,
-        null,
-        React.createElement(
-          MoraJawsSoundProvider,
-          null,
+    React.createElement(ToastProvider, {
+      children: React.createElement(OfflineSyncProvider, {
+        children: React.createElement(
+          UIConfigContext.Provider,
+          { value: mockUiConfigValue },
           React.createElement(
-            OfflineSyncProvider,
-            null,
-            React.createElement(
-              UIConfigContext.Provider,
-              { value: mockUiConfigValue },
-              React.createElement(
-                AppContext.Provider,
-                { value: mockAppValue },
-                React.createElement(Sidebar, {
-                  activeTab: 'dashboard',
-                  onNavigate: () => {},
-                  sidebarState,
-                  onChangeState: () => {}
-                })
-              )
-            )
+            AppContext.Provider,
+            { value: mockAppValue },
+            React.createElement(Sidebar, {
+              activeTab: 'dashboard',
+              onNavigate: () => {},
+              sidebarState,
+              onChangeState: () => {}
+            })
           )
         )
-      )
-    )
+      })
+    })
   );
 }
 
@@ -286,11 +272,15 @@ test('2A.2: MobileNavigationDrawer SSR renders dialog ARIA attributes and focus-
   assert.ok(drawerHtml.includes('aria-label="Tutup Menu"'));
 
   const directHtml = renderToStaticMarkup(
-    React.createElement(
-      MobileNavigationDrawer,
-      { isOpen: true, onClose: () => {} },
-      React.createElement('button', { type: 'button', 'data-sidebar-close': 'true', 'aria-label': 'Tutup Menu' }, 'Tutup')
-    )
+    React.createElement(MobileNavigationDrawer, {
+      isOpen: true,
+      onClose: () => {},
+      children: React.createElement(
+        'button',
+        { type: 'button', 'data-sidebar-close': 'true', 'aria-label': 'Tutup Menu' },
+        'Tutup'
+      )
+    })
   );
   assert.ok(directHtml.includes('role="dialog"'));
   assert.ok(directHtml.includes('aria-modal="true"'));
@@ -442,6 +432,29 @@ test('2A.4: Mini mode profile avatar renders as button with tooltip handlers on 
   const mouseEnterCount = (profileSrc.match(/onMouseEnter=/g) || []).length;
   const focusCount = (profileSrc.match(/onFocus=/g) || []).length;
   assert.equal(mouseEnterCount, focusCount, 'Every tooltip onMouseEnter must pair with onFocus');
+
+  // Verify all mini-mode tooltip sources pair hover & focus, and closing tooltip never blurs/steals focus
+  for (const relPath of [
+    'src/components/layout/Sidebar.tsx',
+    'src/components/layout/sidebar/SidebarBrand.tsx',
+    'src/components/layout/sidebar/SidebarCollapseButton.tsx',
+    'src/components/layout/sidebar/StandaloneMenuItem.tsx',
+    'src/components/layout/sidebar/SidebarUserProfile.tsx'
+  ]) {
+    const fileSrc = readSrc(relPath);
+    const enterMatches = (fileSrc.match(/onMouseEnter=/g) || []).length;
+    const focusMatches = (fileSrc.match(/onFocus=/g) || []).length;
+    const leaveMatches = (fileSrc.match(/onMouseLeave=/g) || []).length;
+    const blurMatches = (fileSrc.match(/onBlur=/g) || []).length;
+    assert.equal(enterMatches, focusMatches, `${relPath}: onMouseEnter must equal onFocus`);
+    assert.equal(leaveMatches, blurMatches, `${relPath}: onMouseLeave must equal onBlur`);
+  }
+  const tooltipSrc = readSrc('src/components/layout/sidebar/CollapsedFloatingTooltip.tsx');
+  assert.ok(tooltipSrc.includes('role="tooltip"'));
+  assert.ok(tooltipSrc.includes('pointer-events-none'));
+  const sidebarForTooltip = readSrc('src/components/layout/Sidebar.tsx');
+  assert.match(sidebarForTooltip, /if \(e\.key === 'Escape'\)\s*\{\s*setFloatingTooltip\(null\);/);
+  assert.equal(/\.blur\(\)/.test(sidebarForTooltip), false, 'Tooltip dismissal must never call .blur()');
 });
 
 test('2A.5: Sidebar replaces __mjFocusSidebarSearch with typed CustomEvent payload and marks search result counts aria-live="polite"', () => {
@@ -451,6 +464,13 @@ test('2A.5: Sidebar replaces __mjFocusSidebarSearch with typed CustomEvent paylo
     false,
     'Sidebar.tsx must not reference window.__mjFocusSidebarSearch'
   );
+  const appSrc = readSrc('src/App.tsx');
+  assert.equal(
+    appSrc.includes('__mjFocusSidebarSearch'),
+    false,
+    'src/App.tsx must not reference window.__mjFocusSidebarSearch'
+  );
+  assert.match(appSrc, /dispatchSidebarFocusSearchEvent\(\{/);
 
   // Verify custom event dispatch helper sends structured payload
   let capturedEvent: any = null;

@@ -9,7 +9,7 @@ import { ConfigConflictModal } from './components/common/ConfigConflictModal';
 import { LoadingSkeleton } from './components/common/LoadingSkeleton';
 
 import { Header } from './components/layout/Header';
-import { Sidebar } from './components/layout/Sidebar';
+import { Sidebar, dispatchSidebarFocusSearchEvent } from './components/layout/Sidebar';
 import { AndroidBottomNav } from './components/layout/AndroidBottomNav';
 import { LeaderBottomNav, LeaderTabType } from './components/layout/LeaderBottomNav';
 import { InstallerBottomNav } from './components/layout/InstallerBottomNav';
@@ -878,10 +878,13 @@ const MainLayout: React.FC = () => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (currentSidebarState === 'closed') {
-          (window as any).__mjFocusSidebarSearch = true;
           setSidebarState('expanded');
         }
-        window.dispatchEvent(new CustomEvent('morajaws:focus-sidebar-search'));
+        dispatchSidebarFocusSearchEvent({
+          focusSearch: true,
+          expandIfCollapsed: true,
+          source: 'shortcut'
+        });
       }
     };
     window.addEventListener('keydown', handleKeyDown);

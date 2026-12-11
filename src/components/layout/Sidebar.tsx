@@ -254,8 +254,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   useEffect(() => {
     if (!isMiniMode) {
       setFloatingTooltip(null);
+      return;
     }
-  }, [isMiniMode]);
+    if (!floatingTooltip) return;
+    const handleTooltipEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFloatingTooltip(null);
+      }
+    };
+    window.addEventListener('keydown', handleTooltipEscape);
+    return () => window.removeEventListener('keydown', handleTooltipEscape);
+  }, [isMiniMode, floatingTooltip]);
 
   const unassignedCount = useMemo(
     () => countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB),

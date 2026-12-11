@@ -7,7 +7,8 @@ import {
   StatusApprovalBadge,
   StatusBadge,
   StatusInstallerBadge,
-  StatusReportTeknisiBadge
+  StatusReportTeknisiBadge,
+  StatusWhatsAppBadge
 } from '../common/Badge';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
@@ -215,7 +216,7 @@ export const StatusFamilyPreviewPage: React.FC = () => {
               Dev-Only Visual Verification
             </p>
             <h1 className="text-lg font-extrabold text-[var(--mj-text-primary)]">
-              Status Family — Badge 3D &amp; KPI Dashboard
+              Status Family — Badge Neon &amp; KPI Soft Glossy
             </h1>
           </div>
           <div className="flex items-center gap-2">
@@ -271,7 +272,7 @@ export const StatusFamilyPreviewPage: React.FC = () => {
               </div>
             </div>
             <p className="text-xs text-[var(--mj-text-muted)]">
-              Installer Portal card (390px): pil 3D hijau solid vs kotak embossed merah kalem.
+              Installer Portal card (390px): pil neon 3D hijau penuh vs kotak neon tipis merah kalem.
             </p>
           </div>
         </section>
@@ -280,18 +281,25 @@ export const StatusFamilyPreviewPage: React.FC = () => {
         <section className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] p-4 space-y-4">
           <h2 className="text-sm font-bold">Matriks Badge per Status Family</h2>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-[var(--mj-text-muted)]">Report (3D penuh, pil, edge 2px, ikon + teks tebal)</p>
-            <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold text-[var(--mj-text-muted)]">Report (neon 3D penuh, pil, gradien 22%→12%, edge 2px, ikon glow + teks neon — sm 10px &amp; xs 6px glow)</p>
+            <div className="flex flex-wrap items-center gap-2.5 py-1">
               <StatusBadge status="COMPLETE" variant="report" size="sm" />
               <StatusBadge status="PENDING" variant="report" size="sm" />
               <StatusBadge status="RESCHEDULE" variant="report" size="sm" />
               <StatusBadge status="CANCEL" variant="report" size="sm" />
               <StatusReportTeknisiBadge ticket={MOCK_NO_REPORT_TICKET} showPrefixLabel={false} size="sm" />
             </div>
+            <div className="flex flex-wrap items-center gap-2 py-0.5">
+              <StatusBadge status="COMPLETE" variant="report" size="xs" />
+              <StatusBadge status="PENDING" variant="report" size="xs" />
+              <StatusBadge status="RESCHEDULE" variant="report" size="xs" />
+              <StatusBadge status="CANCEL" variant="report" size="xs" />
+              <StatusReportTeknisiBadge ticket={MOCK_NO_REPORT_TICKET} showPrefixLabel={false} size="xs" />
+            </div>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-[var(--mj-text-muted)]">Verification (embossed ringan, rounded-md, tint 13%, edge 1px, titik 6px)</p>
-            <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold text-[var(--mj-text-muted)]">Verification (neon tipis, rounded-md, tint 12%, border 55%, edge 1px, titik 6px glow)</p>
+            <div className="flex flex-wrap items-center gap-2 py-0.5">
               <StatusApprovalBadge status="Approved - Done" size="sm" />
               <StatusApprovalBadge status="Approved - Pending" size="sm" />
               <StatusApprovalBadge status="Approved - Reschedule" size="sm" />
@@ -302,13 +310,15 @@ export const StatusFamilyPreviewPage: React.FC = () => {
             </div>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-[var(--mj-text-muted)]">Work (datar, outline netral, tanpa bayangan &amp; tanpa ikon)</p>
+            <p className="text-xs font-semibold text-[var(--mj-text-muted)]">Work (datar, outline netral 1px, tanpa glow, tanpa bayangan &amp; tanpa ikon)</p>
             <div className="flex flex-wrap items-center gap-2">
               <StatusInstallerBadge status="Unassigned" size="sm" />
               <StatusInstallerBadge status="Assigned" size="sm" />
               <StatusInstallerBadge status="In Progress" size="sm" />
               <StatusAgentBadge status="Pending" size="sm" />
               <StatusAgentBadge status="Done" size="sm" />
+              <StatusWhatsAppBadge status="confirmed" size="sm" />
+              <StatusWhatsAppBadge status="awaiting_confirmation" size="sm" />
             </div>
           </div>
           <div className="space-y-2 pt-2 border-t border-[var(--mj-border-subtle)]">
@@ -348,7 +358,7 @@ export const StatusFamilyPreviewPage: React.FC = () => {
 
         {/* Monitoring Table (3 Columns) */}
         <section className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto px-1 py-1">
             <table className="w-full text-left text-xs">
               <thead className="bg-[var(--mj-surface-subtle)] border-b border-[var(--mj-border-subtle)] text-[var(--mj-text-secondary)]">
                 <tr>

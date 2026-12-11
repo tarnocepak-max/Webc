@@ -63,7 +63,8 @@ import {
   StatusAgentBadge,
   StatusApprovalBadge,
   StatusInstallerBadge,
-  StatusReportTeknisiBadge
+  StatusReportTeknisiBadge,
+  getBadgeFamilyClasses
 } from '../common/Badge';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
@@ -1173,17 +1174,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               {KPI_DEFINITIONS.butuh_approval.label}
             </span>
             <span
-              className={`px-2 py-0.5 rounded-full border backdrop-blur text-[11px] font-bold flex items-center gap-1 shrink-0 ${
-                queueBuckets.pendingList.length > 0
-                  ? 'bg-[#FFF2D9] border-[#C88735]/40 text-[#9D661F] dark:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-200'
-                  : 'bg-[#E4F5EC] border-[#218A63]/35 text-[#218A63] dark:bg-emerald-500/20 dark:border-emerald-400/35 dark:text-emerald-200'
-              }`}
+              data-status-family="verification"
+              className={getBadgeFamilyClasses(
+                'verification',
+                queueBuckets.pendingList.length > 0 ? 'warn' : 'ok',
+                'xs'
+              )}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  queueBuckets.pendingList.length > 0 ? 'bg-[#C88735] dark:bg-amber-400 animate-pulse' : 'bg-[#218A63] dark:bg-emerald-400'
-                }`}
-              />
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />
               <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
             </span>
           </div>

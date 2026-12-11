@@ -2071,7 +2071,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               {/* Tier 1: Headline (3 Large Cards) */}
               {renderTier1HeadlineGrid()}
 
-              {/* Tier 2a: Report Teknisi (4 saturated solid 3D cards) */}
+              {/* Tier 2a: Report Teknisi (4 soft glossy KPI cards) */}
               <div className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

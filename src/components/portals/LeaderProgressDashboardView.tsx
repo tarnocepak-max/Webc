@@ -773,15 +773,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
-              <div
-                className={`mt-2 h-1.5 w-full rounded-full overflow-hidden ${
-                  itemFamily === 'report' ? toneStyle.iconBg : 'bg-[var(--mj-surface-subtle)]'
-                }`}
-              >
+              <div className="mt-2 h-1.5 w-full rounded-full overflow-hidden bg-[var(--mj-surface-subtle)]">
                 <div
-                  className={`h-full rounded-full transition-all ${
-                    itemFamily === 'report' ? 'bg-current opacity-85' : toneStyle.barColor
-                  }`}
+                  className={`h-full rounded-full transition-all ${toneStyle.barColor}`}
                   style={{ width: `${pct ?? 0}%` }}
                 />
               </div>

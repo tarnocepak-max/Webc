@@ -18,6 +18,8 @@ import {
   StatusBadge,
   StatusInstallerBadge,
   StatusReportTeknisiBadge,
+  StatusWhatsAppBadge,
+  STATUS_BADGE_SIZE_CLASSES,
   UNIFIED_BADGE_BASE_CLASS,
   BADGE_SHARED_BASE_CLASS,
   type BadgeFamilyTone
@@ -32,6 +34,8 @@ test('getBadgeFamilyClasses enforces distinct static family styles without hardc
   assert.ok(UNIFIED_BADGE_BASE_CLASS.length > 0, 'Legacy UNIFIED_BADGE_BASE_CLASS export must be retained');
   assert.ok(BADGE_SHARED_BASE_CLASS.includes('inline-flex'));
 
+  assert.ok(STATUS_BADGE_SIZE_CLASSES.xs.length > 0 && STATUS_BADGE_SIZE_CLASSES.sm.length > 0);
+
   for (const size of ['xs', 'sm'] as const) {
     for (const tone of ALL_TONES) {
       const rep = getBadgeFamilyClasses('report', tone, size);
@@ -39,6 +43,11 @@ test('getBadgeFamilyClasses enforces distinct static family styles without hardc
       const wrk = getBadgeFamilyClasses('work', tone, size);
 
       assert.ok(rep.includes('rounded-full') && rep.includes('mj-badge-report') && rep.includes(`mj-badge-report-${tone}`));
+      if (size === 'xs') {
+        assert.ok(rep.includes('mj-badge-report-xs'), 'xs report badge must tighten glow via mj-badge-report-xs');
+      } else {
+        assert.ok(!rep.includes('mj-badge-report-xs'), 'sm report badge must use default 10px glow');
+      }
       assert.ok(ver.includes('rounded-md') && ver.includes('mj-badge-verify') && ver.includes(`mj-badge-verify-${tone}`));
       assert.ok(wrk.includes('mj-badge-work'));
       assert.ok(!wrk.includes('mj-badge-report') && !wrk.includes('mj-badge-verify'));
@@ -149,14 +158,16 @@ test('Report, Verification, and Work badges render unified per-family visuals an
   assert.equal(resolveUnifiedStatusVisual('REVISION / REJECTED', 'approval').label, 'Revision');
   assert.equal(resolveUnifiedStatusVisual('RE-OPENED (ACTIVE)', 'approval').label, 'Re-opened (Active)');
 
-  // Work: flat outline neutral, zero SVG icons
+  // Work: flat outline neutral, zero SVG icons (including StatusWhatsAppBadge)
   const installerHtml = renderToStaticMarkup(React.createElement(StatusInstallerBadge, { status: 'In Progress' }));
   const agentHtml = renderToStaticMarkup(React.createElement(StatusAgentBadge, { status: 'Pending' }));
+  const waHtml = renderToStaticMarkup(React.createElement(StatusWhatsAppBadge, { status: 'confirmed' }));
   assert.ok(installerHtml.includes('mj-badge-work') && !installerHtml.includes('<svg'));
   assert.ok(agentHtml.includes('mj-badge-work') && !agentHtml.includes('<svg'));
+  assert.ok(waHtml.includes('mj-badge-work') && !waHtml.includes('<svg'));
 });
 
-test('getKpiToneStyles supports StatusFamily while preserving backward-compatible defaults', () => {
+test('getKpiToneStyles supports Soft Glossy report, thin gradient verification, and flat work with backward-compatible defaults', () => {
   const defaultWork = getKpiToneStyles('success');
   assert.equal(defaultWork.family, 'work');
   assert.equal(defaultWork.cornerTag, undefined);
@@ -167,12 +178,20 @@ test('getKpiToneStyles supports StatusFamily while preserving backward-compatibl
   assert.equal(reportOk.cornerTag, 'Report');
   assert.equal(reportOk.iconShape, 'rounded-full');
   assert.ok(reportOk.cardSurface.includes('mj-kpi-report'));
+  assert.ok(reportOk.iconBg.includes('mj-kpi-report-tile'));
+  assert.ok(reportOk.iconText.includes('--mj-report-tile-icon'));
+  assert.ok(reportOk.valueText.includes('mj-kpi-report-value'));
+  assert.ok(reportOk.labelText.includes('--mj-text-primary'));
+
+  const reportWarn = getKpiToneStyles('warning', false, 'report');
+  assert.ok(reportWarn.iconText.includes('--mj-report-tile-icon-warn'));
 
   const verifyBad = getKpiToneStyles('danger', true, 'verification');
   assert.equal(verifyBad.family, 'verification');
   assert.equal(verifyBad.cornerTag, 'Verified');
   assert.equal(verifyBad.iconShape, 'rounded-md');
   assert.ok(verifyBad.cardSurface.includes('mj-kpi-verify'));
+  assert.ok(verifyBad.iconBg.includes('mj-kpi-verify-tile'));
   assert.ok(verifyBad.cardAccent.includes('border-l-4'));
 });
 
@@ -210,33 +229,65 @@ test('Status Family CSS tokens in src/index.css meet WCAG AA (>= 4.5:1) on actua
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
   };
 
+  // Shared intensity tokens
+  assert.equal(getVar(lightBlock, '--mj-sheen'), '0.62');
+  assert.equal(getVar(lightBlock, '--mj-glow-report'), '38%');
+  assert.equal(getVar(lightBlock, '--mj-glow-verify'), '18%');
+  assert.equal(getVar(lightBlock, '--mj-text-glow'), '0%');
+
+  assert.equal(getVar(darkBlock, '--mj-sheen'), '0.16');
+  assert.equal(getVar(darkBlock, '--mj-glow-report'), '62%');
+  assert.equal(getVar(darkBlock, '--mj-glow-verify'), '32%');
+  assert.equal(getVar(darkBlock, '--mj-text-glow'), '55%');
+
+  const lightPrimary = parseHex('#1F1638');
+  const darkPrimary = parseHex('#F5F1FC');
+
   for (const tone of ALL_TONES) {
-    // Report Light: check both base and hi stops
+    // Report Light: neon text against 22% (top stop), 16% (spec ref), and 12% (bottom stop) on #FFFFFF and #F7F4FB
     const rlBase = parseHex(getVar(lightBlock, `--mj-report-${tone}`));
-    const rlHi = parseHex(getVar(lightBlock, `--mj-report-${tone}-hi`));
     const rlTxt = parseHex(getVar(lightBlock, `--mj-report-${tone}-text`));
-    assert.ok(cr(rlBase, rlTxt) >= 4.5, `report light ${tone} base contrast failed`);
-    assert.ok(cr(rlHi, rlTxt) >= 4.5, `report light ${tone} hi contrast failed`);
-
-    // Report Dark: check both base and hi stops
-    const rdBase = parseHex(getVar(darkBlock, `--mj-report-${tone}`));
-    const rdHi = parseHex(getVar(darkBlock, `--mj-report-${tone}-hi`));
-    const rdTxt = parseHex(getVar(darkBlock, `--mj-report-${tone}-text`));
-    assert.ok(cr(rdBase, rdTxt) >= 4.5, `report dark ${tone} base contrast failed`);
-    assert.ok(cr(rdHi, rdTxt) >= 4.5, `report dark ${tone} hi contrast failed`);
-
-    // Verification Light on #FFFFFF (card) and #F7F4FB (subtle) with 13% tint
-    const vlFg = parseHex(getVar(lightBlock, `--mj-verify-${tone}`));
     for (const surface of ['#FFFFFF', '#F7F4FB']) {
-      const bg = mix(parseHex(surface), vlFg, 0.13);
-      assert.ok(cr(vlFg, bg) >= 4.5, `verify light ${tone} on ${surface} contrast failed`);
+      for (const alpha of [0.22, 0.16, 0.12]) {
+        const bg = mix(parseHex(surface), rlBase, alpha);
+        assert.ok(cr(rlTxt, bg) >= 4.5, `report light ${tone} on ${surface} @${alpha * 100}% failed (${cr(rlTxt, bg).toFixed(2)})`);
+      }
+      // Report KPI number & corner marker: primary text 72% mixed with base 28% on 30% top tint
+      const kpiNum = mix(rlBase, lightPrimary, 0.72);
+      const kpiBg = mix(parseHex(surface), rlBase, 0.30);
+      assert.ok(cr(kpiNum, kpiBg) >= 4.5, `report KPI light ${tone} number on ${surface} failed`);
     }
 
-    // Verification Dark on #1E1335 (card), #251940 (subtle), and #2C1E4B (elevated) with 13% tint
+    // Report Dark: neon text against 22% (top stop), 18% (spec ref), and 12% (bottom stop) on #1E1335, #251940, #2C1E4B
+    const rdBase = parseHex(getVar(darkBlock, `--mj-report-${tone}`));
+    const rdTxt = parseHex(getVar(darkBlock, `--mj-report-${tone}-text`));
+    for (const surface of ['#1E1335', '#251940', '#2C1E4B']) {
+      for (const alpha of [0.22, 0.18, 0.12]) {
+        const bg = mix(parseHex(surface), rdBase, alpha);
+        assert.ok(cr(rdTxt, bg) >= 4.5, `report dark ${tone} on ${surface} @${alpha * 100}% failed (${cr(rdTxt, bg).toFixed(2)})`);
+      }
+      // Report KPI number & corner marker: primary text 72% mixed with base 28% on 30% top tint
+      const kpiNum = mix(rdBase, darkPrimary, 0.72);
+      const kpiBg = mix(parseHex(surface), rdBase, 0.30);
+      assert.ok(cr(kpiNum, kpiBg) >= 4.5, `report KPI dark ${tone} number on ${surface} failed`);
+    }
+
+    // Verification Light on #FFFFFF (card) and #F7F4FB (subtle) at 12%, 13%, and 14% (KPI top stop)
+    const vlFg = parseHex(getVar(lightBlock, `--mj-verify-${tone}`));
+    for (const surface of ['#FFFFFF', '#F7F4FB']) {
+      for (const alpha of [0.12, 0.13, 0.14]) {
+        const bg = mix(parseHex(surface), vlFg, alpha);
+        assert.ok(cr(vlFg, bg) >= 4.5, `verify light ${tone} on ${surface} @${alpha * 100}% failed (${cr(vlFg, bg).toFixed(2)})`);
+      }
+    }
+
+    // Verification Dark on #1E1335 (card), #251940 (subtle), and #2C1E4B (elevated) at 12%, 13%, and 14%
     const vdFg = parseHex(getVar(darkBlock, `--mj-verify-${tone}`));
     for (const surface of ['#1E1335', '#251940', '#2C1E4B']) {
-      const bg = mix(parseHex(surface), vdFg, 0.13);
-      assert.ok(cr(vdFg, bg) >= 4.5, `verify dark ${tone} on ${surface} contrast failed`);
+      for (const alpha of [0.12, 0.13, 0.14]) {
+        const bg = mix(parseHex(surface), vdFg, alpha);
+        assert.ok(cr(vdFg, bg) >= 4.5, `verify dark ${tone} on ${surface} @${alpha * 100}% failed (${cr(vdFg, bg).toFixed(2)})`);
+      }
     }
   }
 });

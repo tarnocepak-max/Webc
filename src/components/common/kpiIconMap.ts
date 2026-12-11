@@ -63,7 +63,8 @@ const REPORT_CARD_TOKEN_MAP: Record<
   {
     surface: string;
     iconBg: string;
-    onFillText: string;
+    iconText: string;
+    valueText: string;
     badgeCls: string;
     barColor: string;
     cornerTagCls: string;
@@ -71,43 +72,48 @@ const REPORT_CARD_TOKEN_MAP: Record<
 > = {
   ok: {
     surface: 'mj-kpi-report mj-badge-report-ok',
-    iconBg: 'bg-[var(--mj-report-tile-bg)]',
-    onFillText: 'text-[var(--mj-report-ok-text)]',
-    badgeCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-ok-text)] border-transparent',
+    iconBg: 'mj-kpi-report-tile',
+    iconText: 'text-[var(--mj-report-tile-icon)]',
+    valueText: 'mj-kpi-report-value',
+    badgeCls: 'mj-kpi-report-tag',
     barColor: 'bg-[var(--mj-report-ok)]',
-    cornerTagCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-ok-text)] rounded-full'
+    cornerTagCls: 'mj-kpi-report-tag rounded-full'
   },
   warn: {
     surface: 'mj-kpi-report mj-badge-report-warn',
-    iconBg: 'bg-[var(--mj-report-warn-tile-bg)]',
-    onFillText: 'text-[var(--mj-report-warn-text)]',
-    badgeCls: 'bg-[var(--mj-report-warn-tile-bg)] text-[var(--mj-report-warn-text)] border-transparent',
+    iconBg: 'mj-kpi-report-tile',
+    iconText: 'text-[var(--mj-report-tile-icon-warn)]',
+    valueText: 'mj-kpi-report-value',
+    badgeCls: 'mj-kpi-report-tag',
     barColor: 'bg-[var(--mj-report-warn)]',
-    cornerTagCls: 'bg-[var(--mj-report-warn-tile-bg)] text-[var(--mj-report-warn-text)] rounded-full'
+    cornerTagCls: 'mj-kpi-report-tag rounded-full'
   },
   bad: {
     surface: 'mj-kpi-report mj-badge-report-bad',
-    iconBg: 'bg-[var(--mj-report-tile-bg)]',
-    onFillText: 'text-[var(--mj-report-bad-text)]',
-    badgeCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-bad-text)] border-transparent',
+    iconBg: 'mj-kpi-report-tile',
+    iconText: 'text-[var(--mj-report-tile-icon)]',
+    valueText: 'mj-kpi-report-value',
+    badgeCls: 'mj-kpi-report-tag',
     barColor: 'bg-[var(--mj-report-bad)]',
-    cornerTagCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-bad-text)] rounded-full'
+    cornerTagCls: 'mj-kpi-report-tag rounded-full'
   },
   info: {
     surface: 'mj-kpi-report mj-badge-report-info',
-    iconBg: 'bg-[var(--mj-report-tile-bg)]',
-    onFillText: 'text-[var(--mj-report-info-text)]',
-    badgeCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-info-text)] border-transparent',
+    iconBg: 'mj-kpi-report-tile',
+    iconText: 'text-[var(--mj-report-tile-icon)]',
+    valueText: 'mj-kpi-report-value',
+    badgeCls: 'mj-kpi-report-tag',
     barColor: 'bg-[var(--mj-report-info)]',
-    cornerTagCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-info-text)] rounded-full'
+    cornerTagCls: 'mj-kpi-report-tag rounded-full'
   },
   idle: {
     surface: 'mj-kpi-report mj-badge-report-idle',
-    iconBg: 'bg-[var(--mj-report-tile-bg)]',
-    onFillText: 'text-[var(--mj-report-idle-text)]',
-    badgeCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-idle-text)] border-transparent',
+    iconBg: 'mj-kpi-report-tile',
+    iconText: 'text-[var(--mj-report-tile-icon)]',
+    valueText: 'mj-kpi-report-value',
+    badgeCls: 'mj-kpi-report-tag',
     barColor: 'bg-[var(--mj-report-idle)]',
-    cornerTagCls: 'bg-[var(--mj-report-tile-bg)] text-[var(--mj-report-idle-text)] rounded-full'
+    cornerTagCls: 'mj-kpi-report-tag rounded-full'
   }
 };
 
@@ -127,52 +133,52 @@ const VERIFY_CARD_TOKEN_MAP: Record<
   ok: {
     surface: 'mj-kpi-verify mj-badge-verify-ok',
     accent: 'border-l-4 border-l-[var(--mj-verify-ok)]',
-    iconBg: 'bg-[var(--mj-verify-ok-bg)] border border-[var(--mj-verify-ok-border)]',
+    iconBg: 'mj-kpi-verify-tile',
     fgText: 'text-[var(--mj-verify-ok)]',
     badgeCls: 'bg-[var(--mj-verify-ok-bg)] text-[var(--mj-verify-ok)] border-[var(--mj-verify-ok-border)]',
-    borderHover: 'hover:border-[var(--mj-verify-ok-edge)]',
+    borderHover: '',
     barColor: 'bg-[var(--mj-verify-ok)]',
-    cornerTagCls: 'bg-[var(--mj-verify-ok-bg)] text-[var(--mj-verify-ok)] border border-[var(--mj-verify-ok-border)] rounded-md'
+    cornerTagCls: 'bg-[var(--mj-verify-ok-bg)] text-[var(--mj-verify-ok)] border border-[var(--mj-verify-ok-edge)] rounded-md'
   },
   warn: {
     surface: 'mj-kpi-verify mj-badge-verify-warn',
     accent: 'border-l-4 border-l-[var(--mj-verify-warn)]',
-    iconBg: 'bg-[var(--mj-verify-warn-bg)] border border-[var(--mj-verify-warn-border)]',
+    iconBg: 'mj-kpi-verify-tile',
     fgText: 'text-[var(--mj-verify-warn)]',
     badgeCls: 'bg-[var(--mj-verify-warn-bg)] text-[var(--mj-verify-warn)] border-[var(--mj-verify-warn-border)]',
-    borderHover: 'hover:border-[var(--mj-verify-warn-edge)]',
+    borderHover: '',
     barColor: 'bg-[var(--mj-verify-warn)]',
-    cornerTagCls: 'bg-[var(--mj-verify-warn-bg)] text-[var(--mj-verify-warn)] border border-[var(--mj-verify-warn-border)] rounded-md'
+    cornerTagCls: 'bg-[var(--mj-verify-warn-bg)] text-[var(--mj-verify-warn)] border border-[var(--mj-verify-warn-edge)] rounded-md'
   },
   bad: {
     surface: 'mj-kpi-verify mj-badge-verify-bad',
     accent: 'border-l-4 border-l-[var(--mj-verify-bad)]',
-    iconBg: 'bg-[var(--mj-verify-bad-bg)] border border-[var(--mj-verify-bad-border)]',
+    iconBg: 'mj-kpi-verify-tile',
     fgText: 'text-[var(--mj-verify-bad)]',
     badgeCls: 'bg-[var(--mj-verify-bad-bg)] text-[var(--mj-verify-bad)] border-[var(--mj-verify-bad-border)]',
-    borderHover: 'hover:border-[var(--mj-verify-bad-edge)]',
+    borderHover: '',
     barColor: 'bg-[var(--mj-verify-bad)]',
-    cornerTagCls: 'bg-[var(--mj-verify-bad-bg)] text-[var(--mj-verify-bad)] border border-[var(--mj-verify-bad-border)] rounded-md'
+    cornerTagCls: 'bg-[var(--mj-verify-bad-bg)] text-[var(--mj-verify-bad)] border border-[var(--mj-verify-bad-edge)] rounded-md'
   },
   info: {
     surface: 'mj-kpi-verify mj-badge-verify-info',
     accent: 'border-l-4 border-l-[var(--mj-verify-info)]',
-    iconBg: 'bg-[var(--mj-verify-info-bg)] border border-[var(--mj-verify-info-border)]',
+    iconBg: 'mj-kpi-verify-tile',
     fgText: 'text-[var(--mj-verify-info)]',
     badgeCls: 'bg-[var(--mj-verify-info-bg)] text-[var(--mj-verify-info)] border-[var(--mj-verify-info-border)]',
-    borderHover: 'hover:border-[var(--mj-verify-info-edge)]',
+    borderHover: '',
     barColor: 'bg-[var(--mj-verify-info)]',
-    cornerTagCls: 'bg-[var(--mj-verify-info-bg)] text-[var(--mj-verify-info)] border border-[var(--mj-verify-info-border)] rounded-md'
+    cornerTagCls: 'bg-[var(--mj-verify-info-bg)] text-[var(--mj-verify-info)] border border-[var(--mj-verify-info-edge)] rounded-md'
   },
   idle: {
     surface: 'mj-kpi-verify mj-badge-verify-idle',
     accent: 'border-l-4 border-l-[var(--mj-verify-idle)]',
-    iconBg: 'bg-[var(--mj-verify-idle-bg)] border border-[var(--mj-verify-idle-border)]',
+    iconBg: 'mj-kpi-verify-tile',
     fgText: 'text-[var(--mj-verify-idle)]',
     badgeCls: 'bg-[var(--mj-verify-idle-bg)] text-[var(--mj-verify-idle)] border-[var(--mj-verify-idle-border)]',
-    borderHover: 'hover:border-[var(--mj-verify-idle-edge)]',
+    borderHover: '',
     barColor: 'bg-[var(--mj-verify-idle)]',
-    cornerTagCls: 'bg-[var(--mj-verify-idle-bg)] text-[var(--mj-verify-idle)] border border-[var(--mj-verify-idle-border)] rounded-md'
+    cornerTagCls: 'bg-[var(--mj-verify-idle-bg)] text-[var(--mj-verify-idle)] border border-[var(--mj-verify-idle-edge)] rounded-md'
   }
 };
 
@@ -197,8 +203,8 @@ export interface KpiToneStyles {
 
 /**
  * Tone styling backed by canonical MoraJaws Status Family CSS tokens (--mj-report-*, --mj-verify-*, --mj-*):
- * - report: full solid gradient surface, translucent circular icon tile, WCAG AA on-fill text, 'Report' marker.
- * - verification: calm 13% tinted surface, 4px left accent bar, rounded-md icon tile, verify-colored number, 'Verified' marker.
+ * - report: soft glossy tint gradient (30%->13%->22%) with top diagonal sheen, circular glossy icon tile, base+72% primary-text value & 'Report' marker, primary-text label.
+ * - verification: calm tint gradient (14%->7%), 4px left accent bar, rounded-md tinted icon tile, verify-colored value, 'Verified' marker.
  * - work: flat neutral card with thin dashed outline and neutral icon tile.
  */
 export function getKpiToneStyles(
@@ -213,13 +219,13 @@ export function getKpiToneStyles(
     return {
       family: 'report',
       iconBg: r.iconBg,
-      iconText: r.onFillText,
+      iconText: r.iconText,
       iconShape: 'rounded-full',
       badgeCls: r.badgeCls,
-      valueText: r.onFillText,
-      labelText: r.onFillText,
-      sublabelText: r.onFillText,
-      chevronText: r.onFillText,
+      valueText: r.valueText,
+      labelText: 'text-[var(--mj-text-primary)]',
+      sublabelText: 'text-[var(--mj-text-secondary)]',
+      chevronText: r.valueText,
       borderHover: '',
       cardBorder: r.surface,
       cardSurface: r.surface,

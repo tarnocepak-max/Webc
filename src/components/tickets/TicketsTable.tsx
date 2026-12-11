@@ -511,13 +511,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   const renderActualStatusBlock = (row: EvaluatedRow) => {
     const { ticket, evalState } = row;
     if (evalState.isCurrentlyReopened) {
-      const amberStyle = getNeonBadgeToneClasses('amber_neon');
       return (
         <div className="space-y-1">
-          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${amberStyle.container}`}>
-            <RotateCcw className="w-3 h-3 shrink-0" />
-            <span>Re-opened (Active)</span>
-          </span>
+          <StatusApprovalBadge status="RE-OPENED (ACTIVE)" size="xs" />
           <div className="flex flex-wrap items-center gap-1">
             <StatusAgentBadge status={ticket.statusWOAgent || 'In Progress'} />
           </div>
@@ -530,13 +526,15 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       );
     }
 
-    const emeraldStyle = getNeonBadgeToneClasses('emerald_neon');
     return (
       <div className="space-y-1">
-        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${emeraldStyle.container}`}>
-          <CheckCircle2 className="w-3 h-3 shrink-0" />
-          <span>Closed / Approved</span>
-        </span>
+        <StatusApprovalBadge
+          status={ticket.dispatchApprovalStatus || ticket.approvalStatus || 'CLOSED'}
+          dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+          woAgentStatus={ticket.statusWOAgent}
+          reportStatus={ticket.reportStatusLabel}
+          size="xs"
+        />
         <div className="flex flex-wrap items-center gap-1">
           <StatusAgentBadge status={ticket.statusWOAgent || 'Done'} />
         </div>
@@ -920,7 +918,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
               })}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto px-1 py-1">
               <table className="w-full text-left border-collapse min-w-[960px]">
                 <thead>
                   <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]">
@@ -1302,7 +1300,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
           </div>
         ) : (
           /* Desktop Table — Clean 7-Column Layout Covering All Required Fields */
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto px-1 py-1">
             <table className="w-full text-left border-collapse min-w-[1100px]">
               <thead>
                 <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]">

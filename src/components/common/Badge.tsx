@@ -1,15 +1,10 @@
 import React from 'react';
 import {
-  Activity,
   CalendarClock,
   CheckCircle2,
   Clock,
   FileText,
-  Lock,
-  Minus,
-  RotateCcw,
   ShieldAlert,
-  UserCheck,
   XCircle
 } from 'lucide-react';
 import {
@@ -183,24 +178,6 @@ export function getSemanticBadgeToneClasses(tone: SemanticStatusToneKey) {
 
 export function getNeonBadgeToneClasses(tone: NeonStatusToneKey): NeonToneStyle {
   return UNIFIED_NEON_TONES[tone] || UNIFIED_NEON_TONES.slate_neutral;
-}
-
-function getStatusIndicatorIcon(
-  tone: NeonStatusToneKey,
-  label: string
-): React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }> {
-  const semantic = LEGACY_TONE_ALIAS_MAP[tone] || 'closed';
-  const upper = label.toUpperCase();
-  if (semantic === 'success') return CheckCircle2;
-  if (semantic === 'warning') return Clock;
-  if (semantic === 'danger') {
-    return upper.includes('REVIS') || upper.includes('REJECT') ? RotateCcw : XCircle;
-  }
-  if (semantic === 'info') {
-    return upper.includes('RESCH') ? CalendarClock : Activity;
-  }
-  if (semantic === 'assigned') return UserCheck;
-  return upper.includes('CLOSED') ? Lock : Minus;
 }
 
 function buildVisual(
@@ -491,7 +468,8 @@ export function getBadgeFamilyClasses(
   const familyTone = mapToneToFamilyTone(tone);
   const sizeCls = STATUS_BADGE_SIZE_CLASSES[size] || STATUS_BADGE_SIZE_CLASSES.xs;
   if (family === 'report') {
-    return `${BADGE_SHARED_BASE_CLASS} ${sizeCls} ${BADGE_FAMILY_SHAPE_CLASSES.report} ${REPORT_TONE_CLASS_MAP[familyTone]}`;
+    const xsGlowCls = size === 'xs' ? ' mj-badge-report-xs' : '';
+    return `${BADGE_SHARED_BASE_CLASS} ${sizeCls} ${BADGE_FAMILY_SHAPE_CLASSES.report}${xsGlowCls} ${REPORT_TONE_CLASS_MAP[familyTone]}`;
   }
   if (family === 'verification') {
     return `${BADGE_SHARED_BASE_CLASS} ${sizeCls} ${BADGE_FAMILY_SHAPE_CLASSES.verification} ${VERIFY_TONE_CLASS_MAP[familyTone]}`;
@@ -532,7 +510,7 @@ function getReportIndicatorIcon(
   if (familyTone === 'warn') return Clock;
   if (familyTone === 'info') return CalendarClock;
   if (familyTone === 'bad') {
-    return upper.includes('UNSUCCESS') ? ShieldAlert : XCircle;
+    return upper.includes('UNSUCCESS') || upper.includes('REVIS') || upper.includes('REJECT') ? ShieldAlert : XCircle;
   }
   return FileText;
 }
@@ -625,7 +603,11 @@ export const StatusInstallerBadge: React.FC<{
   );
 };
 
-export const StatusWhatsAppBadge: React.FC<{ status: WhatsAppConfirmationStatus }> = ({ status }) => {
+export const StatusWhatsAppBadge: React.FC<{
+  status: WhatsAppConfirmationStatus;
+  size?: 'xs' | 'sm';
+  className?: string;
+}> = ({ status, size = 'xs', className = '' }) => {
   const configs: Record<WhatsAppConfirmationStatus, { label: string; tone: NeonStatusToneKey }> = {
     'not_prepared': { label: 'NOT PREPARED', tone: 'slate_neutral' },
     'ready': { label: 'READY', tone: 'blue_neon' },
@@ -639,12 +621,10 @@ export const StatusWhatsAppBadge: React.FC<{ status: WhatsAppConfirmationStatus 
   };
 
   const item = configs[status] || configs.not_prepared;
-  const palette = getNeonBadgeToneClasses(item.tone);
-  const IconComp = getStatusIndicatorIcon(item.tone, item.label);
+  const badgeClasses = getBadgeFamilyClasses('work', item.tone, size);
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES.xs} ${palette.container}`}>
-      <IconComp aria-hidden className="w-3 h-3 shrink-0" />
+    <span data-status-family="work" className={`${badgeClasses} ${className}`.trim()}>
       <span className="truncate">{item.label}</span>
     </span>
   );
@@ -877,7 +857,7 @@ export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> =
       : resolved.key === 'REPORT_UNSUCCESS'
       ? XCircle
       : resolved.key === 'REPORT_REVISION'
-      ? RotateCcw
+      ? ShieldAlert
       : FileText;
 
   const badgeClasses = getBadgeFamilyClasses('report', resolved.tone, size);

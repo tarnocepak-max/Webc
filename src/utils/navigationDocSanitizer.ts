@@ -41,7 +41,17 @@ const REMOVED_SUBMENU_IDS = new Set([
   'settings',
   'master_data',
   'master_data_config',
-  'app_settings'
+  'app_settings',
+  'droplist_management',
+  'setting_droplist',
+  'workflows',
+  'sound_settings',
+  'nav_config',
+  'ui_builder',
+  'system_health',
+  'users',
+  'management_role',
+  'email_notifications'
 ]);
 
 const REMOVED_SUBMENU_LABELS = new Set([
@@ -55,6 +65,61 @@ const REMOVED_SUBMENU_LABELS = new Set([
   'schedule',
   'jadwal & kalender'
 ]);
+
+export const FASE_1D_MENU_LABELS: Readonly<Record<string, string>> = {
+  tickets: 'Tiket WO',
+  contact_centre: 'LiveChat',
+  verification_desk: 'Verifikasi',
+  import: 'Import WO',
+  report_data_wo: 'Report WO',
+  setup: 'Pusat pengaturan',
+  droplist_management: 'Kategori Report',
+  setting_droplist: 'Kategori Report'
+};
+
+const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
+  tickets: new Set(['tickets', 'ticket myrepublic', 'work order management', 'tiket wo']),
+  contact_centre: new Set(['contact_centre', 'contact centre', 'live chat', 'livechat']),
+  verification_desk: new Set([
+    'verification_desk',
+    'antrean verifikasi',
+    'verification desk',
+    'verifikasi qc',
+    'verifikasi'
+  ]),
+  import: new Set(['import', 'import data wo', 'import excel', 'import wo']),
+  report_data_wo: new Set(['report_data_wo', 'report data wo', 'report wo']),
+  setup: new Set(['setup', 'app setting', 'pusat pengaturan']),
+  droplist_management: new Set([
+    'droplist_management',
+    'setting droplist',
+    'droplist management',
+    'kategori report'
+  ]),
+  setting_droplist: new Set([
+    'setting_droplist',
+    'setting droplist',
+    'droplist management',
+    'kategori report'
+  ])
+};
+
+/**
+ * Idempotently upgrades legacy canonical menu labels to Fase 1D/1E standard labels
+ * while preserving explicit custom labels edited by admins.
+ */
+export function migrateLegacyMenuLabel(menuId: string, rawLabel?: string): string {
+  const cleanId = String(menuId || '').trim().toLowerCase();
+  const trimmed = String(rawLabel || '').trim();
+  const target = FASE_1D_MENU_LABELS[cleanId];
+  if (!target) return trimmed || menuId;
+  if (!trimmed) return target;
+  const knownLegacy = LEGACY_CANONICAL_MENU_LABELS[cleanId];
+  if (knownLegacy && knownLegacy.has(trimmed.toLowerCase())) {
+    return target;
+  }
+  return trimmed;
+}
 
 const DEFAULT_SUBMENU_BY_ID = new Map<string, NavSubmenuItem>(
   DEFAULT_SUBMENU_ITEMS.map(item => [item.id, item])
@@ -160,20 +225,24 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
       const roles = Array.from(
         new Set(rawRoles.filter(r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'))
       );
+      const migratedLabel = migrateLegacyMenuLabel(item.id, item.label);
       if (item.id === 'import') {
         return {
           ...item,
+          label: migratedLabel,
           roles: ['super_admin']
         };
       }
       if (item.id === 'monitoring_maps') {
         return {
           ...item,
+          label: migratedLabel,
           roles: roles.filter(r => r !== 'installer')
         };
       }
       return {
         ...item,
+        label: migratedLabel,
         roles: roles.length > 0 ? roles : ['super_admin']
       };
     });
@@ -214,7 +283,7 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
     const maxOrder = cleaned.reduce((max, item) => Math.max(max, Number(item.order || 0)), 0);
     cleaned.push({
       id: 'verification_desk',
-      label: 'Antrean Verifikasi',
+      label: FASE_1D_MENU_LABELS.verification_desk,
       icon: 'Inbox',
       order: Math.max(5, maxOrder + 1),
       visible: true,
@@ -224,7 +293,10 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
     const cleanedVerificationRoles = (existingVerificationDesk.roles || []).filter(
       r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'
     );
-    existingVerificationDesk.label = existingVerificationDesk.label?.trim() || 'Antrean Verifikasi';
+    existingVerificationDesk.label = migrateLegacyMenuLabel(
+      'verification_desk',
+      existingVerificationDesk.label
+    );
     existingVerificationDesk.icon = existingVerificationDesk.icon?.trim() || 'Inbox';
     existingVerificationDesk.roles =
       cleanedVerificationRoles.length > 0 ? cleanedVerificationRoles : ['super_admin', 'dispatch'];
@@ -279,7 +351,7 @@ export function sanitizeSubmenuItems(
       if (item.id === 'setup') {
         return {
           ...item,
-          label: 'App Setting',
+          label: migrateLegacyMenuLabel('setup', item.label),
           categoryId: resolvedCanonicalCategory || 'system_admin',
           roles: ['super_admin', 'dispatch']
         };
@@ -387,6 +459,7 @@ export function sanitizeSubmenuItems(
           rawCatLower === 'laporan';
         return {
           ...item,
+          label: migrateLegacyMenuLabel('report_data_wo', item.label),
           categoryId: isLegacyReportCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
           order: isLegacyReportCat ? 3 : item.order,
           roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
@@ -395,6 +468,7 @@ export function sanitizeSubmenuItems(
       if (WORK_ORDER_OPS_IDS.has(item.id) && hasLegacyOrMissingCategory) {
         return {
           ...item,
+          label: migrateLegacyMenuLabel(item.id, item.label),
           categoryId: 'work_order_ops',
           order: canonicalDefault?.order ?? item.order,
           roles: safeRoles.length > 0 ? safeRoles : canonicalDefault?.roles || ['super_admin', 'dispatch']
@@ -402,6 +476,7 @@ export function sanitizeSubmenuItems(
       }
       return {
         ...item,
+        label: migrateLegacyMenuLabel(item.id, item.label),
         categoryId: resolvedCanonicalCategory || 'system_admin',
         roles: safeRoles.length > 0 ? safeRoles : canonicalDefault?.roles || ['super_admin']
       };
@@ -591,7 +666,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
     const maxOrder = filteredStandaloneInput.reduce((max, m) => Math.max(max, Number(m.order || 0)), 0);
     filteredStandaloneInput.push({
       id: 'verification_desk',
-      label: legacySubVerification.label?.trim() || 'Antrean Verifikasi',
+      label: migrateLegacyMenuLabel('verification_desk', legacySubVerification.label),
       icon: legacySubVerification.icon?.trim() || 'Inbox',
       order: Math.max(5, maxOrder + 1),
       visible: legacySubVerification.visible !== undefined ? legacySubVerification.visible : true,

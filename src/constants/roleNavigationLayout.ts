@@ -71,7 +71,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
   super_admin: {
     role: 'super_admin',
     hasSidebar: true,
-    groupRule: 'all_accordion',
+    groupRule: 'accordion_min_2',
     mainMenuIds: [
       'dashboard',
       'tickets',
@@ -129,21 +129,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
-        menuIds: [
-          'users',
-          'management_role',
-          'droplist_management',
-          'setup',
-          'nav_config',
-          'ui_builder',
-          'audit_logs',
-          'login_logs',
-          'staff_attendance',
-          'system_health',
-          'templates',
-          'workflows',
-          'sound_settings'
-        ]
+        menuIds: ['setup', 'audit_logs', 'login_logs', 'staff_attendance', 'templates']
       }
     ]
   },
@@ -205,17 +191,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
-        menuIds: [
-          'users',
-          'droplist_management',
-          'setup',
-          'ui_builder',
-          'audit_logs',
-          'system_health',
-          'templates',
-          'workflows',
-          'sound_settings'
-        ]
+        menuIds: ['setup', 'templates']
       }
     ]
   },
@@ -311,8 +287,7 @@ const LEADER_TEAM_QUOTA_IDS = new Set([
  * - Attaches group name, icon, and colorKey metadata cleanly without mutating persisted DB configs.
  * - Hides empty groups.
  * - Enforces accordion rules:
- *   - super_admin: all non-empty groups use accordion.
- *   - dispatch & leader: groups with >= 2 visible menus use accordion; groups with 1 visible menu become standalone.
+ *   - super_admin, dispatch & leader: groups with >= 2 visible menus use accordion; groups with 1 visible menu become standalone.
  *   - installer: isolated with no sidebar.
  */
 export function applyRoleNavigationLayout<

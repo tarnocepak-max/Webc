@@ -1,0 +1,370 @@
+import React, { useEffect } from 'react';
+import { normalizeRoleIdentifier } from '../constants/roleNavigationLayout.ts';
+import { canAccessVerificationDesk, type Permission } from '../services/authService.ts';
+import type { UserRole } from '../types/index.ts';
+import type { DataSyncTabKey } from '../components/database/DataSyncHubView.tsx';
+
+export type SetupHubTargetTab =
+  | 'app_config'
+  | 'nav_config'
+  | 'ui_builder'
+  | 'workflows'
+  | 'sound'
+  | 'email_notifications'
+  | 'health_logs'
+  | 'droplists'
+  | 'users'
+  | 'roles';
+
+export type GuardedHubType = 'setup' | 'data_sync';
+
+export interface RouteGuardDecision {
+  route: string;
+  allowed: boolean;
+  hub?: GuardedHubType;
+  initialTab?: string;
+  restrictedTitle?: string;
+  restrictedDescription?: string;
+  redirectTarget: string;
+}
+
+export type RoutePermissionChecker = (permission: Permission) => boolean;
+
+export function getRoleSafeHomeTab(role?: UserRole | string | null): string {
+  const norm = normalizeRoleIdentifier(role);
+  if (norm === 'installer') return 'installer_dashboard';
+  if (norm === 'leader') return 'wo_assignment';
+  if (norm === 'dispatch') return 'tickets';
+  return 'dashboard';
+}
+
+const DATA_SYNC_ROUTE_TO_TAB: Readonly<Record<string, DataSyncTabKey>> = {
+  data_sync: 'database_sync',
+  database_sync: 'database_sync',
+  sheets_sync: 'sheets_sync',
+  offline_sync: 'offline_sync'
+};
+
+interface SetupRouteRule {
+  tab: SetupHubTargetTab;
+  label: string;
+  check: (role: UserRole, hasPerm: RoutePermissionChecker) => boolean;
+}
+
+const SETUP_ROUTE_RULES: Readonly<Record<string, SetupRouteRule>> = {
+  setup: {
+    tab: 'app_config',
+    label: 'Pusat pengaturan',
+    check: role => role === 'super_admin' || role === 'dispatch'
+  },
+  users: {
+    tab: 'users',
+    label: 'Management User',
+    // UserManagementView & /api/admin/users/* hardcode super_admin
+    check: role => role === 'super_admin'
+  },
+  management_role: {
+    tab: 'roles',
+    label: 'Role & Permission',
+    check: role => role === 'super_admin'
+  },
+  settings: {
+    tab: 'app_config',
+    label: 'Pengaturan Umum',
+    check: role => role === 'super_admin'
+  },
+  nav_config: {
+    tab: 'nav_config',
+    label: 'Konfigurasi Menu Navigasi',
+    check: role => role === 'super_admin'
+  },
+  email_notifications: {
+    tab: 'email_notifications',
+    label: 'Email Notification',
+    check: role => role === 'super_admin'
+  },
+  ui_builder: {
+    tab: 'ui_builder',
+    label: 'UI Configuration Builder',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('ui_configuration'))
+  },
+  system_health: {
+    tab: 'health_logs',
+    label: 'System Health',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('system_health'))
+  },
+  workflows: {
+    tab: 'workflows',
+    label: 'Workflow Automation',
+    check: role => role === 'super_admin' || role === 'dispatch'
+  },
+  sound_settings: {
+    tab: 'sound',
+    label: 'Notifikasi & Audio',
+    check: role => role === 'super_admin' || role === 'dispatch'
+  },
+  droplist_management: {
+    tab: 'droplists',
+    label: 'Kategori Report',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('setting_droplist'))
+  },
+  setting_droplist: {
+    tab: 'droplists',
+    label: 'Kategori Report',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('setting_droplist'))
+  },
+  setting_droplist_status: {
+    tab: 'droplists',
+    label: 'Kategori Report',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('setting_droplist'))
+  },
+  setting_droplist_reason: {
+    tab: 'droplists',
+    label: 'Kategori Report',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('setting_droplist'))
+  },
+  setting_droplist_rootcause: {
+    tab: 'droplists',
+    label: 'Kategori Report',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('setting_droplist'))
+  }
+};
+
+/**
+ * Evaluates effective route & hub-tab access for direct/hash navigation.
+ * Ensures unauthorized roles receive "Akses Dibatasi" instead of falling back
+ * into another hub tab or an unrelated screen.
+ */
+export function evaluateRouteAccess(
+  rawRoute: string,
+  role: UserRole | string | null | undefined,
+  permissionChecker: RoutePermissionChecker
+): RouteGuardDecision {
+  const cleanRoute = String(rawRoute || '').replace(/^#/, '').trim().toLowerCase();
+  const normRole = normalizeRoleIdentifier(role);
+  const redirectTarget = getRoleSafeHomeTab(normRole);
+
+  if (DATA_SYNC_ROUTE_TO_TAB[cleanRoute]) {
+    const syncTab = DATA_SYNC_ROUTE_TO_TAB[cleanRoute];
+    if (normRole === 'super_admin') {
+      return {
+        route: cleanRoute,
+        allowed: true,
+        hub: 'data_sync',
+        initialTab: syncTab,
+        redirectTarget
+      };
+    }
+    return {
+      route: cleanRoute,
+      allowed: false,
+      hub: 'data_sync',
+      restrictedTitle: 'Akses Dibatasi: Sinkronisasi Data',
+      restrictedDescription: `Rute sinkronisasi (${cleanRoute}) hanya tersedia untuk Super Admin. Peran Anda (${normRole}) tidak memiliki izin membuka tab ini.`,
+      redirectTarget
+    };
+  }
+
+  const setupRule = SETUP_ROUTE_RULES[cleanRoute];
+  if (setupRule) {
+    const isAllowed = setupRule.check(normRole, permissionChecker);
+    if (isAllowed) {
+      const resolvedInitialTab =
+        cleanRoute === 'setup' && normRole === 'dispatch' ? 'workflows' : setupRule.tab;
+      return {
+        route: cleanRoute,
+        allowed: true,
+        hub: 'setup',
+        initialTab: resolvedInitialTab,
+        redirectTarget
+      };
+    }
+    return {
+      route: cleanRoute,
+      allowed: false,
+      hub: 'setup',
+      restrictedTitle: `Akses Dibatasi: ${setupRule.label}`,
+      restrictedDescription: `Tab hub "${setupRule.label}" (#${cleanRoute}) tidak tersedia untuk peran ${normRole}. Anda akan diarahkan ke beranda operasional aman.`,
+      redirectTarget
+    };
+  }
+
+  if (cleanRoute === 'database_management' || cleanRoute === 'data_deletion') {
+    const allowed =
+      normRole === 'super_admin' ||
+      (normRole === 'dispatch' && permissionChecker('delete_wo_data'));
+    if (!allowed) {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Database Application',
+        restrictedDescription: `Modul Database Application / Penghapusan Data hanya tersedia untuk Super Admin atau Dispatch dengan izin efektif delete_wo_data. Peran Anda (${normRole}) tidak memiliki otoritas efektif.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'import' || cleanRoute === 'import_excel') {
+    if (normRole !== 'super_admin') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Import WO',
+        restrictedDescription: `Otoritas modul Import WO di antarmuka saat ini dibatasi khusus untuk Super Admin. Peran Anda (${normRole}) tidak memiliki akses efektif.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'audit_logs') {
+    if (normRole !== 'super_admin') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Audit Log',
+        restrictedDescription: `Audit Log dilindungi oleh layar dan API backend khusus Super Admin. Peran Anda (${normRole}) tidak memiliki akses efektif.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'templates') {
+    const allowed =
+      normRole === 'super_admin' ||
+      (normRole === 'dispatch' && permissionChecker('manage_whatsapp_templates'));
+    if (!allowed) {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: WhatsApp Templates',
+        restrictedDescription: `Modul Template WhatsApp hanya tersedia untuk Super Admin atau Dispatch dengan izin manage_whatsapp_templates.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'form_sameday' && normRole !== 'dispatch') {
+    return {
+      route: cleanRoute,
+      allowed: false,
+      restrictedTitle: 'Akses Dibatasi: Form Sameday',
+      restrictedDescription: `Form Sameday Express eksklusif untuk peran Dispatch Ops. Peran Anda (${normRole}) tidak memiliki akses.`,
+      redirectTarget
+    };
+  }
+
+  if (cleanRoute === 'verification_desk' && !canAccessVerificationDesk(normRole, permissionChecker)) {
+    return {
+      route: cleanRoute,
+      allowed: false,
+      restrictedTitle: 'Akses Dibatasi: Verifikasi',
+      restrictedDescription: `Modul Verifikasi hanya tersedia untuk Super Admin dan Dispatch dengan izin efektif.`,
+      redirectTarget
+    };
+  }
+
+  return {
+    route: cleanRoute,
+    allowed: true,
+    redirectTarget
+  };
+}
+
+export interface RestrictedAccessViewProps {
+  title?: string;
+  description: React.ReactNode;
+  redirectTarget: string;
+  onRedirect?: (target: string) => void;
+  delayMs?: number;
+  routeId?: string;
+}
+
+export const RestrictedAccessView: React.FC<RestrictedAccessViewProps> = ({
+  title = 'Akses Dibatasi',
+  description,
+  redirectTarget,
+  onRedirect,
+  delayMs = 1500,
+  routeId
+}) => {
+  useEffect(() => {
+    if (!onRedirect || delayMs <= 0) return;
+    const timer = window.setTimeout(() => {
+      onRedirect(redirectTarget);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [redirectTarget, onRedirect, delayMs]);
+
+  return (
+    <div
+      data-testid="route-access-restricted"
+      data-route={routeId || ''}
+      className="p-8 text-center bg-white dark:bg-[#1E1238] rounded-2xl border-2 border-rose-300 dark:border-[#BA1A1A]/60 shadow-md max-w-lg mx-auto my-12 space-y-3"
+    >
+      <div className="w-12 h-12 bg-rose-100 dark:bg-[#480123]/80 text-rose-600 dark:text-[#FFDAD6] rounded-full flex items-center justify-center mx-auto font-bold text-lg">
+        ✕
+      </div>
+      <h3 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-base">
+        {title}
+      </h3>
+      <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{description}</p>
+      {onRedirect && (
+        <button
+          type="button"
+          onClick={() => onRedirect(redirectTarget)}
+          className="mt-2 inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-[var(--theme-primary)] text-white hover:opacity-95 cursor-pointer"
+        >
+          Kembali ke Beranda
+        </button>
+      )}
+    </div>
+  );
+};
+
+export interface GuardedHubRouteProps {
+  route: string;
+  role: UserRole | string | null | undefined;
+  hasPermission: RoutePermissionChecker;
+  onRedirect?: (target: string) => void;
+  renderSetupHub: (initialTab: SetupHubTargetTab) => React.ReactNode;
+  renderDataSyncHub: (initialTab: DataSyncTabKey) => React.ReactNode;
+}
+
+export const GuardedHubRoute: React.FC<GuardedHubRouteProps> = ({
+  route,
+  role,
+  hasPermission,
+  onRedirect,
+  renderSetupHub,
+  renderDataSyncHub
+}) => {
+  const decision = evaluateRouteAccess(route, role, hasPermission);
+  if (!decision.allowed) {
+    return (
+      <RestrictedAccessView
+        routeId={decision.route}
+        title={decision.restrictedTitle || 'Akses Dibatasi'}
+        description={
+          decision.restrictedDescription ||
+          'Anda tidak memiliki hak akses untuk membuka halaman hub ini.'
+        }
+        redirectTarget={decision.redirectTarget}
+        onRedirect={onRedirect}
+      />
+    );
+  }
+  if (decision.hub === 'data_sync') {
+    return <>{renderDataSyncHub((decision.initialTab || 'database_sync') as DataSyncTabKey)}</>;
+  }
+  if (decision.hub === 'setup') {
+    return <>{renderSetupHub((decision.initialTab || 'app_config') as SetupHubTargetTab)}</>;
+  }
+  return null;
+};

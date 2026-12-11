@@ -118,7 +118,7 @@ function mergeSettings(
   });
 }
 
-const SoundContext = createContext<SoundContextType | undefined>(undefined);
+export const SoundContext = createContext<SoundContextType | undefined>(undefined);
 
 export const MoraJawsSoundProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [globalSoundSettings, setGlobalSoundSettings] = useState<SoundSettings>(() => {

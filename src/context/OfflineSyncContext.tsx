@@ -120,7 +120,7 @@ interface OfflineSyncContextType {
   ) => void;
 }
 
-const OfflineSyncContext = createContext<OfflineSyncContextType | undefined>(undefined);
+export const OfflineSyncContext = createContext<OfflineSyncContextType | undefined>(undefined);
 
 export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { showToast } = useToast();

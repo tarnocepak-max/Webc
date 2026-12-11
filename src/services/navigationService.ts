@@ -6,10 +6,24 @@ import {
 } from '../types/navigation';
 import { DEFAULT_NAVIGATION_CONFIG } from '../constants/defaultNavigationConfig';
 import { supabaseDb, formatSupabaseErrorMessage } from './supabaseDb';
+import { FASE_1D_MENU_LABELS, migrateLegacyMenuLabel } from '../utils/navigationDocSanitizer';
 
 const NAV_SETTING_KEY = 'navigation_config';
 
 const REMOVED_NAV_MENU_IDS = new Set(['schedule', 'schedule_calendar', 'management_data_portal']);
+const REMOVED_NAV_SUBMENU_IDS = new Set([
+  'settings',
+  'droplist_management',
+  'setting_droplist',
+  'workflows',
+  'sound_settings',
+  'nav_config',
+  'ui_builder',
+  'system_health',
+  'users',
+  'management_role',
+  'email_notifications'
+]);
 const REMOVED_NAV_MENU_LABELS = new Set(['schedule', 'jadwal & kalender']);
 
 function isRemovedLegacyNavItem(id: any, label: any): boolean {
@@ -64,7 +78,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     seenStandaloneIds.add(m.id);
     standaloneMenus.push({
       id: m.id,
-      name: m.name || m.label || m.id,
+      name: migrateLegacyMenuLabel(m.id, m.name || m.label),
       icon: m.icon || (m.id === 'verification_desk' ? 'Inbox' : 'LayoutDashboard'),
       order: typeof m.order === 'number' ? m.order : idx + 1,
       visible: m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true,
@@ -116,7 +130,9 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
   for (let idx = 0; idx < rawSubmenus.length; idx++) {
     const s = rawSubmenus[idx];
     if (!s || isRemovedLegacyNavItem(s.id, s.name || s.label)) continue;
-    if (String(s.id).trim().toLowerCase() === 'verification_desk') {
+    const cleanSubId = String(s.id).trim().toLowerCase();
+    if (REMOVED_NAV_SUBMENU_IDS.has(cleanSubId)) continue;
+    if (cleanSubId === 'verification_desk') {
       if (!legacySubVerification) legacySubVerification = s;
       continue;
     }
@@ -135,7 +151,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       : idx + 1;
 
     const cleanedSubRoles = cleanRolesList(s.roles);
-    const isInstallerMgmt = String(s.id).trim().toLowerCase() === 'installer_mgmt';
+    const isInstallerMgmt = cleanSubId === 'installer_mgmt';
     const normLegacyCat = String(resolvedCategoryId || '').trim().toLowerCase();
     const finalSubCatId =
       isInstallerMgmt &&
@@ -147,11 +163,14 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? 'contractor_field_ops'
         : resolvedCategoryId;
 
-    const isStaffAttendance = String(s.id).trim().toLowerCase() === 'staff_attendance';
-    const isStaffLeaveSchedule = String(s.id).trim().toLowerCase() === 'staff_leave_schedule';
+    const isStaffAttendance = cleanSubId === 'staff_attendance';
+    const isStaffLeaveSchedule = cleanSubId === 'staff_leave_schedule';
+    const isSetupHubMenu = cleanSubId === 'setup';
     submenuItems.push({
       id: s.id,
-      name: isInstallerMgmt ? 'Management Installer' : s.name || s.label || s.id,
+      name: isInstallerMgmt
+        ? 'Management Installer'
+        : migrateLegacyMenuLabel(cleanSubId, s.name || s.label),
       icon: isInstallerMgmt
         ? s.icon || 'UserPlus'
         : isStaffAttendance
@@ -159,7 +178,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         : isStaffLeaveSchedule
         ? s.icon || 'Calendar'
         : s.icon || 'FileSpreadsheet',
-      categoryId: isStaffAttendance
+      categoryId: isStaffAttendance || isSetupHubMenu
         ? 'system_admin'
         : isStaffLeaveSchedule
         ? 'contractor_field_ops'
@@ -170,6 +189,8 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? ['super_admin', 'leader']
         : isStaffAttendance
         ? ['super_admin']
+        : isSetupHubMenu
+        ? ['super_admin', 'dispatch']
         : isStaffLeaveSchedule
         ? ['super_admin', 'dispatch', 'leader']
         : cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
@@ -234,13 +255,33 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     }
   }
 
+  if (!seenSubmenuIds.has('setup')) {
+    const setupDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'setup');
+    submenuItems.push({
+      id: 'setup',
+      name: FASE_1D_MENU_LABELS.setup,
+      icon: setupDefault?.icon || 'Sliders',
+      categoryId: 'system_admin',
+      order: typeof setupDefault?.order === 'number' ? setupDefault.order : 1,
+      visible: setupDefault?.visible !== undefined ? Boolean(setupDefault.visible) : true,
+      roles: ['super_admin', 'dispatch'],
+      badgeKey: setupDefault?.badgeKey,
+      badgeColor: setupDefault?.badgeColor,
+      highlight: true
+    });
+    seenSubmenuIds.add('setup');
+  }
+
   if (!seenStandaloneIds.has('verification_desk')) {
     const verificationDefault = DEFAULT_NAVIGATION_CONFIG.standaloneMenus.find(m => m.id === 'verification_desk');
     const maxStandaloneOrder = standaloneMenus.reduce((max, m) => Math.max(max, Number(m.order || 0)), 0);
     const legacyRoles = legacySubVerification ? cleanRolesList(legacySubVerification.roles) : undefined;
     standaloneMenus.push({
       id: 'verification_desk',
-      name: (legacySubVerification?.name || legacySubVerification?.label || verificationDefault?.name || 'Antrean Verifikasi').trim(),
+      name: migrateLegacyMenuLabel(
+        'verification_desk',
+        (legacySubVerification?.name || legacySubVerification?.label || verificationDefault?.name || '').trim()
+      ),
       icon: legacySubVerification?.icon || verificationDefault?.icon || 'Inbox',
       order: Math.max(5, maxStandaloneOrder + 1),
       visible:

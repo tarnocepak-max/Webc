@@ -36,7 +36,8 @@ import {
 } from '../src/constants/roleNavigationLayout.ts';
 import { AccordionNavigation } from '../src/components/layout/sidebar/AccordionNavigation.tsx';
 import { StandaloneMenuItem } from '../src/components/layout/sidebar/StandaloneMenuItem.tsx';
-import { DEFAULT_ROLE_PERMISSIONS, canAccessVerificationDesk } from '../src/services/authService.ts';
+import { DEFAULT_ROLE_PERMISSIONS } from '../src/services/authService.ts';
+import { resolveSidebarMenuWorkspace } from '../src/utils/menuAccessRules.ts';
 import { canRoleNavigateToTab } from '../src/components/notification/useNotificationCenter.ts';
 import type { NavigationConfigDoc, Ticket, User, UserRole } from '../src/types/index.ts';
 
@@ -280,109 +281,13 @@ function createStage4MockSupabase() {
   return { client, appSettings };
 }
 
-function projectSidebarForRole(
+function runProductionSidebarWorkspace(
   doc: NavigationConfigDoc,
   role: UserRole,
   overridePermissions?: string[]
 ) {
-  if (role === 'installer') {
-    return buildRoleNavigationWorkspace([], [], role);
-  }
-  const permSet = new Set(overridePermissions ?? DEFAULT_ROLE_PERMISSIONS[role] ?? []);
-  const hasPerm = (p: string) => permSet.has(p as any);
-
-  const canAccessMenuId = (menuId: string): boolean => {
-    if (menuId === 'tickets') return ['super_admin', 'dispatch'].includes(role);
-    if (menuId === 'verification_desk') return canAccessVerificationDesk(role, hasPerm as any);
-    if (menuId === 'overdue_wo') return ['super_admin', 'dispatch', 'leader'].includes(role);
-    if (menuId === 'quota_settings') return role === 'super_admin' || role === 'leader';
-    if (menuId === 'staff_attendance' || menuId === 'login_logs') return role === 'super_admin';
-    if (menuId === 'staff_leave_schedule') return ['super_admin', 'dispatch', 'leader'].includes(role);
-    if (menuId === 'installer_mgmt') return role === 'super_admin' || role === 'leader';
-    if (menuId === 'database_management' || menuId === 'data_deletion') {
-      return role === 'super_admin' || (role === 'dispatch' && hasPerm('delete_wo_data'));
-    }
-    if (role === 'super_admin') return true;
-    const permMap: Record<string, string> = {
-      audit_logs: 'view_audit_logs',
-      templates: 'manage_whatsapp_templates',
-      database_management: 'database_management',
-      ui_builder: 'ui_configuration',
-      users: 'manage_users',
-      import: 'import_data',
-      import_excel: 'import_data',
-      droplist_management: 'setting_droplist',
-      setting_droplist: 'setting_droplist',
-      system_health: 'system_health'
-    };
-    const reqPerm = permMap[menuId];
-    return reqPerm ? hasPerm(reqPerm) : true;
-  };
-
-  const standalone = (doc.standaloneMenus || []).filter(item => {
-    if (!item || item.visible === false) return false;
-    if (item.id === 'login_logs' && role !== 'super_admin') return false;
-    if (item.id === 'quota_settings' && role !== 'super_admin' && role !== 'leader') return false;
-    if (item.id === 'templates' && role !== 'super_admin' && role !== 'dispatch') return false;
-    if (item.id === 'database_management') return canAccessMenuId('database_management');
-    if (Array.isArray(item.roles) && item.roles.length > 0 && !item.roles.includes(role)) return false;
-    return canAccessMenuId(item.id);
-  });
-
-  const isDispatchOrLeader = role === 'dispatch' || role === 'leader';
-  const categories = (doc.categories || [])
-    .filter(cat => {
-      if (!cat || cat.isActive === false) return false;
-      const catId = String(cat.id || '').toLowerCase();
-      const catName = String(cat.name || '').toLowerCase();
-      if (isDispatchOrLeader && (catId === 'cat_installer' || catId === 'installer' || catName.includes('installer'))) {
-        return false;
-      }
-      if (
-        role === 'leader' &&
-        (catId === 'menu_tambahan' ||
-          catId === 'cat_tambahan' ||
-          catId === 'system_admin' ||
-          catId.includes('setting') ||
-          catName.includes('setting') ||
-          catName.includes('menu tambahan') ||
-          catName === 'setup')
-      ) {
-        return false;
-      }
-      return true;
-    })
-    .map(cat => ({
-      ...cat,
-      submenus: (doc.submenuItems || []).filter(sub => {
-        if (!sub || sub.categoryId !== cat.id || sub.visible === false) return false;
-        const subId = String(sub.id || '');
-        if (
-          role === 'leader' &&
-          (subId === 'report_installer' ||
-            subId === 'offline_sync' ||
-            subId === 'setup' ||
-            subId === 'nav_config' ||
-            subId === 'ui_builder' ||
-            subId === 'management_role' ||
-            subId === 'droplist_management' ||
-            subId === 'setting_droplist' ||
-            subId === 'sound_settings' ||
-            (subId !== 'quota_settings' && subId.includes('setting')))
-        ) {
-          return false;
-        }
-        if (subId === 'login_logs' && role !== 'super_admin') return false;
-        if (subId === 'quota_settings' && role !== 'super_admin' && role !== 'leader') return false;
-        if (subId === 'templates' && role !== 'super_admin' && role !== 'dispatch') return false;
-        if (subId === 'database_management') return canAccessMenuId('database_management');
-        if (Array.isArray(sub.roles) && sub.roles.length > 0 && !sub.roles.includes(role)) return false;
-        return canAccessMenuId(subId);
-      })
-    }))
-    .filter(cat => cat.submenus.length > 0);
-
-  return buildRoleNavigationWorkspace(standalone, categories, role);
+  const permSet = new Set<string>(overridePermissions ?? DEFAULT_ROLE_PERMISSIONS[role] ?? []);
+  return resolveSidebarMenuWorkspace(doc, role, p => permSet.has(p));
 }
 
 // ============================================================================
@@ -960,7 +865,7 @@ test('Stage 4 Navigation Compatibility: navigation_doc preserves custom categori
   assert.equal(cachedSubs.find(s => s.id === 'custom_vendor_kpi')?.categoryId, 'cat_custom_audit');
 
   // Runtime Sidebar projection respects visible:false and renders custom category with ordered children
-  const superAdminWs = projectSidebarForRole(normalizedPass1, 'super_admin');
+  const superAdminWs = runProductionSidebarWorkspace(normalizedPass1, 'super_admin');
   assert.equal(superAdminWs.mainMenus.some(m => m.id === 'overdue_wo'), false);
   assert.equal(superAdminWs.workspaceCategories.some(c => c.id === 'cat_custom_hidden'), false);
   assert.equal(superAdminWs.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
@@ -1090,19 +995,36 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
     ]
   });
 
-  // 1. SUPER_ADMIN: all non-empty groups accordion (even 1-item), login_logs visible
-  const saWs = projectSidebarForRole(docWithCustom, 'super_admin');
+  // 1. SUPER_ADMIN: 2+ item groups accordion, 1-item groups standalone, login_logs visible
+  const saWs = runProductionSidebarWorkspace(docWithCustom, 'super_admin');
   assert.equal(saWs.hasSidebar, true);
-  assert.equal(saWs.groupRule, 'all_accordion');
-  assert.equal(saWs.standaloneWorkspaceItems.length, 0);
-  assert.ok(saWs.workspaceCategories.every(c => c.displayMode === 'accordion'));
+  assert.equal(saWs.groupRule, 'accordion_min_2');
+  assert.equal(
+    saWs.workspaceCategories.find(c => c.id === 'cat_custom_ops')?.displayMode,
+    'accordion'
+  );
+  assert.equal(
+    saWs.workspaceCategories.some(c => c.id === 'reports_analytics'),
+    false
+  );
   assert.equal(
     saWs.workspaceCategories.some(c => c.submenus.some(s => s.id === 'login_logs')),
     true
   );
+  const saSingleDoc: NavigationConfigDoc = {
+    ...docWithCustom,
+    submenuItems: docWithCustom.submenuItems.map(s =>
+      s.id === 'data_sync' ? { ...s, visible: false } : s
+    )
+  };
+  const saSingleWs = runProductionSidebarWorkspace(saSingleDoc, 'super_admin');
+  assert.equal(
+    saSingleWs.workspaceCategories.find(c => c.id === 'database_integrity')?.displayMode,
+    'standalone'
+  );
   const saHtml = renderToStaticMarkup(
     React.createElement(AccordionNavigation, {
-      categories: saWs.workspaceCategories as any,
+      categories: saSingleWs.workspaceCategories as any,
       activeTab: 'dashboard',
       openGroups: { cat_custom_ops: true, system_admin: true },
       isDrawerMode: false,
@@ -1114,10 +1036,10 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
     })
   );
   assert.ok(saHtml.includes('data-group-id="cat_custom_ops" data-nav-mode="accordion"'));
-  assert.equal(saHtml.includes('data-nav-mode="standalone"'), false);
+  assert.ok(saHtml.includes('data-group-id="database_integrity" data-nav-mode="standalone"'));
 
   // 2. DISPATCH: without delete_wo_data -> no database_management/database_integrity; custom cat (2 menus) -> accordion
-  const dispDefaultWs = projectSidebarForRole(docWithCustom, 'dispatch');
+  const dispDefaultWs = runProductionSidebarWorkspace(docWithCustom, 'dispatch');
   assert.equal(dispDefaultWs.hasSidebar, true);
   assert.equal(dispDefaultWs.groupRule, 'accordion_min_2');
   assert.equal(dispDefaultWs.workspaceCategories.some(c => c.id === 'database_integrity'), false);
@@ -1131,7 +1053,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   );
 
   // Dispatch WITH delete_wo_data -> database_integrity (1 menu) becomes standalone!
-  const dispDeleteWs = projectSidebarForRole(docWithCustom, 'dispatch', [
+  const dispDeleteWs = runProductionSidebarWorkspace(docWithCustom, 'dispatch', [
     ...DEFAULT_ROLE_PERMISSIONS.dispatch,
     'delete_wo_data'
   ]);
@@ -1160,7 +1082,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
 
   // 3. LEADER: leader_team_quota & leader_field_monitoring (>=2 menus) accordion + quota_settings read-only;
   // custom category (1 leader-visible menu) -> standalone! login_logs & database_management excluded
-  const leaderWs = projectSidebarForRole(docWithCustom, 'leader');
+  const leaderWs = runProductionSidebarWorkspace(docWithCustom, 'leader');
   assert.equal(leaderWs.hasSidebar, true);
   assert.equal(leaderWs.workspaceCategories.find(c => c.id === 'leader_team_quota')?.displayMode, 'accordion');
   assert.equal(leaderWs.workspaceCategories.find(c => c.id === 'leader_field_monitoring')?.displayMode, 'accordion');
@@ -1210,7 +1132,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   assert.ok(standaloneHtml.includes('aria-current="page"'));
 
   // 4. INSTALLER: isolated with no sidebar
-  const instWs = projectSidebarForRole(docWithCustom, 'installer');
+  const instWs = runProductionSidebarWorkspace(docWithCustom, 'installer');
   assert.equal(instWs.hasSidebar, false);
   assert.equal(instWs.groupRule, 'isolated_no_sidebar');
   assert.deepEqual(instWs.mainMenus, []);
@@ -1235,7 +1157,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
       s.id === 'contractor_recap' ? { ...s, categoryId: 'cat_custom_exec', order: 1 } : s
     )
   });
-  const movedWs = projectSidebarForRole(movedMenuDoc, 'super_admin');
+  const movedWs = runProductionSidebarWorkspace(movedMenuDoc, 'super_admin');
   const execCat = movedWs.workspaceCategories.find(c => c.id === 'cat_custom_exec');
   assert.ok(execCat);
   assert.equal(execCat.submenus.some(s => s.id === 'contractor_recap'), true);

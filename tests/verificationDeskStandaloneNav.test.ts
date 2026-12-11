@@ -20,10 +20,10 @@ import { canRoleNavigateToTab } from '../src/components/notification/useNotifica
 const ROOT = process.cwd();
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('Antrean Verifikasi (verification_desk) is configured as Standalone Main Menu in both navigation schemas with zero duplication', () => {
+test('Verifikasi (verification_desk) is configured as Standalone Main Menu in both navigation schemas with zero duplication', () => {
   const v3Standalones = DEFAULT_NAVIGATION_CONFIG.standaloneMenus.filter(m => m.id === 'verification_desk');
   assert.equal(v3Standalones.length, 1);
-  assert.equal(v3Standalones[0].name, 'Antrean Verifikasi');
+  assert.equal(v3Standalones[0].name, 'Verifikasi');
   assert.equal(v3Standalones[0].icon, 'Inbox');
   assert.equal(v3Standalones[0].visible, true);
   assert.deepEqual(v3Standalones[0].roles, ['super_admin', 'dispatch']);
@@ -34,7 +34,7 @@ test('Antrean Verifikasi (verification_desk) is configured as Standalone Main Me
 
   const docStandalones = DEFAULT_STANDALONE_MENUS.filter(m => m.id === 'verification_desk');
   assert.equal(docStandalones.length, 1);
-  assert.equal(docStandalones[0].label, 'Antrean Verifikasi');
+  assert.equal(docStandalones[0].label, 'Verifikasi');
   assert.equal(docStandalones[0].icon, 'Inbox');
   assert.equal(docStandalones[0].visible, true);
   assert.deepEqual(docStandalones[0].roles, ['super_admin', 'dispatch']);
@@ -81,7 +81,7 @@ test('normalizeNavigationConfig promotes legacy submenu verification_desk into s
 
   const promoted = pass1.standaloneMenus.filter(m => m.id === 'verification_desk');
   assert.equal(promoted.length, 1);
-  assert.equal(promoted[0].name, 'Antrean Verifikasi');
+  assert.equal(promoted[0].name, 'Verifikasi');
   assert.equal(promoted[0].icon, 'Inbox');
   assert.equal(promoted[0].visible, false);
   assert.deepEqual(promoted[0].roles, ['super_admin', 'dispatch']);
@@ -123,7 +123,7 @@ test('normalizeNavigationDoc promotes legacy verification_desk from work_order_o
 
   const standaloneMatches = pass1.standaloneMenus.filter(m => m.id === 'verification_desk');
   assert.equal(standaloneMatches.length, 1);
-  assert.equal(standaloneMatches[0].label, 'Antrean Verifikasi');
+  assert.equal(standaloneMatches[0].label, 'Verifikasi');
   assert.equal(standaloneMatches[0].icon, 'Inbox');
   assert.equal(standaloneMatches[0].visible, true);
   assert.deepEqual(standaloneMatches[0].roles, ['super_admin', 'dispatch']);
@@ -173,8 +173,9 @@ test('RBAC allows super_admin and dispatch for verification_desk and denies lead
   assert.equal(canRoleNavigateToTab('installer', 'verification_desk'), false);
 });
 
-test('Sidebar, App Setting views, Icon registries, Context guards, and server.ts consistently enforce standalone verification_desk', () => {
+test('Sidebar, menuAccessRules, App Setting views, Icon registries, Context guards, and server.ts consistently enforce standalone verification_desk', () => {
   const sidebarSrc = readSrc('src/components/layout/Sidebar.tsx');
+  const rulesSrc = readSrc('src/utils/menuAccessRules.ts');
   const navIconSrc = readSrc('src/components/common/NavigationIcon.tsx');
   const navConfigViewSrc = readSrc('src/components/setup/NavigationConfigView.tsx');
   const uiCtxSrc = readSrc('src/context/UIConfigContext.tsx');
@@ -182,7 +183,8 @@ test('Sidebar, App Setting views, Icon registries, Context guards, and server.ts
   const serverSrc = readSrc('server.ts');
   const appSrc = readSrc('src/App.tsx');
 
-  assert.match(sidebarSrc, /subId === 'verification_desk'/);
+  assert.match(sidebarSrc, /resolveSidebarMenuWorkspace/);
+  assert.match(rulesSrc, /subId === 'verification_desk'/);
   assert.match(navIconSrc, /\bInbox\b/);
   assert.match(navConfigViewSrc, /name:\s*'Inbox'/);
   assert.match(uiCtxSrc, /cleanId === 'verification_desk'/);

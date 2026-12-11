@@ -15,6 +15,7 @@ import {
 } from '../server/supabaseClient.ts';
 
 import { canRoleNavigateToTab } from '../src/components/notification/useNotificationCenter.ts';
+import { canAccessSidebarMenuId } from '../src/utils/menuAccessRules.ts';
 
 function readWorkspaceFile(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
@@ -396,10 +397,11 @@ test('Frontend RBAC & Navigation: quota_settings allows super_admin management a
   );
 
   const sidebarSrc = readWorkspaceFile('src/components/layout/Sidebar.tsx');
-  assert.match(
-    sidebarSrc,
-    /menuId === 'quota_settings'[\s\S]*?userRole === 'super_admin' \|\| userRole === 'leader'/
-  );
+  assert.match(sidebarSrc, /resolveSidebarMenuWorkspace/);
+  assert.equal(canAccessSidebarMenuId('quota_settings', 'super_admin', () => true), true);
+  assert.equal(canAccessSidebarMenuId('quota_settings', 'leader', () => true), true);
+  assert.equal(canAccessSidebarMenuId('quota_settings', 'dispatch', () => true), false);
+  assert.equal(canAccessSidebarMenuId('quota_settings', 'installer', () => true), false);
 
   const appSrc = readWorkspaceFile('src/App.tsx');
   assert.match(

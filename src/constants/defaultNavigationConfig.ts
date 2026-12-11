@@ -69,7 +69,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'tickets',
-      name: 'Ticket MyRepublic',
+      name: 'Tiket WO',
       icon: 'Ticket',
       order: 2,
       visible: true,
@@ -79,7 +79,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'contact_centre',
-      name: 'Contact Centre',
+      name: 'LiveChat',
       icon: 'MessageSquare',
       order: 3,
       visible: true,
@@ -97,7 +97,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'verification_desk',
-      name: 'Antrean Verifikasi',
+      name: 'Verifikasi',
       icon: 'Inbox',
       order: 5,
       visible: true,
@@ -108,7 +108,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     // 1. Work Order Operations
     {
       id: 'import',
-      name: 'Import Data WO',
+      name: 'Import WO',
       icon: 'FileSpreadsheet',
       categoryId: 'work_order_ops',
       order: 1,
@@ -128,7 +128,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'report_data_wo',
-      name: 'Report Data WO',
+      name: 'Report WO',
       icon: 'BarChart3',
       categoryId: 'work_order_ops',
       order: 3,
@@ -229,49 +229,13 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
 
     // 5. System Administration
     {
-      id: 'users',
-      name: 'Management User',
-      icon: 'Users2',
+      id: 'setup',
+      name: 'Pusat pengaturan',
+      icon: 'Sliders',
       categoryId: 'system_admin',
       order: 1,
       visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'management_role',
-      name: 'Management Role',
-      icon: 'ShieldCheck',
-      categoryId: 'system_admin',
-      order: 2,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'setting_droplist',
-      name: 'Setting Droplist',
-      icon: 'ListFilter',
-      categoryId: 'system_admin',
-      order: 3,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
-    {
-      id: 'settings',
-      name: 'Field Mapping',
-      icon: 'FileSpreadsheet',
-      categoryId: 'system_admin',
-      order: 4,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'ui_builder',
-      name: 'UI Configuration Builder',
-      icon: 'Sliders',
-      categoryId: 'system_admin',
-      order: 5,
-      visible: true,
-      roles: ['super_admin'],
+      roles: ['super_admin', 'dispatch'],
       highlight: true
     },
     {
@@ -279,7 +243,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Audit Log & History',
       icon: 'History',
       categoryId: 'system_admin',
-      order: 6,
+      order: 2,
       visible: true,
       roles: ['super_admin']
     },
@@ -288,7 +252,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Login Log',
       icon: 'KeyRound',
       categoryId: 'system_admin',
-      order: 7,
+      order: 3,
       visible: true,
       roles: ['super_admin']
     },
@@ -297,36 +261,16 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Absensi & Monitoring Staf',
       icon: 'UserCheck',
       categoryId: 'system_admin',
-      order: 8,
+      order: 4,
       visible: true,
       roles: ['super_admin']
-    },
-    {
-      id: 'system_health',
-      name: 'System Health',
-      icon: 'Activity',
-      categoryId: 'system_admin',
-      order: 9,
-      visible: true,
-      roles: ['super_admin'],
-      badgeKey: 'live',
-      badgeColor: 'emerald'
     },
     {
       id: 'templates',
       name: 'WhatsApp Templates',
       icon: 'MessageSquareQuote',
       categoryId: 'system_admin',
-      order: 9,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
-    {
-      id: 'workflows',
-      name: 'Workflow Automation',
-      icon: 'GitBranch',
-      categoryId: 'system_admin',
-      order: 10,
+      order: 5,
       visible: true,
       roles: ['super_admin', 'dispatch']
     }

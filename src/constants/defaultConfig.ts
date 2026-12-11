@@ -445,7 +445,7 @@ export const DEFAULT_STANDALONE_MENUS: StandaloneMenuItem[] = [
   },
   {
     id: 'tickets',
-    label: 'Ticket MyRepublic',
+    label: 'Tiket WO',
     icon: 'Ticket',
     order: 2,
     visible: true,
@@ -453,7 +453,7 @@ export const DEFAULT_STANDALONE_MENUS: StandaloneMenuItem[] = [
   },
   {
     id: 'contact_centre',
-    label: 'Contact Centre',
+    label: 'LiveChat',
     icon: 'MessageSquare',
     order: 3,
     visible: true,
@@ -469,7 +469,7 @@ export const DEFAULT_STANDALONE_MENUS: StandaloneMenuItem[] = [
   },
   {
     id: 'verification_desk',
-    label: 'Antrean Verifikasi',
+    label: 'Verifikasi',
     icon: 'Inbox',
     order: 5,
     visible: true,
@@ -500,7 +500,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   // 1. Work Order Operations
   {
     id: 'import',
-    label: 'Import Data WO',
+    label: 'Import WO',
     icon: 'FileSpreadsheet',
     categoryId: 'work_order_ops',
     order: 1,
@@ -518,7 +518,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   },
   {
     id: 'report_data_wo',
-    label: 'Report Data WO',
+    label: 'Report WO',
     icon: 'FileSpreadsheet',
     categoryId: 'work_order_ops',
     order: 3,
@@ -660,66 +660,21 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
 
   // 5. System Administration
   {
-    id: 'users',
-    label: 'Management User',
-    icon: 'Users2',
+    id: 'setup',
+    label: 'Pusat pengaturan',
+    icon: 'Sliders',
     categoryId: 'system_admin',
     order: 1,
     visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'management_role',
-    label: 'Management Role',
-    icon: 'ShieldCheck',
-    categoryId: 'system_admin',
-    order: 2,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'droplist_management',
-    label: 'Setting Droplist',
-    icon: 'ListOrdered',
-    categoryId: 'system_admin',
-    order: 3,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
-  {
-    id: 'setup',
-    label: 'App Setting',
-    icon: 'Sliders',
-    categoryId: 'system_admin',
-    order: 4,
-    visible: true,
     highlight: true,
     roles: ['super_admin', 'dispatch']
-  },
-  {
-    id: 'nav_config',
-    label: 'Konfigurasi Menu Navigasi',
-    icon: 'FolderTree',
-    categoryId: 'system_admin',
-    order: 5,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'ui_builder',
-    label: 'UI Configuration Builder',
-    icon: 'Layers',
-    categoryId: 'system_admin',
-    order: 6,
-    visible: true,
-    roles: ['super_admin']
   },
   {
     id: 'audit_logs',
     label: 'Audit Log & History',
     icon: 'History',
     categoryId: 'system_admin',
-    order: 7,
+    order: 2,
     visible: true,
     roles: ['super_admin']
   },
@@ -728,7 +683,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Login Log',
     icon: 'KeyRound',
     categoryId: 'system_admin',
-    order: 8,
+    order: 3,
     visible: true,
     roles: ['super_admin']
   },
@@ -737,16 +692,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Absensi & Monitoring Staf',
     icon: 'UserCheck',
     categoryId: 'system_admin',
-    order: 9,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'system_health',
-    label: 'System Health',
-    icon: 'Activity',
-    categoryId: 'system_admin',
-    order: 10,
+    order: 4,
     visible: true,
     roles: ['super_admin']
   },
@@ -755,25 +701,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'WhatsApp Templates',
     icon: 'MessageSquareQuote',
     categoryId: 'system_admin',
-    order: 10,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
-  {
-    id: 'workflows',
-    label: 'Workflow Automation',
-    icon: 'GitBranch',
-    categoryId: 'system_admin',
-    order: 11,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
-  {
-    id: 'sound_settings',
-    label: 'Pengaturan Notifikasi',
-    icon: 'Bell',
-    categoryId: 'system_admin',
-    order: 12,
+    order: 5,
     visible: true,
     roles: ['super_admin', 'dispatch']
   }

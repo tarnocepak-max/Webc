@@ -111,6 +111,7 @@ test('App routing, Header, palette, and Sidebar contain no active schedule menu/
   const headerSrc = readSrc('src/components/layout/Header.tsx');
   const paletteSrc = readSrc('src/components/layout/sidebar/navIconPalette.ts');
   const sidebarSrc = readSrc('src/components/layout/Sidebar.tsx');
+  const menuRulesSrc = readSrc('src/utils/menuAccessRules.ts');
   const appContextSrc = readSrc('src/context/AppContext.tsx');
 
   assert.doesNotMatch(appSrc, /ScheduleCalendarView/);
@@ -118,8 +119,9 @@ test('App routing, Header, palette, and Sidebar contain no active schedule menu/
   assert.match(appSrc, /isRemovedScheduleTab|targetTab === 'schedule'/);
   assert.doesNotMatch(headerSrc, /\bschedule\s*:/);
   assert.doesNotMatch(paletteSrc, /\bschedule\s*:/);
-  assert.match(sidebarSrc, /itemId === 'schedule'/);
-  assert.match(sidebarSrc, /subId === 'schedule'/);
+  assert.match(sidebarSrc, /resolveSidebarMenuWorkspace/);
+  assert.match(menuRulesSrc, /isRemovedScheduleMenu\(itemId, item\.label\)/);
+  assert.match(menuRulesSrc, /isRemovedScheduleMenu\(subId, sub\.label\)/);
   assert.equal(fs.existsSync(path.join(ROOT, 'src/components/schedule/ScheduleCalendarView.tsx')), false);
 
   // Operational WO scheduling / appointment / reschedule features remain preserved

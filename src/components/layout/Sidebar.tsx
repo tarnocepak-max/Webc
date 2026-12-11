@@ -8,8 +8,7 @@ import {
   countLeaderUnsignWorkOrders,
   formatLeaderUnsignBadge
 } from '../../services/assignmentClientHelpers';
-import { canAccessVerificationDesk } from '../../services/authService';
-import { buildRoleNavigationWorkspace } from '../../constants/roleNavigationLayout';
+import { doesMenuMatchSearch, resolveSidebarMenuWorkspace } from '../../utils/menuAccessRules';
 import { SidebarBrand } from './sidebar/SidebarBrand';
 import { StandaloneMenuItem } from './sidebar/StandaloneMenuItem';
 import { AccordionNavigation } from './sidebar/AccordionNavigation';
@@ -226,69 +225,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [isMiniMode]);
 
-  const DISPATCH_GRANTABLE_PERM_MAP: Record<string, string> = {
-    audit_logs: 'view_audit_logs',
-    ui_builder: 'ui_configuration',
-    users: 'manage_users',
-    import: 'import_data',
-    import_excel: 'import_data',
-    system_health: 'system_health'
-  };
-
-  const canAccessMenuId = (menuId: string): boolean => {
-    if (menuId === 'tickets') {
-      return ['super_admin', 'dispatch'].includes(userRole);
-    }
-    if (menuId === 'verification_desk') {
-      return canAccessVerificationDesk(userRole, hasPermission);
-    }
-    if (menuId === 'overdue_wo') {
-      return ['super_admin', 'dispatch', 'leader'].includes(userRole);
-    }
-    if (menuId === 'quota_settings') {
-      return userRole === 'super_admin' || userRole === 'leader';
-    }
-    if (
-      menuId === 'staff_attendance' ||
-      menuId === 'login_logs' ||
-      menuId === 'data_sync' ||
-      menuId === 'database_sync' ||
-      menuId === 'offline_sync' ||
-      menuId === 'sheets_sync'
-    ) {
-      return userRole === 'super_admin';
-    }
-    if (menuId === 'staff_leave_schedule') {
-      return ['super_admin', 'dispatch', 'leader'].includes(userRole);
-    }
-    if (menuId === 'installer_mgmt') {
-      return userRole === 'super_admin' || userRole === 'leader';
-    }
-    if (menuId === 'database_management' || menuId === 'data_deletion') {
-      return (
-        userRole === 'super_admin' ||
-        (userRole === 'dispatch' &&
-          (hasPermission('delete_wo_data') || hasPermission('database_management')))
-      );
-    }
-    if (userRole === 'super_admin') return true;
-    const permMap: Record<string, any> = {
-      audit_logs: 'view_audit_logs',
-      templates: 'manage_whatsapp_templates',
-      database_management: 'database_management',
-      ui_builder: 'ui_configuration',
-      users: 'manage_users',
-      import: 'import_data',
-      import_excel: 'import_data',
-      droplist_management: 'setting_droplist',
-      setting_droplist: 'setting_droplist',
-      system_health: 'system_health'
-    };
-    const reqPerm = permMap[menuId];
-    return reqPerm ? hasPermission(reqPerm) : true;
-  };
-
-
   const unassignedCount = useMemo(
     () => countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB),
     [tickets, currentUser, todayWIB]
@@ -302,189 +238,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   // =========================================================================
-  // 1. STANDALONE MENUS (RBAC-filtered before runtime workspace mapping)
+  // 1 & 2. ROLE-BASED WORKSPACE RESOLUTION (Single Production Rule Engine)
   // =========================================================================
-  const filteredStandaloneMenus = useMemo<StandaloneMenuConfig[]>(() => {
-    if (isInstaller) {
-      return [
-        {
-          id: 'installer_portal',
-          label: 'Dashboard Installer',
-          icon: 'LayoutDashboard',
-          order: 1,
-          visible: true,
-          roles: ['installer']
-        },
-        {
-          id: 'installer_tasks',
-          label: 'Tugas Saya',
-          icon: 'CheckCircle2',
-          order: 2,
-          visible: true,
-          roles: ['installer']
-        }
-      ];
-    }
-
-    const rawList: StandaloneMenuConfig[] = Array.isArray(standaloneMenus) ? standaloneMenus : [];
-    const list: StandaloneMenuConfig[] = rawList.map(m => (m ? { ...m } : m));
-
-    if (!list.some(m => m && m.id === 'verification_desk') && (userRole === 'super_admin' || userRole === 'dispatch')) {
-      const legacySub = Array.isArray(submenuItems)
-        ? submenuItems.find(s => s && s.id === 'verification_desk')
-        : undefined;
-      list.push({
-        id: 'verification_desk',
-        label: legacySub?.label || 'Antrean Verifikasi',
-        icon: legacySub?.icon || 'Inbox',
-        order: 5,
-        visible: legacySub?.visible !== undefined ? legacySub.visible : true,
-        roles:
-          Array.isArray(legacySub?.roles) && legacySub.roles.length > 0
-            ? legacySub.roles
-            : ['super_admin', 'dispatch']
-      });
-    }
-
-    const existingOverdueWo = list.find(m => m && m.id === 'overdue_wo');
-    if (!existingOverdueWo && ['super_admin', 'dispatch', 'leader'].includes(userRole)) {
-      list.push({
-        id: 'overdue_wo',
-        label: 'Overdue WO',
-        icon: 'AlertTriangle',
-        order: 4,
-        visible: true,
-        roles: ['super_admin', 'dispatch', 'leader']
-      });
-    } else if (existingOverdueWo && String(existingOverdueWo.label || '').trim() === 'OVERDUE WO') {
-      existingOverdueWo.label = 'Overdue WO';
-    }
-
-    return [...list]
-      .filter(item => {
-        if (!item || item.visible === false) return false;
-        const itemId = String(item.id || '').toLowerCase();
-        if (itemId === 'schedule' || itemId === 'schedule_calendar') return false;
-        if (item.id === 'login_logs' && userRole !== 'super_admin') return false;
-        if (item.id === 'quota_settings' && userRole !== 'super_admin' && userRole !== 'leader') return false;
-        if (item.id === 'templates' && userRole !== 'super_admin' && userRole !== 'dispatch') return false;
-        if (item.id === 'database_management') {
-          return canAccessMenuId('database_management');
-        }
-        if (userRole === 'dispatch' && DISPATCH_GRANTABLE_PERM_MAP[item.id]) {
-          return canAccessMenuId(item.id);
-        }
-        if (Array.isArray(item.roles) && item.roles.length > 0 && (!userRole || !item.roles.includes(userRole))) return false;
-        if (!canAccessMenuId(item.id)) return false;
-        return true;
-      })
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
-  }, [isInstaller, standaloneMenus, submenuItems, userRole, rolePermissions]);
-
-  // =========================================================================
-  // 2. KATEGORI ACCORDION (RBAC-filtered before runtime workspace mapping)
-  // =========================================================================
-  const filteredCategoriesWithSubmenus = useMemo<WorkspaceCategoryWithSubmenus[]>(() => {
-    if (isInstaller) return [];
-
-    const categories = Array.isArray(navCategories) ? navCategories : [];
-    const allSubmenus = Array.isArray(submenuItems) ? submenuItems : [];
-    const isDispatchOrLeader = userRole === 'dispatch' || userRole === 'leader';
-
-    return [...categories]
-      .filter(cat => {
-        if (!cat || cat.isActive === false) return false;
-        const catId = String(cat.id || '').toLowerCase();
-        const catName = String(cat.name || '').toLowerCase();
-        // Role DISPATCH dan LEADER tidak boleh melihat kategori installer legacy (Hanya super_admin & installer)
-        if (isDispatchOrLeader && (catId === 'cat_installer' || catId === 'installer' || catName.includes('installer'))) {
-          return false;
-        }
-        // Role LEADER tidak memiliki kategori Setting / Setup / Menu Tambahan
-        if (
-          userRole === 'leader' &&
-          (catId === 'menu_tambahan' ||
-            catId === 'cat_tambahan' ||
-            catId === 'system_admin' ||
-            catId.includes('setting') ||
-            catName.includes('setting') ||
-            catName.includes('menu tambahan') ||
-            catName === 'setup')
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => (a.order || 0) - (b.order || 0))
-      .map(cat => {
-        const catId = String(cat.id || '');
-        const matchingSubmenus = allSubmenus
-          .filter(sub => {
-            if (!sub || String(sub.categoryId || '') !== catId) return false;
-            if (sub.visible === false) return false;
-            const subId = String(sub.id || '');
-            const subCatId = String(sub.categoryId || '');
-            if (subId === 'schedule' || subId === 'schedule_calendar' || subId === 'verification_desk') {
-              return false;
-            }
-            // Role DISPATCH tidak boleh melihat pendaftaran/menu installer
-            if (userRole === 'dispatch' && (subCatId === 'installer' || subId === 'report_installer' || subId === 'installer_mgmt')) {
-              return false;
-            }
-            // Role LEADER tidak boleh melihat report installer maupun menu setting
-            if (
-              userRole === 'leader' &&
-              (subId === 'report_installer' ||
-                subId === 'offline_sync' ||
-                subId === 'setup' ||
-                subId === 'nav_config' ||
-                subId === 'ui_builder' ||
-                subId === 'management_role' ||
-                subId === 'droplist_management' ||
-                subId === 'setting_droplist' ||
-                subId === 'sound_settings' ||
-                (subId !== 'quota_settings' && subId.includes('setting')))
-            ) {
-              return false;
-            }
-            if (subId === 'login_logs' && userRole !== 'super_admin') {
-              return false;
-            }
-            if (subId === 'quota_settings' && userRole !== 'super_admin' && userRole !== 'leader') {
-              return false;
-            }
-            if (subId === 'templates' && userRole !== 'super_admin' && userRole !== 'dispatch') {
-              return false;
-            }
-            if (subId === 'database_management') {
-              return canAccessMenuId('database_management');
-            }
-            if (userRole === 'dispatch' && DISPATCH_GRANTABLE_PERM_MAP[subId]) {
-              return canAccessMenuId(subId);
-            }
-            if (Array.isArray(sub.roles) && sub.roles.length > 0 && (!userRole || !sub.roles.includes(userRole))) return false;
-            if (!canAccessMenuId(subId)) return false;
-            return true;
-          })
-          .sort((a, b) => (a.order || 0) - (b.order || 0));
-
-        return {
-          ...cat,
-          submenus: matchingSubmenus
-        };
-      })
-      .filter(cat => cat.submenus.length > 0);
-  }, [isInstaller, navCategories, submenuItems, userRole, rolePermissions]);
-
-  // Role-based runtime reorganization into Main Navigation + Workspace (Accordion / Standalone rules per role)
   const { hasSidebar, mainMenus, workspaceCategories } = useMemo(
     () =>
-      buildRoleNavigationWorkspace(
-        filteredStandaloneMenus,
-        filteredCategoriesWithSubmenus,
-        userRole
+      resolveSidebarMenuWorkspace(
+        {
+          categories: navCategories,
+          standaloneMenus,
+          submenuItems
+        },
+        userRole,
+        hasPermission
       ),
-    [filteredStandaloneMenus, filteredCategoriesWithSubmenus, userRole]
+    [navCategories, standaloneMenus, submenuItems, userRole, hasPermission, rolePermissions]
   );
 
   // =========================================================================
@@ -562,7 +329,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('morajaws:focus-sidebar-search', handler);
   }, [sidebarState, isInstaller]);
 
-  // Live RBAC-filtered Menus & Submenus search
+  // Live RBAC-filtered Menus & Submenus search (including legacy & SetupHub aliases)
   const matchedMenus = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -575,9 +342,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge?: string | number;
     }> = [];
     mainMenus.forEach(item => {
-      const labelMatch = String(item.label || '').toLowerCase().includes(q);
-      const idMatch = String(item.id || '').toLowerCase().includes(q);
-      if (labelMatch || idMatch) {
+      if (doesMenuMatchSearch(item, q)) {
         results.push({
           id: item.id,
           label: item.label,
@@ -588,11 +353,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     });
     workspaceCategories.forEach(cat => {
-      const catMatch = String(cat.name || '').toLowerCase().includes(q);
       cat.submenus.forEach(sub => {
-        const labelMatch = String(sub.label || '').toLowerCase().includes(q);
-        const idMatch = String(sub.id || '').toLowerCase().includes(q);
-        if (catMatch || labelMatch || idMatch) {
+        if (doesMenuMatchSearch(sub, q, cat.name)) {
           results.push({
             id: sub.id,
             categoryId: cat.id,

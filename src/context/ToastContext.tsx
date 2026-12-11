@@ -53,7 +53,7 @@ interface ToastContextType {
   clearAllToasts: () => void;
 }
 
-const ToastContext = createContext<ToastContextType | undefined>(undefined);
+export const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 const MAX_VISIBLE_TOASTS = 2;
 const EXIT_ANIMATION_MS = 180;

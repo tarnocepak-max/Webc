@@ -259,8 +259,8 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // 1. MENU UTAMA STATIC MANDIRI (Positioned directly at top of Sidebar)
   // =========================================================================
   { id: 'dashboard', label: 'Dashboard Monitoring', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'tickets', label: 'Work Order Management', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'import', label: 'Import Data WO', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin'] },
+  { id: 'tickets', label: 'Tiket WO', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'import', label: 'Import WO', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin'] },
   { id: 'installer_portal', label: 'Dashboard Installer', category: 'Mandiri', order: 4, visible: true, roles: ['installer'] },
   { id: 'installer_tasks', label: 'Tugas Saya', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
   { id: 'users', label: 'Manajemen Akun', category: 'Mandiri', order: 6, visible: true, roles: ['super_admin'] },
@@ -277,13 +277,13 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   // 3. KATEGORI: PELANGGAN — ACCORDION
   // =========================================================================
-  { id: 'contact_centre', label: 'Contact Centre', category: 'Pelanggan', order: 14, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'contact_centre', label: 'LiveChat', category: 'Pelanggan', order: 14, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
   { id: 'templates', label: 'Template WhatsApp', category: 'Pelanggan', order: 15, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
   // 4. KATEGORI: WORK ORDER OPERATIONS & LAPORAN — ACCORDION
   // =========================================================================
-  { id: 'report_data_wo', label: 'Report Data WO', category: 'Work Order Operations', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'report_data_wo', label: 'Report WO', category: 'Work Order Operations', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'report_installer', label: 'Report Installer', category: 'Laporan', order: 17, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
   { id: 'audit_logs', label: 'Audit Trail Log', category: 'Laporan', order: 18, visible: true, roles: ['super_admin'] },
   { id: 'login_logs', label: 'Riwayat Sesi Login', category: 'Laporan', order: 19, visible: true, roles: ['super_admin'] },
@@ -292,10 +292,10 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   // 5. KATEGORI: SETUP — ACCORDION
   // =========================================================================
-  { id: 'setup', label: 'App Setting', category: 'App Setting', order: 21, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'setup', label: 'Pusat pengaturan', category: 'App Setting', order: 21, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'nav_config', label: 'Konfigurasi Menu Navigasi', category: 'Setup', order: 22, visible: true, roles: ['super_admin'] },
   { id: 'management_role', label: 'Role & Permission', category: 'Setup', order: 23, visible: true, roles: ['super_admin'] },
-  { id: 'droplist_management', label: 'Droplist Management', category: 'Setup', order: 24, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'droplist_management', label: 'Kategori Report', category: 'Setup', order: 24, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'sound_settings', label: 'Pengaturan Notifikasi', category: 'Setup', order: 25, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'settings', label: 'Pengaturan Sistem', category: 'Setup', order: 26, visible: false, roles: ['super_admin'] },
   { id: 'offline_sync', label: 'Offline Sync Engine', category: 'Setup', order: 27, visible: true, roles: ['super_admin'] },
@@ -362,9 +362,19 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
       visible: targetVisible,
       label:
         item.id === 'setup'
-          ? 'App Setting'
+          ? 'Pusat pengaturan'
           : item.id === 'installer_mgmt'
           ? 'Management Installer'
+          : item.id === 'tickets'
+          ? 'Tiket WO'
+          : item.id === 'contact_centre'
+          ? 'LiveChat'
+          : item.id === 'import'
+          ? 'Import WO'
+          : item.id === 'report_data_wo'
+          ? 'Report WO'
+          : item.id === 'droplist_management'
+          ? 'Kategori Report'
           : item.label === 'Dashboard Area'
           ? 'Dashboard Leader'
           : item.label
@@ -384,7 +394,7 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
 
 const STORAGE_KEY = 'dispatch_system_ui_config_v4';
 
-const UIConfigContext = createContext<UIConfigContextType | undefined>(undefined);
+export const UIConfigContext = createContext<UIConfigContextType | undefined>(undefined);
 
 export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isLoggedIn, currentUser, toast } = useApp();
@@ -606,7 +616,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   const maxOrder = list.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
                   list.push({
                     id: 'verification_desk',
-                    label: legacySub.label?.trim() || 'Antrean Verifikasi',
+                    label: legacySub.label?.trim() || 'Verifikasi',
                     icon: legacySub.icon?.trim() || 'Inbox',
                     order: Math.max(5, maxOrder + 1),
                     visible: legacySub.visible !== undefined ? Boolean(legacySub.visible) : true,

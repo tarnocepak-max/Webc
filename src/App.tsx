@@ -38,6 +38,11 @@ import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
 import { canAccessVerificationDesk } from './services/authService';
+import {
+  evaluateRouteAccess,
+  GuardedHubRoute,
+  RestrictedAccessView
+} from './utils/routeAccessGuard';
 import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
 import { StaffAttendanceDialog } from './components/attendance/StaffAttendanceDialog';
 import type { StaffAttendanceTodayResponse } from './types/attendance';
@@ -603,21 +608,26 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.role || currentUser.role === 'super_admin') return;
     if (activeTab === 'database_management' || activeTab === 'data_deletion') {
-      const canAccessDb =
-        hasPermission('database_management') ||
-        (currentUser.role === 'dispatch' && hasPermission('delete_wo_data'));
+      const canAccessDb = currentUser.role === 'dispatch' && hasPermission('delete_wo_data');
       if (canAccessDb) return;
+      const safeHome =
+        currentUser.role === 'installer'
+          ? 'installer_dashboard'
+          : currentUser.role === 'leader'
+          ? 'wo_assignment'
+          : 'tickets';
+      setActiveTab(safeHome);
+      return;
     }
     const tabPermMap: Record<string, any> = {
-      audit_logs: 'view_audit_logs',
       templates: 'manage_whatsapp_templates',
-      database_management: 'database_management',
       data_deletion: 'delete_wo_data',
       ui_builder: 'ui_configuration',
-      import: 'import_data',
-      import_excel: 'import_data',
       droplist_management: 'setting_droplist',
       setting_droplist: 'setting_droplist',
+      setting_droplist_status: 'setting_droplist',
+      setting_droplist_reason: 'setting_droplist',
+      setting_droplist_rootcause: 'setting_droplist',
       system_health: 'system_health'
     };
     if (activeTab === 'verification_desk' && !canAccessVerificationDesk(currentUser.role, hasPermission)) {
@@ -1332,12 +1342,21 @@ const MainLayout: React.FC = () => {
           />
         );
       }
-      case 'form_sameday':
-        // WO Same Day is strictly exclusive to Dispatch role
-        if (currentUser.role !== 'dispatch') {
-          return <DashboardOverview onNavigate={tab => navigateTo(tab)} onSelectTicket={handleOpenTicketDetail} />;
+      case 'form_sameday': {
+        const decision = evaluateRouteAccess('form_sameday', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId="form_sameday"
+              title={decision.restrictedTitle || 'Akses Dibatasi: Form Sameday'}
+              description={decision.restrictedDescription || 'Form Sameday Express eksklusif untuk peran Dispatch Ops.'}
+              redirectTarget={decision.redirectTarget}
+              onRedirect={setActiveTab}
+            />
+          );
         }
         return <FormSamedayView />;
+      }
       case 'report_data_wo':
         return <ReportDataWOView />;
       case 'history_progress':
@@ -1372,7 +1391,16 @@ const MainLayout: React.FC = () => {
         return <LoginLogView />;
       }
       case 'setting_droplist':
-        return <SetupHubView initialTab="droplists" onNavigateTab={tab => setActiveTab(tab)} />;
+        return (
+          <GuardedHubRoute
+            route={activeTab}
+            role={currentUser.role}
+            hasPermission={hasPermission}
+            onRedirect={setActiveTab}
+            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+          />
+        );
 
       // Leader & Contractor Basecamp (WO CONTRACTOR)
       case 'leader_portal':
@@ -1555,19 +1583,34 @@ const MainLayout: React.FC = () => {
       }
       case 'data_sync':
       case 'database_sync':
-        return currentUser.role === 'super_admin' ? (
-          <DataSyncHubView initialTab="database_sync" />
-        ) : (
-          <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />
+      case 'sheets_sync':
+      case 'offline_sync':
+        return (
+          <GuardedHubRoute
+            route={activeTab}
+            role={currentUser.role}
+            hasPermission={hasPermission}
+            onRedirect={setActiveTab}
+            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+          />
         );
       case 'database_management':
       case 'data_deletion': {
-        const canAccessDbApp =
-          currentUser.role === 'super_admin' ||
-          (currentUser.role === 'dispatch' &&
-            (hasPermission('delete_wo_data') || hasPermission('database_management')));
-        if (!canAccessDbApp) {
-          return <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />;
+        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Database Application'}
+              description={
+                decision.restrictedDescription ||
+                'Akses Database Application tidak tersedia untuk peran Anda.'
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={setActiveTab}
+            />
+          );
         }
         const resolvedSubmenu =
           activeTab === 'data_deletion'
@@ -1586,68 +1629,52 @@ const MainLayout: React.FC = () => {
       }
       case 'import':
       case 'import_excel': {
-        const canImportWO =
-          currentUser.role === 'super_admin' ||
-          (currentUser.role === 'dispatch' && hasPermission('import_data'));
-        if (!canImportWO) {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'wo_assignment'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
+        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Otoritas Import Work Order Dibatasi"
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Import WO'}
               description={
-                <>
-                  Sesuai App Flow MoraJaws, modul Import Work Order hanya diizinkan untuk <strong>Super Admin</strong> atau peran dengan izin <strong>import_data</strong>. Role Anda ({currentUser.role}) tidak memiliki akses. Mengalihkan...
-                </>
+                decision.restrictedDescription ||
+                'Otoritas modul Import WO di antarmuka dibatasi khusus untuk Super Admin.'
               }
-              redirectTarget={redirectTarget}
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
-              delayMs={1500}
             />
           );
         }
         return <TextToTableImporter onImportSuccess={() => setActiveTab('tickets')} />;
       }
-      case 'sheets_sync':
-        return currentUser.role === 'super_admin' ? (
-          <DataSyncHubView initialTab="sheets_sync" />
-        ) : (
-          <DashboardOverview onNavigate={tab => setActiveTab(tab)} onSelectTicket={handleOpenTicketDetail} />
-        );
 
       // System, Roles, Users & Config (Consolidated into SETUP TERPUSAT MORAJAWS)
       case 'users':
-        return <SetupHubView initialTab="users" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'management_role':
-        return <SetupHubView initialTab="roles" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'settings':
-        return <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'ui_builder':
-        return <SetupHubView initialTab="ui_builder" onNavigateTab={tab => setActiveTab(tab)} />;
+        return (
+          <GuardedHubRoute
+            route={activeTab}
+            role={currentUser.role}
+            hasPermission={hasPermission}
+            onRedirect={setActiveTab}
+            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+          />
+        );
       case 'audit_logs': {
-        const canAccessAudit =
-          currentUser.role === 'super_admin' ||
-          (currentUser.role === 'dispatch' && hasPermission('view_audit_logs'));
-        if (!canAccessAudit) {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
+        const decision = evaluateRouteAccess('audit_logs', currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Otoritas Audit Log Dibatasi"
-              description={`Audit Log dilindungi dan hanya dapat diakses oleh Super Admin atau peran dengan izin view_audit_logs. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
-              redirectTarget={redirectTarget}
+            <RestrictedAccessView
+              routeId="audit_logs"
+              title={decision.restrictedTitle || 'Akses Dibatasi: Audit Log'}
+              description={
+                decision.restrictedDescription ||
+                'Audit Log dilindungi khusus Super Admin di layar dan API backend.'
+              }
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
-              delayMs={1500}
             />
           );
         }
@@ -1706,66 +1733,44 @@ const MainLayout: React.FC = () => {
         }
         return <StaffAttendanceMonitoringView />;
       }
-      case 'system_health':
-        return <SetupHubView initialTab="health_logs" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'templates': {
-        const canAccessTemplates = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
-        if (!canAccessTemplates) {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : 'dashboard';
+        const decision = evaluateRouteAccess('templates', currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Khusus Superadmin & Dispatch"
-              description={`Menu Template WhatsApp dilindungi dan hanya dapat diakses oleh Superadmin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan ke dashboard...`}
-              redirectTarget={redirectTarget}
+            <RestrictedAccessView
+              routeId="templates"
+              title={decision.restrictedTitle || 'Akses Dibatasi: WhatsApp Templates'}
+              description={
+                decision.restrictedDescription ||
+                'Menu Template WhatsApp hanya dapat diakses oleh Superadmin atau Dispatch dengan izin manage_whatsapp_templates.'
+              }
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
-              delayMs={1500}
             />
           );
         }
         return <TemplateBuilder />;
       }
+      case 'system_health':
       case 'workflows':
-        return <SetupHubView initialTab="workflows" onNavigateTab={tab => setActiveTab(tab)} />;
-      case 'offline_sync': {
-        if (currentUser.role !== 'super_admin') {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Khusus Superadmin"
-              description={`Offline Sync Engine & Recovery hanya dapat diakses oleh Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
-              redirectTarget={redirectTarget}
-              onRedirect={setActiveTab}
-              delayMs={1500}
-            />
-          );
-        }
-        return <DataSyncHubView initialTab="offline_sync" />;
-      }
-
       case 'setup':
-        return <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />;
-
       case 'nav_config':
-        return <SetupHubView initialTab="nav_config" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'sound_settings':
-        return <SetupHubView initialTab="sound" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'email_notifications':
-        return <SetupHubView initialTab="email_notifications" onNavigateTab={tab => setActiveTab(tab)} />;
       case 'droplist_management':
       case 'setting_droplist_status':
       case 'setting_droplist_reason':
       case 'setting_droplist_rootcause':
-        return <SetupHubView initialTab="droplists" onNavigateTab={tab => setActiveTab(tab)} />;
+        return (
+          <GuardedHubRoute
+            route={activeTab}
+            role={currentUser.role}
+            hasPermission={hasPermission}
+            onRedirect={setActiveTab}
+            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+          />
+        );
 
       default:
         return (

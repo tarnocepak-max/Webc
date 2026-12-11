@@ -40,14 +40,14 @@ interface HeaderProps {
 
 const TAB_TITLES: Record<string, string> = {
   dashboard: 'Dashboard Monitoring',
-  verification_desk: 'Antrean Verifikasi & QC Desk',
+  verification_desk: 'Verifikasi',
   monitoring_maps: 'Monitoring Maps',
-  tickets: 'Ticket MyRepublic',
+  tickets: 'Tiket WO',
   overdue_wo: 'Overdue WO',
   form_sameday: 'Form Sameday Express',
-  report_data_wo: 'Report Data WO',
-  import: 'Import Data WO',
-  contact_centre: 'Contact Centre',
+  report_data_wo: 'Report WO',
+  import: 'Import WO',
+  contact_centre: 'LiveChat',
   users: 'Management User',
   leader_portal: 'Dashboard Leader',
   wo_assignment: 'Assign WO',
@@ -58,7 +58,7 @@ const TAB_TITLES: Record<string, string> = {
   contractor_recap: 'Rekap Total WO',
   location_basecamp: 'Basecamp',
   sla_monitoring: 'Monitoring SLA Kontraktor & Vendor',
-  setup: 'App Setting',
+  setup: 'Pusat pengaturan',
   nav_config: 'Konfigurasi Menu',
   management_role: 'Role & Permission',
   droplist_management: 'Kategori Report',
@@ -233,7 +233,10 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   const activeArea = isCentralOpsRole
     ? ''
     : currentUser.area || (areasList?.[0] || '');
-  const activePageTitle = TAB_TITLES[activeTab] || 'Work Order Operations';
+  const activePageTitle =
+    activeTab === 'dashboard' && currentUser.role === 'leader'
+      ? 'Dashboard Leader'
+      : TAB_TITLES[activeTab] || 'Work Order Operations';
   const formattedToday = formatIndonesianWODate(todayWIB);
 
   const getInitials = (name?: string) => {

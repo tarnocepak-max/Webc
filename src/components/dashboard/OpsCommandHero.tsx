@@ -402,7 +402,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       />
 
       {kpiError && activeView !== 'overview' && (
-        <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9B2C37] dark:text-rose-200">
+        <div className="rounded-xl bg-[var(--mj-status-danger-bg)] border border-[var(--mj-status-danger-border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--mj-status-danger-text)]">
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span className="break-words">
@@ -414,7 +414,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           <button
             type="button"
             onClick={() => refreshKpiSummary()}
-            className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+            className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0"
           >
             Muat Ulang
           </button>
@@ -474,18 +474,18 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('total_today');
                 }
               }}
-              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className="rounded-2xl p-5 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] space-y-3 hover:border-[var(--mj-border-accent)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer text-left"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span className="text-sm font-semibold text-[var(--mj-text-secondary)]">
                     {KPI_DEFINITIONS.total_today.label}
                   </span>
-                  <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
+                  <h2 className="font-display text-2xl sm:text-[28px] leading-tight font-extrabold text-[var(--mj-text-primary)] font-mono tabular-nums mt-1">
                     <AnimatedCount value={isKpiHardError ? null : counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#1E7A57] dark:text-emerald-200 font-mono text-[11px] font-bold tabular-nums">
+                <span className="px-2 py-0.5 rounded-md bg-[var(--mj-status-success-bg)] border border-[var(--mj-status-success-border)] text-[var(--mj-status-success-text)] font-mono text-[11px] font-semibold tabular-nums shrink-0">
                   <AnimatedCount value={completionPct} suffix={`% ${KPI_DEFINITIONS.report_complete.shortLabel}`} isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
@@ -493,25 +493,25 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
                 <defs>
                   <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="var(--theme-primary)" stopOpacity="0.24" />
-                    <stop offset="100%" stopColor="var(--theme-secondary)" stopOpacity="0.02" />
+                    <stop offset="0%" stopColor="var(--mj-brand-primary)" stopOpacity="0.18" />
+                    <stop offset="100%" stopColor="var(--mj-brand-accent)" stopOpacity="0.01" />
                   </linearGradient>
                 </defs>
                 <path d={sparklineData.areaPath} fill="url(#mj-ops-spark)" />
-                <path d={sparklineData.linePath} fill="none" stroke="var(--theme-primary)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d={sparklineData.linePath} fill="none" stroke="var(--mj-brand-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 {sparklineData.pts.map((pt, idx) => (
-                  <circle key={idx} cx={pt.x} cy={pt.y} r="2.5" className="fill-[var(--theme-primary-deep)] dark:fill-[#dab9ff]" />
+                  <circle key={idx} cx={pt.x} cy={pt.y} r="2.25" className="fill-[var(--mj-brand-text)]" />
                 ))}
               </svg>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
+              <div className="flex items-center justify-between text-xs font-mono text-[var(--mj-text-secondary)] tabular-nums pt-2 border-t border-[var(--mj-border-subtle)]">
                 <button
                   type="button"
                   onClick={e => {
                     e.stopPropagation();
                     onDrillDown?.('assigned');
                   }}
-                  className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
+                  className="hover:underline hover:text-[var(--mj-brand-text)] cursor-pointer"
                 >
                   {KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.assigned} isLoading={showLoadingPlaceholder} />
                 </button>
@@ -521,7 +521,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     e.stopPropagation();
                     onDrillDown?.('unassigned');
                   }}
-                  className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
+                  className="hover:underline hover:text-[var(--mj-brand-text)] cursor-pointer"
                 >
                   {KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.unassigned} isLoading={showLoadingPlaceholder} />
                 </button>
@@ -539,49 +539,62 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('butuh_approval');
                 }
               }}
-              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className={`rounded-2xl p-5 border shadow-[var(--mj-shadow-card)] space-y-3 hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer text-left ${
+                counts.butuhApproval > 0
+                  ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)] hover:border-[var(--mj-status-warning)]'
+                  : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span className="text-sm font-semibold text-[var(--mj-text-secondary)]">
                     {KPI_DEFINITIONS.butuh_approval.label}
                   </span>
-                  <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
+                  <h2 className="font-display text-2xl sm:text-[28px] leading-tight font-extrabold text-[var(--mj-text-primary)] font-mono tabular-nums mt-1">
                     <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
-                <span className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                <span
+                  className={`p-2 rounded-xl border shrink-0 ${
+                    counts.butuhApproval > 0
+                      ? 'bg-[var(--mj-status-warning-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
+                      : 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
+                  }`}
+                >
                   <ClipboardCheck className="w-4 h-4" />
                 </span>
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-semibold">
-                  <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <div className="flex items-center justify-between text-xs font-medium">
+                  <span className="text-[var(--mj-text-secondary)]">
                     {KPI_DEFINITIONS.approved_done.shortLabel} / {KPI_DEFINITIONS.closed.shortLabel} Dispatch
                   </span>
-                  <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
+                  <span className="font-mono font-semibold text-[var(--mj-text-primary)] tabular-nums">
                     <AnimatedCount value={isKpiHardError ? null : completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={isKpiHardError ? null : counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={isKpiHardError ? null : counts.totalToday} isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
-                <div className="mj-tactile-well h-2.5 w-full overflow-hidden p-0.5">
+                <div className="h-2 w-full rounded-full bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[var(--theme-primary)] to-[#218A63] dark:from-[#7135b5] dark:to-[#16a36a] transition-all duration-500"
+                    className="h-full rounded-full bg-[var(--mj-brand-primary)] transition-all duration-300"
                     style={{ width: `${completionPct ?? 0}%` }}
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
+              <div className="flex items-center justify-between text-xs font-mono text-[var(--mj-text-secondary)] tabular-nums pt-2 border-t border-[var(--mj-border-subtle)]">
                 <button
                   type="button"
                   onClick={e => {
                     e.stopPropagation();
                     onDrillDown?.('approved');
                   }}
-                  className="text-[#1E7A57] dark:text-emerald-300 hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-[var(--mj-status-success-text)] hover:underline cursor-pointer"
                 >
-                  {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={isKpiHardError ? null : counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
+                  <span>
+                    {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={isKpiHardError ? null : counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -589,9 +602,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     e.stopPropagation();
                     onDrillDown?.('revision_rejected');
                   }}
-                  className="text-[#9B2C37] dark:text-rose-300 hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-[var(--mj-status-danger-text)] hover:underline cursor-pointer"
                 >
-                  {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} isLoading={showLoadingPlaceholder} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-danger-dot)] shrink-0" />
+                  <span>
+                    {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} isLoading={showLoadingPlaceholder} />
+                  </span>
                 </button>
               </div>
             </div>
@@ -607,14 +623,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('checked_in_progress');
                 }
               }}
-              className="mj-tactile-card mj-field-execution-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 flex flex-col justify-between hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className="rounded-2xl mj-field-execution-card p-5 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] space-y-3 flex flex-col justify-between hover:border-[var(--mj-border-accent)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer text-left"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span className="text-sm font-semibold text-[var(--mj-text-secondary)]">
                     {KPI_DEFINITIONS.checked_in_progress.label}
                   </span>
-                  <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
+                  <h2 className="font-display text-2xl sm:text-[28px] leading-tight font-extrabold text-[var(--mj-text-primary)] font-mono tabular-nums mt-1">
                     <AnimatedCount value={isKpiHardError ? null : counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
@@ -626,10 +642,13 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   e.stopPropagation();
                   onDrillDown?.('not_checked_in');
                 }}
-                className="mj-tactile-well w-full p-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums hover:ring-1 hover:ring-[#C88735]/40 cursor-pointer text-left"
+                className="w-full px-3 py-2 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] flex items-center justify-between text-xs font-mono tabular-nums hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
               >
-                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">{KPI_DEFINITIONS.not_checked_in.label}:</span>
-                <span className="font-bold text-[#9D661F] dark:text-amber-300">
+                <span className="text-[var(--mj-text-secondary)]">{KPI_DEFINITIONS.not_checked_in.label}:</span>
+                <span className="inline-flex items-center gap-1.5 font-bold text-[var(--mj-text-primary)]">
+                  {counts.notCheckedIn > 0 && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-warning-dot)] shrink-0" />
+                  )}
                   <AnimatedCount value={isKpiHardError ? null : counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
@@ -637,18 +656,24 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => onNavigate(roleActionTarget)}
-                  className="mj-tactile-btn-primary flex-1 px-3 py-2 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onNavigate(roleActionTarget);
+                  }}
+                  className="mj-tactile-btn-primary flex-1 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <span>Buka Workspace WO</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={handleCloudSyncClick}
+                  onClick={e => {
+                    e.stopPropagation();
+                    handleCloudSyncClick();
+                  }}
                   disabled={isSyncingNow}
                   aria-label="Sinkronisasi data"
-                  className="mj-tactile-btn-secondary px-3 py-2 rounded-lg text-xs inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                  className="mj-tactile-btn-secondary px-3 py-2 min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
                 </button>
@@ -658,19 +683,19 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
 
           {/* Live Work Order Queue Table / Mobile Priority Cards */}
           <div className="space-y-3">
-            <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] px-4 sm:px-5 py-3.5 bg-[var(--theme-surface-soft)] dark:bg-[#1a0f30] flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] px-4 sm:px-5 py-3.5 bg-[var(--mj-surface-card)] flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
+                <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
                   Antrean Prioritas Work Order Aktif ({priorityQueueTickets.length} Teratas)
                 </h3>
-                <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                <p className="text-xs text-[var(--mj-text-secondary)]">
                   Menampilkan tiket aktif sesuai scope peran {currentUser.role.replace('_', ' ')}.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate(roleActionTarget)}
-                className="mj-tactile-btn-secondary px-3.5 py-2 min-h-[38px] rounded-lg text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="mj-tactile-btn-secondary px-3.5 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <span>Lihat Semua WO</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -681,7 +706,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               data={priorityQueueTickets}
               getRowKey={t => t.id}
               stickyHeader={false}
-              mobileTitle={t => <span className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{t.woNumber}</span>}
+              mobileTitle={t => <span className="font-mono text-[var(--mj-brand-text)]">{t.woNumber}</span>}
               mobileSubtitle={t => `${t.customerName} • ${t.slotTime || t.appointmentDate || todayWIB}`}
               mobileStatus={t => (
                 <>
@@ -725,7 +750,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     key: 'woNumber',
                     label: 'WO Number',
                     priority: 'hidden_mobile',
-                    tdClassName: 'font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] whitespace-nowrap',
+                    tdClassName: 'font-mono font-bold text-[var(--mj-brand-text)] whitespace-nowrap',
                     render: t => t.woNumber
                   },
                   {
@@ -734,10 +759,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     priority: 'hidden_mobile',
                     render: t => (
                       <div>
-                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate max-w-[180px]">
+                        <div className="font-semibold text-[var(--mj-text-primary)] truncate max-w-[180px]">
                           {t.customerName}
                         </div>
-                        <div className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
+                        <div className="text-[11px] font-mono text-[var(--mj-text-muted)]">
                           {t.slotTime || t.appointmentDate || todayWIB}
                         </div>
                       </div>
@@ -748,9 +773,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     label: 'Vendor & Area',
                     priority: 'primary',
                     render: t => (
-                      <div className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                      <div className="text-[var(--mj-text-secondary)]">
                         <div className="font-medium truncate max-w-[170px]">{t.contactorName || '-'}</div>
-                        <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80">{t.area || '-'}</div>
+                        <div className="text-[11px] text-[var(--mj-text-muted)]">{t.area || '-'}</div>
                       </div>
                     )
                   },
@@ -760,9 +785,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     priority: 'primary',
                     render: t =>
                       t.installerName ? (
-                        <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{t.installerName}</span>
+                        <span className="font-semibold text-[var(--mj-text-primary)]">{t.installerName}</span>
                       ) : (
-                        <span className="italic text-[#C88735] dark:text-amber-300 font-semibold">Belum Assign</span>
+                        <span className="italic text-[var(--mj-status-warning-text)] font-semibold">Belum Assign</span>
                       )
                   },
                   {

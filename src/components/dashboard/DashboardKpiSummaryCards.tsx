@@ -374,31 +374,27 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         type="button"
         aria-label={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
-        className={`group min-w-0 text-left rounded-xl p-3.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer border ${toneStyles.cardBorder} ${toneStyles.borderHover} focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[104px] flex flex-col justify-between shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
+        className={`group min-w-0 text-left rounded-2xl p-4 transition-all duration-150 cursor-pointer border ${toneStyles.cardBorder} ${toneStyles.borderHover} shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] min-h-[112px] flex flex-col justify-between`}
       >
         <div className="flex items-start justify-between gap-2 min-w-0">
-          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug">
+          <span className="text-sm font-semibold text-[var(--mj-text-secondary)] leading-snug">
             {card.label}
           </span>
           <span
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-              card.isActionable
-                ? `${toneStyles.iconBg} ${toneStyles.iconText}`
-                : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
-            }`}
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${toneStyles.iconBg} ${toneStyles.iconText}`}
           >
-            <Icon className="w-3.5 h-3.5" />
+            <Icon className="w-4 h-4" />
           </span>
         </div>
-        <div className="mt-2 flex items-baseline justify-between gap-2">
-          <span className={`text-2xl font-extrabold tracking-tight font-mono tabular-nums ${toneStyles.valueText}`}>
+        <div className="mt-2.5 flex items-baseline justify-between gap-2">
+          <span className={`text-2xl leading-tight font-extrabold tracking-tight font-mono tabular-nums ${toneStyles.valueText}`}>
             <AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />
           </span>
-          <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
+          <span className="text-[11px] font-semibold text-[var(--mj-brand-text)] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
             Detail <ChevronRight className="w-3 h-3" />
           </span>
         </div>
-        <p className="mt-1.5 text-[11px] leading-snug text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] break-normal">
+        <p className="mt-1.5 text-xs leading-snug text-[var(--mj-text-muted)] break-normal">
           {card.sublabel}
         </p>
       </button>
@@ -415,29 +411,25 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         title={`${card.label} — ${card.sublabel}`}
         aria-label={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
-        className={`group min-w-0 text-left rounded-xl p-3 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[88px] flex flex-col justify-between border ${toneStyles.cardBorder} ${toneStyles.borderHover} shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
+        className={`group min-w-0 text-left rounded-xl p-3.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] min-h-[96px] flex flex-col justify-between border ${toneStyles.cardBorder} ${toneStyles.borderHover} shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)]`}
       >
         <div className="flex items-start justify-between gap-2 min-w-0">
-          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
+          <span className="text-sm font-semibold text-[var(--mj-text-secondary)] leading-snug break-normal">
             {card.label}
           </span>
           <span
-            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-              card.isActionable
-                ? `${toneStyles.iconBg} ${toneStyles.iconText}`
-                : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
-            }`}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${toneStyles.iconBg} ${toneStyles.iconText}`}
           >
             <Icon className="w-3.5 h-3.5" />
           </span>
         </div>
-        <div className="mt-1.5 flex items-baseline justify-between gap-1.5">
-          <span className={`text-xl font-extrabold tracking-tight font-mono tabular-nums leading-none ${toneStyles.valueText}`}>
+        <div className="mt-2 flex items-baseline justify-between gap-1.5">
+          <span className={`text-2xl font-extrabold tracking-tight font-mono tabular-nums leading-none ${toneStyles.valueText}`}>
             <AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />
           </span>
-          <ChevronRight className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          <ChevronRight className="w-3.5 h-3.5 text-[var(--mj-brand-text)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </div>
-        <p className="mt-1 text-[11px] leading-snug text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+        <p className="mt-1.5 text-xs leading-snug text-[var(--mj-text-muted)] truncate">
           {card.sublabel}
         </p>
       </button>
@@ -459,68 +451,68 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     const unassignedTone = getKpiToneStyles(unassignedDef.tone, c.unassigned > 0);
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-4 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
-            <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+            <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-primary)]" />
+            <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
               Ringkasan Utama Operasional
             </h3>
           </div>
-          <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+          <span className="text-xs font-medium text-[var(--mj-text-muted)]">
             Fokus antrean dan volume harian (WIB {todayWIB})
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           {/* Card 1: Total WO Hari Ini */}
-          <div className="rounded-2xl p-4 border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white/95 dark:bg-[#241145]/90 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] flex flex-col justify-between gap-3">
+          <div className="rounded-2xl p-4 sm:p-5 border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] bg-[var(--mj-surface-card)] shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 flex flex-col justify-between gap-3">
             <button
               type="button"
               aria-label={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${isKpiHardError ? '—' : c.totalToday} Work Order`}
               onClick={() => handleCardClick('total_today')}
-              className="group text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] rounded-lg"
+              className="group text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] rounded-lg"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                  <div className="text-sm sm:text-[15px] font-semibold text-[var(--mj-text-secondary)]">
                     {isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}
                   </div>
-                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                  <div className="text-xs text-[var(--mj-text-muted)] mt-0.5">
                     Appointment {todayWIB} (WIB)
                   </div>
                 </div>
-                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] flex items-center justify-center shrink-0">
                   <TotalIcon className="w-4 h-4" />
                 </span>
               </div>
 
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="text-3xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
+                <span className="text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight text-[var(--mj-text-primary)] font-mono tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-0.5 tabular-nums">
+                <span className="text-xs font-semibold text-[var(--mj-brand-text)] inline-flex items-center gap-0.5 tabular-nums">
                   Completion {formatKpiMetricPct(completionRateDisplay, { isError: isKpiHardError })} <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               </div>
             </button>
 
-            <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex flex-wrap items-center gap-2 text-xs">
               {!isInstaller && (
                 <button
                   type="button"
                   onClick={() => handleCardClick('assigned')}
-                  className="px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#190B2E] border border-[var(--theme-border)] dark:border-[#4A258D] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-white font-semibold cursor-pointer tabular-nums"
+                  className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-accent)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
                 >
-                  {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
+                  {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => handleCardClick('not_checked_in')}
-                className="px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#190B2E] border border-[var(--theme-border)] dark:border-[#4A258D] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-white font-semibold cursor-pointer tabular-nums"
+                className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-accent)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
               >
-                {KPI_DEFINITIONS.not_checked_in.label}: <strong className="font-mono"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
+                {KPI_DEFINITIONS.not_checked_in.label}: <strong className="font-mono text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
               </button>
             </div>
           </div>
@@ -530,40 +522,40 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             type="button"
             aria-label={`${approvalDef.label}: ${isKpiHardError ? '—' : c.butuhApproval} Work Order`}
             onClick={() => handleCardClick('butuh_approval')}
-            className={`group text-left rounded-2xl p-4 border transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] ${approvalTone.cardBorder} ${approvalTone.borderHover}`}
+            className={`group text-left rounded-2xl p-4 sm:p-5 border transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] flex flex-col justify-between gap-3 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] ${approvalTone.cardBorder} ${approvalTone.borderHover}`}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                <div className="text-sm sm:text-[15px] font-semibold text-[var(--mj-text-secondary)]">
                   {approvalDef.label}
                 </div>
-                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                <div className="text-xs text-[var(--mj-text-muted)] mt-0.5">
                   {approvalDef.sublabel}
                 </div>
               </div>
-              <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${approvalTone.iconBg} ${approvalTone.iconText}`}>
+              <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${approvalTone.iconBg} ${approvalTone.iconText}`}>
                 <ApprovalIcon className="w-4 h-4" />
               </span>
             </div>
 
             <div className="flex items-baseline justify-between gap-2">
-              <span className={`text-3xl font-extrabold tracking-tight font-mono tabular-nums ${approvalTone.valueText}`}>
+              <span className={`text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight font-mono tabular-nums ${approvalTone.valueText}`}>
                 <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} isLoading={showLoadingPlaceholder} />
               </span>
               <span
-                className={`px-2 py-0.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 ${
+                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 ${
                   c.butuhApproval > 0
                     ? approvalTone.badgeCls
-                    : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800/60'
+                    : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                 }`}
               >
                 {c.butuhApproval > 0 ? 'Perlu Review' : 'Antrean Bersih'}
               </span>
             </div>
 
-            <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <span>Approval Rate: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}</strong></span>
-              <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
+            <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
+              <span>Approval Rate: <strong className="font-mono text-[var(--mj-text-primary)]">{formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}</strong></span>
+              <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
                 Buka <ChevronRight className="w-3.5 h-3.5" />
               </span>
             </div>
@@ -575,40 +567,40 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               type="button"
               aria-label={`${unassignedDef.label}: ${isKpiHardError ? '—' : c.unassigned} Work Order`}
               onClick={() => handleCardClick('unassigned')}
-              className={`group text-left rounded-2xl p-4 border transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3 shadow-[0_3px_12px_-4px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_8px_20px_-6px_rgba(0,0,0,0.4)] ${unassignedTone.cardBorder} ${unassignedTone.borderHover}`}
+              className={`group text-left rounded-2xl p-4 sm:p-5 border transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] flex flex-col justify-between gap-3 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] ${unassignedTone.cardBorder} ${unassignedTone.borderHover}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                  <div className="text-sm sm:text-[15px] font-semibold text-[var(--mj-text-secondary)]">
                     {unassignedDef.label}
                   </div>
-                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                  <div className="text-xs text-[var(--mj-text-muted)] mt-0.5">
                     {unassignedDef.sublabel}
                   </div>
                 </div>
-                <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${unassignedTone.iconBg} ${unassignedTone.iconText}`}>
+                <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${unassignedTone.iconBg} ${unassignedTone.iconText}`}>
                   <UnassignedIcon className="w-4 h-4" />
                 </span>
               </div>
 
               <div className="flex items-baseline justify-between gap-2">
-                <span className={`text-3xl font-extrabold tracking-tight font-mono tabular-nums ${unassignedTone.valueText}`}>
+                <span className={`text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight font-mono tabular-nums ${unassignedTone.valueText}`}>
                   <AnimatedCount value={isKpiHardError ? null : c.unassigned} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span
-                  className={`px-2 py-0.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 ${
+                  className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 ${
                     c.unassigned > 0
                       ? unassignedTone.badgeCls
-                      : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800/60'
+                      : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                   }`}
                 >
                   {c.unassigned > 0 ? 'Perlu Assign' : 'Terdisposisi'}
                 </span>
               </div>
 
-              <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                <span>Sudah Assign: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{assignedPct !== null ? `${assignedPct}%` : '—'}</strong></span>
-                <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
+              <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
+                <span>Sudah Assign: <strong className="font-mono text-[var(--mj-text-primary)]">{assignedPct !== null ? `${assignedPct}%` : '—'}</strong></span>
+                <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
                   Disposisi <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               </div>
@@ -618,27 +610,27 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               type="button"
               aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${isKpiHardError ? '—' : c.checkedInProgress} Work Order`}
               onClick={() => handleCardClick('checked_in_progress')}
-              className="group text-left rounded-2xl p-4 border border-[var(--theme-primary-border)] dark:border-[#4A258D]/70 bg-white/95 dark:bg-[#241145]/85 transition-all hover:-translate-y-0.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] flex flex-col justify-between gap-3"
+              className="group text-left rounded-2xl p-4 sm:p-5 border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] bg-[var(--mj-surface-card)] shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] flex flex-col justify-between gap-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                  <div className="text-sm sm:text-[15px] font-semibold text-[var(--mj-text-secondary)]">
                     {KPI_DEFINITIONS.checked_in_progress.label}
                   </div>
-                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                  <div className="text-xs text-[var(--mj-text-muted)] mt-0.5">
                     {KPI_DEFINITIONS.checked_in_progress.sublabel}
                   </div>
                 </div>
-                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] flex items-center justify-center shrink-0">
                   <Activity className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-3xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
+              <div className="text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight text-[var(--mj-text-primary)] font-mono tabular-nums">
                 <AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} isLoading={showLoadingPlaceholder} />
               </div>
-              <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                <span>Selesai Closed: <strong className="font-mono"><AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} /></strong></span>
-                <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
+              <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
+                <span>Selesai Closed: <strong className="font-mono text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} /></strong></span>
+                <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
                   Detail <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               </div>
@@ -651,22 +643,22 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const renderApprovalPreviewPanel = () => (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--mj-text-secondary)]">
         <span>
           Antrean Terbaru {KPI_DEFINITIONS.butuh_approval.label} (<AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} /> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />)
         </span>
-        <span className="font-mono text-[var(--theme-primary)] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
+        <span className="font-mono text-[var(--mj-brand-text)]">WIB {todayWIB}</span>
       </div>
       {approvalPreviewQueue.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {approvalPreviewQueue.map(ticket => (
             <div
               key={ticket.id}
-              className="p-3 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] flex items-center justify-between gap-2.5"
+              className="p-3 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] flex items-center justify-between gap-2.5"
             >
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE]">
+                  <span className="font-mono text-xs font-bold text-[var(--mj-brand-text)]">
                     {ticket.woNumber}
                   </span>
                   <StatusApprovalBadge
@@ -676,10 +668,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     reportStatus={ticket.reportStatusLabel}
                   />
                 </div>
-                <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                <div className="text-xs font-semibold text-[var(--mj-text-primary)] truncate">
                   {ticket.customerName}
                 </div>
-                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                <div className="text-[11px] text-[var(--mj-text-muted)] truncate">
                   {ticket.installerName || '-'} · {ticket.contactorName || ticket.contractorName || '-'}
                 </div>
               </div>
@@ -690,7 +682,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     ? onSelectTicket(ticket, 'report')
                     : handleCardClick('butuh_approval')
                 }
-                className="btn-3d-success px-2.5 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
+                className="btn-3d-success px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-[11px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
               >
                 Review
               </button>
@@ -698,7 +690,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-[var(--theme-primary-border)] dark:border-[#4A258D] px-4 py-5 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+        <div className="rounded-xl border border-dashed border-[var(--mj-border-default)] px-4 py-5 text-center text-xs text-[var(--mj-text-muted)]">
           Tidak ada WO dengan status Butuh Approval pada tanggal operasional {todayWIB}.
         </div>
       )}
@@ -770,7 +762,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             mobileSubtitle={row => `${row.total} Total WO • ${row.closed} Closed`}
             mobileStatus={row =>
               row.unmapped > 0 ? (
-                <span className="px-2 py-0.5 rounded bg-[#FFF2D9] dark:bg-orange-950/60 text-[#9D661F] dark:text-orange-300 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border border-[var(--mj-status-warning-border)] text-[11px] font-semibold">
                   {row.unmapped} Unmapped
                 </span>
               ) : null
@@ -822,11 +814,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('total_today', { contractor: row.contractorName })}
-                      className="text-left hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline flex items-center gap-2 cursor-pointer"
+                      className="text-left hover:text-[var(--mj-brand-text)] hover:underline flex items-center gap-2 cursor-pointer"
                     >
                       <span>{row.contractorName}</span>
                       {row.unmapped > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#FFF2D9] dark:bg-orange-950/60 text-[#9D661F] dark:text-orange-300 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border border-[var(--mj-status-warning-border)] text-[11px] font-semibold">
                           {row.unmapped} Unmapped
                         </span>
                       )}
@@ -878,7 +870,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('checked_in_progress', { contractor: row.contractorName })}
-                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-brand-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -895,7 +887,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('report_pending', { contractor: row.contractorName })}
-                      className="text-[#9D661F] dark:text-amber-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-warning-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.reportPending} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -912,7 +904,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('report_complete', { contractor: row.contractorName })}
-                      className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-success-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.reportComplete} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -929,7 +921,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('report_reschedule', { contractor: row.contractorName })}
-                      className="text-[#3E81C6] dark:text-[#38BDF8] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-info-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.reportReschedule} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -946,7 +938,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('report_cancel', { contractor: row.contractorName })}
-                      className="text-[#9B2C37] dark:text-rose-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-danger-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.reportCancel} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -963,7 +955,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('butuh_approval', { contractor: row.contractorName })}
-                      className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-warning-text)] font-bold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -980,7 +972,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('approved', { contractor: row.contractorName })}
-                      className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-success-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.approved} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -997,7 +989,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('revision_rejected', { contractor: row.contractorName })}
-                      className="text-[#9B2C37] dark:text-rose-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-danger-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.revisionRejected} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1082,7 +1074,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('total_today', { area: a.area })}
-                      className="font-semibold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="font-semibold text-[var(--mj-text-primary)] hover:text-[var(--mj-brand-text)] hover:underline cursor-pointer"
                     >
                       {a.area}
                     </button>
@@ -1142,7 +1134,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         e.stopPropagation();
                         onDrillDown('checked_in_progress', { area: a.area });
                       }}
-                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-brand-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={a.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1162,7 +1154,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         e.stopPropagation();
                         onDrillDown('butuh_approval', { area: a.area });
                       }}
-                      className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-warning-text)] font-bold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={a.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1182,7 +1174,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         e.stopPropagation();
                         onDrillDown('approved', { area: a.area });
                       }}
-                      className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-success-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={a.approved} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1283,7 +1275,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="font-semibold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="font-semibold text-[var(--mj-text-primary)] hover:text-[var(--mj-brand-text)] hover:underline cursor-pointer"
                     >
                       {l.leaderName}
                     </button>
@@ -1302,7 +1294,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     options: leaderVendorOptions,
                     onChange: setLeaderVendorFilter
                   },
-                  tdClassName: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
+                  tdClassName: 'text-[var(--mj-text-secondary)]',
                   render: l => l.contractorName
                 },
                 {
@@ -1368,7 +1360,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="text-[var(--mj-brand-text)] hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={l.assigned} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1391,7 +1383,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-brand-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={l.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1414,7 +1406,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-warning-text)] font-bold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={l.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1527,7 +1519,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="font-semibold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="font-semibold text-[var(--mj-text-primary)] hover:text-[var(--mj-brand-text)] hover:underline cursor-pointer"
                     >
                       {inst.installerName}
                     </button>
@@ -1546,7 +1538,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     options: installerVendorOptions,
                     onChange: setInstallerVendorFilter
                   },
-                  tdClassName: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
+                  tdClassName: 'text-[var(--mj-text-secondary)]',
                   render: inst => inst.contractorName
                 },
                 {
@@ -1562,7 +1554,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     options: installerAreaOptions,
                     onChange: setInstallerAreaFilter
                   },
-                  tdClassName: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
+                  tdClassName: 'text-[var(--mj-text-secondary)]',
                   render: inst => inst.area
                 },
                 {
@@ -1607,7 +1599,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-brand-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={inst.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1631,7 +1623,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-warning-text)] font-bold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={inst.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1655,7 +1647,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-success-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={inst.approved} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1679,7 +1671,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="text-[#9B2C37] dark:text-rose-300 font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--mj-status-danger-text)] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={inst.revisionRejected} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1725,22 +1717,25 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {/* Position 1: KPI Monitoring Section Header & Filters */}
           <div data-testid="dashboard-monitoring-operational" className="space-y-3.5">
             {sectionMode === 'unified_compact' ? (
-              <div className="card-3d-lavender rounded-2xl px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+              <div className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] flex items-center justify-center shrink-0">
                     <Activity className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
+                      <h2 className="font-display text-sm sm:text-base font-bold tracking-tight text-[var(--mj-text-primary)]">
                         Monitoring Status Operasional
                       </h2>
-                      <KpiFreshnessBadge
-                        status={freshnessStatus}
-                        lastUpdatedAt={lastKpiUpdatedAt}
-                        errorMessage={kpiError}
-                      />
-                      <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#1E7A57] dark:text-emerald-200 border border-[#B7E4CC] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
+                      <div className="opacity-90">
+                        <KpiFreshnessBadge
+                          status={freshnessStatus}
+                          lastUpdatedAt={lastKpiUpdatedAt}
+                          errorMessage={kpiError}
+                          compact
+                        />
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] border border-[var(--mj-border-subtle)] font-mono text-[11px] font-semibold tabular-nums">
                         Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · {KPI_DEFINITIONS.report_complete.shortLabel}: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
                       </span>
                     </div>
@@ -1751,12 +1746,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   {isGlobalRole ? (
                     <>
                       <div className="relative w-full sm:w-auto max-w-full min-w-0">
-                        <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Building2 className="w-3.5 h-3.5 text-[var(--mj-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Vendor Kontraktor"
                           value={kpiContractorFilter}
                           onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-default)] text-xs font-medium text-[var(--mj-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)]/35"
                         >
                           <option value="ALL">Semua Vendor / Kontraktor</option>
                           {contractorsList.map(vendor => (
@@ -1768,12 +1763,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </div>
 
                       <div className="relative w-full sm:w-auto max-w-full min-w-0">
-                        <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <MapPin className="w-3.5 h-3.5 text-[var(--mj-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Area"
                           value={kpiAreaFilter}
                           onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-default)] text-xs font-medium text-[var(--mj-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)]/35"
                         >
                           <option value="ALL">Semua Area</option>
                           {areasList.map(area => (
@@ -1785,11 +1780,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </div>
                     </>
                   ) : (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]">
-                      <Filter className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-xs text-[var(--mj-text-secondary)]">
+                      <Filter className="w-3.5 h-3.5 text-[var(--mj-text-muted)]" />
                       <span>
                         Scope:{' '}
-                        <strong className="text-[var(--theme-text-primary)] dark:text-white">
+                        <strong className="text-[var(--mj-text-primary)]">
                           {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
                         </strong>
                       </span>
@@ -1800,7 +1795,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={onOpenHistoryReport}
-                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
+                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
                       <History className="w-3.5 h-3.5" />
                       <span>History Progress</span>
@@ -1812,7 +1807,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     onClick={() => refreshKpiSummary()}
                     disabled={isKpiLoading}
                     aria-label="Muat ulang KPI"
-                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isKpiLoading && !kpiSummary ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
@@ -1821,28 +1816,31 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
             ) : (
             <div
-              className="rounded-2xl bg-gradient-to-br from-white/95 via-[var(--theme-bg)]/92 to-[var(--theme-primary-soft)]/88 text-[var(--theme-text-primary)] p-4 sm:p-5 border-[var(--theme-border-strong)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] dark:text-white border dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_var(--theme-border),0_14px_28px_-10px_rgba(var(--theme-text-rgb),0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]"
+              className="rounded-2xl bg-[var(--mj-surface-card)] text-[var(--mj-text-primary)] p-4 sm:p-5 border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]"
             >
-              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-primary-soft)] dark:bg-[#7135B5] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-border)] dark:border-white/15">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)]">
                       <Activity className="w-3.5 h-3.5" />
                       <span>WO Lifecycle KPI</span>
                     </span>
-                    <KpiFreshnessBadge
-                      status={freshnessStatus}
-                      lastUpdatedAt={lastKpiUpdatedAt}
-                      errorMessage={kpiError}
-                    />
-                    <span className="text-xs font-mono font-semibold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+                    <div className="opacity-90">
+                      <KpiFreshnessBadge
+                        status={freshnessStatus}
+                        lastUpdatedAt={lastKpiUpdatedAt}
+                        errorMessage={kpiError}
+                        compact
+                      />
+                    </div>
+                    <span className="text-xs font-mono font-medium tabular-nums text-[var(--mj-text-muted)]">
                       WIB: {todayWIB}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] border border-[var(--mj-border-subtle)] font-mono text-[11px] font-semibold tabular-nums">
                       Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   </div>
-                  <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
+                  <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--mj-text-primary)]">
                     Monitoring Status Operasional
                   </h2>
                 </div>
@@ -1852,12 +1850,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   {isGlobalRole ? (
                     <>
                       <div className="relative w-full sm:w-auto max-w-full min-w-0">
-                        <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Building2 className="w-3.5 h-3.5 text-[var(--mj-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Vendor Kontraktor"
                           value={kpiContractorFilter}
                           onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-default)] text-xs font-medium text-[var(--mj-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)]/35"
                         >
                           <option value="ALL">Semua Vendor / Kontraktor</option>
                           {contractorsList.map(vendor => (
@@ -1869,12 +1867,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </div>
 
                       <div className="relative w-full sm:w-auto max-w-full min-w-0">
-                        <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <MapPin className="w-3.5 h-3.5 text-[var(--mj-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Area"
                           value={kpiAreaFilter}
                           onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto max-w-full min-w-0 pl-8 pr-7 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-default)] text-xs font-medium text-[var(--mj-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)]/35"
                         >
                           <option value="ALL">Semua Area</option>
                           {areasList.map(area => (
@@ -1886,11 +1884,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </div>
                     </>
                   ) : (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]">
-                      <Filter className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-xs text-[var(--mj-text-secondary)]">
+                      <Filter className="w-3.5 h-3.5 text-[var(--mj-text-muted)]" />
                       <span>
                         Scope:{' '}
-                        <strong className="text-[var(--theme-text-primary)] dark:text-white">
+                        <strong className="text-[var(--mj-text-primary)]">
                           {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
                         </strong>
                       </span>
@@ -1901,7 +1899,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={onOpenHistoryReport}
-                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
+                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
                       <History className="w-3.5 h-3.5" />
                       <span>History Progress</span>
@@ -1912,7 +1910,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     type="button"
                     onClick={() => refreshKpiSummary()}
                     disabled={isKpiLoading}
-                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isKpiLoading && !kpiSummary ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
@@ -1922,7 +1920,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
               {/* Perspective Tabs (only shown inline in full mode) */}
               {sectionMode === 'full' && !isInstaller && !compact && (
-                <div className="mt-4 pt-3 border-t border-[var(--theme-border)] dark:border-white/10 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <div className="mt-4 pt-3 border-t border-[var(--mj-border-subtle)] flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {perspectiveTabs.map(tab => {
                     const Icon = tab.icon;
                     const active = perspective === tab.id;
@@ -1931,10 +1929,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         key={tab.id}
                         type="button"
                         onClick={() => setPerspective(tab.id as any)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                           active
-                            ? 'btn-3d-primary text-white'
-                            : 'bg-white/85 dark:bg-white/10 text-[var(--theme-text-secondary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-white/18 hover:text-[var(--theme-primary-deep)] dark:hover:text-white border border-[var(--theme-border)] dark:border-white/10'
+                            ? 'bg-[var(--mj-brand-primary)] text-white border border-transparent'
+                            : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] hover:bg-[var(--mj-surface-hover)] hover:text-[var(--mj-text-primary)] border border-[var(--mj-border-subtle)]'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -1949,7 +1947,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
             {/* Error / Stale KPI State Banner */}
             {kpiError && (
-              <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#9B2C37] dark:text-rose-200">
+              <div className="rounded-xl bg-[var(--mj-status-danger-bg)] border border-[var(--mj-status-danger-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--mj-status-danger-text)]">
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span className="break-words">
@@ -1963,7 +1961,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 <button
                   type="button"
                   onClick={() => refreshKpiSummary()}
-                  className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+                  className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0"
                 >
                   Coba Lagi
                 </button>
@@ -1975,19 +1973,19 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               <button
                 type="button"
                 onClick={() => handleCardClick('unmapped_distribution')}
-                className="w-full text-left rounded-xl bg-[#FFF2D9] dark:bg-orange-950/40 border border-[#F2CF95] dark:border-orange-800 px-4 py-3 flex items-center justify-between gap-3 hover:brightness-[0.98] transition-colors cursor-pointer"
+                className="w-full text-left rounded-xl bg-[var(--mj-status-warning-surface)] border border-[var(--mj-status-warning-border)] px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--mj-status-warning)] transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[#C88735]/15 text-[#9D661F] dark:text-orange-300 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] flex items-center justify-center shrink-0">
                     <AlertTriangle className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-[#9D661F] dark:text-orange-200">
+                    <p className="text-xs font-semibold text-[var(--mj-status-warning-text)]">
                       <AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Work Order Belum Terdistribusi ke Leader
                     </p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#9D661F] dark:text-orange-300 shrink-0">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--mj-status-warning-text)] shrink-0">
                   Lihat Antrean <ChevronRight className="w-4 h-4" />
                 </span>
               </button>
@@ -1997,10 +1995,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             {sectionMode === 'operational_and_approval' && (
               <div className="space-y-4">
                 {renderTier1HeadlineGrid()}
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-4 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-accent)]" />
+                    <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
                       Alur Eksekusi &amp; Laporan Teknisi
                     </h3>
                   </div>
@@ -2016,25 +2014,25 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'unified_compact' && (
             <div
               data-testid="dashboard-unified-kpi-group"
-              className="rounded-2xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-[var(--theme-surface)] dark:bg-[#190B2E]/95 shadow-[0_4px_18px_-6px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-4"
+              className="rounded-2xl border border-[var(--mj-border-subtle)] bg-[var(--mj-surface-card)] shadow-[var(--mj-shadow-card)] p-4 sm:p-5 space-y-5"
             >
               {/* Tier 1: Headline (3 Large Cards) */}
               {renderTier1HeadlineGrid()}
 
               {/* Tier 2: Operational Lifecycle (Medium, max 5 cols) */}
-              <div className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-2.5">
+              <div className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-4 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-accent)]" />
+                    <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
                       Alur Eksekusi &amp; Laporan Teknisi
                     </h3>
                   </div>
-                  <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <span className="text-xs font-medium text-[var(--mj-text-muted)]">
                     Status lapangan aktif sebelum finalisasi Dispatch
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                   {tier2LifecycleCards.map(renderCompactKpiTile)}
                 </div>
               </div>
@@ -2042,39 +2040,39 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               {/* Tier 3: Approval & Verification QC (8 Cards, Collapsible & Closed by Default) */}
               <div
                 data-testid="dashboard-approval-work-order"
-                className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-2.5"
+                className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-1.5 h-4 rounded-full bg-[#A380FE] dark:bg-[#D8B4FE]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-lilac)]" />
+                    <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
                       Approval Work Order
                     </h3>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums border ${
                         c.butuhApproval > 0
-                          ? 'bg-[#FFF2D9] text-[#8A5616] border-[#F2CF95] dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700/70'
-                          : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800/60'
+                          ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
+                          : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                       }`}
                     >
                       <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleCardClick('butuh_approval')}
-                      className="btn-3d-lilac px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="btn-3d-lilac px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <span>Lihat Semua Antrean</span>
-                      <ChevronRight className="w-3 h-3" />
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     {onOpenVerificationDesk && (
                       <button
                         type="button"
                         onClick={onOpenVerificationDesk}
-                        className="btn-3d-primary px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="btn-3d-primary px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <ClipboardCheck className="w-3.5 h-3.5" />
                         <span>Buka Antrean Verifikasi QC</span>
@@ -2084,7 +2082,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       type="button"
                       aria-expanded={isApprovalSectionOpen}
                       onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white dark:bg-[#241145] text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#2E1459]"
+                      className="px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:border-[var(--mj-border-accent)] hover:bg-[var(--mj-surface-hover)] transition-colors"
                     >
                       <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                       {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -2093,14 +2091,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </div>
 
                 {isApprovalSectionOpen && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                     {approvalCards.map(renderCompactKpiTile)}
                   </div>
                 )}
               </div>
 
               {/* Integrated Segmented Control for Vendor / Area / Leader / Teknisi / Antrean Approval */}
-              <div className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-3">
+              <div className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                     {unifiedSegmentedTabs.map(tab => {
@@ -2118,10 +2116,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                               setUnifiedDetailExpanded(true);
                             }
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                             active
-                              ? 'bg-[var(--theme-primary)] text-white shadow-[0_2px_0_#4c1d95] dark:bg-[#7135B5] dark:text-white'
-                              : 'bg-[var(--theme-primary-soft)]/80 dark:bg-white/10 text-[var(--theme-text-primary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/18 border border-[var(--theme-primary-border)] dark:border-white/10'
+                              ? 'bg-[var(--mj-brand-primary)] text-white border-transparent'
+                              : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] hover:bg-[var(--mj-surface-hover)] hover:text-[var(--mj-text-primary)] border-[var(--mj-border-subtle)]'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -2134,7 +2132,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <button
                     type="button"
                     onClick={() => setUnifiedDetailExpanded(prev => !prev)}
-                    className="self-start sm:self-auto text-[11px] font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] hover:underline cursor-pointer whitespace-nowrap px-1"
+                    className="self-start sm:self-auto text-xs font-semibold text-[var(--mj-brand-text)] hover:underline cursor-pointer whitespace-nowrap px-1"
                   >
                     {unifiedDetailExpanded ? 'Ringkas Tabel' : 'Tampilkan Detail'}
                   </button>
@@ -2153,23 +2151,29 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'operational_and_approval' && (
             <div
               data-testid="dashboard-approval-work-order"
-              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border border-[var(--theme-border)] dark:border-[#5B35B1]"
+              className="rounded-2xl p-4 sm:p-5 space-y-4 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                      c.butuhApproval > 0
+                        ? 'bg-[var(--mj-status-warning-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
+                        : 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
+                    }`}
+                  >
                     <ClipboardCheck className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
+                      <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--mj-text-primary)]">
                         Approval Work Order
                       </h2>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums border ${
                           c.butuhApproval > 0
-                            ? 'bg-[#FFF2D9] text-[#8A5616] border-[#F2CF95] dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800'
-                            : 'bg-[#E4F5EC] text-[#1E7A57] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800'
+                            ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
+                            : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                         }`}
                       >
                         <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}
@@ -2182,7 +2186,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <button
                     type="button"
                     onClick={() => handleCardClick('butuh_approval')}
-                    className="btn-3d-lilac px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="btn-3d-lilac px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <span>Lihat Semua Antrean</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -2191,7 +2195,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={onOpenVerificationDesk}
-                      className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="btn-3d-primary px-3.5 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <ClipboardCheck className="w-3.5 h-3.5" />
                       <span>Buka Antrean Verifikasi QC</span>
@@ -2201,7 +2205,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     type="button"
                     aria-expanded={isApprovalSectionOpen}
                     onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                    className="px-3 py-2 rounded-xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white dark:bg-[#241145] text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] hover:border-[var(--mj-border-accent)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                     {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -2210,13 +2214,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
 
               {isApprovalSectionOpen && (
-                <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="pt-3 border-t border-[var(--mj-border-subtle)] grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {approvalCards.map(renderKpiCardButton)}
                 </div>
               )}
 
               {approvalPreviewQueue.length > 0 && (
-                <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+                <div className="pt-2 border-t border-[var(--mj-border-subtle)] space-y-2">
                   {renderApprovalPreviewPanel()}
                 </div>
               )}
@@ -2227,8 +2231,8 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
       {/* Perspective Switcher Bar (perspectives_only mode) */}
       {sectionMode === 'perspectives_only' && !isInstaller && !compact && (
-        <div className="card-3d-lavender rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+        <div className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm font-semibold text-[var(--mj-text-primary)]">
             Breakdown Operasional Berdasarkan Dimensi
           </div>
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -2240,10 +2244,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   key={tab.id}
                   type="button"
                   onClick={() => setPerspective(tab.id as any)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                     active
-                      ? 'btn-3d-primary text-white'
-                      : 'bg-white/85 dark:bg-white/10 text-[var(--theme-text-secondary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-white/18 hover:text-[var(--theme-primary-deep)] dark:hover:text-white border border-[var(--theme-border)] dark:border-white/10'
+                      ? 'bg-[var(--mj-brand-primary)] text-white border-transparent'
+                      : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] hover:bg-[var(--mj-surface-hover)] hover:text-[var(--mj-text-primary)] border-[var(--mj-border-subtle)]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -2259,10 +2263,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       {sectionMode === 'full' && perspective === 'overview' && (
         <div className="space-y-4">
           {renderTier1HeadlineGrid()}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2">
-              <span className="w-1.5 h-4 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
-              <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-accent)]" />
+              <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
                 Alur Eksekusi &amp; Laporan Teknisi
               </h3>
             </div>
@@ -2272,12 +2276,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           </div>
           <div
             data-testid="dashboard-approval-work-order"
-            className="card-3d-lavender rounded-2xl p-4 space-y-3 border border-[var(--theme-border)] dark:border-[#5B35B1]"
+            className="rounded-2xl p-4 sm:p-5 space-y-3 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-1.5 h-4 rounded-full bg-[#A380FE] dark:bg-[#D8B4FE]" />
-                <h3 className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-lilac)]" />
+                <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
                   Approval Work Order
                 </h3>
               </div>
@@ -2285,7 +2289,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 type="button"
                 aria-expanded={isApprovalSectionOpen}
                 onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                className="px-3 py-1.5 rounded-xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-white dark:bg-[#241145] text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] hover:border-[var(--mj-border-accent)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                 {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}

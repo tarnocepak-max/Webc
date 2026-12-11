@@ -1,5 +1,17 @@
 import React from 'react';
-import { CalendarClock, CheckCircle2, Clock, FileText, RotateCcw, ShieldAlert } from 'lucide-react';
+import {
+  Activity,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Lock,
+  Minus,
+  RotateCcw,
+  ShieldAlert,
+  UserCheck,
+  XCircle
+} from 'lucide-react';
 import {
   Ticket,
   WhatsAppConfirmationStatus,
@@ -19,6 +31,16 @@ export type StatusBadgeVariant =
   | 'wo_agent'
   | 'wo_installer';
 
+/** Canonical 6 semantic status tones backed by --mj-status-* tokens */
+export type SemanticStatusToneKey =
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'info'
+  | 'assigned'
+  | 'closed';
+
+/** Legacy tone union retained for backward compatibility across existing consumers */
 export type NeonStatusToneKey =
   | 'slate_neutral'
   | 'violet_glass'
@@ -36,6 +58,7 @@ export type NeonStatusToneKey =
 
 export interface NeonToneStyle {
   tone: NeonStatusToneKey;
+  semanticTone: SemanticStatusToneKey;
   container: string;
   dot: string;
 }
@@ -63,102 +86,115 @@ export function formatInstallerStatusDisplay(rawStatus?: string | null, displayR
   return clean || 'Unassigned';
 }
 
-export const UNIFIED_NEON_TONES: Record<NeonStatusToneKey, NeonToneStyle> = {
-  // UNASSIGNED / BELUM ASSIGN -> Slate Neutral
-  slate_neutral: {
-    tone: 'slate_neutral',
+export const SEMANTIC_STATUS_TONES: Record<
+  SemanticStatusToneKey,
+  { container: string; dot: string }
+> = {
+  // COMPLETE / DONE / APPROVED -> Success (Emerald)
+  success: {
     container:
-      'bg-[#F1F5F9]/95 text-[#475569] border-[#CBD5E1]/85 shadow-[0_1px_4px_-1px_rgba(100,116,139,0.12),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#1E1238]/85 dark:text-[#D5C9EA] dark:border-[#6B5494]/65 dark:shadow-[inset_0_1px_0_rgba(233,213,255,0.08)]',
-    dot: 'bg-[#64748B] shadow-[0_0_5px_rgba(100,116,139,0.45)] dark:bg-[#A78BFA] dark:shadow-[0_0_6px_rgba(167,139,250,0.65)]'
+      'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]',
+    dot: 'bg-[var(--mj-status-success-dot)]'
   },
-  // ASSIGNED / REQUESTED -> Violet Glass
-  violet_glass: {
-    tone: 'violet_glass',
+  // PENDING / BUTUH APPROVAL -> Warning (Amber)
+  warning: {
     container:
-      'bg-[#F3F0FF]/95 text-[#5B21B6] border-[#A78BFA]/85 shadow-[0_2px_8px_-2px_rgba(124,58,237,0.20),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#2E1459]/75 dark:text-[#E9D5FF] dark:border-[#8B5CF6]/60 dark:shadow-[0_0_10px_-1px_rgba(139,92,246,0.28),inset_0_1px_0_rgba(233,213,255,0.15)]',
-    dot: 'bg-[#7C3AED] shadow-[0_0_5px_rgba(124,58,237,0.75)] dark:bg-[#C084FC] dark:shadow-[0_0_6px_rgba(192,132,252,0.85)]'
+      'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]',
+    dot: 'bg-[var(--mj-status-warning-dot)]'
   },
-  // EN ROUTE -> Cyan Neon
-  cyan_neon: {
-    tone: 'cyan_neon',
+  // CANCEL / FAILED / REVISION / REJECTED -> Danger (Rose/Red)
+  danger: {
     container:
-      'bg-[#ECFEFF]/95 text-[#0E7490] border-[#22D3EE]/85 shadow-[0_2px_10px_-2px_rgba(6,182,212,0.24),0_0_0_1px_rgba(34,211,238,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#083344]/75 dark:text-[#A5F3FC] dark:border-[#0891B2]/70 dark:shadow-[0_0_12px_-1px_rgba(34,211,238,0.32),inset_0_1px_0_rgba(165,243,252,0.18)]',
-    dot: 'bg-[#06B6D4] shadow-[0_0_6px_rgba(6,182,212,0.85)] dark:bg-[#22D3EE] dark:shadow-[0_0_7px_rgba(34,211,238,0.95)]'
+      'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]',
+    dot: 'bg-[var(--mj-status-danger-dot)]'
   },
-  // ON SITE / CHECK-IN -> Fuchsia Neon
-  fuchsia_neon: {
-    tone: 'fuchsia_neon',
+  // RESCHEDULE / CHECK-IN / EN ROUTE / IN PROGRESS -> Info (Blue)
+  info: {
     container:
-      'bg-[#FDF4FF]/95 text-[#A21CAF] border-[#E879F9]/85 shadow-[0_2px_10px_-2px_rgba(192,38,211,0.24),0_0_0_1px_rgba(232,121,249,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#4A044E]/75 dark:text-[#F5D0FE] dark:border-[#C026D3]/65 dark:shadow-[0_0_12px_-1px_rgba(232,121,249,0.32),inset_0_1px_0_rgba(245,208,254,0.18)]',
-    dot: 'bg-[#C026D3] shadow-[0_0_6px_rgba(192,38,211,0.85)] dark:bg-[#E879F9] dark:shadow-[0_0_7px_rgba(232,121,249,0.95)]'
+      'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border-[var(--mj-status-info-border)]',
+    dot: 'bg-[var(--mj-status-info-dot)]'
   },
-  // IN PROGRESS / PROGRESS -> Indigo Neon
-  indigo_neon: {
-    tone: 'indigo_neon',
+  // ASSIGNED / REQUESTED -> Purple / Lilac (Brand)
+  assigned: {
     container:
-      'bg-[#E0E7FF]/95 text-[#3730A3] border-[#818CF8]/85 shadow-[0_2px_10px_-2px_rgba(79,70,229,0.24),0_0_0_1px_rgba(129,140,248,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#1E1B4B]/75 dark:text-[#C7D2FE] dark:border-[#6366F1]/65 dark:shadow-[0_0_12px_-1px_rgba(129,140,248,0.32),inset_0_1px_0_rgba(199,210,254,0.18)]',
-    dot: 'bg-[#4F46E5] shadow-[0_0_6px_rgba(79,70,229,0.85)] dark:bg-[#818CF8] dark:shadow-[0_0_7px_rgba(129,140,248,0.95)]'
+      'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border-[var(--mj-status-assigned-border)]',
+    dot: 'bg-[var(--mj-status-assigned-dot)]'
   },
-  // BUTUH APPROVAL / WAITING APPROVAL -> Orange Neon
-  orange_neon: {
-    tone: 'orange_neon',
+  // CLOSED / UNASSIGNED / NEUTRAL -> Slate
+  closed: {
     container:
-      'bg-[#FFF7ED]/95 text-[#C2410C] border-[#FB923C]/90 shadow-[0_2px_10px_-2px_rgba(234,88,12,0.24),0_0_0_1px_rgba(251,146,60,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#431407]/75 dark:text-[#FED7AA] dark:border-[#EA580C]/65 dark:shadow-[0_0_12px_-1px_rgba(251,146,60,0.32),inset_0_1px_0_rgba(254,215,170,0.18)]',
-    dot: 'bg-[#EA580C] shadow-[0_0_6px_rgba(234,88,12,0.85)] dark:bg-[#FB923C] dark:shadow-[0_0_7px_rgba(251,146,60,0.95)]'
-  },
-  // APPROVED (tanpa hasil) -> Lime Neon
-  lime_neon: {
-    tone: 'lime_neon',
-    container:
-      'bg-[#F7FEE7]/95 text-[#3F6212] border-[#A3E635]/85 shadow-[0_2px_10px_-2px_rgba(101,163,13,0.22),0_0_0_1px_rgba(163,230,53,0.12),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#1A2E05]/75 dark:text-[#D9F99D] dark:border-[#84CC16]/65 dark:shadow-[0_0_12px_-1px_rgba(163,230,53,0.30),inset_0_1px_0_rgba(217,249,157,0.18)]',
-    dot: 'bg-[#65A30D] shadow-[0_0_6px_rgba(101,163,13,0.85)] dark:bg-[#A3E635] dark:shadow-[0_0_7px_rgba(163,230,53,0.95)]'
-  },
-  // REVISION / REJECTED / REVISI -> Maroon (#BA1A1A - #93000A)
-  pink_neon: {
-    tone: 'pink_neon',
-    container:
-      'bg-[#FCE9EB]/95 text-[#93000A] border-[#BA1A1A]/55 shadow-[0_2px_10px_-2px_rgba(186,26,26,0.22),0_0_0_1px_rgba(186,26,26,0.08),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#480123]/80 dark:text-[#FFDAD6] dark:border-[#BA1A1A]/70 dark:shadow-[0_0_12px_-1px_rgba(186,26,26,0.34),inset_0_1px_0_rgba(255,218,214,0.16)]',
-    dot: 'bg-[#BA1A1A] shadow-[0_0_6px_rgba(186,26,26,0.85)] dark:bg-[#F87171] dark:shadow-[0_0_7px_rgba(248,113,113,0.95)]'
-  },
-  // DONE / COMPLETED / CHECK-OUT -> Emerald Neon (Hijau)
-  emerald_neon: {
-    tone: 'emerald_neon',
-    container:
-      'bg-[#ECFDF5]/95 text-[#047857] border-[#34D399]/85 shadow-[0_2px_10px_-2px_rgba(16,185,129,0.24),0_0_0_1px_rgba(16,185,129,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#022C22]/75 dark:text-[#A7F3D0] dark:border-[#10B981]/60 dark:shadow-[0_0_12px_-1px_rgba(52,211,153,0.32),inset_0_1px_0_rgba(167,243,208,0.18)]',
-    dot: 'bg-[#059669] shadow-[0_0_6px_rgba(5,150,105,0.85)] dark:bg-[#34D399] dark:shadow-[0_0_7px_rgba(52,211,153,0.95)]'
-  },
-  // PENDING / PENDING TECHNICAL -> Amber Neon (Kuning)
-  amber_neon: {
-    tone: 'amber_neon',
-    container:
-      'bg-[#FEFCE8]/95 text-[#854D0E] border-[#FACC15]/90 shadow-[0_2px_10px_-2px_rgba(234,179,8,0.24),0_0_0_1px_rgba(250,204,21,0.12),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#422006]/75 dark:text-[#FEF08A] dark:border-[#EAB308]/60 dark:shadow-[0_0_12px_-1px_rgba(250,204,21,0.32),inset_0_1px_0_rgba(254,240,138,0.18)]',
-    dot: 'bg-[#EAB308] shadow-[0_0_6px_rgba(234,179,8,0.85)] dark:bg-[#FACC15] dark:shadow-[0_0_7px_rgba(250,204,21,0.95)]'
-  },
-  // RESCHEDULE -> Blue Neon (Biru)
-  blue_neon: {
-    tone: 'blue_neon',
-    container:
-      'bg-[#EFF6FF]/95 text-[#1D4ED8] border-[#60A5FA]/85 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.26),0_0_0_1px_rgba(59,130,246,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#172554]/75 dark:text-[#BFDBFE] dark:border-[#3B82F6]/60 dark:shadow-[0_0_12px_-1px_rgba(96,165,250,0.34),inset_0_1px_0_rgba(191,219,254,0.18)]',
-    dot: 'bg-[#2563EB] shadow-[0_0_6px_rgba(37,99,235,0.85)] dark:bg-[#60A5FA] dark:shadow-[0_0_7px_rgba(96,165,250,0.95)]'
-  },
-  // CANCEL / FAILED / CANCELLED -> Crimson Neon (Merah)
-  crimson_neon: {
-    tone: 'crimson_neon',
-    container:
-      'bg-[#FEF2F2]/95 text-[#B91C1C] border-[#F87171]/85 shadow-[0_2px_10px_-2px_rgba(220,38,38,0.24),0_0_0_1px_rgba(248,113,113,0.10),inset_0_1px_0_rgba(255,255,255,0.92)] dark:bg-[#450A0A]/75 dark:text-[#FECACA] dark:border-[#DC2626]/65 dark:shadow-[0_0_12px_-1px_rgba(248,113,113,0.34),inset_0_1px_0_rgba(254,202,202,0.16)]',
-    dot: 'bg-[#DC2626] shadow-[0_0_6px_rgba(220,38,38,0.85)] dark:bg-[#F87171] dark:shadow-[0_0_7px_rgba(248,113,113,0.95)]'
-  },
-  // CLOSED -> Dark Purple Gloss Closed
-  slate_closed: {
-    tone: 'slate_closed',
-    container:
-      'bg-[var(--theme-text-primary)] text-white border-[#4B386B] shadow-[0_2px_8px_-2px_rgba(var(--theme-text-rgb),0.28),inset_0_1px_0_rgba(255,255,255,0.20)] dark:bg-[#160D29]/92 dark:text-[#E9D5FF] dark:border-[#6B5494]/65 dark:shadow-[0_0_10px_rgba(113,53,181,0.24),inset_0_1px_0_rgba(255,255,255,0.12)]',
-    dot: 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.75)] dark:bg-emerald-300 dark:shadow-[0_0_6px_rgba(110,231,183,0.85)]'
+      'bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border-[var(--mj-status-closed-border)]',
+    dot: 'bg-[var(--mj-status-closed-dot)]'
   }
 };
 
+export const LEGACY_TONE_ALIAS_MAP: Record<NeonStatusToneKey, SemanticStatusToneKey> = {
+  emerald_neon: 'success',
+  lime_neon: 'success',
+  amber_neon: 'warning',
+  orange_neon: 'warning',
+  crimson_neon: 'danger',
+  pink_neon: 'danger',
+  blue_neon: 'info',
+  cyan_neon: 'info',
+  fuchsia_neon: 'info',
+  indigo_neon: 'info',
+  violet_glass: 'assigned',
+  slate_closed: 'closed',
+  slate_neutral: 'closed'
+};
+
+function aliasTone(tone: NeonStatusToneKey): NeonToneStyle {
+  const semanticTone = LEGACY_TONE_ALIAS_MAP[tone];
+  const base = SEMANTIC_STATUS_TONES[semanticTone];
+  return {
+    tone,
+    semanticTone,
+    container: base.container,
+    dot: base.dot
+  };
+}
+
+export const UNIFIED_NEON_TONES: Record<NeonStatusToneKey, NeonToneStyle> = {
+  slate_neutral: aliasTone('slate_neutral'),
+  violet_glass: aliasTone('violet_glass'),
+  cyan_neon: aliasTone('cyan_neon'),
+  fuchsia_neon: aliasTone('fuchsia_neon'),
+  indigo_neon: aliasTone('indigo_neon'),
+  orange_neon: aliasTone('orange_neon'),
+  lime_neon: aliasTone('lime_neon'),
+  pink_neon: aliasTone('pink_neon'),
+  emerald_neon: aliasTone('emerald_neon'),
+  amber_neon: aliasTone('amber_neon'),
+  blue_neon: aliasTone('blue_neon'),
+  crimson_neon: aliasTone('crimson_neon'),
+  slate_closed: aliasTone('slate_closed')
+};
+
+export function getSemanticBadgeToneClasses(tone: SemanticStatusToneKey) {
+  return SEMANTIC_STATUS_TONES[tone] || SEMANTIC_STATUS_TONES.closed;
+}
+
 export function getNeonBadgeToneClasses(tone: NeonStatusToneKey): NeonToneStyle {
   return UNIFIED_NEON_TONES[tone] || UNIFIED_NEON_TONES.slate_neutral;
+}
+
+function getStatusIndicatorIcon(
+  tone: NeonStatusToneKey,
+  label: string
+): React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }> {
+  const semantic = LEGACY_TONE_ALIAS_MAP[tone] || 'closed';
+  const upper = label.toUpperCase();
+  if (semantic === 'success') return CheckCircle2;
+  if (semantic === 'warning') return Clock;
+  if (semantic === 'danger') {
+    return upper.includes('REVIS') || upper.includes('REJECT') ? RotateCcw : XCircle;
+  }
+  if (semantic === 'info') {
+    return upper.includes('RESCH') ? CalendarClock : Activity;
+  }
+  if (semantic === 'assigned') return UserCheck;
+  return upper.includes('CLOSED') ? Lock : Minus;
 }
 
 function buildVisual(
@@ -366,7 +402,12 @@ export function resolveUnifiedStatusVisual(
 }
 
 export const UNIFIED_BADGE_BASE_CLASS =
-  'inline-flex items-center gap-1 sm:gap-1.5 font-bold uppercase tracking-wide tabular-nums border rounded-full whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-200 backdrop-blur-sm';
+  'inline-flex items-center gap-1 font-semibold uppercase tracking-[0.02em] tabular-nums border rounded-full whitespace-nowrap max-w-full min-w-0 shrink-0 transition-colors duration-150';
+
+const STATUS_BADGE_SIZE_CLASSES: Record<'xs' | 'sm', string> = {
+  sm: 'px-2.5 py-1 text-[11px] sm:text-xs leading-[15px]',
+  xs: 'px-2 py-0.5 text-[11px] leading-[15px]'
+};
 
 interface StatusBadgeProps {
   status?: string | null;
@@ -398,15 +439,12 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot } = visual;
-  const sizeClass =
-    size === 'sm'
-      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
-      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
+  const { label, style, dot, tone } = visual;
+  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
-      {dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200 ${dot}`} />}
+    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
+      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
       <span className="truncate">{label}</span>
     </span>
   );
@@ -422,15 +460,12 @@ export const StatusAgentBadge: React.FC<{
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot } = visual;
-  const sizeClass =
-    size === 'sm'
-      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
-      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
+  const { label, style, dot, tone } = visual;
+  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
-      {dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200 ${dot}`} />}
+    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
+      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
       <span className="truncate">{label}</span>
     </span>
   );
@@ -447,15 +482,12 @@ export const StatusInstallerBadge: React.FC<{
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot } = visual;
-  const sizeClass =
-    size === 'sm'
-      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
-      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
+  const { label, style, dot, tone } = visual;
+  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
-      {dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200 ${dot}`} />}
+    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
+      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
       <span className="truncate">{label}</span>
     </span>
   );
@@ -476,10 +508,11 @@ export const StatusWhatsAppBadge: React.FC<{ status: WhatsAppConfirmationStatus 
 
   const item = configs[status] || configs.not_prepared;
   const palette = getNeonBadgeToneClasses(item.tone);
+  const IconComp = getStatusIndicatorIcon(item.tone, item.label);
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px] ${palette.container}`}>
-      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${palette.dot}`} />
+    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES.xs} ${palette.container}`}>
+      <IconComp aria-hidden className="w-3 h-3 shrink-0" />
       <span className="truncate">{item.label}</span>
     </span>
   );
@@ -519,16 +552,12 @@ export const StatusApprovalBadge: React.FC<{
   if (visual.hidden || !visual.label) {
     return null;
   }
-  const { label, style, dot } = visual;
-
-  const sizeClass =
-    size === 'sm'
-      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
-      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
+  const { label, style, dot, tone } = visual;
+  const IconComp = dot ? getStatusIndicatorIcon(tone, label) : null;
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
-      {dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200 ${dot}`} />}
+    <span className={`${UNIFIED_BADGE_BASE_CLASS} ${STATUS_BADGE_SIZE_CLASSES[size]} ${style} ${className}`}>
+      {IconComp && <IconComp aria-hidden className="w-3 h-3 shrink-0" />}
       <span className="truncate">{label}</span>
     </span>
   );
@@ -565,50 +594,50 @@ export const UNIFIED_ROLE_BADGE_BASE_CLASS =
   'inline-flex items-center gap-1.5 rounded-full border font-bold normal-case tracking-[0.01em] whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-150 select-none';
 
 export const UNIFIED_ROLE_BADGE_SIZE_CLASSES: Record<'xs' | 'sm', string> = {
-  sm: 'px-2.5 py-1 min-h-[24px] text-[10.5px] leading-[14px]',
-  xs: 'px-2 py-0.5 min-h-[20px] text-[9.5px] leading-[13px]'
+  sm: 'px-2.5 py-1 min-h-[24px] text-[11px] leading-[14px]',
+  xs: 'px-2 py-0.5 min-h-[22px] text-[11px] leading-[14px]'
 };
 
 export const UNIFIED_ROLE_BADGE_TONES: Record<UnifiedRoleBadgeToneKey, UnifiedRoleBadgeToneStyle> = {
-  // Superadmin: MoraJaws Dark Purple Gloss + White Text + Lilac Dot + 3D Depth
+  // Superadmin: Brand Purple fill with crisp white text
   super_admin: {
     tone: 'super_admin',
     defaultLabel: 'Superadmin',
     container:
-      'bg-gradient-to-b from-[#7135B5] to-[#58149C] text-white border-[#35105E] shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_1.5px_0_#261442,0_3px_8px_-2px_rgba(88,20,156,0.36)] dark:from-[#7C3AED] dark:to-[#58149C] dark:text-white dark:border-[#A380FE]/55 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_1.5px_0_#261442,0_3px_8px_-2px_rgba(88,20,156,0.48)]',
-    dot: 'bg-[#EDE9FE] shadow-[0_0_4px_rgba(255,255,255,0.65)] dark:bg-[#E9D5FF]'
+      'bg-[var(--mj-brand-primary)] text-white border-[var(--mj-brand-dark)] dark:border-[var(--mj-border-accent)]',
+    dot: 'bg-[var(--mj-brand-soft)]'
   },
-  // Dispatch: Distinct Royal Indigo-Plum + White Text + Soft Periwinkle Dot (operational contrast vs Superadmin Purple)
+  // Dispatch: Semantic Info tint + thin border
   dispatch: {
     tone: 'dispatch',
     defaultLabel: 'Dispatch',
     container:
-      'bg-gradient-to-b from-[#4F46E5] to-[#3730A3] text-white border-[#312E81] shadow-[inset_0_1px_0_rgba(255,255,255,0.30),0_1.5px_0_#1E1B4B,0_3px_8px_-2px_rgba(49,46,129,0.34)] dark:from-[#4338CA] dark:to-[#2E1065] dark:text-white dark:border-[#818CF8]/55 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1.5px_0_#1E1B4B,0_3px_8px_-2px_rgba(67,56,202,0.44)]',
-    dot: 'bg-[#E0E7FF] shadow-[0_0_4px_rgba(224,231,255,0.70)] dark:bg-[#C7D2FE]'
+      'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border-[var(--mj-status-info-border)]',
+    dot: 'bg-[var(--mj-status-info-dot)]'
   },
-  // Leader Area: Soft Lilac Glass Surface + Purple Text + Purple Dot + Dimensional Border
+  // Leader Area: Brand Lilac tint + thin border
   leader: {
     tone: 'leader',
     defaultLabel: 'Leader Area',
     container:
-      'bg-gradient-to-b from-[#F7F4FF] to-[#EAE5FF] text-[#5145A6] border-[#C5BBEF] shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_1.5px_0_#BEB3EC,0_3px_6px_-2px_rgba(81,69,166,0.16)] dark:from-[#3D1D72] dark:to-[#28124D] dark:text-[#E9D5FF] dark:border-[#A380FE]/50 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_1.5px_0_#160D29,0_3px_8px_-2px_rgba(0,0,0,0.40)]',
-    dot: 'bg-[#7135B5] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45)] dark:bg-[#DAB9FF]'
+      'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border-[var(--mj-status-assigned-border)]',
+    dot: 'bg-[var(--mj-status-assigned-dot)]'
   },
-  // Installer: Distinct Frosted Ice-Teal Field Surface + Deep Teal Text (preserves distinct technician visibility)
+  // Installer: Semantic Success tint + thin border
   installer: {
     tone: 'installer',
     defaultLabel: 'Installer',
     container:
-      'bg-gradient-to-b from-[#F2FCFC] to-[#D8F0F0] text-[#1D5E6B] border-[#9AD2D6] shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_1.5px_0_#8CC8CD,0_3px_6px_-2px_rgba(30,94,107,0.15)] dark:from-[#1B3352] dark:to-[#14233C] dark:text-[#BAE6FD] dark:border-[#38BDF8]/40 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_1.5px_0_#0B1526,0_3px_8px_-2px_rgba(0,0,0,0.40)]',
-    dot: 'bg-[#217787] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45)] dark:bg-[#7DD3FC]'
+      'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]',
+    dot: 'bg-[var(--mj-status-success-dot)]'
   },
-  // Unknown / Other Role Fallback: Consistent 3D Soft Lilac-Slate Pill
+  // Unknown / Other Role Fallback: Neutral Slate
   default: {
     tone: 'default',
     defaultLabel: 'User',
     container:
-      'bg-gradient-to-b from-[#F8FAFC] to-[#E2E8F0] text-[#334155] border-[#CBD5E1] shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_1.5px_0_#B8C4D4,0_3px_6px_-2px_rgba(51,65,85,0.12)] dark:from-[#2A2044] dark:to-[#1E1238] dark:text-[#D9CCF2] dark:border-[#4B386B] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1.5px_0_#160D29,0_3px_8px_-2px_rgba(0,0,0,0.35)]',
-    dot: 'bg-[#64748B] dark:bg-[#A79BC0]'
+      'bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border-[var(--mj-status-closed-border)]',
+    dot: 'bg-[var(--mj-status-closed-dot)]'
   }
 };
 
@@ -716,10 +745,7 @@ export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> =
       ? RotateCcw
       : FileText;
 
-  const badgeSizeClass =
-    size === 'sm'
-      ? 'px-2.5 py-1 text-[10.5px] leading-[15px]'
-      : 'px-2 sm:px-2.5 py-0.5 text-[10px] leading-[14px]';
+  const badgeSizeClass = STATUS_BADGE_SIZE_CLASSES[size];
 
   return (
     <div
@@ -729,7 +755,7 @@ export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> =
       className={`inline-flex flex-wrap items-center gap-1.5 max-w-full ${className}`.trim()}
     >
       {showPrefixLabel && (
-        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8] whitespace-nowrap">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--mj-text-muted)] whitespace-nowrap">
           STATUS REPORT TEKNISI
         </span>
       )}

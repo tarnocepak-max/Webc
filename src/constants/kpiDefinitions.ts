@@ -295,6 +295,13 @@ export const KPI_FILTER_LABELS: Record<WOKpiFilterKey, string> = Object.keys(KPI
   {} as Record<WOKpiFilterKey, string>
 );
 
+export const ACTIONABLE_KPI_KEYS: ReadonlySet<WOKpiFilterKey> = new Set<WOKpiFilterKey>([
+  'butuh_approval',
+  'unassigned',
+  'revision_rejected',
+  'kendala_revisi'
+]);
+
 export const DASHBOARD_TIER1_HEADLINE_KEYS: WOKpiFilterKey[] = [
   'total_today',
   'butuh_approval',
@@ -392,7 +399,7 @@ export const LEADER_PROGRESS_KPI_ITEMS = [
     category: 'untouch' as const,
     kpiKey: 'not_checked_in' as WOKpiFilterKey,
     label: KPI_DEFINITIONS.not_checked_in.shortLabel,
-    tone: 'info' as KpiTone,
+    tone: KPI_DEFINITIONS.not_checked_in.tone,
     icon: 'clock' as KpiIconName
   },
   {

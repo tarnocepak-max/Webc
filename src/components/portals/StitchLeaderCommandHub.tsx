@@ -215,46 +215,46 @@ const SectorGeofenceMiniRadar: React.FC<{
   }, [pinSignature, pins]);
 
   return (
-    <div className="relative w-full h-64 rounded-xl overflow-hidden shadow-inner bg-[var(--theme-bg-secondary)] dark:bg-[#120926] border border-[var(--theme-border)] dark:border-[#35105E]">
+    <div className="relative w-full h-64 rounded-xl overflow-hidden bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)]">
       {pins.length > 0 ? (
         <div ref={mapElRef} className="w-full h-full z-0" />
       ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center text-center px-6 bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#1B1033] dark:to-[#120A22]">
-          <Compass className="w-8 h-8 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] mb-2 opacity-80" />
-          <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+        <div className="w-full h-full flex flex-col items-center justify-center text-center px-6 bg-[var(--mj-surface-subtle)]">
+          <Compass className="w-8 h-8 text-[var(--mj-brand-text)] mb-2 opacity-80" />
+          <div className="text-xs font-bold text-[var(--mj-text-primary)]">
             Menunggu Koordinat Geotag Lapangan
           </div>
-          <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8] mt-1">
+          <div className="text-[11px] text-[var(--mj-text-muted)] mt-1">
             Pin GIS akan muncul otomatis setelah teknisi mengirim Check-In Camera / GPS rumah pelanggan.
           </div>
         </div>
       )}
 
       {/* Tactical HUD Overlay */}
-      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[var(--theme-text-primary)]/85 via-[var(--theme-text-primary)]/15 dark:from-[#1f1638]/85 dark:via-[#1f1638]/15 to-transparent flex flex-col justify-between p-3 z-[400]">
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#160D29]/85 via-[#160D29]/15 to-transparent flex flex-col justify-between p-3 z-[400]">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="px-2 py-1 rounded bg-black/65 backdrop-blur-sm text-white font-mono text-[10px] font-bold flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          <span className="px-2 py-1 rounded bg-[#160D29]/80 text-white font-mono text-[11px] font-bold flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[var(--mj-status-success-dot)]" />
             RADAR: {sectorLabel.toUpperCase()} ({pins.length > 0 ? 'ACTIVE' : 'STANDBY'})
           </span>
-          <span className="px-2 py-0.5 rounded bg-[var(--theme-primary)]/90 dark:bg-[#58149c]/90 backdrop-blur-sm text-white font-mono text-[10px] font-bold">
+          <span className="px-2 py-0.5 rounded bg-[var(--mj-brand-dark)]/90 text-white font-mono text-[11px] font-bold">
             {avgDbmLabel !== '-' ? `AVG RX: ${avgDbmLabel}` : `${pins.length} PIN GIS`}
           </span>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2 bg-black/75 backdrop-blur-md p-2 rounded-lg border border-[var(--theme-border)]/45 dark:border-[#a380fe]/45 text-white">
-            <Camera className="w-4 h-4 text-[var(--theme-secondary-soft)] dark:text-[#dab9ff] shrink-0" />
+          <div className="flex items-center gap-2 bg-[#160D29]/80 p-2 rounded-lg border border-white/15 text-white">
+            <Camera className="w-4 h-4 text-[var(--mj-brand-lilac)] shrink-0" />
             <div className="min-w-0">
               <div className="text-[11px] font-bold leading-tight truncate">
                 {verifiedHouseCount} Rumah Terverifikasi Foto Geotag
               </div>
-              <div className="text-[10px] text-slate-200 truncate">
+              <div className="text-[11px] text-slate-200 truncate">
                 {subAreaSummaryText || (tileOffline ? 'Mode koordinat aktif' : 'Monitoring sektor real-time')}
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-between text-[10.5px] text-slate-100 font-medium px-0.5">
+          <div className="flex items-center justify-between text-[11px] text-slate-100 font-medium px-0.5">
             <span>{pins.length} Titik Koordinat Terpetakan</span>
             <span className={`font-mono font-bold ${pins.length > 0 && !tileOffline ? 'text-emerald-300' : 'text-amber-300'}`}>
               {pins.length > 0 && !tileOffline ? 'STATUS: LIVE' : pins.length > 0 ? 'MODE KOORDINAT' : 'STANDBY'}
@@ -669,16 +669,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       let color = '#64748B';
       let label = t.statusWOInstaller || 'OPEN';
       if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed') {
-        color = '#10B981';
+        color = '#16A36A';
         label = 'Complete';
       } else if (approval === 'REVISION' || t.statusWOInstaller === 'Pending Technical') {
-        color = '#DC2626';
+        color = '#BA1A1A';
         label = 'Kendala / Revisi';
       } else if (checkedIn) {
         color = '#A380FE';
         label = 'Check-In Valid';
       } else if (isTicketAssigned(t)) {
-        color = '#6657C8';
+        color = '#7135B5';
         label = 'Assigned';
       } else {
         color = '#D97706';
@@ -1103,12 +1103,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const gradeInfo = useMemo(() => {
     const pct = metrics.slaPct;
     if (metrics.total === 0 || pct === null) {
-      return { grade: 'STANDBY', cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#dab9ff]' };
+      return { grade: 'STANDBY', cls: 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)]' };
     }
-    if (pct >= 95) return { grade: 'GRADE A+', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' };
-    if (pct >= 85) return { grade: 'GRADE A', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' };
-    if (pct >= 70) return { grade: 'GRADE B', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' };
-    return { grade: 'GRADE C', cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300' };
+    if (pct >= 95) return { grade: 'GRADE A+', cls: 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border border-[var(--mj-status-success-border)]' };
+    if (pct >= 85) return { grade: 'GRADE A', cls: 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border border-[var(--mj-status-success-border)]' };
+    if (pct >= 70) return { grade: 'GRADE B', cls: 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border border-[var(--mj-status-warning-border)]' };
+    return { grade: 'GRADE C', cls: 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border border-[var(--mj-status-danger-border)]' };
   }, [metrics.slaPct, metrics.total]);
 
   const topTechRows = richTechRows.slice(0, 5);
@@ -1126,15 +1126,15 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     return (
       <section
         data-testid="leader-scope-unavailable"
-        className="rounded-2xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/70 p-6 text-center space-y-3 my-2"
+        className="rounded-2xl bg-[var(--mj-status-warning-surface)] border border-[var(--mj-status-warning-border)] p-6 text-center space-y-3 my-2"
       >
-        <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-[#9D661F] dark:text-amber-300 flex items-center justify-center mx-auto">
+        <div className="w-11 h-11 rounded-xl bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] flex items-center justify-center mx-auto">
           <AlertTriangle className="w-5 h-5" />
         </div>
-        <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+        <h2 className="font-display text-base font-extrabold text-[var(--mj-text-primary)]">
           Konfigurasi Scope Leader Belum Tersedia
         </h2>
-        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-amber-100/90 max-w-lg mx-auto leading-relaxed">
+        <p className="text-xs text-[var(--mj-text-secondary)] max-w-lg mx-auto leading-relaxed">
           Akun Leader Anda belum terikat ke data Kontraktor yang sah. Sistem menonaktifkan ringkasan sektor sementara agar tidak menampilkan data dari kontraktor atau area yang keliru. Hubungi Super Admin untuk melengkapi profil Kontraktor dan Area Anda.
         </p>
       </section>
@@ -1207,8 +1207,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           role="status"
           className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
             freshnessStatus === 'STALE'
-              ? 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-700/60 text-[#9D661F] dark:text-amber-200'
-              : 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-700/60 text-[#9B2C37] dark:text-rose-200'
+              ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
+              : 'bg-[var(--mj-status-danger-surface)] border-[var(--mj-status-danger-border)] text-[var(--mj-status-danger-text)]'
           }`}
         >
           <span className="font-semibold">
@@ -1219,7 +1219,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={handleManualSync}
-            className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
+            className="mj-btn-leader-neutral mj-btn-xs min-h-[44px] sm:min-h-[32px] px-3 py-1 text-[11px] font-bold cursor-pointer shrink-0"
           >
             Coba Lagi
           </button>
@@ -1227,9 +1227,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       )}
 
       {/* ==================================================================== */}
-      {/* 2. PRIMARY 3D FLOATING KPI GRID (6 Tactile Cards)                    */}
+      {/* 2. PRIMARY KPI GRID (6 Operational Cards)                            */}
       {/* ==================================================================== */}
-      <section aria-label="Ringkasan KPI Utama Leader" className={`grid gap-3 ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
+      <section aria-label="Ringkasan KPI Utama Leader" className={`grid gap-3.5 ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
         {/* Card 1: TOTAL WO HARI INI */}
         <div
           role="button"
@@ -1242,34 +1242,33 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('total_today', 'all');
             }
           }}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05),inset_0_1px_0_rgba(255,255,255,0.95)] hover:shadow-[0_6px_16px_rgba(var(--theme-primary-deep-rgb),0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer"
+          className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] hover:border-[var(--mj-border-accent)] transition-all duration-200 flex flex-col justify-between cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-bold text-[var(--mj-text-secondary)] leading-snug">
               {KPI_DEFINITIONS.total_today.label}
             </span>
-            <Inbox className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+            <span className="w-8 h-8 rounded-xl bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] flex items-center justify-center shrink-0">
+              <Inbox className="w-4 h-4" />
+            </span>
           </div>
-          <div className="my-2">
-            <div
-              className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tracking-tight tabular-nums"
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-            >
+          <div className="my-2.5">
+            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
               <AnimatedCount value={metrics.total} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 mt-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+            <div className="text-xs text-[var(--mj-text-secondary)] flex items-center gap-1 mt-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-[var(--mj-status-success-text)] shrink-0" />
               {isLeaderQuotaUnavailable ? (
-                <span className="text-[#9B2C37] dark:text-rose-300 font-semibold">Kapasitas: Tidak tersedia</span>
+                <span className="text-[var(--mj-status-danger-text)] font-semibold">Kapasitas: Tidak tersedia</span>
               ) : (
-                <span>Kapasitas Sektor: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
+                <span>Kapasitas: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
               )}
             </div>
           </div>
-          <div className="w-full bg-[var(--theme-primary-soft)] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[var(--mj-surface-hover)] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-[var(--theme-primary)] dark:bg-[#A78BFA] h-1.5 rounded-full transition-all"
+              className="bg-[var(--mj-brand-primary)] h-1.5 rounded-full transition-all duration-300"
               style={{
                 width: `${
                   metrics.totalDailyCapacity > 0
@@ -1293,41 +1292,34 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('unassigned', 'unassigned');
             }
           }}
-          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border relative overflow-hidden cursor-pointer hover:-translate-y-0.5 ${
+          className={`rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-200 flex flex-col justify-between border relative overflow-hidden cursor-pointer ${
             metrics.unassignedTickets.length > 0
-              ? 'border-amber-300 dark:border-amber-700/70 shadow-[0_2px_10px_rgba(245,158,11,0.12)]'
-              : 'border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+              ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)]'
+              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
           }`}
         >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className={`text-xs font-bold leading-snug ${metrics.unassignedTickets.length > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+          <div className="flex items-start justify-between gap-1.5">
+            <span className="text-sm font-bold leading-snug text-[var(--mj-text-secondary)]">
               {KPI_DEFINITIONS.unassigned.label}
             </span>
             {metrics.unassignedTickets.length > 0 ? (
-              <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-amber-100 dark:bg-amber-950/75 text-amber-900 dark:text-amber-200 border border-amber-300/70 inline-flex items-center gap-1 shrink-0">
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border border-[var(--mj-status-warning-border)] inline-flex items-center gap-1 shrink-0">
                 <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span>Perlu Assign</span>
+                <span>Assign</span>
               </span>
             ) : (
-              <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 shrink-0">
-                Terdisposisi
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border border-[var(--mj-status-success-border)] shrink-0">
+                Selesai
               </span>
             )}
           </div>
-          <div className="my-2">
-            <div
-              className={`text-2xl font-extrabold leading-none tracking-tight tabular-nums ${
-                metrics.unassignedTickets.length > 0
-                  ? 'text-amber-700 dark:text-amber-300'
-                  : 'text-[var(--theme-text-primary)] dark:text-white'
-              }`}
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-            >
+          <div className="my-2.5">
+            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
               <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-medium flex items-center gap-1 mt-1.5">
-              <Clock className="w-3 h-3 text-amber-700 dark:text-amber-300 shrink-0" />
+            <div className="text-xs text-[var(--mj-text-secondary)] font-medium flex items-center gap-1 mt-1.5">
+              <Clock className={`w-3.5 h-3.5 shrink-0 ${metrics.unassignedTickets.length > 0 ? 'text-[var(--mj-status-warning-text)]' : 'text-[var(--mj-text-muted)]'}`} />
               <span>
                 {metrics.unassignedTickets.length > 0
                   ? `Antre terlama: ${metrics.oldestUnassignedWait}`
@@ -1345,7 +1337,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 navigateWithDrilldown('assigned', 'assigned');
               }
             }}
-            className={`w-full py-1.5 text-[11px] text-center cursor-pointer ${
+            className={`w-full min-h-[44px] sm:min-h-[32px] py-1.5 text-[11px] text-center cursor-pointer ${
               metrics.unassignedTickets.length > 0
                 ? 'mj-btn-leader-warning mj-btn-xs'
                 : 'mj-btn-leader-neutral mj-btn-xs'
@@ -1367,24 +1359,23 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('checked_in_progress', 'in_progress');
             }
           }}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_16px_rgba(46,125,139,0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer"
+          className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] hover:border-[var(--mj-border-accent)] transition-all duration-200 flex flex-col justify-between cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-bold text-[var(--mj-text-secondary)] leading-snug">
               {KPI_DEFINITIONS.checked_in_progress.label}
             </span>
-            <Compass className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
+            <span className="w-8 h-8 rounded-xl bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] flex items-center justify-center shrink-0">
+              <Compass className="w-4 h-4" />
+            </span>
           </div>
-          <div className="my-2">
-            <div
-              className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tracking-tight tabular-nums"
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-            >
+          <div className="my-2.5">
+            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
               <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1.5 leading-snug">
-              <strong className="text-[#2E7D8B] dark:text-[#DAB9FF]">
+            <div className="text-xs text-[var(--mj-text-secondary)] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1.5 leading-snug">
+              <strong className="text-[var(--mj-text-primary)]">
                 <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
               </strong>
               <span>
@@ -1392,9 +1383,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </span>
             </div>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--mj-text-muted)]">
             <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
-            <Camera className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+            <Camera className="w-3.5 h-3.5 text-[var(--mj-status-success-text)] shrink-0" />
           </div>
         </div>
 
@@ -1410,37 +1401,38 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('butuh_approval', 'all');
             }
           }}
-          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
+          className={`rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
             metrics.butuhApproval > 0
-              ? 'border-amber-300 dark:border-amber-700/70 shadow-[0_2px_10px_rgba(245,158,11,0.12)]'
-              : 'border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+              ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)]'
+              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
           }`}
         >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className={`text-xs font-bold leading-snug ${metrics.butuhApproval > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-bold leading-snug text-[var(--mj-text-secondary)]">
               {KPI_DEFINITIONS.butuh_approval.label}
             </span>
-            <ClipboardCheck className={`w-4 h-4 shrink-0 ${metrics.butuhApproval > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'}`} />
-          </div>
-          <div className="my-2">
-            <div
-              className={`text-2xl font-extrabold leading-none tracking-tight tabular-nums ${
+            <span
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                 metrics.butuhApproval > 0
-                  ? 'text-amber-700 dark:text-amber-300'
-                  : 'text-[var(--theme-text-primary)] dark:text-white'
+                  ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)]'
+                  : 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)]'
               }`}
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
+              <ClipboardCheck className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="my-2.5">
+            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
               <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5">
+            <div className="text-xs text-[var(--mj-text-secondary)] mt-1.5">
               {metrics.butuhApproval > 0 ? 'Menunggu verifikasi Dispatch' : 'Antrean QC bersih'}
             </div>
           </div>
-          <div className="w-full bg-[var(--theme-primary-soft)] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[var(--mj-surface-hover)] rounded-full h-1.5 overflow-hidden">
             <div
-              className={`${metrics.butuhApproval > 0 ? 'bg-amber-500 dark:bg-amber-400' : 'bg-[var(--theme-primary)] dark:bg-[#A78BFA]'} h-1.5 rounded-full transition-all`}
+              className={`${metrics.butuhApproval > 0 ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-brand-primary)]'} h-1.5 rounded-full transition-all duration-300`}
               style={{
                 width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
               }}
@@ -1460,33 +1452,32 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('approved_done', 'completed');
             }
           }}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_14px_rgba(16,185,129,0.14)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer"
+          className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] hover:border-[var(--mj-border-accent)] transition-all duration-200 flex flex-col justify-between cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-bold text-[var(--mj-text-secondary)] leading-snug">
               {KPI_DEFINITIONS.approved_done.shortLabel}
             </span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+            <span className="w-8 h-8 rounded-xl bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </span>
           </div>
-          <div className="my-2">
-            <div
-              className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tracking-tight tabular-nums"
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-            >
+          <div className="my-2.5">
+            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
               <AnimatedCount value={metrics.complete} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between mt-1.5 tabular-nums">
+            <div className="text-xs text-[var(--mj-text-secondary)] flex items-center justify-between mt-1.5 tabular-nums">
               <span>
-                Completion: <strong><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
+                SLA: <strong className="text-[var(--mj-text-primary)]"><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
               </span>
               <span>
-                Avg: <strong>{metrics.avgDurationLabel}</strong>
+                Avg: <strong className="text-[var(--mj-text-primary)]">{metrics.avgDurationLabel}</strong>
               </span>
             </div>
           </div>
-          <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <div className="text-[11px] text-[var(--mj-status-success-text)] font-semibold flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
             <span>Approved - Complete</span>
           </div>
         </div>
@@ -1503,42 +1494,43 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('kendala_revisi', 'all');
             }
           }}
-          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
+          className={`rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
             metrics.kendalaRevisiTotal > 0
-              ? 'border-rose-300 dark:border-rose-700/70 shadow-[0_2px_10px_rgba(239,68,68,0.12)]'
-              : 'border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+              ? 'bg-[var(--mj-status-danger-surface)] border-[var(--mj-status-danger-border)]'
+              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-xs font-bold leading-snug ${metrics.kendalaRevisiTotal > 0 ? 'text-rose-900 dark:text-rose-200' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-bold leading-snug text-[var(--mj-text-secondary)]">
               {KPI_DEFINITIONS.kendala_revisi.label}
             </span>
-            <AlertTriangle className={`w-4 h-4 shrink-0 ${metrics.kendalaRevisiTotal > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`} />
-          </div>
-          <div className="my-2">
-            <div
-              className={`text-2xl font-extrabold leading-none tracking-tight tabular-nums ${
+            <span
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                 metrics.kendalaRevisiTotal > 0
-                  ? 'text-rose-700 dark:text-rose-300'
-                  : 'text-[var(--theme-text-primary)] dark:text-white'
+                  ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)]'
+                  : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)]'
               }`}
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="my-2.5">
+            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
               <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
             </div>
             <div className="text-[11px] flex flex-col gap-0.5 mt-1.5">
-              <span className="text-amber-800 dark:text-amber-300 font-semibold">
+              <span className="text-[var(--mj-status-warning-text)] font-semibold">
                 <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-rose-700 dark:text-rose-300 font-semibold">
+              <span className="text-[var(--mj-status-danger-text)] font-semibold">
                 <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
-          <div className="w-full bg-rose-100 dark:bg-rose-950/60 rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[var(--mj-surface-hover)] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-rose-600 h-1.5 rounded-full transition-all"
+              className="bg-[var(--mj-status-danger-dot)] h-1.5 rounded-full transition-all duration-300"
               style={{
                 width: `${
                   metrics.total > 0 ? Math.min(100, Math.round((metrics.kendalaRevisiTotal / metrics.total) * 100)) : 0
@@ -1552,7 +1544,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* ==================================================================== */}
       {/* 3. SECONDARY METRIC STRIP (Capacity, Balance, Geotag, Splicing FTR)  */}
       {/* ==================================================================== */}
-      <section className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] rounded-2xl p-2.5 shadow-[inset_0_1px_2px_rgba(var(--theme-text-rgb),0.04)] border border-[var(--theme-border)] dark:border-[#35105E]">
+      <section className="w-full bg-[var(--mj-surface-card)] rounded-2xl p-2.5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
           <button
             type="button"
@@ -1560,18 +1552,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               if (onSwitchLeaderTab) onSwitchLeaderTab('installer_mgmt');
               else onNavigate('installer_mgmt');
             }}
-            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--mj-brand-tint-bg)] flex items-center justify-center text-[var(--mj-brand-tint-text)] shrink-0">
               <Users2 className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
+              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
                 Kapasitas Armada
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
+              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
                 <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
-                <span className="text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                <span className="text-[var(--mj-status-success-text)] text-[11px] font-semibold">
                   (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
                 </span>
               </div>
@@ -1581,18 +1573,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('assigned', 'assigned')}
-            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[#2E7D8B]/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[#2E7D8B] dark:text-[#dab9ff] shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--mj-status-info-bg)] flex items-center justify-center text-[var(--mj-status-info-text)] shrink-0">
               <Scale className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
+              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
                 Rata-rata Beban
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums leading-snug">
+              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-normal">
+                <span className="text-[var(--mj-text-muted)] text-[11px] font-normal">
                   {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
                 </span>
               </div>
@@ -1602,18 +1594,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--mj-brand-tint-bg)] flex items-center justify-center text-[var(--mj-brand-tint-text)] shrink-0">
               <Camera className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
+              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
                 Geotag Photo Rate
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums leading-snug">
+              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
+                <span className="text-[var(--mj-text-muted)] text-[11px] font-medium">
                   (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
                 </span>
               </div>
@@ -1623,18 +1615,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('approved_done', 'completed')}
-            className="min-w-0 flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-emerald-500/40 transition-all cursor-pointer text-left"
+            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-800 dark:text-emerald-300 shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--mj-status-success-bg)] flex items-center justify-center text-[var(--mj-status-success-text)] shrink-0">
               <Wrench className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-bold">
+              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
                 Splicing 1st-Time Right
               </div>
-              <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums leading-snug">
+              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
                 <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-normal">
+                <span className="text-[var(--mj-text-muted)] text-[11px] font-normal">
                   ({metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}{metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})
                 </span>
               </div>
@@ -1646,21 +1638,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* ==================================================================== */}
       {/* 3B. SLOT APPOINTMENT & DISTRIBUSI JADWAL (PAGI / SIANG / SORE)       */}
       {/* ==================================================================== */}
-      <section className="w-full bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
+      <section className="w-full bg-[var(--mj-surface-card)] rounded-2xl p-4 sm:p-5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div>
-            <h2
-              className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold tracking-tight"
-              style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-            >
+            <h2 className="font-display text-sm sm:text-base text-[var(--mj-text-primary)] font-extrabold tracking-tight">
               Slot Appointment &amp; Distribusi Jadwal
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+            <p className="text-xs text-[var(--mj-text-secondary)]">
               Monitoring load slot pelanggan per shift lapangan hari ini ({todayTickets.length} WO terdaftar).
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2B174D] border border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[10.5px] font-mono font-bold text-[#2E7D8B] dark:text-[#dab9ff]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D8B] dark:bg-[#7135B5]" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-[11px] font-mono font-semibold text-[var(--mj-text-secondary)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-brand-accent)]" />
             TIMEZONE: WIB (GMT+7)
           </span>
         </div>
@@ -1679,51 +1668,51 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   onNavigate('wo_assignment');
                 }
               }}
-              className="text-left p-3.5 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#3E246F] hover:border-[var(--theme-primary)] dark:hover:border-[#7135B5] transition-all cursor-pointer space-y-2.5"
+              className="text-left p-3.5 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer space-y-2.5"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                    <Clock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-[var(--mj-text-primary)]">
+                    <Clock className="w-3.5 h-3.5 text-[var(--mj-brand-text)]" />
                     <span>{slot.title}</span>
                   </div>
-                  <div className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#A78BFA] mt-0.5">
+                  <div className="text-[11px] font-mono text-[var(--mj-text-muted)] mt-0.5">
                     {slot.windowLabel}
                   </div>
                 </div>
-                <span className="text-base font-extrabold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                  <AnimatedCount value={slot.total} isLoading={showLoadingPlaceholder} /> <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">WO</span>
+                <span className="text-lg font-extrabold font-mono text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={slot.total} isLoading={showLoadingPlaceholder} /> <span className="text-[11px] font-semibold text-[var(--mj-text-muted)]">WO</span>
                 </span>
               </div>
 
               <div className="flex items-center justify-between text-[11px] font-bold">
                 {slot.unassigned > 0 ? (
-                  <span className="text-[#BA1A1A] dark:text-rose-300">
+                  <span className="text-[var(--mj-status-warning-text)]">
                     • <AnimatedCount value={slot.unassigned} suffix=" Belum Assign" isLoading={showLoadingPlaceholder} />
                   </span>
                 ) : (
-                  <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                  <span className="text-[var(--mj-text-secondary)]">
                     Progress Eksekusi
                   </span>
                 )}
-                <span className="font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                <span className="font-mono text-[var(--mj-text-primary)] tabular-nums">
                   <AnimatedCount value={slot.progressPct} suffix="% Terjadwal" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
 
-              <div className="w-full h-2 rounded-full bg-[#E4ECF5] dark:bg-[#2A1650] overflow-hidden flex">
+              <div className="w-full h-2 rounded-full bg-[var(--mj-surface-hover)] overflow-hidden flex">
                 {slot.donePct !== null && slot.donePct > 0 && (
-                  <div className="bg-emerald-500 h-full transition-all" style={{ width: `${slot.donePct}%` }} />
+                  <div className="bg-[var(--mj-status-success-dot)] h-full transition-all duration-300" style={{ width: `${slot.donePct}%` }} />
                 )}
                 {slot.runPct !== null && slot.runPct > 0 && (
-                  <div className="bg-[var(--theme-primary)] dark:bg-[#7135B5] h-full transition-all" style={{ width: `${slot.runPct}%` }} />
+                  <div className="bg-[var(--mj-brand-primary)] h-full transition-all duration-300" style={{ width: `${slot.runPct}%` }} />
                 )}
               </div>
 
-              <div className="flex items-center justify-between text-[10.5px] font-semibold tabular-nums pt-0.5">
-                <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">● <AnimatedCount value={slot.inProgress} suffix=" Berjalan" isLoading={showLoadingPlaceholder} /></span>
-                <span className="text-emerald-700 dark:text-emerald-300">● <AnimatedCount value={slot.done} suffix=" Selesai" isLoading={showLoadingPlaceholder} /></span>
-                <span className={slot.unassigned > 0 ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[var(--theme-text-muted)] dark:text-[#A78BFA]'}>
+              <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums pt-0.5 text-[var(--mj-text-secondary)]">
+                <span className="text-[var(--mj-brand-text)]">● <AnimatedCount value={slot.inProgress} suffix=" Berjalan" isLoading={showLoadingPlaceholder} /></span>
+                <span className="text-[var(--mj-status-success-text)]">● <AnimatedCount value={slot.done} suffix=" Selesai" isLoading={showLoadingPlaceholder} /></span>
+                <span className={slot.unassigned > 0 ? 'text-[var(--mj-status-warning-text)]' : 'text-[var(--mj-text-muted)]'}>
                   ● <AnimatedCount value={slot.unassigned} suffix=" Unassigned" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
@@ -1739,38 +1728,35 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {/* LEFT COLUMN (col-span-7) */}
         <div className="lg:col-span-7 flex flex-col gap-4">
           {/* a. Workload & Assignment Distribution Matrix */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E] mb-3.5">
+          <div className="bg-[var(--mj-surface-card)] rounded-2xl p-4 sm:p-5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--mj-border-subtle)] mb-3.5">
               <div>
-                <h2
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold tracking-tight"
-                  style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                >
+                <h2 className="font-display text-sm sm:text-base text-[var(--mj-text-primary)] font-extrabold tracking-tight">
                   Distribusi Beban Kerja Teknisi ({myInstallers.length} Personil)
                 </h2>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <p className="text-xs text-[var(--mj-text-secondary)]">
                   Monitoring utilisasi kuota pengerjaan dan status live di Sektor {displayArea}.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => (onSwitchLeaderTab ? onSwitchLeaderTab('installer_mgmt') : onNavigate('installer_mgmt'))}
-                className="mj-btn-leader-neutral mj-btn-xs px-3 py-1 rounded-full text-[11px] cursor-pointer"
+                className="mj-btn-leader-neutral mj-btn-xs min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-full text-[11px] cursor-pointer"
               >
                 Kelola Tim ({myInstallers.length})
               </button>
             </div>
 
             {richTechRows.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-2">
-                <Users2 className="w-8 h-8 mx-auto opacity-50 text-[var(--theme-primary)]" />
-                <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">
+              <div className="py-8 text-center text-xs text-[var(--mj-text-secondary)] space-y-2">
+                <Users2 className="w-8 h-8 mx-auto opacity-50 text-[var(--mj-brand-text)]" />
+                <div className="font-semibold text-[var(--mj-text-primary)]">
                   Belum ada teknisi aktif terdaftar untuk {displayContractor}
                 </div>
                 <button
                   type="button"
                   onClick={() => (onSwitchLeaderTab ? onSwitchLeaderTab('installer_mgmt') : onNavigate('installer_mgmt'))}
-                  className="mj-btn-leader-primary mj-btn-compact px-3.5 py-1.5 text-xs cursor-pointer"
+                  className="mj-btn-leader-primary mj-btn-compact min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs cursor-pointer"
                 >
                   + Tambah Akun Teknisi
                 </button>
@@ -1783,20 +1769,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   const hasIssue = issueOrRevisionCount > 0;
                   const isFull = summary.isFull;
                   const cardBorderCls = hasIssue
-                    ? 'border border-amber-300 dark:border-amber-700/70'
-                    : isFull
-                    ? 'border border-[var(--theme-primary-border)] dark:border-[#5B35B1]'
-                    : 'border border-[var(--theme-border)] dark:border-[#35105E]';
+                    ? 'border border-[var(--mj-status-warning-border)] bg-[var(--mj-status-warning-surface)]'
+                    : 'border border-[var(--mj-border-subtle)] bg-[var(--mj-surface-subtle)] hover:bg-[var(--mj-surface-hover)]/70';
 
                   const barColor = hasIssue
-                    ? 'bg-amber-500'
+                    ? 'bg-[var(--mj-status-warning-dot)]'
                     : isFull
-                    ? 'bg-[var(--theme-primary-deep)]'
+                    ? 'bg-[var(--mj-brand-primary-strong)]'
                     : summary.liveTone === 'onsite'
-                    ? 'bg-emerald-500'
-                    : summary.liveTone === 'enroute'
-                    ? 'bg-[#2E7D8B]'
-                    : 'bg-[var(--theme-primary)]';
+                    ? 'bg-[var(--mj-status-success-dot)]'
+                    : 'bg-[var(--mj-brand-primary)]';
 
                   const quotaSuffix = isLeaderQuotaUnavailable
                     ? `${summary.assignedCount} WO`
@@ -1804,57 +1786,57 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   const statusPill = hasIssue
                     ? {
                         label: `Butuh Bantuan Leader (${quotaSuffix})`,
-                        cls: 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200'
+                        cls: 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border border-[var(--mj-status-warning-border)]'
                       }
                     : !isLeaderQuotaUnavailable && isFull
                     ? {
                         label: `Kapasitas Penuh (${quotaSuffix})`,
-                        cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950/70 dark:text-purple-200'
+                        cls: 'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border border-[var(--mj-status-assigned-border)]'
                       }
                     : summary.liveTone === 'onsite'
                     ? {
                         label: `Lokasi Pelanggan (${quotaSuffix})`,
-                        cls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
+                        cls: 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border border-[var(--mj-status-success-border)]'
                       }
                     : summary.liveTone === 'enroute'
                     ? {
                         label: `On Field (${quotaSuffix})`,
-                        cls: 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#dab9ff]'
+                        cls: 'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border border-[var(--mj-status-info-border)]'
                       }
                     : {
                         label: isLeaderQuotaUnavailable ? `Aktif (${quotaSuffix})` : `Tersedia (${quotaSuffix})`,
-                        cls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
+                        cls: 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border border-[var(--mj-status-success-border)]'
                       };
 
                   return (
                     <div
                       key={inst.id}
-                      className={`p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A1650] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardBorderCls}`}
+                      className={`p-3 rounded-xl transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardBorderCls}`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs shadow-inner shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] flex items-center justify-center font-extrabold text-[var(--mj-brand-tint-text)] text-xs shrink-0">
                           {getInitials(inst.name)}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm text-[var(--theme-text-primary)] dark:text-white font-bold truncate">
+                            <span className="text-sm text-[var(--mj-text-primary)] font-bold truncate">
                               {inst.name}
                             </span>
-                            <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-[#E4ECF5] dark:bg-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold">
+                            <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--mj-surface-hover)] text-[var(--mj-text-secondary)] font-semibold">
                               @{inst.username}
                             </span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusPill.cls}`}>
+                            <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${statusPill.cls}`}>
                               {statusPill.label}
                             </span>
                           </div>
-                          <div className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5 flex items-center gap-1.5 flex-wrap">
-                            <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                          <div className="text-xs text-[var(--mj-text-secondary)] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[var(--mj-status-success-text)] font-semibold">
                               {doneCount} Selesai
                             </span>
                             {checkedInCount + otwAssignedCount > 0 && (
                               <>
                                 <span>•</span>
-                                <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-medium">
+                                <span className="text-[var(--mj-brand-text)] font-medium">
                                   {checkedInCount > 0
                                     ? `${checkedInCount} On Progress (${summary.liveLocationLabel})`
                                     : `${otwAssignedCount} Terjadwal`}
@@ -1864,7 +1846,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                             {hasIssue && (
                               <>
                                 <span>•</span>
-                                <span className="text-amber-700 dark:text-amber-300 font-bold truncate max-w-[240px]">
+                                <span className="text-[var(--mj-status-warning-text)] font-bold truncate max-w-[240px]">
                                   {issueOrRevisionCount} Kendala{issueNote ? ` (${issueNote})` : ''}
                                 </span>
                               </>
@@ -1886,9 +1868,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       </div>
 
                       <div className="flex items-center gap-3 sm:self-center shrink-0">
-                        <div className="w-24 bg-[#E4ECF5] dark:bg-[#35105E] rounded-full h-2 overflow-hidden">
+                        <div className="w-24 bg-[var(--mj-surface-hover)] rounded-full h-2 overflow-hidden">
                           <div
-                            className={`${barColor} h-2 rounded-full transition-all`}
+                            className={`${barColor} h-2 rounded-full transition-all duration-300`}
                             style={{ width: `${summary.utilizationPct}%` }}
                           />
                         </div>
@@ -1897,7 +1879,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           <button
                             type="button"
                             onClick={() => handleContactInstaller(inst, row.activeTickets[0])}
-                            className="mj-btn-leader-warning mj-btn-xs px-3 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer"
+                            className="mj-btn-leader-warning mj-btn-xs min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer"
                           >
                             <Phone className="w-3.5 h-3.5" />
                             <span>Kontak</span>
@@ -1906,7 +1888,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           <button
                             type="button"
                             disabled
-                            className="mj-btn-leader-neutral mj-btn-xs px-3 py-1.5 text-[11px]"
+                            className="mj-btn-leader-neutral mj-btn-xs min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-[11px]"
                           >
                             Maksimal
                           </button>
@@ -1918,10 +1900,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                                 installerName: inst.name
                               })
                             }
-                            className={`px-3 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer ${
+                            className={`min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer ${
                               summary.assignedCount <= Math.floor(summary.maxLimit / 2)
                                 ? 'mj-btn-leader-primary mj-btn-xs'
-                                : 'mj-btn-leader-neutral mj-btn-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                                : 'mj-btn-leader-neutral mj-btn-xs text-[var(--mj-brand-text)]'
                             }`}
                           >
                             <Send className="w-3 h-3" />
@@ -1941,31 +1923,25 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       return (
                         <div
                           key={s.installer.id}
-                          className={`p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] border flex items-center justify-between gap-2 ${
-                            s.isFull
-                              ? 'border-emerald-300 dark:border-emerald-800'
-                              : s.liveTone === 'enroute' || s.liveTone === 'onsite'
-                              ? 'border-[var(--theme-primary-border)] dark:border-[#5B35B1]'
-                              : 'border-[var(--theme-border)] dark:border-[#35105E]'
-                          }`}
+                          className="p-2.5 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                            <div className="text-xs font-bold text-[var(--mj-text-primary)] truncate">
                               {s.installer.name}
                             </div>
-                            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate tabular-nums">
+                            <div className="text-[11px] text-[var(--mj-text-secondary)] truncate tabular-nums">
                               @{s.installer.username} • {s.assignedCount}/{s.maxLimit} WO ({s.liveStatusLabel})
                             </div>
                           </div>
                           {s.isFull ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-4 h-4 text-[var(--mj-status-success-text)] shrink-0" />
                           ) : s.liveTone === 'enroute' ? (
-                            <Bike className="w-4 h-4 text-[#2E7D8B] dark:text-[#dab9ff] shrink-0" />
+                            <Bike className="w-4 h-4 text-[var(--mj-status-info-text)] shrink-0" />
                           ) : (
                             <button
                               type="button"
                               onClick={() => openQuickAssignModal({ installerName: s.installer.name })}
-                              className="mj-btn-leader-primary mj-btn-xs px-2.5 py-0.5 text-[10px] shrink-0 cursor-pointer"
+                              className="mj-btn-leader-primary mj-btn-xs min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] shrink-0 cursor-pointer"
                             >
                               Assign
                             </button>
@@ -1980,16 +1956,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
 
           {/* b. Live Feed Tiket & Progres Pelanggan */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E] mb-3">
+          <div className="bg-[var(--mj-surface-card)] rounded-2xl p-4 sm:p-5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[var(--mj-border-subtle)] mb-3">
               <div>
-                <h2
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold tracking-tight"
-                  style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                >
+                <h2 className="font-display text-sm sm:text-base text-[var(--mj-text-primary)] font-extrabold tracking-tight">
                   Live Feed Tiket &amp; Progres Pelanggan
                 </h2>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <p className="text-xs text-[var(--mj-text-secondary)]">
                   Work order aktif sektor {displayArea} ({todayTickets.length} WO hari ini).
                 </p>
               </div>
@@ -2009,7 +1982,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setFeedFilter(tab.id)}
-                  className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[30px] px-3 py-1 rounded-full text-[11px] cursor-pointer ${
                     feedFilter === tab.id
                       ? 'mj-btn-leader-secondary mj-btn-xs'
                       : 'mj-btn-leader-neutral mj-btn-xs'
@@ -2021,11 +1994,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             </div>
 
             {liveFeedTickets.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <div className="py-8 text-center text-xs text-[var(--mj-text-secondary)]">
                 Tidak ada Work Order pada kategori filter ini.
               </div>
             ) : (
-              <div className="flex flex-col divide-y divide-[var(--theme-border)] dark:divide-[#35105E]/70">
+              <div className="flex flex-col divide-y divide-[var(--mj-border-subtle)]">
                 {liveFeedTickets.map(t => {
                   const approval = getTicketCanonicalApprovalStatus(t);
                   const rep = getTicketCanonicalReportStatus(t);
@@ -2119,40 +2092,40 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   return (
                     <div
                       key={t.id}
-                      className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[var(--theme-bg)] dark:hover:bg-[#22123F]/60 px-2 rounded-xl transition-colors"
+                      className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[var(--mj-surface-hover)]/55 px-2 rounded-xl transition-colors"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                          <span className="font-mono text-xs font-extrabold text-[var(--mj-brand-text)]">
                             {t.woNumber}
                           </span>
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${pill.cls}`}>
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide border transition-colors ${pill.cls}`}>
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${pill.dot}`} />
                             <span>{pill.label}</span>
                           </span>
                           {odpText && (
-                            <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
+                            <span className="text-[11px] font-mono text-[var(--mj-text-muted)]">
                               {odpText}
                             </span>
                           )}
                         </div>
 
-                        <div className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white mt-1 truncate">
+                        <div className="text-xs sm:text-sm font-bold text-[var(--mj-text-primary)] mt-1 truncate">
                           {t.customerName}{' '}
-                          <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-normal">
+                          <span className="text-[var(--mj-text-secondary)] font-normal">
                             — {addressText || '-'}
                           </span>
                         </div>
 
-                        <div className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-2.5 mt-0.5 flex-wrap">
+                        <div className="text-xs text-[var(--mj-text-secondary)] flex items-center gap-2.5 mt-0.5 flex-wrap">
                           <span className="flex items-center gap-1">
-                            <UserCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#A78BFA]" />
+                            <UserCheck className="w-3.5 h-3.5 text-[var(--mj-brand-text)]" />
                             {t.installerName || 'Belum Ditugaskan'}
                           </span>
                           {typeof accMeters === 'number' && (
                             <>
                               <span>•</span>
-                              <span className="flex items-center gap-1 text-[#2E7D8B] dark:text-[#dab9ff] font-medium">
+                              <span className="flex items-center gap-1 text-[var(--mj-status-info-text)] font-medium">
                                 <Navigation className="w-3 h-3" />
                                 GPS Lock ±{Math.round(accMeters)}m
                               </span>
@@ -2161,7 +2134,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           {rxVal !== undefined && rxVal !== null && String(rxVal).trim() !== '' && (
                             <>
                               <span>•</span>
-                              <span className="text-emerald-700 dark:text-emerald-300 font-mono font-semibold">
+                              <span className="text-[var(--mj-status-success-text)] font-mono font-semibold">
                                 Roset: {rxVal} dBm
                               </span>
                             </>
@@ -2169,7 +2142,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           {(t.rejectionReason || t.remarksWOInstaller) && (
                             <>
                               <span>•</span>
-                              <span className="text-amber-800 dark:text-amber-300 truncate max-w-[300px]">
+                              <span className="text-[var(--mj-status-warning-text)] truncate max-w-[300px]">
                                 {t.rejectionReason || t.remarksWOInstaller}
                               </span>
                             </>
@@ -2178,7 +2151,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       </div>
 
                       <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
-                        <span className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] tabular-nums">
+                        <span className="font-mono text-[11px] text-[var(--mj-text-muted)] tabular-nums">
                           {timeWib} WIB
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -2186,7 +2159,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                             <button
                               type="button"
                               onClick={() => openQuickAssignModal({ ticketId: t.id })}
-                              className="mj-btn-leader-primary mj-btn-xs px-2.5 py-1 text-[11px] cursor-pointer"
+                              className="mj-btn-leader-primary mj-btn-xs min-h-[44px] sm:min-h-[30px] px-2.5 py-1 text-[11px] cursor-pointer"
                             >
                               Assign
                             </button>
@@ -2195,7 +2168,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                             <button
                               type="button"
                               onClick={() => onSelectTicket(t, checkedIn || approval !== 'NONE' ? 'report' : 'overview')}
-                              className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer"
+                              className="mj-btn-leader-neutral mj-btn-xs min-h-[44px] sm:min-h-[30px] px-2.5 py-1 text-[11px] flex items-center gap-1 cursor-pointer"
                             >
                               <Eye className="w-3 h-3" />
                               <span>{checkedIn || approval !== 'NONE' ? 'Lihat Bukti / WO' : 'Detail WO'}</span>
@@ -2213,48 +2186,45 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
         {/* RIGHT COLUMN (col-span-5) */}
         <div className="lg:col-span-5 flex flex-col gap-4">
-          {/* 0. URGENT REASSIGNMENT ALERT CARD (Ref 1 Stitch Panel) */}
+          {/* 0. URGENT REASSIGNMENT ALERT CARD */}
           {urgentReassignInfo.topTicket && (
-            <div className="rounded-2xl p-4 sm:p-5 bg-[#FFF8F6] dark:bg-[#2A0E15] border border-[#FCA5A5] dark:border-[#93000A] shadow-[0_4px_14px_rgba(186,26,26,0.12)] space-y-3">
+            <div className="rounded-2xl p-4 sm:p-5 bg-[var(--mj-status-danger-surface)] border border-[var(--mj-status-danger-border)] shadow-[var(--mj-shadow-card)] space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFDAD6] dark:bg-[#93000A]/70 text-[#93000A] dark:text-rose-200 text-[10px] font-extrabold uppercase tracking-wider">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#BA1A1A] animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border border-[var(--mj-status-danger-border)] text-[11px] font-extrabold uppercase tracking-wider">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-danger-dot)]" />
                   REASSIGNMENT DIBUTUHKAN ({urgentReassignInfo.count})
                 </span>
-                <span className="text-[10.5px] font-extrabold font-mono text-[#BA1A1A] dark:text-rose-300">
+                <span className="text-[11px] font-extrabold font-mono text-[var(--mj-status-danger-text)]">
                   SEGERA
                 </span>
               </div>
 
               <div>
-                <div
-                  className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-snug"
-                  style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                >
+                <div className="font-display text-sm font-extrabold text-[var(--mj-text-primary)] leading-snug">
                   {urgentReassignInfo.topTicket.woNumber} •{' '}
                   {urgentReassignInfo.topTicket.clusterName || urgentReassignInfo.topTicket.area}
                 </div>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#F5D0D6] mt-1 line-clamp-2">
+                <p className="text-xs text-[var(--mj-text-secondary)] mt-1 line-clamp-2">
                   {urgentReassignInfo.topTicket.rejectionReason ||
                     urgentReassignInfo.topTicket.remarksWOInstaller ||
                     `Status ${urgentReassignInfo.topTicket.statusWOInstaller} pada teknisi ${urgentReassignInfo.topTicket.installerName}.`}
                 </p>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-white dark:bg-[#1A0E2E] border border-[#FCA5A5]/60 dark:border-[#93000A]/60 grid grid-cols-2 gap-2 text-[11px]">
+              <div className="p-2.5 rounded-xl bg-[var(--mj-surface-card)] border border-[var(--mj-status-danger-border)] grid grid-cols-2 gap-2 text-[11px]">
                 <div className="min-w-0">
-                  <span className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-[#CEC0E8] block">
+                  <span className="text-[11px] uppercase font-bold text-[var(--mj-text-muted)] block">
                     Teknisi Saat Ini
                   </span>
-                  <strong className="text-[#93000A] dark:text-rose-300 truncate block">
+                  <strong className="text-[var(--mj-status-danger-text)] truncate block">
                     {urgentReassignInfo.topTicket.installerName || '-'}
                   </strong>
                 </div>
                 <div className="min-w-0 text-right">
-                  <span className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-[#CEC0E8] block">
+                  <span className="text-[11px] uppercase font-bold text-[var(--mj-text-muted)] block">
                     Rekomendasi Teknisi
                   </span>
-                  <strong className="text-[#15803D] dark:text-emerald-300 truncate block">
+                  <strong className="text-[var(--mj-status-success-text)] truncate block">
                     {urgentReassignInfo.recommendedReplacement
                       ? `${urgentReassignInfo.recommendedReplacement.installer.name} (${urgentReassignInfo.recommendedReplacement.assignedCount}/${urgentReassignInfo.recommendedReplacement.maxLimit})`
                       : 'Cek Daftar Teknisi'}
@@ -2267,7 +2237,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 onClick={() =>
                   onSwitchLeaderTab ? onSwitchLeaderTab('reassign_wo') : onNavigate('reassign_wo')
                 }
-                className="mj-btn-leader-danger w-full py-2.5 px-4 text-xs flex items-center justify-center gap-2 cursor-pointer"
+                className="mj-btn-leader-danger w-full min-h-[44px] sm:min-h-[38px] py-2.5 px-4 text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ArrowRightLeft className="w-4 h-4" />
                 <span>Buka Reassign WO Sekarang</span>
@@ -2276,28 +2246,25 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           )}
 
           {/* a. Radar Geofence Sektor */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex items-center justify-between pb-1.5 mb-1">
+          <div className="bg-[var(--mj-surface-card)] rounded-2xl p-4 sm:p-5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
+            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1">
               <div className="flex items-center gap-2 min-w-0">
-                <MapPin className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
-                <h3
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold truncate"
-                  style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                >
+                <MapPin className="w-4 h-4 text-[var(--mj-brand-text)] shrink-0" />
+                <h3 className="font-display text-sm sm:text-base text-[var(--mj-text-primary)] font-extrabold truncate">
                   Radar Geofence {displayArea}
                 </h3>
               </div>
               <span
-                className={`text-[10.5px] px-2 py-0.5 rounded font-bold shrink-0 ${
+                className={`text-[11px] px-2 py-0.5 rounded font-bold shrink-0 border ${
                   radarPins.length > 0
-                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                    ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
+                    : 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
                 }`}
               >
                 {radarPins.length > 0 ? `${radarPins.length} Pin GIS Aktif` : 'Menunggu Pin GPS'}
               </span>
             </div>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-3">
+            <p className="text-xs text-[var(--mj-text-secondary)] mb-3">
               Distribusi real-time {myInstallers.length} armada teknisi dan pin rumah check-in valid kamera di GIS.
             </p>
 
@@ -2313,7 +2280,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('monitoring_maps')}
-                className="mj-btn-leader-neutral w-full py-2.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs flex items-center justify-center gap-2 cursor-pointer"
+                className="mj-btn-leader-neutral w-full min-h-[44px] sm:min-h-[38px] py-2.5 text-[var(--mj-brand-text)] text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ArrowUpRight className="w-4 h-4" />
                 <span>Perbesar ke Monitoring Maps &amp; Cluster ODP</span>
@@ -2322,17 +2289,29 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
 
           {/* b. Leader Attention: Unassigned Tickets Ready for Disposition */}
-          <div className="bg-gradient-to-br from-white to-[var(--theme-bg)] dark:from-[#1A0E2E] dark:to-[#22123F] rounded-2xl p-4 sm:p-5 shadow-[0_4px_14px_rgba(245,158,11,0.12)] border border-amber-300/80 dark:border-amber-700/60">
+          <div
+            className={`rounded-2xl p-4 sm:p-5 shadow-[var(--mj-shadow-card)] border ${
+              metrics.unassignedTickets.length > 0
+                ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)]'
+                : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)]'
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0">
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    metrics.unassignedTickets.length > 0
+                      ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)]'
+                      : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)]'
+                  }`}
+                >
                   <AlertCircle className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm text-[var(--theme-text-primary)] dark:text-white font-extrabold leading-tight">
+                  <h3 className="font-display text-sm text-[var(--mj-text-primary)] font-extrabold leading-tight">
                     Leader Attention: {metrics.unassignedTickets.length} WO Siap Disposisi
                   </h3>
-                  <p className="text-xs text-amber-900 dark:text-amber-200/90 mt-0.5">
+                  <p className="text-xs text-[var(--mj-text-secondary)] mt-0.5">
                     {metrics.unassignedTickets.length > 0
                       ? `Tiket masuk di Sektor ${displayArea} menunggu penugasan teknisi.`
                       : `Seluruh Work Order hari ini di Sektor ${displayArea} telah terdisposisi.`}
@@ -2346,20 +2325,20 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 {metrics.unassignedTickets.slice(0, 3).map(t => (
                   <div
                     key={t.id}
-                    className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                      <div className="font-bold text-[var(--mj-text-primary)] truncate">
                         {t.woNumber} • {t.clusterName || t.streetName || t.area}
                       </div>
-                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                      <div className="text-[11px] text-[var(--mj-text-secondary)] truncate">
                         {[t.fatCode || t.fat || t.area, t.slotTime || 'Standar', `Antre ${formatWaitElapsed(t.importedAt || t.createdAt)}`].join(' • ')}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => openQuickAssignModal({ ticketId: t.id })}
-                      className="mj-btn-leader-primary mj-btn-xs px-2.5 py-1 text-[10.5px] shrink-0 cursor-pointer"
+                      className="mj-btn-leader-primary mj-btn-xs min-h-[44px] sm:min-h-[30px] px-2.5 py-1 text-[11px] shrink-0 cursor-pointer"
                     >
                       Disposisi
                     </button>
@@ -2377,7 +2356,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   ? onSwitchLeaderTab('wo_assignment', 'all')
                   : onNavigate('wo_assignment')
               }
-              className="mj-btn-leader-primary mt-3 w-full py-2.5 text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="mj-btn-leader-primary mt-3 w-full min-h-[44px] sm:min-h-[38px] py-2.5 text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <Bolt className="w-4 h-4" />
               <span>
@@ -2389,23 +2368,20 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
 
           {/* c. Kuota Sub-Area Sektor */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+          <div className="bg-[var(--mj-surface-card)] rounded-2xl p-4 sm:p-5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--mj-border-subtle)]">
               <div>
-                <h3
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold"
-                  style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                >
+                <h3 className="font-display text-sm sm:text-base text-[var(--mj-text-primary)] font-extrabold">
                   Kuota Sub-Area {displayArea}
                 </h3>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <p className="text-xs text-[var(--mj-text-secondary)]">
                   Distribusi kapasitas harian berdasarkan cluster / sub-area aktif.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => (onSwitchLeaderTab ? onSwitchLeaderTab('wo_assignment', 'all') : onNavigate('wo_assignment'))}
-                className="mj-btn-icon-3d-leader w-8 h-8 cursor-pointer shrink-0"
+                className="mj-btn-icon-3d-leader min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] w-8 h-8 cursor-pointer shrink-0"
                 title="Buka Assign WO"
               >
                 <PieChart className="w-4 h-4" />
@@ -2413,90 +2389,75 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             </div>
 
             {subAreaBreakdown.length === 0 ? (
-              <div className="py-5 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+              <div className="py-5 text-center text-xs text-[var(--mj-text-muted)]">
                 Belum ada distribusi WO per cluster hari ini.
               </div>
             ) : (
               <div className="space-y-3.5">
-                {subAreaBreakdown.map((area, idx) => {
-                  const barCls =
-                    idx === 0
-                      ? 'from-[var(--theme-primary)] to-[var(--theme-primary-deep)]'
-                      : idx === 1
-                      ? 'from-[#2E7D8B] to-[#5BB5C5]'
-                      : 'from-emerald-500 to-emerald-400';
-                  const textCls =
-                    idx === 0
-                      ? 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
-                      : idx === 1
-                      ? 'text-[#2E7D8B] dark:text-[#A78BFA]'
-                      : 'text-emerald-700 dark:text-emerald-300';
-
-                  return (
-                    <div key={area.name}>
-                      <div className="flex justify-between items-baseline mb-1 gap-2">
-                        <span className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
-                          {area.name}
-                        </span>
-                        <span className={`font-mono text-[11px] font-bold shrink-0 tabular-nums ${textCls}`}>
-                          {area.capacity !== null && area.pct !== null ? (
-                            <>
-                              {area.assigned} / {area.capacity} WO{' '}
-                              <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] font-normal">({area.pct}%)</span>
-                            </>
-                          ) : (
-                            <>
-                              {area.assigned} WO{' '}
-                              <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] font-normal">(Kuota belum tersedia)</span>
-                            </>
-                          )}
-                        </span>
-                      </div>
-                      <div className="w-full bg-[#E4ECF5] dark:bg-[#2A1650] rounded-full h-2.5 overflow-hidden shadow-inner">
-                        <div
-                          className={`bg-gradient-to-r ${barCls} h-2.5 rounded-full transition-all duration-500`}
-                          style={{ width: `${area.pct ?? 0}%` }}
-                        />
-                      </div>
-                      <div className="flex justify-between items-center text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1">
-                        <span>
-                          {area.spare !== null ? (
-                            <>
-                              Sisa Slot: <strong className="text-[var(--theme-text-primary)] dark:text-white">{area.spare} WO</strong>
-                              {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
-                            </>
-                          ) : (
-                            <>
-                              Kuota belum tersedia
-                              {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
-                            </>
-                          )}
-                        </span>
-                        {area.issues > 0 ? (
-                          <span className="text-amber-700 dark:text-amber-300 font-semibold">
-                            {area.issues} Kendala / Revisi
-                          </span>
+                {subAreaBreakdown.map(area => (
+                  <div key={area.name}>
+                    <div className="flex justify-between items-baseline mb-1 gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-[var(--mj-text-primary)] truncate">
+                        {area.name}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold shrink-0 tabular-nums text-[var(--mj-text-primary)]">
+                        {area.capacity !== null && area.pct !== null ? (
+                          <>
+                            {area.assigned} / {area.capacity} WO{' '}
+                            <span className="text-[var(--mj-text-muted)] font-normal">({area.pct}%)</span>
+                          </>
                         ) : (
-                          <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                            {area.complete} Selesai
-                          </span>
+                          <>
+                            {area.assigned} WO{' '}
+                            <span className="text-[var(--mj-text-muted)] font-normal">(Kuota belum tersedia)</span>
+                          </>
                         )}
-                      </div>
+                      </span>
                     </div>
-                  );
-                })}
+                    <div className="w-full bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-full h-2.5 overflow-hidden">
+                      <div
+                        className="bg-[var(--mj-brand-primary)] h-full rounded-full transition-all duration-300"
+                        style={{ width: `${area.pct ?? 0}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between items-center text-[11px] text-[var(--mj-text-secondary)] mt-1">
+                      <span>
+                        {area.spare !== null ? (
+                          <>
+                            Sisa Slot: <strong className="text-[var(--mj-text-primary)]">{area.spare} WO</strong>
+                            {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
+                          </>
+                        ) : (
+                          <>
+                            Kuota belum tersedia
+                            {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
+                          </>
+                        )}
+                      </span>
+                      {area.issues > 0 ? (
+                        <span className="text-[var(--mj-status-warning-text)] font-semibold">
+                          {area.issues} Kendala / Revisi
+                        </span>
+                      ) : (
+                        <span className="text-[var(--mj-status-success-text)] font-semibold">
+                          {area.complete} Selesai
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
             {/* Sector SLA Target Summary Box */}
-            <div className="mt-4 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] flex items-center justify-between gap-2 border border-[var(--theme-border)] dark:border-[#35105E]">
+            <div className="mt-4 p-3 rounded-xl bg-[var(--mj-surface-subtle)] flex items-center justify-between gap-2 border border-[var(--mj-border-subtle)]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <Sliders className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                <Sliders className="w-4 h-4 text-[var(--mj-brand-text)] shrink-0" />
                 <div className="text-xs min-w-0">
-                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                  <div className="font-bold text-[var(--mj-text-primary)] truncate">
                     Target Harian {displayContractor}
                   </div>
-                  <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] tabular-nums">
+                  <div className="text-[var(--mj-text-secondary)] text-[11px] tabular-nums">
                     SLA Penyelesaian Saat Ini: {metrics.slaPct !== null ? `${metrics.slaPct}%` : '—'} (Target &ge;95%)
                   </div>
                 </div>
@@ -2523,9 +2484,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       >
         <div className="space-y-4">
           {metrics.unassignedTickets.length === 0 ? (
-            <div className="p-6 text-center rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-2">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-              <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+            <div className="p-6 text-center rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-xs text-[var(--mj-text-secondary)] space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-[var(--mj-status-success-text)] mx-auto" />
+              <div className="font-bold text-[var(--mj-text-primary)]">
                 Semua Work Order Hari Ini Telah Di-assign
               </div>
               <p>Anda dapat mengelola Reassign atau melihat jadwal slot pada menu Assign WO.</p>
@@ -2536,7 +2497,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   if (onSwitchLeaderTab) onSwitchLeaderTab('wo_assignment', 'all');
                   else onNavigate('wo_assignment');
                 }}
-                className="mj-btn-leader-primary mj-btn-compact px-4 py-2 text-xs cursor-pointer"
+                className="mj-btn-leader-primary mj-btn-compact min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs cursor-pointer"
               >
                 Buka Matriks Assign WO
               </button>
@@ -2544,7 +2505,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           ) : (
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
+                <label className="block font-bold text-[var(--mj-text-primary)] mb-1">
                   1. Pilih Work Order Unassigned ({metrics.unassignedTickets.length})
                 </label>
                 <select
@@ -2555,7 +2516,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                     const found = todayTickets.find(t => t.id === id);
                     if (found) setModalSlotTime(found.slotTime || '');
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white font-medium"
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-default)] text-[var(--mj-text-primary)] font-medium"
                 >
                   {metrics.unassignedTickets.map(t => (
                     <option key={t.id} value={t.id}>
@@ -2566,7 +2527,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
+                <label className="block font-bold text-[var(--mj-text-primary)] mb-1">
                   2. Pilih Teknisi Pelaksana ({myInstallers.length} Aktif)
                 </label>
                 <SearchableInstallerSelect
@@ -2592,13 +2553,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
+                <label className="block font-bold text-[var(--mj-text-primary)] mb-1">
                   3. Slot Jadwal Kunjungan
                 </label>
                 <select
                   value={modalSlotTime}
                   onChange={e => setModalSlotTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white font-medium"
+                  className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-default)] text-[var(--mj-text-primary)] font-medium"
                 >
                   <option value="">Pertahankan Slot Bawaan WO</option>
                   <option value="09:00 - 11:00 WIB">Slot 1 (09:00 - 11:00 WIB)</option>
@@ -2608,12 +2569,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 </select>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--mj-border-subtle)]">
                 <button
                   type="button"
                   disabled={isSubmittingAssign}
                   onClick={() => setAssignModalOpen(false)}
-                  className="mj-btn-leader-neutral px-4 py-2 cursor-pointer disabled:opacity-50"
+                  className="mj-btn-leader-neutral min-h-[44px] sm:min-h-[38px] px-4 py-2 cursor-pointer disabled:opacity-50"
                 >
                   Batal
                 </button>
@@ -2621,7 +2582,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   type="button"
                   disabled={isSubmittingAssign || !modalTicketId || !modalInstallerName}
                   onClick={handleConfirmManualAssign}
-                  className={`mj-btn-leader-primary px-4 py-2 flex items-center gap-1.5 cursor-pointer ${
+                  className={`mj-btn-leader-primary min-h-[44px] sm:min-h-[38px] px-4 py-2 flex items-center gap-1.5 cursor-pointer ${
                     isSubmittingAssign ? 'mj-btn-loading' : ''
                   }`}
                 >

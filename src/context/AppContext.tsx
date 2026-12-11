@@ -4151,8 +4151,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     },
-    [todayWIB, kpiContractorFilter, kpiAreaFilter]
+    [
+      todayWIB,
+      kpiContractorFilter,
+      kpiAreaFilter,
+      currentUser?.id,
+      currentUser?.role,
+      currentUser?.contractorId,
+      currentUser?.contractor,
+      currentUser?.area
+    ]
   );
+
+  const kpiScopeIdentityKey = isLoggedIn
+    ? `${currentUser?.id || ''}|${currentUser?.role || ''}|${currentUser?.contractorId || ''}|${currentUser?.contractor || ''}|${currentUser?.area || ''}`
+    : '__logged_out__';
+  const prevKpiScopeIdentityRef = useRef<string>(kpiScopeIdentityKey);
+
+  useEffect(() => {
+    if (prevKpiScopeIdentityRef.current !== kpiScopeIdentityKey) {
+      prevKpiScopeIdentityRef.current = kpiScopeIdentityKey;
+      // Invalidate any in-flight KPI refresh from the previous session/role/scope
+      syncSeqGuardRef.current.next('kpi');
+      if (kpiAbortRef.current) {
+        kpiAbortRef.current.abort();
+        kpiAbortRef.current = null;
+      }
+      setKpiSummary(null);
+      setKpiError(null);
+      setLastKpiUpdatedAt(null);
+      setActiveKpiDrilldown(null);
+      setKpiContractorFilter('ALL');
+      setKpiAreaFilter('ALL');
+    }
+  }, [kpiScopeIdentityKey]);
 
   const scheduleKpiRefreshRef = useRef<(() => void) | undefined>(undefined);
   scheduleKpiRefreshRef.current = () => {
@@ -4174,7 +4206,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         kpiAbortRef.current.abort();
       }
     };
-  }, [isLoggedIn, todayWIB, kpiContractorFilter, kpiAreaFilter, refreshKpiSummary]);
+  }, [isLoggedIn, todayWIB, kpiContractorFilter, kpiAreaFilter, kpiScopeIdentityKey, refreshKpiSummary]);
 
   const globalSyncStatus = React.useMemo(
     () =>

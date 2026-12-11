@@ -53,6 +53,8 @@ import {
   hasValidLeaderScope,
   dedupeTicketsByCanonicalId,
   getCanonicalWoPrimaryStage,
+  isKpiSummaryMatchedCanonical,
+  isScopeTextMatchCanonical,
   matchesContractorAndAreaFilterCanonical,
   resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
@@ -85,12 +87,7 @@ interface EvidencePhotoItem {
   label: string;
 }
 
-const isScopeTextMatch = (a?: string | null, b?: string | null): boolean => {
-  const na = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const nb = String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
-};
+const isScopeTextMatch = isScopeTextMatchCanonical;
 
 export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewProps> = ({
   onSelectTicket,
@@ -210,10 +207,17 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       resolveKpiFreshnessStatus({
         kpiSummary,
         kpiError,
-        isMatchedFilter: Boolean(kpiSummary && kpiSummary.dateWIB === todayJakarta),
+        isMatchedFilter: isKpiSummaryMatchedCanonical(kpiSummary, {
+          dateWIB: todayJakarta,
+          scopeRole: currentUser?.role,
+          scopeUserId: currentUser?.id,
+          scopeContractorId: currentUser?.contractorId,
+          scopeContractor: currentUser?.contractor,
+          scopeArea: currentUser?.area
+        }),
         hasLocalTickets: baseLeaderTickets.length > 0
       }),
-    [kpiSummary, kpiError, todayJakarta, baseLeaderTickets.length]
+    [kpiSummary, kpiError, todayJakarta, currentUser?.role, currentUser?.id, currentUser?.contractorId, currentUser?.contractor, currentUser?.area, baseLeaderTickets.length]
   );
 
   const getTicketCategory = (t: Ticket): 'unassign' | 'assign' | 'untouch' | 'complete' | 'uncomplete' | 'cancel' => {

@@ -761,11 +761,11 @@ function doesContractorScopeMatchLite(
 ): boolean {
   const aid = normMatchText(aContractorId);
   const bid = normMatchText(bContractorId);
-  if (aid && bid && aid === bid) return true;
+  if (aid && bid) return aid === bid;
   const aname = normMatchText(aContractorName);
   const bname = normMatchText(bContractorName);
   if (!aname || !bname) return false;
-  return aname === bname || aname.includes(bname) || bname.includes(aname);
+  return aname === bname;
 }
 
 /**

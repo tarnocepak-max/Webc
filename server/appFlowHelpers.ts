@@ -10,6 +10,12 @@
  * 4. Supabase ticket_messages normalization (readBy, category, timestamp).
  */
 
+import {
+  isScopeTextMatchCanonical,
+  doesContractorScopeMatchCanonical,
+  doesAreaScopeMatchCanonical
+} from '../shared/woKpiEngine.ts';
+
 export interface AutoDistributionOutcome {
   matched: boolean;
   distributionStatus:
@@ -33,17 +39,11 @@ function norm(val?: string | null): string {
 }
 
 export function isContractorMatch(a?: string | null, b?: string | null): boolean {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
+  return isScopeTextMatchCanonical(a, b);
 }
 
 export function isAreaMatch(a?: string | null, b?: string | null): boolean {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
+  return isScopeTextMatchCanonical(a, b);
 }
 
 export interface ContractorScopeInput {
@@ -54,36 +54,17 @@ export interface ContractorScopeInput {
 }
 
 /**
- * Matches contractor scope using BOTH contractorId and contractorName (free-text or canonical).
- * Fails closed when either side has no contractor identity at all.
+ * Matches contractor scope using canonical strict rules (ID-first, no substring matching, fail-closed).
  */
 export function doesContractorScopeMatch(input: ContractorScopeInput): boolean {
-  const uId = norm(input.userContractorId);
-  const uName = norm(input.userContractorName);
-  const tId = norm(input.targetContractorId);
-  const tName = norm(input.targetContractorName);
-
-  if (!uId && !uName) return false;
-  if (!tId && !tName) return false;
-
-  if (uId && tId && uId === tId) return true;
-  if (uName && tName && isContractorMatch(uName, tName)) return true;
-  if (uId && tName && isContractorMatch(uId, tName)) return true;
-  if (uName && tId && isContractorMatch(uName, tId)) return true;
-
-  return false;
+  return doesContractorScopeMatchCanonical(input);
 }
 
 /**
- * Matches Area scope: if userArea is empty (Contractor-level Leader), area is unrestricted.
- * When userArea is set, targetArea must be non-empty and match.
+ * Matches Area scope using canonical strict identity (exact match, fail-closed on empty/ambiguous area).
  */
 export function doesAreaScopeMatch(userArea?: string | null, targetArea?: string | null): boolean {
-  const ua = norm(userArea);
-  if (!ua) return true;
-  const ta = norm(targetArea);
-  if (!ta) return false;
-  return isAreaMatch(ta, ua);
+  return doesAreaScopeMatchCanonical(userArea, targetArea);
 }
 
 export function formatScopeLabel(contractorName?: string | null, contractorId?: string | null): string {
@@ -98,22 +79,35 @@ function userMatchesContractor(
   contractorObj: any | undefined,
   rawContractorName: string
 ): boolean {
-  const uContrId = norm(user?.contractorId || user?.contractor_id);
-  const uContrName = norm(user?.contractor);
+  const uContrId = user?.contractorId || user?.contractor_id;
+  const uContrName = user?.contractor;
 
   if (contractorObj) {
-    const cId = norm(contractorObj.id);
-    const cName = norm(contractorObj.name);
-    const cCode = norm(contractorObj.code);
-    if (uContrId && cId && uContrId === cId) return true;
-    if (uContrName && (isContractorMatch(uContrName, cName) || (cCode && uContrName === cCode))) {
+    if (
+      doesContractorScopeMatchCanonical({
+        userContractorId: uContrId,
+        userContractorName: uContrName,
+        targetContractorId: contractorObj.id,
+        targetContractorName: contractorObj.name
+      })
+    ) {
       return true;
+    }
+    const cCode = norm(contractorObj.code);
+    if (!uContrId && cCode && norm(uContrName) === cCode) {
+      return true;
+    }
+    if (norm(uContrId) && norm(contractorObj.id)) {
+      return false;
     }
   }
 
   if (rawContractorName) {
-    if (uContrName && isContractorMatch(uContrName, rawContractorName)) return true;
-    if (uContrId && isContractorMatch(uContrId, rawContractorName)) return true;
+    return doesContractorScopeMatchCanonical({
+      userContractorId: uContrId,
+      userContractorName: uContrName,
+      targetContractorName: rawContractorName
+    });
   }
 
   return false;

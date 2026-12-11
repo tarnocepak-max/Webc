@@ -71,7 +71,7 @@ export const KpiFreshnessBadge: React.FC<KpiFreshnessBadgeProps> = ({
       />
       <span>{cfg.label}</span>
       {Boolean(timeText) && timeText !== '—' && (
-        <span className="opacity-85 font-semibold">· {timeText}</span>
+        <span className="opacity-85 font-semibold">· {timeText} WIB</span>
       )}
     </span>
   );

@@ -46,6 +46,8 @@ import {
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
   hasValidLeaderScope,
+  isKpiSummaryMatchedCanonical,
+  isScopeTextMatchCanonical,
   isTicketAssigned,
   isTicketCheckedIn,
   isTicketClosed,
@@ -91,12 +93,7 @@ export interface StitchLeaderCommandHubProps {
   ) => void;
 }
 
-const isScopeTextMatch = (a?: string | null, b?: string | null): boolean => {
-  const na = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const nb = String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
-};
+const isScopeTextMatch = isScopeTextMatchCanonical;
 
 const getInitials = (name?: string): string => {
   const parts = String(name || 'TK')
@@ -312,11 +309,22 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const displayArea = isSuperAdminRole ? leaderArea || 'Semua Area' : leaderArea || 'Semua Area Sektor';
 
   const isBackendSummaryMatched = useMemo(() => {
-    if (!kpiSummary || kpiSummary.dateWIB !== todayWIB) return false;
+    if (
+      !isKpiSummaryMatchedCanonical(kpiSummary, {
+        dateWIB: todayWIB,
+        scopeRole: currentUser?.role,
+        scopeUserId: currentUser?.id,
+        scopeContractorId: currentUser?.contractorId,
+        scopeContractor: leaderContractor,
+        scopeArea: leaderArea
+      })
+    ) {
+      return false;
+    }
     if (
       !isSuperAdminRole &&
       leaderContractor &&
-      kpiSummary.contractorFilter &&
+      kpiSummary?.contractorFilter &&
       kpiSummary.contractorFilter !== 'ALL' &&
       !doesContractorScopeMatchCanonical({
         userContractorId: currentUser?.contractorId,
@@ -329,14 +337,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     if (
       !isSuperAdminRole &&
       leaderArea &&
-      kpiSummary.areaFilter &&
+      kpiSummary?.areaFilter &&
       kpiSummary.areaFilter !== 'ALL' &&
-      !isScopeTextMatch(kpiSummary.areaFilter, leaderArea)
+      !isScopeTextMatchCanonical(kpiSummary.areaFilter, leaderArea)
     ) {
       return false;
     }
     return true;
-  }, [kpiSummary, todayWIB, isSuperAdminRole, currentUser?.contractorId, leaderContractor, leaderArea]);
+  }, [kpiSummary, todayWIB, isSuperAdminRole, currentUser?.role, currentUser?.id, currentUser?.contractorId, leaderContractor, leaderArea]);
 
   const freshnessStatus = useMemo(
     () =>

@@ -170,7 +170,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
       const completionRatePct =
         techHistoryTickets.length > 0
           ? Math.round((completedAllCount / techHistoryTickets.length) * 1000) / 10
-          : 0;
+          : null;
       const slaDurations = techHistoryTickets
         .map(t => Number(t.workDurationMinutes || 0))
         .filter(m => Number.isFinite(m) && m > 0 && m <= 600);
@@ -210,7 +210,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
     return [...enrichedTechs]
       .sort((a, b) => {
         if (b.completedAllCount !== a.completedAllCount) return b.completedAllCount - a.completedAllCount;
-        return b.completionRatePct - a.completionRatePct;
+        return (b.completionRatePct ?? -1) - (a.completionRatePct ?? -1);
       })
       .slice(0, 3);
   }, [enrichedTechs]);
@@ -928,7 +928,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-mono text-xs font-extrabold text-[#218A63] dark:text-emerald-300 tabular-nums">
-                        {perf.completionRatePct}%
+                        {perf.completionRatePct !== null ? `${perf.completionRatePct}%` : '—'}
                       </div>
                       {perf.avgSlaMins > 0 && (
                         <div className="font-mono text-[9.5px] text-[#2E7D8B] dark:text-[#DAB9FF]">

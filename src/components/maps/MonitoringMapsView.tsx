@@ -53,6 +53,7 @@ import {
   classifyWoMapStatus,
   computeMapKpiStats,
   hasValidHousePhotoCheckIn,
+  isScopeTextMatchCanonical,
   isTicketClosed,
   WoMapStatusBucket
 } from '../../services/woLifecycleService';
@@ -125,12 +126,7 @@ const STATUS_META: Record<
   }
 };
 
-function isScopeTextMatch(a?: string | null, b?: string | null): boolean {
-  const cleanA = String(a || '').toLowerCase().trim();
-  const cleanB = String(b || '').toLowerCase().trim();
-  if (!cleanA || !cleanB) return false;
-  return cleanA === cleanB || cleanA.includes(cleanB) || cleanB.includes(cleanA);
-}
+const isScopeTextMatch = isScopeTextMatchCanonical;
 
 function getHousePhotoUrl(ticket: Ticket): string {
   if (ticket.houseLocation?.photoUrl) return ticket.houseLocation.photoUrl;

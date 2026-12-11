@@ -29,6 +29,7 @@ import {
   isTicketVisibleToInstallerToday,
   isTicketInInstallerScopeCanonicalClient,
   dedupeTicketsByCanonicalId,
+  isKpiSummaryMatchedCanonical,
   resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import {
@@ -163,11 +164,11 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     return todayTickets.find(t => t.id === fullviewTicket.id) || (isTicketVisibleToInstallerToday(fullviewTicket, todayWIB) ? fullviewTicket : null);
   }, [todayTickets, fullviewTicket, todayWIB]);
 
-  const isBackendSummaryMatched = Boolean(
-    kpiSummary &&
-      kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.scopeRole === currentUser.role
-  );
+  const isBackendSummaryMatched = isKpiSummaryMatchedCanonical(kpiSummary, {
+    dateWIB: todayWIB,
+    scopeRole: currentUser.role,
+    scopeUserId: currentUser.id
+  });
 
   const freshnessStatus = useMemo(
     () =>

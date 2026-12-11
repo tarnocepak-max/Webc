@@ -226,11 +226,15 @@ export const KPI_DEFINITIONS: Record<WOKpiFilterKey, KpiDefinition> = {
     icon: 'alert_triangle',
     tier: 2
   },
+  // Catatan semantik KPI Field:
+  // - field_checkin: aktivitas (non-eksklusif) — dapat beririsan dengan status laporan; jangan dijumlahkan ke total WO unik.
+  // - field_complete / field_pending / field_reschedule / field_cancel: status laporan kanonik (saling eksklusif satu sama lain).
+  // - field_requested: status awal (sudah assign, belum check-in, belum ada laporan).
   field_checkin: {
     key: 'field_checkin',
     label: 'Check-in',
     shortLabel: 'Check-in',
-    sublabel: 'Foto Rumah + GPS Valid',
+    sublabel: 'Aktivitas · Foto Rumah + GPS Valid',
     tone: 'info',
     icon: 'camera',
     tier: 2

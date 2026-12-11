@@ -3711,24 +3711,12 @@ export function checkTicketAccess(ticket: any, user: ServerUser): boolean {
   // - Tidak boleh mengizinkan akses hanya berdasarkan nama/email
   if (user.role === 'installer') {
     if (!user.id || !user.id.trim()) return false;
-    const uContrId = String(user.contractorId || '').trim().toLowerCase();
-    const uContrName = String(user.contractor || '').trim().toLowerCase();
-    if (!uContrId && !uContrName) return false;
-
-    const tContrId = String(ticket.contractorId || '').trim().toLowerCase();
-    const tContrName = String(ticket.contractorName || ticket.contactorName || '').trim().toLowerCase();
-    if (!tContrId && !tContrName) return false;
-
-    let matchContr = false;
-    if (uContrId && tContrId && uContrId === tContrId) {
-      matchContr = true;
-    } else if (uContrName && tContrName && isContractorMatch(uContrName, tContrName)) {
-      matchContr = true;
-    } else if (uContrId && tContrName && isContractorMatch(uContrId, tContrName)) {
-      matchContr = true;
-    } else if (uContrName && tContrId && isContractorMatch(uContrName, tContrId)) {
-      matchContr = true;
-    }
+    const matchContr = doesContractorScopeMatch({
+      userContractorId: user.contractorId,
+      userContractorName: user.contractor,
+      targetContractorId: ticket.contractorId,
+      targetContractorName: ticket.contractorName || ticket.contactorName
+    });
     if (!matchContr) return false;
 
     const assignedId = String(
@@ -12281,11 +12269,16 @@ export async function createExpressApp(options?: {
               includeDeleted: false
             });
         if (!sbResult.success) {
-          if (!isLocalJsonModeAllowed()) {
+          const errCode = (sbResult as any).error?.code;
+          const isCompletenessError =
+            errCode === 'PAGINATION_LIMIT_EXCEEDED' || errCode === 'PAGINATION_INCOMPLETE';
+          if (isCompletenessError || !isLocalJsonModeAllowed()) {
             return res.status(503).json({
               success: false,
-              code: 'SUPABASE_UNAVAILABLE',
-              error: 'Gagal menghitung KPI Dashboard dari Supabase.'
+              code: isCompletenessError ? errCode : 'SUPABASE_UNAVAILABLE',
+              error:
+                (isCompletenessError && (sbResult as any).error?.message) ||
+                'Gagal menghitung KPI Dashboard dari Supabase.'
             });
           }
           rawTickets = db.tickets || [];
@@ -12299,12 +12292,19 @@ export async function createExpressApp(options?: {
       }
 
       const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
-      const summary = computeKpiSummary(scoped, {
-        dateWIB,
-        scopeRole: user.role,
-        contractorFilter,
-        areaFilter
-      });
+      const summary = {
+        ...computeKpiSummary(scoped, {
+          dateWIB,
+          scopeRole: user.role,
+          contractorFilter,
+          areaFilter
+        }),
+        scopeUserId: user.id,
+        scopeContractorId: user.contractorId || null,
+        scopeContractor: user.contractor || null,
+        scopeArea: user.area || null,
+        dataCompleteness: 'COMPLETE' as const
+      };
 
       return res.json({ success: true, summary, data: summary });
     } catch (err: any) {

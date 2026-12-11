@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
-import { computeClientKpiSummary, formatWibTimestampShort, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
+import { computeClientKpiSummary, formatWibTimestampShort, isKpiSummaryMatchedCanonical, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
@@ -77,12 +77,16 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
 
   const [isSyncingNow, setIsSyncingNow] = useState(false);
 
-  const isBackendSummaryMatched = Boolean(
-    kpiSummary &&
-      kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.contractorFilter === kpiContractorFilter &&
-      kpiSummary.areaFilter === kpiAreaFilter
-  );
+  const isBackendSummaryMatched = isKpiSummaryMatchedCanonical(kpiSummary, {
+    dateWIB: todayWIB,
+    scopeRole: currentUser.role,
+    scopeUserId: currentUser.id,
+    scopeContractorId: currentUser.contractorId,
+    scopeContractor: currentUser.contractor,
+    scopeArea: currentUser.area,
+    contractorFilter: kpiContractorFilter,
+    areaFilter: kpiAreaFilter
+  });
 
   const freshnessStatus = useMemo(
     () =>

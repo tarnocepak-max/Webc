@@ -16,6 +16,8 @@ import {
   hasValidLeaderScope,
   dedupeTicketsByCanonicalId,
   getCanonicalWoPrimaryStage,
+  isKpiSummaryMatchedCanonical,
+  isScopeTextMatchCanonical,
   isTicketAssigned as isTicketAssignedCanonical,
   isTicketInLeaderScopeCanonicalClient,
   matchesContractorAndAreaFilterCanonical,
@@ -267,12 +269,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     (isLeaderRole ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Belum Terpetakan');
   const displayArea = leaderArea || (isLeaderRole ? 'Area Belum Terikat' : areasList?.[0] || 'Belum Terpetakan');
 
-  const isScopeTextMatch = (a?: string | null, b?: string | null): boolean => {
-    const na = String(a || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const nb = String(b || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    if (!na || !nb) return false;
-    return na === nb || na.includes(nb) || nb.includes(na);
-  };
+  const isScopeTextMatch = isScopeTextMatchCanonical;
 
   // Persistent Quota Settings (Backend Express + Supabase PostgreSQL `app_settings`)
   const leaderQuotaAccess = useMemo(
@@ -2930,10 +2927,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       resolveKpiFreshnessStatus({
         kpiSummary,
         kpiError,
-        isMatchedFilter: Boolean(kpiSummary && kpiSummary.dateWIB === todayWIB),
+        isMatchedFilter: isKpiSummaryMatchedCanonical(kpiSummary, {
+          dateWIB: todayWIB,
+          scopeRole: currentUser.role,
+          scopeUserId: currentUser.id,
+          scopeContractorId: currentUser.contractorId,
+          scopeContractor: leaderContractor,
+          scopeArea: leaderArea
+        }),
         hasLocalTickets: todayContractorTickets.length > 0
       }),
-    [kpiSummary, kpiError, todayWIB, todayContractorTickets.length]
+    [kpiSummary, kpiError, todayWIB, currentUser.role, currentUser.id, currentUser.contractorId, leaderContractor, leaderArea, todayContractorTickets.length]
   );
 
   if (isLeaderScopeMissing && activeTab !== 'dashboard') {

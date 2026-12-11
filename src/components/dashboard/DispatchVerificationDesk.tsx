@@ -50,6 +50,7 @@ import {
   getRecommendedDispatchWoAgentStatus,
   getTicketCanonicalApprovalStatus,
   isTicketCheckedIn,
+  isKpiSummaryMatchedCanonical,
   isTicketClosed,
   normalizeDispatchWoAgentStatus
 } from '../../services/woLifecycleService';
@@ -345,9 +346,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     });
     if (
       kpiSummary &&
-      kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.contractorFilter === 'ALL' &&
-      kpiSummary.areaFilter === 'ALL'
+      isKpiSummaryMatchedCanonical(kpiSummary, {
+        dateWIB: todayWIB,
+        scopeRole: currentUser.role,
+        scopeUserId: currentUser.id,
+        contractorFilter: 'ALL',
+        areaFilter: 'ALL'
+      })
     ) {
       return kpiSummary;
     }
@@ -485,6 +490,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       const st = getTicketCanonicalApprovalStatus(t);
       return st === 'APPROVED' || st === 'REVISION';
     });
+    // NOTE: Local verification-desk metric measuring APPROVED / (APPROVED + REVISION) among decided items.
+    // Distinct from shared/woKpiEngine.ts `ftrRatePct` (clean first-time submitted reports / all submitted reports);
+    // formula intentionally preserved without altering existing business definition.
     const approvedPool = decidedPool.filter(t => getTicketCanonicalApprovalStatus(t) === 'APPROVED').length;
     const ftrRatePct =
       decidedPool.length > 0 ? Math.round((approvedPool / decidedPool.length) * 1000) / 10 : null;

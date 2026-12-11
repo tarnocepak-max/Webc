@@ -9,6 +9,10 @@ import {
   mapSupabaseMessageToModel
 } from './appFlowHelpers.ts';
 import {
+  dedupeTicketsByCanonicalIdCanonical,
+  dedupeTicketsWithDiagnosticsCanonical
+} from '../shared/woKpiEngine.ts';
+import {
   attachClassificationMetadata,
   classifyWorkOrderServer,
   getJakartaDateStringServer,
@@ -1801,11 +1805,12 @@ export async function getWorkOrdersFromSupabase(options: GetWorkOrdersOptions = 
       return { success: true, data: (data || []).map(postgresRowToTicket) };
     }
 
-    // Unbounded read: paginate deterministically in 1,000-row chunks to bypass PostgREST max_rows=1000 truncation
+    // Unbounded read: paginate deterministically in 1,000-row chunks with exact count completeness guard
     const CHUNK_SIZE = 1000;
     const MAX_CHUNKS = 25;
     const allRows: any[] = [];
     let useFallbackColumns = false;
+    let reachedCapWithFullChunk = false;
 
     for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
       const start = chunkIdx * CHUNK_SIZE;
@@ -1835,9 +1840,34 @@ export async function getWorkOrdersFromSupabase(options: GetWorkOrdersOptions = 
       if (rows.length < CHUNK_SIZE) {
         break;
       }
+      if (chunkIdx === MAX_CHUNKS - 1) {
+        reachedCapWithFullChunk = true;
+      }
     }
 
-    return { success: true, data: allRows.map(postgresRowToTicket) };
+    if (reachedCapWithFullChunk) {
+      const probeIndex = MAX_CHUNKS * CHUNK_SIZE;
+      const probeRes = await buildBaseQuery('id').range(probeIndex, probeIndex);
+      if (probeRes.error) {
+        const classified = classifySupabaseError(probeRes.error);
+        return { success: false, error: classified };
+      }
+      if (Array.isArray(probeRes.data) && probeRes.data.length > 0) {
+        return {
+          success: false,
+          error: {
+            code: 'PAGINATION_LIMIT_EXCEEDED',
+            message: `Pengambilan data Work Order melebihi batas pengaman ${probeIndex} record. Data tidak lengkap sehingga ringkasan KPI ditahan.`
+          }
+        };
+      }
+    }
+
+    const mappedTickets = allRows.map(postgresRowToTicket);
+    if (!options.includeDeleted && !options.includeArchived) {
+      return { success: true, data: dedupeTicketsByCanonicalIdCanonical(mappedTickets) };
+    }
+    return { success: true, data: mappedTickets };
   } catch (err: any) {
     const classified = classifySupabaseError(err);
     return { success: false, error: classified };
@@ -1866,6 +1896,18 @@ export interface DbPaginatedWorkOrdersResult {
   page: number;
   limit: number;
   totalPages: number;
+  reportedTotal?: number;
+  pagesFetched?: number;
+  isComplete?: boolean;
+  totalChangedDuringPagination?: boolean;
+  completenessStatus?: 'COMPLETE' | 'INCOMPLETE';
+  completenessWarning?: string;
+  dedupeStats?: {
+    rawRowsFetched: number;
+    uniqueActiveCount: number;
+    duplicatesRemoved: number;
+    excludedOrInvalidCount: number;
+  };
 }
 
 /**
@@ -2067,66 +2109,215 @@ export async function getWorkOrdersFromSupabasePaginated(
 
 /**
  * Fetches ALL matching paginated installer work orders across pages (500 rows/page)
- * so installer KPIs and work-order lists never stop at the first 500 rows.
+ * with strict completeness validation:
+ * - Reads every declared page up to the safety guard (`MAX_PAGES = 50`, i.e. 25,000 rows by default).
+ * - Tracks server `total` / `totalPages` drift dynamically across pages.
+ * - Fails closed (`success: false`, `PAGINATION_LIMIT_EXCEEDED`) when `totalPages` exceeds `MAX_PAGES`
+ *   so truncated snapshots are never treated as complete KPIs.
+ * - Fails closed (`success: false`, `PAGINATION_INCOMPLETE`) on premature empty pages or when
+ *   deduplicated accounted records are fewer than the latest server-reported total.
+ * - Deduplicates records deterministically across pages via `dedupeTicketsWithDiagnosticsCanonical`.
+ * - Propagates mid-pagination request errors without replacing them with 0.
  */
 export async function getAllInstallerWorkOrdersFromSupabasePaginated(
   options: Omit<DbPaginatedWorkOrdersOptions, 'page' | 'limit' | 'offset'> = {},
-  fetchPageFn: (opts: DbPaginatedWorkOrdersOptions) => Promise<SupabaseOpResult<DbPaginatedWorkOrdersResult>> = getWorkOrdersFromSupabasePaginated
+  fetchPageFn: (opts: DbPaginatedWorkOrdersOptions) => Promise<SupabaseOpResult<DbPaginatedWorkOrdersResult>> = getWorkOrdersFromSupabasePaginated,
+  config: { pageLimit?: number; maxPages?: number } = {}
 ): Promise<SupabaseOpResult<DbPaginatedWorkOrdersResult>> {
-  const PAGE_LIMIT = 500;
-  const MAX_PAGES = 50;
-  const firstRes = await fetchPageFn({
-    ...options,
-    page: 1,
-    limit: PAGE_LIMIT,
-    offset: 0
-  });
+  const PAGE_LIMIT = Math.max(1, Number(config.pageLimit || 500) || 500);
+  const MAX_PAGES = Math.max(1, Number(config.maxPages || 50) || 50);
+
+  let firstRes: SupabaseOpResult<DbPaginatedWorkOrdersResult>;
+  try {
+    firstRes = await fetchPageFn({
+      ...options,
+      page: 1,
+      limit: PAGE_LIMIT,
+      offset: 0
+    });
+  } catch (err: any) {
+    return {
+      success: false,
+      error: {
+        code: 'PAGINATION_FETCH_ERROR',
+        message: err?.message || 'Gagal memuat halaman pertama data Work Order Installer.'
+      }
+    };
+  }
   if (!firstRes.success || !firstRes.data) {
     return firstRes;
   }
 
-  const dedupedMap = new Map<string, any>();
-  for (const t of firstRes.data.tickets || []) {
-    const key = String(t?.id || t?.woNumber || '').trim();
-    if (key) dedupedMap.set(key, t);
+  const firstRows = Array.isArray(firstRes.data.tickets) ? firstRes.data.tickets : [];
+  const rawRows: any[] = [...firstRows];
+  let pagesFetched = 1;
+
+  let latestReportedTotal =
+    typeof firstRes.data.total === 'number' && Number.isFinite(firstRes.data.total)
+      ? Math.max(0, firstRes.data.total)
+      : firstRows.length;
+
+  let declaredTotalPages = Math.max(
+    1,
+    Number(firstRes.data.totalPages || 0) || Math.ceil(latestReportedTotal / PAGE_LIMIT),
+    Math.ceil(latestReportedTotal / PAGE_LIMIT)
+  );
+  let totalChangedDuringPagination = false;
+
+  const buildPayload = (
+    isComplete: boolean,
+    completenessWarning?: string
+  ): DbPaginatedWorkOrdersResult => {
+    const deduped = dedupeTicketsWithDiagnosticsCanonical(rawRows);
+    const duplicatesRemoved = deduped.stats.duplicateIdCount + deduped.stats.duplicateWoNumberCount;
+    const excludedOrInvalidCount = deduped.stats.excludedCount + deduped.stats.invalidKeyCount;
+    return {
+      tickets: deduped.tickets,
+      total: Math.max(latestReportedTotal, deduped.tickets.length),
+      reportedTotal: latestReportedTotal,
+      page: 1,
+      limit: Math.max(PAGE_LIMIT, deduped.tickets.length),
+      totalPages: isComplete ? 1 : declaredTotalPages,
+      pagesFetched,
+      isComplete,
+      totalChangedDuringPagination,
+      completenessStatus: isComplete ? 'COMPLETE' : 'INCOMPLETE',
+      ...(completenessWarning ? { completenessWarning } : {}),
+      dedupeStats: {
+        rawRowsFetched: deduped.stats.inputCount,
+        uniqueActiveCount: deduped.tickets.length,
+        duplicatesRemoved,
+        excludedOrInvalidCount
+      }
+    };
+  };
+
+  if (declaredTotalPages > MAX_PAGES) {
+    const msg = `Data Work Order Installer melebihi batas pengaman pagination (${declaredTotalPages} halaman / ${latestReportedTotal} record, batas ${MAX_PAGES} halaman / ${MAX_PAGES * PAGE_LIMIT} record).`;
+    return {
+      success: false,
+      error: {
+        code: 'PAGINATION_LIMIT_EXCEEDED',
+        message: msg
+      },
+      data: buildPayload(false, msg)
+    };
   }
 
-  const declaredTotalPages = Math.max(
-    1,
-    Number(firstRes.data.totalPages || Math.ceil((firstRes.data.total || 0) / PAGE_LIMIT))
-  );
-  const maxPagesToFetch = Math.min(MAX_PAGES, declaredTotalPages);
+  let prematureEmptyPage: number | null = null;
 
-  for (let currentPage = 2; currentPage <= maxPagesToFetch; currentPage++) {
-    const nextRes = await fetchPageFn({
-      ...options,
-      page: currentPage,
-      limit: PAGE_LIMIT,
-      offset: (currentPage - 1) * PAGE_LIMIT
-    });
+  for (let currentPage = 2; currentPage <= declaredTotalPages; currentPage++) {
+    if (currentPage > MAX_PAGES) {
+      const msg = `Data Work Order Installer melebihi batas pengaman pagination saat berjalan (${declaredTotalPages} halaman / ${latestReportedTotal} record, batas ${MAX_PAGES} halaman).`;
+      return {
+        success: false,
+        error: {
+          code: 'PAGINATION_LIMIT_EXCEEDED',
+          message: msg
+        },
+        data: buildPayload(false, msg)
+      };
+    }
+
+    let nextRes: SupabaseOpResult<DbPaginatedWorkOrdersResult>;
+    try {
+      nextRes = await fetchPageFn({
+        ...options,
+        page: currentPage,
+        limit: PAGE_LIMIT,
+        offset: (currentPage - 1) * PAGE_LIMIT
+      });
+    } catch (err: any) {
+      return {
+        success: false,
+        error: {
+          code: 'PAGINATION_FETCH_ERROR',
+          message: err?.message || `Gagal memuat halaman ${currentPage} data Work Order Installer.`
+        }
+      };
+    }
+
     if (!nextRes.success || !nextRes.data) {
       return nextRes;
     }
-    const rows = nextRes.data.tickets || [];
-    for (const t of rows) {
-      const key = String(t?.id || t?.woNumber || '').trim();
-      if (key) dedupedMap.set(key, t);
+
+    pagesFetched++;
+
+    if (typeof nextRes.data.total === 'number' && Number.isFinite(nextRes.data.total)) {
+      const pageTotal = Math.max(0, nextRes.data.total);
+      if (pageTotal !== latestReportedTotal) {
+        totalChangedDuringPagination = true;
+        latestReportedTotal = pageTotal;
+      }
     }
-    if (rows.length < PAGE_LIMIT) {
+
+    const nextDeclaredTotalPages = Math.max(
+      1,
+      Number(nextRes.data.totalPages || 0) || Math.ceil(latestReportedTotal / PAGE_LIMIT),
+      Math.ceil(latestReportedTotal / PAGE_LIMIT)
+    );
+    if (nextDeclaredTotalPages > declaredTotalPages) {
+      declaredTotalPages = nextDeclaredTotalPages;
+      if (declaredTotalPages > MAX_PAGES) {
+        const msg = `Total data Work Order Installer bertambah melampaui batas pengaman pagination (${declaredTotalPages} halaman / ${latestReportedTotal} record, batas ${MAX_PAGES} halaman).`;
+        return {
+          success: false,
+          error: {
+            code: 'PAGINATION_LIMIT_EXCEEDED',
+            message: msg
+          },
+          data: buildPayload(false, msg)
+        };
+      }
+    }
+
+    const rows = Array.isArray(nextRes.data.tickets) ? nextRes.data.tickets : [];
+    if (rows.length === 0) {
+      if (currentPage < declaredTotalPages) {
+        prematureEmptyPage = currentPage;
+        break;
+      }
+      // Empty final page is acceptable only if collected records satisfy latestReportedTotal (validated below)
       break;
     }
+
+    rawRows.push(...rows);
   }
 
-  const allTickets = Array.from(dedupedMap.values());
+  const deduped = dedupeTicketsWithDiagnosticsCanonical(rawRows);
+  const accountedCount = deduped.tickets.length + deduped.stats.excludedCount;
+
+  if (prematureEmptyPage !== null && accountedCount < latestReportedTotal) {
+    const msg = `Halaman kosong tak terduga pada halaman ${prematureEmptyPage} dari ${declaredTotalPages} (diterima ${accountedCount} dari ${latestReportedTotal} record).`;
+    return {
+      success: false,
+      error: {
+        code: 'PAGINATION_INCOMPLETE',
+        message: msg
+      },
+      data: buildPayload(false, msg)
+    };
+  }
+
+  if (latestReportedTotal > 0 && accountedCount < latestReportedTotal) {
+    const msg = `Data Work Order Installer tidak lengkap: diterima ${accountedCount} record unik/terklasifikasi dari total ${latestReportedTotal} record yang dilaporkan server${totalChangedDuringPagination ? ' (total berubah selama pagination)' : ''}.`;
+    return {
+      success: false,
+      error: {
+        code: 'PAGINATION_INCOMPLETE',
+        message: msg
+      },
+      data: buildPayload(false, msg)
+    };
+  }
+
+  const warning = totalChangedDuringPagination
+    ? `Total record server berubah selama pagination; seluruh ${latestReportedTotal} record terbaru telah terverifikasi.`
+    : undefined;
+
   return {
     success: true,
-    data: {
-      tickets: allTickets,
-      total: Math.max(firstRes.data.total || 0, allTickets.length),
-      page: 1,
-      limit: Math.max(PAGE_LIMIT, allTickets.length),
-      totalPages: 1
-    }
+    data: buildPayload(true, warning)
   };
 }
 

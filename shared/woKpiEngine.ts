@@ -86,8 +86,8 @@ export interface CanonicalKpiCounts {
   approvedPending: number;
   approvedReschedule: number;
   approvedCancel: number;
-  approvalRatePct: number;
-  completionRatePct: number;
+  approvalRatePct: number | null;
+  completionRatePct: number | null;
   revisionRejected: number;
   revisionUnassigned: number;
   kendalaRevisi: number;
@@ -95,12 +95,85 @@ export interface CanonicalKpiCounts {
   unmappedDistribution: number;
 }
 
+export type FieldKpiMetricCategory = 'activity_non_exclusive' | 'report_status_exclusive' | 'operational_initial_status';
+
+export interface FieldKpiSemanticDefinition {
+  key: 'field_checkin' | 'field_complete' | 'field_requested' | 'field_reschedule' | 'field_pending' | 'field_cancel';
+  category: FieldKpiMetricCategory;
+  mutuallyExclusiveWithOthers: boolean;
+  canSumIntoUniqueTotal: boolean;
+  summary: string;
+}
+
+/**
+ * Definisi resmi sifat 6 KPI Field MoraJaws:
+ * - `field_checkin` bersifat AKTIVITAS (non-eksklusif): WO yang memiliki bukti check-in sah
+ *   (checkInAt + foto customer_house + GPS valid != 0,0) tetap dihitung di `field_checkin`
+ *   walaupun kemudian sudah memiliki status laporan Complete/Pending/Reschedule/Cancel.
+ * - `field_complete`, `field_pending`, `field_reschedule`, `field_cancel` bersifat STATUS LAPORAN
+ *   yang saling eksklusif satu sama lain (tepat satu status laporan kanonik per WO).
+ * - `field_requested` adalah status operasional awal (sudah assign, belum check-in, belum workStartedAt,
+ *   belum closed, belum ada laporan).
+ * - Keenam angka TIDAK BOLEH dijumlahkan menjadi Total WO unik karena `field_checkin` dapat beririsan
+ *   dengan status laporan.
+ */
+export const KPI_FIELD_METRIC_SEMANTICS: Record<FieldKpiSemanticDefinition['key'], FieldKpiSemanticDefinition> = {
+  field_checkin: {
+    key: 'field_checkin',
+    category: 'activity_non_exclusive',
+    mutuallyExclusiveWithOthers: false,
+    canSumIntoUniqueTotal: false,
+    summary: 'Aktivitas check-in sah (foto rumah + GPS valid). Dapat beririsan dengan status laporan; jangan dijumlahkan ke total WO unik.'
+  },
+  field_complete: {
+    key: 'field_complete',
+    category: 'report_status_exclusive',
+    mutuallyExclusiveWithOthers: true,
+    canSumIntoUniqueTotal: false,
+    summary: 'Status laporan kanonik COMPLETE (eksklusif terhadap Pending, Reschedule, dan Cancel).'
+  },
+  field_requested: {
+    key: 'field_requested',
+    category: 'operational_initial_status',
+    mutuallyExclusiveWithOthers: true,
+    canSumIntoUniqueTotal: false,
+    summary: 'WO sudah assign, belum closed, belum check-in, dan belum memiliki laporan.'
+  },
+  field_reschedule: {
+    key: 'field_reschedule',
+    category: 'report_status_exclusive',
+    mutuallyExclusiveWithOthers: true,
+    canSumIntoUniqueTotal: false,
+    summary: 'Status laporan kanonik RESCHEDULE (eksklusif terhadap Complete, Pending, dan Cancel).'
+  },
+  field_pending: {
+    key: 'field_pending',
+    category: 'report_status_exclusive',
+    mutuallyExclusiveWithOthers: true,
+    canSumIntoUniqueTotal: false,
+    summary: 'Status laporan kanonik PENDING (eksklusif terhadap Complete, Reschedule, dan Cancel).'
+  },
+  field_cancel: {
+    key: 'field_cancel',
+    category: 'report_status_exclusive',
+    mutuallyExclusiveWithOthers: true,
+    canSumIntoUniqueTotal: false,
+    summary: 'Status laporan kanonik CANCEL (eksklusif terhadap Complete, Pending, dan Reschedule).'
+  }
+};
+
 export interface CanonicalKpiSummary {
   dateWIB: string;
   generatedAt: string;
   scopeRole: string;
+  scopeUserId?: string;
+  scopeContractorId?: string | null;
+  scopeContractor?: string | null;
+  scopeArea?: string | null;
   contractorFilter: string;
   areaFilter: string;
+  dataCompleteness?: 'COMPLETE' | 'INCOMPLETE';
+  completenessWarning?: string;
   counts: CanonicalKpiCounts;
   fieldDispatchCounts: CanonicalFieldDispatchCounts;
   byVendor: any[];
@@ -228,19 +301,300 @@ export function getStrictAppointmentDateCanonical(ticket: any): string | null {
 // 2. DEDUPLICATION & ARCHIVED/DELETED EXCLUSION
 // ============================================================================
 
+const INVALID_IDENTIFIER_TOKENS = new Set([
+  'null',
+  'undefined',
+  'nan',
+  '-',
+  '—',
+  '–',
+  'n/a',
+  'na',
+  'none',
+  'unknown'
+]);
+
+const AMBIGUOUS_SCOPE_TOKENS = new Set([
+  ...INVALID_IDENTIFIER_TOKENS,
+  'all',
+  '*',
+  'any',
+  'semua',
+  'semua area',
+  'semua vendor',
+  'semua contractor',
+  'semua kontraktor'
+]);
+
+function normalizeCanonicalRecordId(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  const trimmed = String(raw).trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (INVALID_IDENTIFIER_TOKENS.has(lower)) return '';
+  return lower;
+}
+
+function normalizeCanonicalWoNumber(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  const trimmed = String(raw).trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (INVALID_IDENTIFIER_TOKENS.has(lower)) return '';
+  return trimmed.toUpperCase().replace(/\s+/g, '');
+}
+
+function parseEpochMsSafe(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  }
+  if (raw instanceof Date) {
+    const ms = raw.getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const str = String(raw).trim();
+  if (!str) return null;
+  const ms = Date.parse(str);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function getTicketRecencyMs(ticket: any): number {
+  if (!ticket || typeof ticket !== 'object') return -1;
+  const explicitUpdated =
+    parseEpochMsSafe(ticket.updatedAt) ?? parseEpochMsSafe(ticket.updated_at);
+  if (explicitUpdated !== null) return explicitUpdated;
+
+  const lifecycleCandidates = [
+    ticket.deletedAt,
+    ticket.deleted_at,
+    ticket.archivedAt,
+    ticket.archived_at,
+    ticket.closedAt,
+    ticket.closed_at,
+    ticket.approvedAt,
+    ticket.approved_at,
+    ticket.rejectedAt,
+    ticket.rejected_at,
+    ticket.technicalReport?.submittedAt,
+    ticket.checkOutAt,
+    ticket.checkInAt,
+    ticket.createdAt,
+    ticket.created_at
+  ];
+  let best = -1;
+  for (const c of lifecycleCandidates) {
+    const ms = parseEpochMsSafe(c);
+    if (ms !== null && ms > best) best = ms;
+  }
+  return best;
+}
+
+function getTicketCompletenessScore(ticket: any): number {
+  if (!ticket || typeof ticket !== 'object') return 0;
+  let score = 0;
+  if (normalizeCanonicalRecordId(ticket.id)) score += 10;
+  if (normalizeCanonicalWoNumber(ticket.woNumber || ticket.wo_number)) score += 6;
+  const approval = getTicketCanonicalApprovalStatusCanonical(ticket);
+  if (approval === 'APPROVED') score += 8;
+  else if (approval === 'BUTUH APPROVAL' || approval === 'REVISION') score += 6;
+  if (getTicketCanonicalReportStatusCanonical(ticket) !== 'NONE') score += 5;
+  if (hasActualSubmittedTechnicalReportCanonical(ticket)) score += 5;
+  if (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) score += 4;
+  if (hasValidHousePhotoCheckInCanonical(ticket)) score += 4;
+  else if (isTicketCheckedInCanonical(ticket)) score += 2;
+  if (isTicketAssignedCanonical(ticket)) score += 2;
+  if (normScopeIdentity(ticket.contractorId)) score += 2;
+  if (normScopeIdentity(ticket.area)) score += 1;
+  if (getStrictAppointmentDateCanonical(ticket)) score += 1;
+  return score;
+}
+
+function pickPreferredTicketRecordCanonical<T extends Record<string, any>>(existing: T, candidate: T): T {
+  const existTs = getTicketRecencyMs(existing);
+  const candTs = getTicketRecencyMs(candidate);
+  if (candTs !== existTs) {
+    return candTs > existTs ? candidate : existing;
+  }
+
+  const existHasId = Boolean(normalizeCanonicalRecordId(existing.id));
+  const candHasId = Boolean(normalizeCanonicalRecordId(candidate.id));
+  if (candHasId !== existHasId) {
+    return candHasId ? candidate : existing;
+  }
+
+  const existScore = getTicketCompletenessScore(existing);
+  const candScore = getTicketCompletenessScore(candidate);
+  if (candScore !== existScore) {
+    return candScore > existScore ? candidate : existing;
+  }
+
+  const existId = normalizeCanonicalRecordId(existing.id);
+  const candId = normalizeCanonicalRecordId(candidate.id);
+  if (candId !== existId) {
+    return candId > existId ? candidate : existing;
+  }
+
+  const existWo = normalizeCanonicalWoNumber(existing.woNumber || existing.wo_number);
+  const candWo = normalizeCanonicalWoNumber(candidate.woNumber || candidate.wo_number);
+  return candWo > existWo ? candidate : existing;
+}
+
+export interface TicketDedupeDiagnostics {
+  inputCount: number;
+  outputCount: number;
+  excludedCount: number;
+  invalidKeyCount: number;
+  duplicateIdCount: number;
+  duplicateWoNumberCount: number;
+}
+
 export function isExcludedTicketCanonical(ticket: any): boolean {
-  return !ticket || typeof ticket !== 'object' || Boolean(ticket.isDeleted) || Boolean(ticket.isArchived);
+  if (!ticket || typeof ticket !== 'object') return true;
+  if (
+    Boolean(ticket.isDeleted) ||
+    Boolean(ticket.is_deleted) ||
+    Boolean(ticket.isArchived) ||
+    Boolean(ticket.is_archived)
+  ) {
+    return true;
+  }
+  if (
+    (typeof ticket.deletedAt === 'string' && ticket.deletedAt.trim() !== '') ||
+    (typeof ticket.deleted_at === 'string' && ticket.deleted_at.trim() !== '') ||
+    (typeof ticket.archivedAt === 'string' && ticket.archivedAt.trim() !== '') ||
+    (typeof ticket.archived_at === 'string' && ticket.archived_at.trim() !== '')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Non-destructive, deterministic, order-invariant WO deduplication for KPI calculation.
+ *
+ * Policy:
+ * 1. Excludes archived/deleted records (and suppresses stale active twins when a tombstone is newer,
+ *    or equal-or-newer for the exact same DB record ID).
+ * 2. Drops records that have neither a valid DB `id` nor a valid `woNumber` (placeholders such as
+ *    "null", "undefined", "-", "N/A" are rejected).
+ * 3. Uses DB `id` as primary record identity and normalized `woNumber` as consistent fallback identity.
+ * 4. Merges records with DIFFERENT DB `id`s that share the SAME normalized `woNumber` so a single WO
+ *    is never double-counted in KPI metrics.
+ * 5. Conflict winner is strictly deterministic and independent of input array order:
+ *    newer timestamp (`updatedAt` / lifecycle fallback) -> has valid DB `id` -> higher data richness
+ *    -> deterministic lexicographic ID tie-break.
+ */
+export function dedupeTicketsWithDiagnosticsCanonical<T extends Record<string, any>>(
+  tickets: T[]
+): { tickets: T[]; stats: TicketDedupeDiagnostics } {
+  const input = Array.isArray(tickets) ? tickets : [];
+  const stats: TicketDedupeDiagnostics = {
+    inputCount: input.length,
+    outputCount: 0,
+    excludedCount: 0,
+    invalidKeyCount: 0,
+    duplicateIdCount: 0,
+    duplicateWoNumberCount: 0
+  };
+
+  const tombstoneById = new Map<string, number>();
+  const tombstoneByWo = new Map<string, number>();
+
+  for (const t of input) {
+    if (!t || typeof t !== 'object') {
+      stats.excludedCount++;
+      continue;
+    }
+    if (isExcludedTicketCanonical(t)) {
+      stats.excludedCount++;
+      const recId = normalizeCanonicalRecordId(t.id);
+      const woKey = normalizeCanonicalWoNumber(t.woNumber || t.wo_number);
+      const ts = getTicketRecencyMs(t);
+      if (recId) {
+        const prev = tombstoneById.get(recId);
+        if (prev === undefined || ts > prev) tombstoneById.set(recId, ts);
+      }
+      if (woKey) {
+        const prev = tombstoneByWo.get(woKey);
+        if (prev === undefined || ts > prev) tombstoneByWo.set(woKey, ts);
+      }
+    }
+  }
+
+  const slots: Array<T | null> = [];
+  const byId = new Map<string, number>();
+  const byWo = new Map<string, number>();
+
+  const rebindSlot = (oldIdx: number, newIdx: number) => {
+    for (const [k, v] of byId.entries()) {
+      if (v === oldIdx) byId.set(k, newIdx);
+    }
+    for (const [k, v] of byWo.entries()) {
+      if (v === oldIdx) byWo.set(k, newIdx);
+    }
+    slots[oldIdx] = null;
+  };
+
+  for (const t of input) {
+    if (isExcludedTicketCanonical(t)) continue;
+    const recId = normalizeCanonicalRecordId(t.id);
+    const woKey = normalizeCanonicalWoNumber(t.woNumber || t.wo_number);
+    if (!recId && !woKey) {
+      stats.invalidKeyCount++;
+      continue;
+    }
+
+    const activeTs = getTicketRecencyMs(t);
+    if (recId && tombstoneById.has(recId) && tombstoneById.get(recId)! >= activeTs) {
+      stats.excludedCount++;
+      continue;
+    }
+    if (woKey && tombstoneByWo.has(woKey) && tombstoneByWo.get(woKey)! > activeTs) {
+      stats.excludedCount++;
+      continue;
+    }
+
+    const existingIdIdx = recId ? byId.get(recId) : undefined;
+    const existingWoIdx = woKey ? byWo.get(woKey) : undefined;
+
+    if (existingIdIdx === undefined && existingWoIdx === undefined) {
+      const idx = slots.length;
+      slots.push(t);
+      if (recId) byId.set(recId, idx);
+      if (woKey) byWo.set(woKey, idx);
+    } else if (existingIdIdx !== undefined && existingWoIdx === undefined) {
+      stats.duplicateIdCount++;
+      slots[existingIdIdx] = pickPreferredTicketRecordCanonical(slots[existingIdIdx]!, t);
+      if (woKey) byWo.set(woKey, existingIdIdx);
+    } else if (existingIdIdx === undefined && existingWoIdx !== undefined) {
+      stats.duplicateWoNumberCount++;
+      slots[existingWoIdx] = pickPreferredTicketRecordCanonical(slots[existingWoIdx]!, t);
+      if (recId) byId.set(recId, existingWoIdx);
+    } else if (existingIdIdx === existingWoIdx) {
+      stats.duplicateIdCount++;
+      slots[existingIdIdx!] = pickPreferredTicketRecordCanonical(slots[existingIdIdx!]!, t);
+    } else {
+      // Candidate bridges two previously separate slots (one by ID, one by WO number)
+      stats.duplicateWoNumberCount++;
+      const mergedExisting = pickPreferredTicketRecordCanonical(slots[existingIdIdx!]!, slots[existingWoIdx!]!);
+      const winner = pickPreferredTicketRecordCanonical(mergedExisting, t);
+      const targetIdx = Math.min(existingIdIdx!, existingWoIdx!);
+      const droppedIdx = Math.max(existingIdIdx!, existingWoIdx!);
+      slots[targetIdx] = winner;
+      rebindSlot(droppedIdx, targetIdx);
+      if (recId) byId.set(recId, targetIdx);
+      if (woKey) byWo.set(woKey, targetIdx);
+    }
+  }
+
+  const deduped = slots.filter((item): item is T => item !== null);
+  stats.outputCount = deduped.length;
+  return { tickets: deduped, stats };
 }
 
 export function dedupeTicketsByCanonicalIdCanonical<T extends Record<string, any>>(tickets: T[]): T[] {
-  const map = new Map<string, T>();
-  (tickets || []).forEach(t => {
-    if (isExcludedTicketCanonical(t)) return;
-    const key = String(t.id || t.woNumber || '').trim();
-    if (!key) return;
-    map.set(key, t);
-  });
-  return Array.from(map.values());
+  return dedupeTicketsWithDiagnosticsCanonical(tickets).tickets;
 }
 
 // ============================================================================
@@ -251,40 +605,78 @@ function normScope(val?: unknown): string {
   return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-export function isScopeTextMatchCanonical(a?: unknown, b?: unknown): boolean {
-  const na = normScope(a);
-  const nb = normScope(b);
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
+function normScopeIdentity(val?: unknown): string {
+  const n = normScope(val);
+  if (!n || AMBIGUOUS_SCOPE_TOKENS.has(n)) return '';
+  return n;
 }
 
+/**
+ * Strict normalized scope text equality.
+ * Never performs substring (`includes`) matching and rejects empty/ambiguous wildcard tokens.
+ */
+export function isScopeTextMatchCanonical(a?: unknown, b?: unknown): boolean {
+  const na = normScopeIdentity(a);
+  const nb = normScopeIdentity(b);
+  if (!na || !nb) return false;
+  return na === nb;
+}
+
+/**
+ * Strict contractor scope matching:
+ * 1. Fail-closed when either side lacks a valid non-ambiguous contractor identity.
+ * 2. When BOTH sides have `contractorId`, `contractorId` is authoritative: differing IDs ALWAYS return false
+ *    even if contractor names are identical or similar.
+ * 3. Name matching is used ONLY as fallback when at least one side has no `contractorId`, using strict
+ *    normalized exact equality (no substring `includes()`).
+ * 4. Cross-field exact match (ID === Name) is allowed ONLY when the opposite side has no `contractorId`
+ *    or only supplied a single raw identifier token.
+ */
 export function doesContractorScopeMatchCanonical(input: {
   userContractorId?: string | null;
   userContractorName?: string | null;
   targetContractorId?: string | null;
   targetContractorName?: string | null;
 }): boolean {
-  const uId = normScope(input.userContractorId);
-  const uName = normScope(input.userContractorName);
-  const tId = normScope(input.targetContractorId);
-  const tName = normScope(input.targetContractorName);
+  const uId = normScopeIdentity(input.userContractorId);
+  const uName = normScopeIdentity(input.userContractorName);
+  const tId = normScopeIdentity(input.targetContractorId);
+  const tName = normScopeIdentity(input.targetContractorName);
 
   if (!uId && !uName) return false;
   if (!tId && !tName) return false;
 
-  if (uId && tId && uId === tId) return true;
-  if (uName && tName && isScopeTextMatchCanonical(uName, tName)) return true;
-  if (uId && tName && isScopeTextMatchCanonical(uId, tName)) return true;
-  if (uName && tId && isScopeTextMatchCanonical(uName, tId)) return true;
+  // Priority 1: Both IDs present -> strictly authoritative (never fall through to name on mismatch)
+  if (uId && tId) {
+    return uId === tId;
+  }
+
+  // Priority 2: Safe exact normalized name fallback when at least one side lacks contractorId
+  if (uName && tName) {
+    return uName === tName;
+  }
+
+  // Priority 3: Exact identifier match when one side only carries the raw contractor identifier in the name slot
+  if (uId && !tId && tName) {
+    return uId === tName;
+  }
+  if (tId && !uId && uName) {
+    return uName === tId;
+  }
+
   return false;
 }
 
+/**
+ * Strict Area scope matching:
+ * Fail-closed when either userArea or targetArea is empty or ambiguous (e.g. "all", "*", "-").
+ * Never widens access via substring matching ("Bandung 01" will NOT match "Bandung 010").
+ */
 export function doesAreaScopeMatchCanonical(userArea?: string | null, targetArea?: string | null): boolean {
-  const ua = normScope(userArea);
-  if (!ua) return true;
-  const ta = normScope(targetArea);
-  if (!ta) return false;
-  return isScopeTextMatchCanonical(ta, ua);
+  const ua = normScopeIdentity(userArea);
+  const ta = normScopeIdentity(targetArea);
+  if (!ua || !ta) return false;
+  return ua === ta;
 }
 
 export function hasValidLeaderScopeCanonical(
@@ -294,7 +686,9 @@ export function hasValidLeaderScopeCanonical(
   const role = String(user.role || '').trim().toLowerCase();
   if (role === 'super_admin' || role === 'dispatch') return true;
   if (role !== 'leader') return false;
-  return Boolean(normScope(user.contractorId) || normScope(user.contractor));
+  const hasContractor = Boolean(normScopeIdentity(user.contractorId) || normScopeIdentity(user.contractor));
+  const hasArea = Boolean(normScopeIdentity(user.area));
+  return hasContractor && hasArea;
 }
 
 export function isTicketInLeaderScopeCanonical(
@@ -331,7 +725,7 @@ export function isTicketInInstallerScopeCanonical(
   if (String(installer.role || '').trim().toLowerCase() !== 'installer') return false;
 
   const userId = String(installer.id || '').trim();
-  if (!userId) return false;
+  if (!userId || !normScopeIdentity(userId)) return false;
 
   const matchContr = doesContractorScopeMatchCanonical({
     userContractorId: installer.contractorId,
@@ -790,7 +1184,7 @@ export function matchesKpiFilterCanonical(ticket: any, filterKey: WOKpiFilterKey
     case 'unmapped_distribution':
       return isTicketUnmappedDistributionCanonical(ticket);
     default:
-      return true;
+      return false;
   }
 }
 
@@ -888,9 +1282,9 @@ export function computeKpiCountsFromScopedCanonical(scoped: any[]): CanonicalKpi
   });
 
   counts.approvalRatePct =
-    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approved / counts.totalToday) * 1000) / 10) : 0;
+    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approved / counts.totalToday) * 1000) / 10) : null;
   counts.completionRatePct =
-    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approvedDone / counts.totalToday) * 1000) / 10) : 0;
+    counts.totalToday > 0 ? Math.min(100, Math.round((counts.approvedDone / counts.totalToday) * 1000) / 10) : null;
 
   return counts;
 }
@@ -902,16 +1296,15 @@ export function matchesContractorAndAreaFilterCanonical(
 ): boolean {
   if (!ticket) return false;
   if (contractorFilter && contractorFilter !== 'ALL') {
-    const matchContr = doesContractorScopeMatchCanonical({
-      userContractorName: contractorFilter,
-      targetContractorId: ticket.contractorId,
-      targetContractorName: ticket.contactorName || ticket.contractorName
-    });
-    if (!matchContr) return false;
+    const matchContrById = isScopeTextMatchCanonical(contractorFilter, ticket.contractorId);
+    const matchContrByName = isScopeTextMatchCanonical(
+      contractorFilter,
+      ticket.contractorName || ticket.contactorName
+    );
+    if (!matchContrById && !matchContrByName) return false;
   }
   if (areaFilter && areaFilter !== 'ALL') {
-    const aName = normScope(ticket.area);
-    if (aName !== normScope(areaFilter)) return false;
+    if (!isScopeTextMatchCanonical(ticket.area, areaFilter)) return false;
   }
   return true;
 }
@@ -966,11 +1359,28 @@ export function computeKpiSummaryCanonical(
   options: {
     dateWIB: string;
     scopeRole: string;
+    scopeUserId?: string;
+    scopeContractorId?: string | null;
+    scopeContractor?: string | null;
+    scopeArea?: string | null;
     contractorFilter?: string;
     areaFilter?: string;
+    dataCompleteness?: 'COMPLETE' | 'INCOMPLETE';
+    completenessWarning?: string;
   }
 ): CanonicalKpiSummary {
-  const { dateWIB, scopeRole, contractorFilter = 'ALL', areaFilter = 'ALL' } = options;
+  const {
+    dateWIB,
+    scopeRole,
+    scopeUserId,
+    scopeContractorId,
+    scopeContractor,
+    scopeArea,
+    contractorFilter = 'ALL',
+    areaFilter = 'ALL',
+    dataCompleteness = 'COMPLETE',
+    completenessWarning
+  } = options;
   const activeTodayTickets = filterTicketsForKpiDrilldownCanonical(scopedTickets || [], {
     dateWIB,
     scopeRole,
@@ -1133,8 +1543,14 @@ export function computeKpiSummaryCanonical(
     dateWIB,
     generatedAt: new Date().toISOString(),
     scopeRole,
+    ...(scopeUserId !== undefined ? { scopeUserId } : {}),
+    ...(scopeContractorId !== undefined ? { scopeContractorId } : {}),
+    ...(scopeContractor !== undefined ? { scopeContractor } : {}),
+    ...(scopeArea !== undefined ? { scopeArea } : {}),
     contractorFilter: contractorFilter || 'ALL',
     areaFilter: areaFilter || 'ALL',
+    dataCompleteness,
+    ...(completenessWarning ? { completenessWarning } : {}),
     counts,
     fieldDispatchCounts,
     byVendor: Array.from(vendorMap.values()).sort((a, b) => b.total - a.total),
@@ -1292,8 +1708,100 @@ export function computeSharedOperationalMetricsCanonical<T extends Record<string
 }
 
 // ============================================================================
-// 7. KPI FRESHNESS STATE RESOLVER (LIVE / STALE / ESTIMASI / ERROR)
+// 7. METRIC FORMATTING & KPI FRESHNESS STATE RESOLVER
 // ============================================================================
+
+/**
+ * Formats a KPI percentage strictly distinguishing:
+ * - hard error -> "ERROR"
+ * - unavailable prerequisite (e.g. quota config missing) -> "Belum tersedia"
+ * - zero denominator / null -> "—" (or custom naLabel such as "N/A")
+ * - valid zero -> "0%"
+ */
+export function formatKpiMetricPct(
+  value: number | null | undefined,
+  options: {
+    isError?: boolean;
+    isUnavailable?: boolean;
+    unavailableLabel?: string;
+    naLabel?: string;
+  } = {}
+): string {
+  if (options.isError) return 'ERROR';
+  if (options.isUnavailable) return options.unavailableLabel ?? 'Belum tersedia';
+  if (value === null || value === undefined || typeof value !== 'number' || !Number.isFinite(value)) {
+    return options.naLabel ?? '—';
+  }
+  return `${value}%`;
+}
+
+/**
+ * Verifies whether a cached backend KPI summary strictly matches the active user,
+ * role, scope identity, operational WIB date, and contractor/area filters.
+ */
+export function isKpiSummaryMatchedCanonical(
+  kpiSummary: CanonicalKpiSummary | null | undefined,
+  expected: {
+    dateWIB: string;
+    scopeRole?: string | null;
+    scopeUserId?: string | null;
+    scopeContractorId?: string | null;
+    scopeContractor?: string | null;
+    scopeArea?: string | null;
+    contractorFilter?: string;
+    areaFilter?: string;
+  }
+): boolean {
+  if (!kpiSummary) return false;
+  if (kpiSummary.dateWIB !== expected.dateWIB) return false;
+
+  const expectedRole = normScope(expected.scopeRole);
+  const summaryRole = normScope(kpiSummary.scopeRole);
+  if (expectedRole && summaryRole !== expectedRole) return false;
+
+  if (kpiSummary.scopeUserId && expected.scopeUserId && kpiSummary.scopeUserId !== expected.scopeUserId) {
+    return false;
+  }
+
+  if (expectedRole === 'leader') {
+    if (
+      (kpiSummary.scopeContractorId || kpiSummary.scopeContractor) &&
+      !doesContractorScopeMatchCanonical({
+        userContractorId: expected.scopeContractorId,
+        userContractorName: expected.scopeContractor,
+        targetContractorId: kpiSummary.scopeContractorId,
+        targetContractorName: kpiSummary.scopeContractor
+      })
+    ) {
+      return false;
+    }
+    if (kpiSummary.scopeArea && !doesAreaScopeMatchCanonical(expected.scopeArea, kpiSummary.scopeArea)) {
+      return false;
+    }
+  }
+
+  if (expected.contractorFilter !== undefined) {
+    const expC = expected.contractorFilter || 'ALL';
+    const sumC = kpiSummary.contractorFilter || 'ALL';
+    if (expC === 'ALL' || sumC === 'ALL') {
+      if (expC !== sumC) return false;
+    } else if (!isScopeTextMatchCanonical(expC, sumC)) {
+      return false;
+    }
+  }
+
+  if (expected.areaFilter !== undefined) {
+    const expA = expected.areaFilter || 'ALL';
+    const sumA = kpiSummary.areaFilter || 'ALL';
+    if (expA === 'ALL' || sumA === 'ALL') {
+      if (expA !== sumA) return false;
+    } else if (!isScopeTextMatchCanonical(expA, sumA)) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export function resolveKpiFreshnessStatus(params: {
   kpiSummary: CanonicalKpiSummary | null | undefined;
@@ -1303,18 +1811,19 @@ export function resolveKpiFreshnessStatus(params: {
 }): KpiFreshnessStatus {
   const { kpiSummary, kpiError, isMatchedFilter = true, hasLocalTickets = false } = params;
   const hasError = Boolean(kpiError && String(kpiError).trim());
+  const isIncomplete = kpiSummary?.dataCompleteness === 'INCOMPLETE';
 
-  if (kpiSummary && isMatchedFilter) {
+  if (kpiSummary && isMatchedFilter && !isIncomplete) {
     return hasError ? 'STALE' : 'LIVE';
   }
-  if (hasError && !kpiSummary) {
-    return 'ERROR';
+  if (hasError || isIncomplete) {
+    return hasLocalTickets && !isIncomplete && kpiSummary && !isMatchedFilter ? 'ESTIMASI' : 'ERROR';
   }
   if (kpiSummary && !isMatchedFilter) {
-    return hasError ? 'STALE' : 'ESTIMASI';
+    return 'ESTIMASI';
   }
   if (hasLocalTickets) {
-    return hasError ? 'STALE' : 'ESTIMASI';
+    return 'ESTIMASI';
   }
-  return hasError ? 'ERROR' : 'ESTIMASI';
+  return 'ESTIMASI';
 }

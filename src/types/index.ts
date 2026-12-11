@@ -1519,8 +1519,14 @@ export interface WOKpiSummary {
   dateWIB: string;
   generatedAt: string;
   scopeRole: UserRole;
+  scopeUserId?: string;
+  scopeContractorId?: string | null;
+  scopeContractor?: string | null;
+  scopeArea?: string | null;
   contractorFilter: string;
   areaFilter: string;
+  dataCompleteness?: 'COMPLETE' | 'INCOMPLETE';
+  completenessWarning?: string;
   counts: {
     totalToday: number;
     unassigned: number;
@@ -1537,8 +1543,8 @@ export interface WOKpiSummary {
     approvedPending: number;
     approvedReschedule: number;
     approvedCancel: number;
-    approvalRatePct: number;
-    completionRatePct: number;
+    approvalRatePct: number | null;
+    completionRatePct: number | null;
     revisionRejected: number;
     revisionUnassigned: number;
     kendalaRevisi: number;

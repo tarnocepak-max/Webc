@@ -27,8 +27,10 @@ import {
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import {
   computeClientKpiSummary,
+  formatKpiMetricPct,
   formatWibTimestampShort,
   getTicketCanonicalApprovalStatus,
+  isKpiSummaryMatchedCanonical,
   isTicketVisibleToInstallerToday,
   matchesContractorAndAreaFilterCanonical,
   resolveKpiFreshnessStatus
@@ -124,12 +126,16 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const isInstaller = currentUser.role === 'installer';
 
-  const isBackendSummaryMatched = Boolean(
-    kpiSummary &&
-      kpiSummary.dateWIB === todayWIB &&
-      kpiSummary.contractorFilter === kpiContractorFilter &&
-      kpiSummary.areaFilter === kpiAreaFilter
-  );
+  const isBackendSummaryMatched = isKpiSummaryMatchedCanonical(kpiSummary, {
+    dateWIB: todayWIB,
+    scopeRole: currentUser.role,
+    scopeUserId: currentUser.id,
+    scopeContractorId: currentUser.contractorId,
+    scopeContractor: currentUser.contractor,
+    scopeArea: currentUser.area,
+    contractorFilter: kpiContractorFilter,
+    areaFilter: kpiAreaFilter
+  });
 
   const freshnessStatus = useMemo(
     () =>
@@ -278,9 +284,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         if (isInstaller) label = 'Total WO Saya Hari Ini';
         sublabel = `Appointment ${todayWIB} (WIB)`;
       } else if (key === 'approved') {
-        sublabel = approvalRateDisplay !== null ? `Approval Rate: ${approvalRateDisplay}%` : 'Approval Rate: —';
+        sublabel = `Approval Rate: ${formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}`;
       } else if (key === 'approved_done') {
-        sublabel = completionRateDisplay !== null ? `Completion Rate: ${completionRateDisplay}% · Closed` : 'Completion Rate: — · Closed';
+        sublabel = `Completion Rate: ${formatKpiMetricPct(completionRateDisplay, { isError: isKpiHardError })} · Closed`;
       }
 
       const isActionable =
@@ -494,7 +500,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <AnimatedCount value={isKpiHardError ? null : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center gap-0.5 tabular-nums">
-                  Completion {completionRateDisplay !== null ? `${completionRateDisplay}%` : '—'} <ChevronRight className="w-3.5 h-3.5" />
+                  Completion {formatKpiMetricPct(completionRateDisplay, { isError: isKpiHardError })} <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               </div>
             </button>
@@ -556,7 +562,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
 
             <div className="pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#3B1E6D] flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <span>Approval Rate: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{approvalRateDisplay !== null ? `${approvalRateDisplay}%` : '—'}</strong></span>
+              <span>Approval Rate: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">{formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}</strong></span>
               <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] inline-flex items-center">
                 Buka <ChevronRight className="w-3.5 h-3.5" />
               </span>

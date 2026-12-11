@@ -44,18 +44,28 @@ import {
   getCanonicalWoPrimaryStage,
   resolveKpiFreshnessStatus,
   formatWibTimestampShort,
+  formatKpiMetricPct,
+  isKpiSummaryMatchedCanonical,
+  isScopeTextMatchCanonical,
   doesContractorScopeMatchCanonical,
+  doesAreaScopeMatchCanonical,
   matchesContractorAndAreaFilterCanonical,
-  filterTicketsForKpiDrilldownCanonical
+  filterTicketsForKpiDrilldownCanonical,
+  KPI_FIELD_METRIC_SEMANTICS
 } from '../../shared/woKpiEngine.ts';
 
 export {
   KPI_FILTER_LABELS,
   KPI_DEFINITIONS,
+  KPI_FIELD_METRIC_SEMANTICS,
   getCanonicalWoPrimaryStage,
   resolveKpiFreshnessStatus,
   formatWibTimestampShort,
+  formatKpiMetricPct,
+  isKpiSummaryMatchedCanonical,
+  isScopeTextMatchCanonical,
   doesContractorScopeMatchCanonical,
+  doesAreaScopeMatchCanonical,
   matchesContractorAndAreaFilterCanonical,
   filterTicketsForKpiDrilldownCanonical
 };

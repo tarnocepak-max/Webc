@@ -389,7 +389,9 @@ test('Scope helpers support dual contractorId + free-text contractor name and fa
     }),
     false
   );
-  assert.equal(doesAreaScopeMatch('Bandung 02', 'Bandung 02 - Arcamanik'), true);
+  assert.equal(doesAreaScopeMatch('Bandung 02', 'Bandung 02'), true);
+  assert.equal(doesAreaScopeMatch('Bandung 02', 'Bandung 02 - Arcamanik'), false);
+  assert.equal(doesAreaScopeMatch('Bandung 01', 'Bandung 010'), false);
   assert.equal(doesAreaScopeMatch('Bandung 02', 'Jakarta Barat'), false);
   assert.ok(formatScopeLabel('PT Fiberindo Mitra', 'ctr_01').includes('PT Fiberindo Mitra'));
 

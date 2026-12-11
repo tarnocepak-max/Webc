@@ -2,6 +2,11 @@ import type { Ticket, User, WOAssignmentHistory } from '../types/index';
 import type { InstallerLeaveConflictDetails } from '../types/staffLeave';
 import { parseSafeApiResponse } from '../utils/apiClient';
 import { getTicketAppointmentDate, matchesWODateRange } from './appointmentDateParser';
+import {
+  isScopeTextMatchCanonical,
+  doesContractorScopeMatchCanonical,
+  doesAreaScopeMatchCanonical
+} from '../../shared/woKpiEngine';
 
 export interface AssignmentActionResult {
   success: boolean;
@@ -51,14 +56,11 @@ function norm(val?: string | null): string {
 }
 
 export function isScopeStringMatch(a?: string | null, b?: string | null): boolean {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
+  return isScopeTextMatchCanonical(a, b);
 }
 
 /**
- * Matches contractor scope on the frontend using BOTH contractorId and free-text contractor name.
+ * Matches contractor scope on the frontend using canonical strict rules (ID-first, no substring matching, fail-closed).
  */
 export function isContractorScopeMatchClient(
   userContractorId?: string | null,
@@ -66,19 +68,12 @@ export function isContractorScopeMatchClient(
   targetContractorId?: string | null,
   targetContractorName?: string | null
 ): boolean {
-  const uId = norm(userContractorId);
-  const uName = norm(userContractorName);
-  const tId = norm(targetContractorId);
-  const tName = norm(targetContractorName);
-
-  if (!uId && !uName) return false;
-  if (!tId && !tName) return false;
-
-  if (uId && tId && uId === tId) return true;
-  if (uName && tName && isScopeStringMatch(uName, tName)) return true;
-  if (uId && tName && isScopeStringMatch(uId, tName)) return true;
-  if (uName && tId && isScopeStringMatch(uName, tId)) return true;
-  return false;
+  return doesContractorScopeMatchCanonical({
+    userContractorId,
+    userContractorName,
+    targetContractorId,
+    targetContractorName
+  });
 }
 
 export function isTicketInLeaderScope(
@@ -98,11 +93,7 @@ export function isTicketInLeaderScope(
   );
   if (!contrMatch) return false;
 
-  const leaderArea = norm(leader.area);
-  if (!leaderArea) return true;
-  const ticketArea = norm(ticket.area);
-  if (!ticketArea) return false;
-  return isScopeStringMatch(ticketArea, leaderArea);
+  return doesAreaScopeMatchCanonical(leader.area, ticket.area);
 }
 
 export function isTicketAssignedName(installerName?: string | null): boolean {

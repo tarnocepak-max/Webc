@@ -32,6 +32,7 @@ import {
   getTicketCanonicalReportStatus,
   isTicketAssigned,
   isTicketCheckedIn,
+  isKpiSummaryMatchedCanonical,
   isTicketClosed,
   matchesContractorAndAreaFilterCanonical
 } from '../../services/woLifecycleService';
@@ -228,9 +229,16 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     if (!hasLocalOnlyFilter) {
       if (
         kpiSummary &&
-        kpiSummary.dateWIB === todayWIB &&
-        kpiSummary.contractorFilter === kpiContractorFilter &&
-        kpiSummary.areaFilter === kpiAreaFilter
+        isKpiSummaryMatchedCanonical(kpiSummary, {
+          dateWIB: todayWIB,
+          scopeRole: currentUser.role,
+          scopeUserId: currentUser.id,
+          scopeContractorId: currentUser.contractorId,
+          scopeContractor: currentUser.contractor,
+          scopeArea: currentUser.area,
+          contractorFilter: kpiContractorFilter,
+          areaFilter: kpiAreaFilter
+        })
       ) {
         return kpiSummary;
       }

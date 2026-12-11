@@ -174,7 +174,7 @@ export const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
     <>
       <div
         style={{ zIndex: Math.max(45, drawerZ - 2) }}
-        className="fixed inset-0 bg-[rgba(var(--theme-sb-deep-rgb),0.35)] dark:bg-[#0B041B]/75 backdrop-blur-xs transition-opacity duration-200"
+        className="fixed inset-0 mj-sb-backdrop bg-[rgba(var(--theme-sb-deep-rgb),0.35)] dark:bg-[#0B041B]/75 backdrop-blur-xs transition-opacity duration-200"
         onClick={onClose}
         aria-hidden="true"
       />

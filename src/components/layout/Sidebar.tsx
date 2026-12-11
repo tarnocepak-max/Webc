@@ -20,6 +20,7 @@ import { resolveNavCategoryPalette } from './sidebar/navIconPalette';
 import {
   FloatingTooltipState,
   SIDEBAR_FOCUS_RING_CLASS,
+  SIDEBAR_MINI_TOOLTIP_ID,
   SidebarBadgeInfo,
   WorkspaceCategoryWithSubmenus
 } from './sidebar/SidebarTypes';
@@ -233,11 +234,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     (
       e: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>,
       label: string,
-      badgeText?: string | number
+      badgeText?: string | number,
+      triggerId?: string
     ) => {
       if (!isMiniMode) return;
       const rect = e.currentTarget.getBoundingClientRect();
       setFloatingTooltip({
+        triggerId,
         label,
         badgeText,
         top: rect.top + rect.height / 2,
@@ -246,6 +249,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     [isMiniMode]
   );
+
+  const activeTooltipTriggerId = isMiniMode ? floatingTooltip?.triggerId ?? null : null;
 
   const handleTooltipHide = useCallback(() => {
     setFloatingTooltip(null);
@@ -490,33 +495,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
     (itemId: string, defaultBadge?: string | number): SidebarBadgeInfo | null => {
       if (itemId === 'verification_desk' && butuhApprovalCount > 0) {
         return {
-          text: butuhApprovalCount > 99 ? '99+' : butuhApprovalCount,
-          color: 'rose'
+          text: butuhApprovalCount,
+          color: 'rose',
+          ariaLabel: `${butuhApprovalCount} menunggu verifikasi`
         };
       }
       if (itemId === 'contact_centre' && totalLiveChatUnreadCount > 0) {
         return {
-          text: totalLiveChatUnreadCount > 99 ? '99+' : totalLiveChatUnreadCount,
-          color: 'rose'
+          text: totalLiveChatUnreadCount,
+          color: 'rose',
+          ariaLabel: `${totalLiveChatUnreadCount} pesan belum dibaca`
         };
       }
       if ((itemId === 'wo_assignment' || itemId === 'leader_portal') && unassignedCount > 0) {
         const badgeText = formatLeaderUnsignBadge(unassignedCount);
         if (badgeText) {
-          return { text: badgeText, color: 'amber' };
+          return {
+            text: badgeText,
+            color: 'amber',
+            ariaLabel: `${unassignedCount} work order belum di-assign`
+          };
         }
       }
       if (itemId === 'overdue_wo' && overdueSummary.totalOverdue > 0) {
         return {
-          text: overdueSummary.totalOverdue > 99 ? '99+' : overdueSummary.totalOverdue,
-          color: 'rose'
+          text: overdueSummary.totalOverdue,
+          color: 'rose',
+          ariaLabel: `${overdueSummary.totalOverdue} work order overdue`
         };
       }
       if (itemId === 'tickets' && ticketMyRepublicCount > 0) {
         return {
           text: ticketMyRepublicCount,
           color: 'purple',
-          exact: true
+          exact: true,
+          ariaLabel: `${ticketMyRepublicCount} work order aktif`
         };
       }
       if (defaultBadge !== undefined) {
@@ -545,6 +558,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onCloseDrawer={() => onChangeState('closed')}
         onTooltipShow={handleTooltipShow}
         onTooltipHide={handleTooltipHide}
+        activeTooltipTriggerId={activeTooltipTriggerId}
+        tooltipId={SIDEBAR_MINI_TOOLTIP_ID}
       />
 
       {/* Global Search Bar */}
@@ -560,11 +575,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               });
               onChangeState('expanded');
             }}
-            onMouseEnter={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)')}
-            onFocus={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)')}
+            onMouseEnter={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)', undefined, 'mini-search')}
+            onFocus={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)', undefined, 'mini-search')}
             onMouseLeave={handleTooltipHide}
             onBlur={handleTooltipHide}
-            className={`w-11 h-10 rounded-[14px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
+            aria-describedby={activeTooltipTriggerId === 'mini-search' ? SIDEBAR_MINI_TOOLTIP_ID : undefined}
+            className={`w-11 h-10 rounded-[14px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
             aria-label="Cari di Sidebar"
           >
             <Search className="w-4 h-4" />
@@ -573,7 +589,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ) : (
         <div className="px-3.5 py-2.5 border-b border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] shrink-0">
           <div className="relative flex items-center w-full">
-            <Search className="w-3.5 h-3.5 text-[var(--theme-sb-text-secondary)] dark:text-[#B9A5D8] absolute left-3 pointer-events-none shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[var(--sb-text-secondary)] dark:text-[#B9A5D8] absolute left-3 pointer-events-none shrink-0" />
             <input
               ref={searchInputRef}
               type="text"
@@ -588,7 +604,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               placeholder="Cari menu, fitur, No. WO..."
               aria-label="Global Search Sidebar"
               data-testid="sidebar-global-search"
-              className={`w-full pl-8 pr-12 py-2 rounded-[12px] text-xs mj-sb-search-input dark:bg-[#22123F] dark:hover:bg-[#2A1650] dark:focus:bg-[#2A1650] dark:text-white dark:placeholder-[#8B8495] dark:border dark:border-[#35105E] dark:focus:border-[#A78BFA]/70 dark:focus:ring-2 dark:focus:ring-[#7135b5]/20 transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS}`}
+              className={`w-full pl-8 ${
+                !searchQuery && !isDrawerMode ? 'pr-16' : 'pr-9'
+              } py-2 rounded-[12px] text-xs mj-sb-search-input dark:bg-[#22123F] dark:hover:bg-[#2A1650] dark:focus:bg-[#2A1650] dark:text-white dark:placeholder-[#ACA1C0] dark:border dark:border-[#35105E] dark:focus:border-[#A78BFA]/70 dark:focus:ring-2 dark:focus:ring-[#7135b5]/20 transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS}`}
             />
             {searchQuery ? (
               <button
@@ -597,7 +615,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setSearchQuery('');
                   searchInputRef.current?.focus();
                 }}
-                className={`absolute right-2 p-1 rounded-md text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] hover:text-[var(--theme-sb-primary)] dark:hover:text-white hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] transition-colors cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
+                className={`absolute right-2 p-1 rounded-md text-[var(--sb-text-secondary)] dark:text-[#A78BFA] hover:text-[var(--sb-primary)] dark:hover:text-white hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] transition-colors cursor-pointer ${SIDEBAR_FOCUS_RING_CLASS}`}
                 title="Bersihkan pencarian"
                 aria-label="Bersihkan pencarian"
               >
@@ -605,7 +623,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             ) : (
               !isDrawerMode && (
-                <kbd className="absolute right-2.5 px-1.5 py-0.5 bg-[var(--theme-sb-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-sb-border)] dark:border-[#35105E] rounded-md text-[9px] font-mono font-bold text-[var(--theme-sb-primary)] dark:text-[#A78BFA] pointer-events-none">
+                <kbd className="absolute right-2 px-1.5 py-0.5 bg-[var(--sb-badge-neutral-bg)] dark:bg-[#160D29]/90 border border-[var(--theme-sb-border)] dark:border-[#35105E] rounded-md text-xs leading-none font-mono font-bold text-[var(--sb-badge-neutral-text)] dark:text-[#A78BFA] pointer-events-none">
                   Ctrl K
                 </kbd>
               )
@@ -636,6 +654,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={handleItemClick}
                   onTooltipShow={handleTooltipShow}
                   onTooltipHide={handleTooltipHide}
+                  activeTooltipTriggerId={activeTooltipTriggerId}
+                  tooltipId={SIDEBAR_MINI_TOOLTIP_ID}
                 />
               );
             })}
@@ -665,6 +685,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={handleItemClick}
                     onTooltipShow={handleTooltipShow}
                     onTooltipHide={handleTooltipHide}
+                    activeTooltipTriggerId={activeTooltipTriggerId}
+                    tooltipId={SIDEBAR_MINI_TOOLTIP_ID}
                   />
                 );
               })
@@ -674,19 +696,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-3" data-testid="sidebar-search-results">
             {/* Group A: Live RBAC Menu & Feature Results */}
             <div className="space-y-1">
-              <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
+              <div className="px-2 py-1 flex items-center justify-between text-xs font-bold text-[var(--sb-label)] dark:text-[#A78BFA] uppercase tracking-[0.04em]">
                 <span>Menu &amp; Fitur</span>
                 <span
                   aria-live="polite"
                   aria-atomic="true"
-                  className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+                  className="font-mono tabular-nums text-[var(--sb-primary)] dark:text-[#D8B4FE]"
                 >
                   {matchedMenus.length}
                   <span className="sr-only"> hasil Menu &amp; Fitur</span>
                 </span>
               </div>
               {matchedMenus.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[11px] text-[var(--theme-sb-text-secondary)] italic">
+                <p className="px-2.5 py-1.5 text-xs text-[var(--sb-text-secondary)] italic">
                   Tidak ada menu yang cocok.
                 </p>
               ) : (
@@ -708,7 +730,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       } rounded-[12px] text-xs cursor-pointer transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         isActive
                           ? `backdrop-blur-md font-bold ${itemPalette.activeRowClass}`
-                          : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
+                          : `border border-transparent text-[var(--sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
                       }`}
                     >
                       <ColoredNavIcon
@@ -719,16 +741,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         variant="search"
                       />
                       <div className="flex-1 min-w-0 text-left">
-                        <div className="truncate font-semibold">{item.label}</div>
+                        <div className="truncate font-semibold" title={item.label}>
+                          {item.label}
+                        </div>
                         {item.group && (
-                          <div className={`text-[9.5px] truncate ${isActive ? 'opacity-80' : 'text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA]/80'}`}>
+                          <div
+                            className={`text-xs truncate ${
+                              isActive ? 'opacity-90' : 'text-[var(--sb-text-secondary)] dark:text-[#B49DFB]'
+                            }`}
+                            title={item.group}
+                          >
                             {item.group}
                           </div>
                         )}
                       </div>
                       <ArrowUpRight
                         className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
-                          isActive ? 'opacity-90' : 'text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA]'
+                          isActive ? 'opacity-90' : 'text-[var(--sb-text-secondary)] dark:text-[#A78BFA]'
                         }`}
                       />
                     </button>
@@ -739,12 +768,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Group B: Live Work Order Search Results */}
             <div className="space-y-1 pt-2 border-t border-[var(--theme-sb-border)] dark:border-[#35105E]/60">
-              <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
+              <div className="px-2 py-1 flex items-center justify-between text-xs font-bold text-[var(--sb-label)] dark:text-[#A78BFA] uppercase tracking-[0.04em]">
                 <span>Work Order</span>
                 {isSearching ? (
                   <span aria-live="polite" aria-atomic="true" className="inline-flex items-center">
                     <Loader2
-                      className="w-3 h-3 animate-spin text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+                      className="w-3 h-3 animate-spin text-[var(--sb-primary)] dark:text-[#D8B4FE]"
                       aria-hidden="true"
                     />
                     <span className="sr-only">Mencari Work Order...</span>
@@ -753,7 +782,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span
                     aria-live="polite"
                     aria-atomic="true"
-                    className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
+                    className="font-mono tabular-nums text-[var(--sb-primary)] dark:text-[#D8B4FE]"
                   >
                     {searchResults.length}
                     <span className="sr-only"> hasil Work Order</span>
@@ -762,11 +791,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
 
               {searchError && (
-                <p className="px-2.5 py-1 text-[10px] text-amber-700 dark:text-amber-300/90">{searchError}</p>
+                <p className="px-2.5 py-1 text-xs text-[#9A4306] dark:text-amber-200">{searchError}</p>
               )}
 
               {!isSearching && searchResults.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[11px] text-[var(--theme-sb-text-secondary)] italic">
+                <p className="px-2.5 py-1.5 text-xs text-[var(--sb-text-secondary)] italic">
                   Tidak ada Work Order cocok.
                 </p>
               ) : (
@@ -789,19 +818,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       className={`w-full text-left px-2.5 py-2 rounded-[12px] bg-[var(--theme-sb-bg)] dark:bg-[#1E1236]/80 hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] border border-[var(--theme-sb-border)] dark:border-[#35105E]/70 transition-colors cursor-pointer space-y-1 ${SIDEBAR_FOCUS_RING_CLASS}`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-[var(--theme-sb-primary)] dark:text-white truncate">
+                        <span
+                          className="font-mono text-xs font-bold text-[var(--sb-primary)] dark:text-white truncate"
+                          title={t.woNumber || '-'}
+                        >
                           {t.woNumber || '-'}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--theme-sb-soft)] dark:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#D8B4FE] text-[9px] font-bold shrink-0">
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-[var(--sb-badge-neutral-bg)] dark:bg-[#35105E] text-[var(--sb-badge-neutral-text)] dark:text-[#D8B4FE] text-xs leading-none font-bold shrink-0 max-w-[96px] truncate"
+                          title={apptDate}
+                        >
                           {apptDate}
                         </span>
                       </div>
-                      <div className="text-[11px] font-medium text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] truncate">
+                      <div
+                        className="text-xs font-medium text-[var(--sb-text-primary)] dark:text-[#CEC0E8] truncate"
+                        title={t.customerName || '-'}
+                      >
                         {t.customerName || '-'}
                       </div>
-                      <div className="flex items-center justify-between gap-1.5 text-[9.5px] text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495]">
-                        <span className="truncate">{t.idCustomer || t.installerName || '-'}</span>
-                        <span className="text-[var(--theme-sb-primary)] dark:text-[#A78BFA] font-semibold shrink-0">
+                      <div className="flex items-center justify-between gap-1.5 text-xs text-[var(--sb-text-secondary)] dark:text-[#ACA1C0]">
+                        <span className="truncate" title={t.idCustomer || t.installerName || '-'}>
+                          {t.idCustomer || t.installerName || '-'}
+                        </span>
+                        <span
+                          className="text-[var(--sb-primary)] dark:text-[#A78BFA] font-semibold shrink-0 max-w-[110px] truncate"
+                          title={t.statusWOInstaller || t.statusWOAgent || 'OPEN'}
+                        >
                           {t.statusWOInstaller || t.statusWOAgent || 'OPEN'}
                         </span>
                       </div>
@@ -815,7 +858,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <>
             {/* Section B — Menu utama (Standalone Menus) */}
             <section className="space-y-1.5" data-testid="sidebar-section-operational">
-              <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495] uppercase tracking-[0.12em]">
+              <div className="px-2 text-xs font-extrabold text-[var(--sb-label)] dark:text-[#ACA1C0] uppercase tracking-[0.06em]">
                 Menu utama
               </div>
               <div className="space-y-1">
@@ -847,7 +890,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="pt-3 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] space-y-2"
                 data-testid="sidebar-section-workspace"
               >
-                <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-[0.12em]">
+                <div className="px-2 text-xs font-extrabold text-[var(--sb-label)] dark:text-[#A78BFA] uppercase tracking-[0.06em]">
                   Ruang kerja
                 </div>
                 <AccordionNavigation
@@ -879,6 +922,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onLogout={logout}
         onTooltipShow={handleTooltipShow}
         onTooltipHide={handleTooltipHide}
+        activeTooltipTriggerId={activeTooltipTriggerId}
+        tooltipId={SIDEBAR_MINI_TOOLTIP_ID}
       />
     </>
   );
@@ -903,7 +948,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {sidebarContent}
       </aside>
-      {isMiniMode && <CollapsedFloatingTooltip tooltip={floatingTooltip} />}
+      {isMiniMode && (
+        <CollapsedFloatingTooltip id={SIDEBAR_MINI_TOOLTIP_ID} tooltip={floatingTooltip} />
+      )}
     </>
   );
 };

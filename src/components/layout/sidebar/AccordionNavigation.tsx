@@ -91,24 +91,24 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                   isSystemAdmin
                     ? `group relative overflow-hidden w-full flex items-center justify-between gap-2 px-2.5 ${
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
-                      } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-colors duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
+                      } rounded-[12px] text-xs font-bold uppercase tracking-[0.04em] cursor-pointer border transition-colors duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         isOpen || hasActiveChild
-                          ? 'bg-[var(--theme-sb-soft-end)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white'
-                          : 'bg-[var(--theme-sb-soft)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] hover:bg-[var(--theme-sb-soft-hover)] dark:bg-[#22123F]/75 dark:border-[#35105E]/80 dark:text-[#CEC0E8] dark:hover:bg-[#2D1754] dark:hover:text-white'
+                          ? 'bg-[var(--theme-sb-soft-end)] border-[var(--theme-sb-border)] text-[var(--sb-text-primary)] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white'
+                          : 'bg-[var(--theme-sb-soft)] border-[var(--theme-sb-border)] text-[var(--sb-text-primary)] hover:bg-[var(--theme-sb-soft-hover)] dark:bg-[#22123F]/75 dark:border-[#35105E]/80 dark:text-[#CEC0E8] dark:hover:bg-[#2D1754] dark:hover:text-white'
                       }`
                     : `group w-full flex items-center justify-between gap-2 px-2.5 ${
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
-                      } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
+                      } rounded-[12px] text-xs font-bold uppercase tracking-[0.04em] cursor-pointer border transition-all duration-200 ${SIDEBAR_FOCUS_RING_CLASS} ${
                         hasActiveChild
                           ? `backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${catPalette.accordionActiveTriggerClass}`
-                          : `border-transparent text-[var(--theme-sb-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-sb-text-primary)] dark:hover:text-white hover:-translate-y-[0.5px] ${catPalette.hoverRowClass}`
+                          : `border-transparent text-[var(--sb-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--sb-text-primary)] dark:hover:text-white hover:-translate-y-[0.5px] ${catPalette.hoverRowClass}`
                       }`
                 }
               >
                 {isSystemAdmin && (isOpen || hasActiveChild) && (
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--theme-sb-primary)] dark:bg-[#A380FE]"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)] dark:bg-[#A380FE]"
                   />
                 )}
                 <div className="flex items-center gap-2 min-w-0">
@@ -123,7 +123,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                       <CatIcon
                         aria-hidden="true"
                         strokeWidth={2.1}
-                        className={`w-[12.5px] h-[12.5px] text-[var(--theme-sb-primary)] transition-colors duration-200 ${
+                        className={`w-[12.5px] h-[12.5px] text-[var(--sb-primary)] transition-colors duration-200 ${
                           isOpen || hasActiveChild
                             ? 'dark:text-[#D8B4FE]'
                             : 'dark:text-[#B99AFF] dark:group-hover:text-[#DCC5FF]'
@@ -140,7 +140,9 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                       variant="accordion"
                     />
                   )}
-                  <span className="truncate">{cat.name}</span>
+                  <span className="truncate" title={cat.name}>
+                    {cat.name}
+                  </span>
                   {!isSystemAdmin && hasActiveChild && !isOpen && (
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${catPalette.accordionAccentDotClass} shrink-0 shadow-[0_0_6px_rgba(var(--theme-sb-rgb),0.45)]`}
@@ -149,15 +151,15 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                   )}
                 </div>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-out ${
+                  className={`mj-sb-chevron w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-out ${
                     isSystemAdmin
-                      ? 'text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]'
+                      ? 'text-[var(--sb-primary)] dark:text-[#D8B4FE]'
                       : 'opacity-75 group-hover:opacity-100'
                   } ${isOpen ? 'rotate-180' : 'rotate-0'}`}
                 />
               </button>
             ) : (
-              <div className="w-full flex items-center gap-2 px-2.5 pt-2 pb-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA]">
+              <div className="w-full flex items-center gap-2 px-2.5 pt-2 pb-1 text-xs font-bold uppercase tracking-[0.04em] text-[var(--sb-text-secondary)] dark:text-[#A78BFA]">
                 <ColoredNavIcon
                   icon={CatIcon}
                   itemId={cat.id}
@@ -166,13 +168,15 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                   isActive={hasActiveChild}
                   variant="accordion"
                 />
-                <span className="truncate">{cat.name}</span>
+                <span className="truncate" title={cat.name}>
+                  {cat.name}
+                </span>
               </div>
             )}
 
             <div
               id={panelId}
-              className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+              className={`mj-sb-accordion-panel grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
                 isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
               }`}
               inert={!isOpen}

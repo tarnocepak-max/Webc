@@ -1144,7 +1144,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   return (
     <div className="flex flex-col w-full space-y-4 pb-6">
       {/* ==================================================================== */}
-      {/* 1. UNIVERSAL LEADER COMMAND HUB (Emerald / Teal Field Command)       */}
+      {/* 1. UNIVERSAL LEADER COMMAND HUB (Purple + Lilac Field Command)       */}
       {/* ==================================================================== */}
       <DashboardCommandHub
         role="leader"
@@ -1156,6 +1156,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         ]}
         isSyncing={isRefreshingNow}
         onSyncClick={handleManualSync}
+        syncActionLabel="Sync Data"
         utilitySlot={
           <KpiFreshnessBadge
             status={freshnessStatus}

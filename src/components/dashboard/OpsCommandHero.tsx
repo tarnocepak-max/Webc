@@ -69,7 +69,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     kpiAreaFilter,
     setActiveKpiDrilldown,
     setKpiContractorFilter,
-    setKpiAreaFilter
+    setKpiAreaFilter,
+    toast
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
@@ -175,6 +176,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         'Menyelaraskan metrik KPI dan antrean operasional',
         { mode: 'banner' }
       );
+      toast.success('Data operasional dan metrik KPI berhasil disinkronkan.');
+    } catch {
+      toast.error('Gagal menyinkronkan data operasional.');
     } finally {
       setIsSyncingNow(false);
     }
@@ -348,7 +352,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         id: 'overview',
         label: 'Operations Overview',
         icon: <LayoutGrid className="w-3.5 h-3.5" />,
-        tone: 'indigo'
+        tone: 'violet'
       }
     ];
 
@@ -367,7 +371,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       id: 'queue',
       label: 'Live Queue & Dispatch',
       icon: <Layers className="w-3.5 h-3.5" />,
-      tone: 'sky',
+      tone: 'violet',
       count: counts.totalToday,
       showZeroCount: true,
       countLoading: showLoadingPlaceholder
@@ -385,6 +389,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         metadataItems={commandHubConfig.metadataItems}
         isSyncing={isSyncingNow}
         onSyncClick={handleCloudSyncClick}
+        syncActionLabel="Sync Data"
         primaryAction={commandHubConfig.primaryAction}
         quickActions={commandHubConfig.quickActions}
         tabs={commandHubTabs}

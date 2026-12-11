@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  COMMAND_HUB_BRAND_RGB,
   COMMAND_HUB_FUNCTION_TONES,
   COMMAND_HUB_TONES,
   COMMAND_HUB_TONE_STYLES,
@@ -15,26 +16,25 @@ import { DashboardCommandHub } from '../src/components/dashboard/DashboardComman
 
 const noop = () => {};
 
-test('CommandHubTheme: role mesh channels a1/a2 match role palette specification', () => {
-  const sa = resolveCommandHubTheme('super_admin');
-  assert.equal(sa.a1, '139 92 246');
-  assert.equal(sa.a2, '236 72 153');
+test('CommandHubTheme: all 4 roles share unified Purple + Lilac identity with subtle role emblem differentiation', () => {
+  const roles = ['super_admin', 'dispatch', 'leader', 'installer'] as const;
+  const themes = roles.map(role => resolveCommandHubTheme(role));
 
-  const dp = resolveCommandHubTheme('dispatch');
-  assert.equal(dp.a1, '59 130 246');
-  assert.equal(dp.a2, '139 92 246');
+  for (const palette of themes) {
+    assert.equal(palette.a1, COMMAND_HUB_BRAND_RGB.primary);
+    assert.equal(palette.a2, COMMAND_HUB_BRAND_RGB.lilac);
+    assert.equal(palette.accentTone, 'violet');
+    assert.equal(palette.colors.primary, '#7135B5');
+    assert.equal(palette.colors.accent, '#A380FE');
+  }
 
-  const ld = resolveCommandHubTheme('leader');
-  assert.equal(ld.a1, '16 185 129');
-  assert.equal(ld.a2, '6 182 212');
-
-  const ins = resolveCommandHubTheme('installer');
-  assert.equal(ins.a1, '6 182 212');
-  assert.equal(ins.a2, '99 102 241');
+  // Distinct role labels and icon emblems distinguish roles without breaking brand cohesion
+  assert.equal(new Set(themes.map(t => t.roleBadgeLabel)).size, 4);
+  assert.equal(new Set(themes.map(t => t.iconBoxClass)).size, 4);
 });
 
-test('CommandHubTheme: explicit tone wins, legacy tones map deterministically, and function fallback works', () => {
-  // 1. Explicit canonical tone always wins over functionKey / label
+test('CommandHubTheme: explicit tone stays backward compatible, legacy tones map deterministically, and semantic tones are reserved', () => {
+  // 1. Explicit tone keys remain preserved
   assert.equal(
     resolveCommandHubTone({ tone: 'pink', functionKey: 'overdue', label: 'Overdue WO', role: 'dispatch' }),
     'pink'
@@ -45,69 +45,72 @@ test('CommandHubTheme: explicit tone wins, legacy tones map deterministically, a
   );
 
   // 2. Legacy tone compatibility mapping
-  assert.equal(resolveCommandHubTone({ tone: 'default', role: 'dispatch' }), 'indigo');
+  assert.equal(resolveCommandHubTone({ tone: 'default', role: 'dispatch' }), 'violet');
   assert.equal(resolveCommandHubTone({ tone: 'warning', role: 'leader' }), 'amber');
   assert.equal(resolveCommandHubTone({ tone: 'danger', role: 'leader' }), 'rose');
   assert.equal(resolveCommandHubTone({ tone: 'success', role: 'installer' }), 'emerald');
   assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'super_admin' }), 'violet');
-  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'dispatch' }), 'blue');
-  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'leader' }), 'emerald');
-  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'installer' }), 'cyan');
+  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'dispatch' }), 'violet');
+  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'leader' }), 'violet');
+  assert.equal(resolveCommandHubTone({ tone: 'accent', role: 'installer' }), 'violet');
 
-  // 3. Function fallback table (11 core functions)
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.overview, 'indigo');
+  // 3. Function fallback table: neutral actions use violet, semantic colors strictly for status
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.overview, 'violet');
   assert.equal(COMMAND_HUB_FUNCTION_TONES.verification, 'amber');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.queue, 'sky');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.assign, 'teal');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.reassign, 'orange');
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.queue, 'violet');
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.assign, 'violet');
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.reassign, 'violet');
   assert.equal(COMMAND_HUB_FUNCTION_TONES.overdue, 'rose');
   assert.equal(COMMAND_HUB_FUNCTION_TONES.healthy, 'emerald');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.chat, 'pink');
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.chat, 'violet');
   assert.equal(COMMAND_HUB_FUNCTION_TONES.import, 'violet');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.maps, 'blue');
-  assert.equal(COMMAND_HUB_FUNCTION_TONES.recap, 'cyan');
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.maps, 'violet');
+  assert.equal(COMMAND_HUB_FUNCTION_TONES.recap, 'violet');
 
-  assert.equal(resolveFunctionTone('Operations Overview'), 'indigo');
+  assert.equal(resolveFunctionTone('Operations Overview'), 'violet');
   assert.equal(resolveFunctionTone('Antrean Verifikasi QC'), 'amber');
-  assert.equal(resolveFunctionTone('Live Queue & Dispatch'), 'sky');
-  assert.equal(resolveFunctionTone('Assign WO'), 'teal');
-  assert.equal(resolveFunctionTone('Reassign'), 'orange');
+  assert.equal(resolveFunctionTone('Live Queue & Dispatch'), 'violet');
+  assert.equal(resolveFunctionTone('Assign WO'), 'violet');
+  assert.equal(resolveFunctionTone('Reassign'), 'violet');
   assert.equal(resolveFunctionTone('Overdue WO'), 'rose');
   assert.equal(resolveFunctionTone('Sync Health'), 'emerald');
-  assert.equal(resolveFunctionTone('LiveChat'), 'pink');
+  assert.equal(resolveFunctionTone('Refresh Data'), 'violet');
+  assert.equal(resolveFunctionTone('LiveChat'), 'violet');
   assert.equal(resolveFunctionTone('Import WO'), 'violet');
-  assert.equal(resolveFunctionTone('Monitoring Maps'), 'blue');
-  assert.equal(resolveFunctionTone('Rekap Harian'), 'cyan');
+  assert.equal(resolveFunctionTone('Monitoring Maps'), 'violet');
+  assert.equal(resolveFunctionTone('Rekap Harian'), 'violet');
 });
 
-test('CommandHubTheme: all 11 tones define complete light and dark classes', () => {
+test('CommandHubTheme: all 11 backward-compatible tone styles use token-based adaptive surfaces and high-contrast solid badges', () => {
   assert.equal(COMMAND_HUB_TONES.length, 11);
   for (const tone of COMMAND_HUB_TONES) {
     const style = COMMAND_HUB_TONE_STYLES[tone];
     assert.ok(style, `Missing style definition for tone ${tone}`);
-    assert.ok(style.actionCardClass.includes('dark:'), `${tone} actionCardClass must include dark: variant`);
-    assert.ok(style.metricCardClass.includes('dark:'), `${tone} metricCardClass must include dark: variant`);
-    assert.ok(style.metricTopBarClass.includes('dark:'), `${tone} metricTopBarClass must include dark: variant`);
-    assert.ok(style.metricValueClass.includes('dark:'), `${tone} metricValueClass must include dark: variant`);
-    assert.ok(style.tabActiveClass.includes('dark:'), `${tone} tabActiveClass must include dark: variant`);
-    assert.ok(style.tabIdleIconClass.includes('dark:'), `${tone} tabIdleIconClass must include dark: variant`);
-    assert.ok(style.syncChipClass.includes('dark:'), `${tone} syncChipClass must include dark: variant`);
-    assert.ok(style.syncDotClass.includes('dark:'), `${tone} syncDotClass must include dark: variant`);
-    assert.ok(style.actionIconBoxClass.includes('text-white'), `${tone} icon box must maintain crisp white icon contrast`);
+    assert.ok(style.actionCardClass.includes('--mj-'), `${tone} actionCardClass must reference canonical --mj-* tokens`);
+    assert.ok(style.metricCardClass.includes('--mj-'), `${tone} metricCardClass must reference canonical --mj-* tokens`);
+    assert.ok(style.tabActiveClass.includes('--mj-'), `${tone} tabActiveClass must reference canonical --mj-* tokens`);
     assert.ok(style.badgeSolidClass.includes('text-white'), `${tone} solid badge must maintain crisp white text contrast`);
+  }
+
+  // Non-semantic tones stay unified on Purple + Lilac RGB instead of green/blue/cyan dominance
+  for (const brandTone of ['violet', 'indigo', 'pink', 'blue', 'sky', 'teal', 'cyan'] as const) {
+    assert.equal(COMMAND_HUB_TONE_STYLES[brandTone].rgb, COMMAND_HUB_BRAND_RGB.primary);
   }
 });
 
-test('CommandHubTheme: assignDistinctCommandHubTones gives unique tones across actions and metrics', () => {
+test('CommandHubTheme: assignDistinctCommandHubTones avoids rainbow rotation for neutral shortcuts', () => {
   const dispatchActions = [
     { id: 'dispatch_tickets', label: 'Ticket MyRepublic' },
     { id: 'dispatch_import', label: 'Import WO' },
     { id: 'dispatch_overdue', label: 'Overdue WO' },
     { id: 'dispatch_sameday', label: 'Sameday Input' }
   ];
-  const resolvedDispatch = assignDistinctCommandHubTones(dispatchActions, 'dispatch');
-  assert.equal(new Set(resolvedDispatch).size, 4);
-  assert.deepEqual(resolvedDispatch, ['sky', 'violet', 'rose', 'orange']);
+  assert.deepEqual(assignDistinctCommandHubTones(dispatchActions, 'dispatch'), [
+    'violet',
+    'violet',
+    'rose',
+    'violet'
+  ]);
 
   const leaderActions = [
     { id: 'leader_maps', label: 'Monitoring Maps' },
@@ -115,20 +118,25 @@ test('CommandHubTheme: assignDistinctCommandHubTones gives unique tones across a
     { id: 'leader_assign_page', label: 'Assign WO' },
     { id: 'leader_reassign_page', label: 'Reassign' }
   ];
-  const resolvedLeader = assignDistinctCommandHubTones(leaderActions, 'leader');
-  assert.equal(new Set(resolvedLeader).size, 4);
-  assert.deepEqual(resolvedLeader, ['blue', 'cyan', 'teal', 'orange']);
+  assert.deepEqual(assignDistinctCommandHubTones(leaderActions, 'leader'), [
+    'violet',
+    'violet',
+    'violet',
+    'violet'
+  ]);
 });
 
-test('DashboardCommandHub render: background, distinct action & metric tones, and conditional role=tablist tabs', () => {
+test('DashboardCommandHub render: restrained background (no dot grid/orbs/blur-xl), manual sync rendering, metadata cap, and conditional tabs', () => {
   const iconNode = React.createElement('span', { 'aria-hidden': 'true' }, '*');
 
-  // 1. Render with tabs (OpsCommandHero / Super Admin behavior)
+  // 1. Ops view with onSyncClick (without globalSyncStatus) renders clean manual Sync Data button
   const opsHtml = renderToStaticMarkup(
     React.createElement(DashboardCommandHub, {
       role: 'super_admin',
       headline: 'Kendali Operasional · SuperAdmin',
-      metadataItems: ['8 Des 2026', 'Semua Area'],
+      metadataItems: ['8 Des 2026', 'Semua Area', '5 Vendor', 'Shift Pagi', 'Extra Hidden Meta'],
+      onSyncClick: noop,
+      syncActionLabel: 'Sync Data',
       primaryAction: {
         id: 'admin_import',
         label: '+ Import Data WO',
@@ -143,15 +151,15 @@ test('DashboardCommandHub render: background, distinct action & metric tones, an
         { id: 'extra_ignored', label: 'Extra Action', icon: iconNode, onClick: noop }
       ],
       summaryMetrics: [
-        { id: 'm1', label: 'Active Today', value: 128, sublabel: 'sudah dijadwalkan', tone: 'blue' },
+        { id: 'm1', label: 'Active Today', value: 128, sublabel: 'sudah dijadwalkan', tone: 'violet' },
         { id: 'm2', label: 'Overdue WO', value: 9, sublabel: 'perlu tindakan', tone: 'danger' },
-        { id: 'm3', label: 'Sameday Input', value: 14, sublabel: 'masuk hari ini', tone: 'violet' },
+        { id: 'm3', label: 'Approved', value: 64, sublabel: 'selesai hari ini', tone: 'success' },
         { id: 'm4', label: 'Ignored Metric', value: 99 }
       ],
       tabs: [
-        { id: 'overview', label: 'Operations Overview', icon: iconNode, tone: 'indigo' },
+        { id: 'overview', label: 'Operations Overview', icon: iconNode, tone: 'violet' },
         { id: 'verification', label: 'Antrean Verifikasi QC', icon: iconNode, tone: 'amber', count: 12 },
-        { id: 'queue', label: 'Live Queue & Dispatch', icon: iconNode, tone: 'sky', count: 37, showZeroCount: true }
+        { id: 'queue', label: 'Live Queue & Dispatch', icon: iconNode, tone: 'violet', count: 37, showZeroCount: true }
       ],
       activeTabId: 'verification',
       onTabChange: noop,
@@ -159,36 +167,56 @@ test('DashboardCommandHub render: background, distinct action & metric tones, an
     })
   );
 
-  // Background rendered inside isolated container with role mesh colors and reduced-motion safe orbs
+  // Subtle background with brand channels and ZERO decorative dot grid / orbs / backdrop-blur-xl
   assert.ok(opsHtml.includes('data-testid="command-hub-background"'));
-  assert.ok(opsHtml.includes('isolate'));
-  assert.ok(opsHtml.includes('pointer-events-none'));
-  assert.ok(opsHtml.includes('139 92 246'));
-  assert.ok(opsHtml.includes('236 72 153'));
-  assert.ok(opsHtml.includes('mj-command-hub-orb'));
-  assert.ok(opsHtml.includes('motion-reduce:animate-none'));
-  assert.ok(opsHtml.includes('mj-command-hub-dotgrid'));
+  assert.ok(opsHtml.includes(COMMAND_HUB_BRAND_RGB.primary));
+  assert.ok(opsHtml.includes(COMMAND_HUB_BRAND_RGB.lilac));
+  assert.equal(opsHtml.includes('mj-command-hub-orb'), false);
+  assert.equal(opsHtml.includes('mj-command-hub-dotgrid'), false);
+  assert.equal(opsHtml.includes('backdrop-blur-xl'), false);
 
-  // Max 4 quick actions & each has distinct tone
+  // Manual sync button rendered when onSyncClick is supplied without syncStatus
+  assert.ok(opsHtml.includes('data-testid="command-hub-sync-button"'));
+  assert.ok(opsHtml.includes('Sync Data'));
+
+  // Loading sync state reflects aria-busy and disabled label
+  const syncingHtml = renderToStaticMarkup(
+    React.createElement(DashboardCommandHub, {
+      role: 'dispatch',
+      headline: 'Operasional Dispatch',
+      metadataItems: ['8 Des 2026'],
+      isSyncing: true,
+      onSyncClick: noop,
+      syncActionLabel: 'Sync Data',
+      primaryAction: { id: 'p', label: 'Antrean Verifikasi QC', icon: iconNode, onClick: noop }
+    })
+  );
+  assert.ok(syncingHtml.includes('aria-busy="true"'));
+  assert.ok(syncingHtml.includes('Menyinkronkan...'));
+
+  // Metadata capped to 4 items and touch targets preserved
+  assert.equal(opsHtml.includes('Extra Hidden Meta'), false);
+  assert.ok(opsHtml.includes('min-h-[48px]'));
+  assert.ok(opsHtml.includes('min-h-[52px]'));
+
+  // Max 4 quick actions with restrained brand/semantic tones
   assert.equal(opsHtml.includes('data-testid="command-hub-action-extra_ignored"'), false);
   const actionTones = Array.from(
     opsHtml.matchAll(/data-testid="command-hub-action-[^"]+"[^>]*data-hub-tone="([^"]+)"/g),
     m => m[1]
   );
-  assert.equal(actionTones.length, 4);
-  assert.equal(new Set(actionTones).size, 4);
+  assert.deepEqual(actionTones, ['violet', 'emerald', 'rose', 'violet']);
 
-  // Max 3 summary metrics, legacy 'danger' -> 'rose', each has distinct tone & 3px top bar
+  // Max 3 summary metrics with legacy tone mapping
   assert.equal(opsHtml.includes('data-testid="command-hub-metric-m4"'), false);
   const metricTones = Array.from(
     opsHtml.matchAll(/data-testid="command-hub-metric-[^"]+"[^>]*data-hub-tone="([^"]+)"/g),
     m => m[1]
   );
-  assert.deepEqual(metricTones, ['blue', 'rose', 'violet']);
-  assert.equal(new Set(metricTones).size, 3);
+  assert.deepEqual(metricTones, ['violet', 'rose', 'emerald']);
   assert.ok(opsHtml.includes('h-[3px]'));
 
-  // Active tab has aria-selected="true" and amber function styling; inactive tabs have aria-selected="false"
+  // Conditional tabs bar with aria-selected
   assert.ok(opsHtml.includes('role="tablist"'));
   assert.match(
     opsHtml,
@@ -196,41 +224,22 @@ test('DashboardCommandHub render: background, distinct action & metric tones, an
   );
   assert.match(
     opsHtml,
-    /data-testid="command-hub-tab-verification"[^>]*bg-amber-500/
-  );
-  assert.match(
-    opsHtml,
-    /role="tab"[^>]*aria-selected="false"[^>]*data-testid="command-hub-tab-overview"[^>]*data-hub-tone="indigo"/
-  );
-  assert.match(
-    opsHtml,
-    /role="tab"[^>]*aria-selected="false"[^>]*data-testid="command-hub-tab-queue"[^>]*data-hub-tone="sky"/
+    /data-testid="command-hub-tab-verification"[^>]*--mj-status-warning-border/
   );
 
-  // 2. Render without tabs (Leader / Installer behavior -> no tablist rendered)
-  const leaderHtml = renderToStaticMarkup(
+  // 2. Installer / headerless-sync render omits header sync button to prevent duplication
+  const installerHtml = renderToStaticMarkup(
     React.createElement(DashboardCommandHub, {
-      role: 'leader',
-      headline: 'Vendor PT Alpha · Sektor Tangerang',
-      metadataItems: ['8 Des 2026', 'Leader Tangerang'],
-      primaryAction: {
-        id: 'leader_quick_assign',
-        label: 'Disposisi Instan WO',
-        icon: iconNode,
-        onClick: noop
-      },
+      role: 'installer',
+      headline: 'Halo, Budi',
+      metadataItems: ['8 Des 2026', '@budi'],
+      primaryAction: { id: 'installer_tasks', label: 'Buka Tugas Saya', icon: iconNode, onClick: noop },
       quickActions: [
-        { id: 'leader_maps', label: 'Monitoring Maps', icon: iconNode, onClick: noop },
-        { id: 'leader_recap', label: 'Rekap Harian', icon: iconNode, onClick: noop },
-        { id: 'leader_assign_page', label: 'Assign WO', icon: iconNode, onClick: noop },
-        { id: 'leader_reassign_page', label: 'Reassign', icon: iconNode, onClick: noop }
+        { id: 'installer_sync', label: 'Refresh Data', icon: iconNode, onClick: noop }
       ]
     })
   );
-
-  assert.ok(leaderHtml.includes('data-testid="command-hub-background"'));
-  assert.ok(leaderHtml.includes('16 185 129'));
-  assert.ok(leaderHtml.includes('6 182 212'));
-  assert.equal(leaderHtml.includes('role="tablist"'), false);
-  assert.equal(leaderHtml.includes('role="tab"'), false);
+  assert.equal(installerHtml.includes('data-testid="command-hub-sync-button"'), false);
+  assert.equal(installerHtml.includes('role="tablist"'), false);
+  assert.ok(installerHtml.includes('113 53 181'));
 });

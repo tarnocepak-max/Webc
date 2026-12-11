@@ -453,7 +453,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   return (
     <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-4 pb-24 sm:pb-8">
       {/* =============================================================== */}
-      {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Amber / Orange)      */}
+      {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Purple + Lilac)      */}
       {/* =============================================================== */}
       <DashboardCommandHub
         role="installer"
@@ -461,18 +461,15 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         metadataItems={[
           shortTodayLabel,
           currentUser.username ? `@${currentUser.username}` : null,
-          getWibGreeting(),
           derivedArea,
-          currentUser.contractor || null
+          currentUser.contractor || getWibGreeting()
         ]}
-        isSyncing={isSyncingNow}
-        onSyncClick={handleInstallerSync}
         utilitySlot={
           <span
-            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] font-bold border whitespace-nowrap w-full sm:w-auto transition-colors ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold border whitespace-nowrap w-full sm:w-auto transition-colors ${
               isOnline
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/45 dark:text-emerald-300 dark:border-emerald-500/35'
-                : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-500/35'
+                ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
+                : 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
             }`}
             title="Status Jaringan Lapangan"
           >

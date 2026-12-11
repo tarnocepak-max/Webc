@@ -295,7 +295,7 @@ interface AnimationContextType {
   }) => Promise<PermanentDeleteOperationState | null>;
 }
 
-export const AnimationContext = createContext<AnimationContextType | undefined>(undefined);
+const AnimationContext = createContext<AnimationContextType | undefined>(undefined);
 
 export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Error state

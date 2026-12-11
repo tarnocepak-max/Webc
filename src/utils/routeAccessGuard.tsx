@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { normalizeRoleIdentifier } from '../constants/roleNavigationLayout.ts';
 import { canAccessVerificationDesk, type Permission } from '../services/authService.ts';
+import { resolvePostLoginLandingTab } from './loginLanding.ts';
 import type { UserRole } from '../types/index.ts';
 import type { DataSyncTabKey } from '../components/database/DataSyncHubView.tsx';
 
@@ -9,6 +10,7 @@ export type SetupHubTargetTab =
   | 'nav_config'
   | 'ui_builder'
   | 'workflows'
+  | 'whatsapp'
   | 'sound'
   | 'email_notifications'
   | 'health_logs'
@@ -31,11 +33,7 @@ export interface RouteGuardDecision {
 export type RoutePermissionChecker = (permission: Permission) => boolean;
 
 export function getRoleSafeHomeTab(role?: UserRole | string | null): string {
-  const norm = normalizeRoleIdentifier(role);
-  if (norm === 'installer') return 'installer_dashboard';
-  if (norm === 'leader') return 'wo_assignment';
-  if (norm === 'dispatch') return 'tickets';
-  return 'dashboard';
+  return resolvePostLoginLandingTab(role);
 }
 
 const DATA_SYNC_ROUTE_TO_TAB: Readonly<Record<string, DataSyncTabKey>> = {
@@ -134,6 +132,12 @@ const SETUP_ROUTE_RULES: Readonly<Record<string, SetupRouteRule>> = {
     label: 'Kategori Report',
     check: (role, hasPerm) =>
       role === 'super_admin' || (role === 'dispatch' && hasPerm('setting_droplist'))
+  },
+  templates: {
+    tab: 'whatsapp',
+    label: 'Template WhatsApp',
+    check: (role, hasPerm) =>
+      role === 'super_admin' || (role === 'dispatch' && hasPerm('manage_whatsapp_templates'))
   }
 };
 
@@ -223,28 +227,73 @@ export function evaluateRouteAccess(
     }
   }
 
-  if (cleanRoute === 'audit_logs') {
+  if (cleanRoute === 'audit_logs' || cleanRoute === 'login_logs' || cleanRoute === 'staff_attendance' || cleanRoute === 'management_data_portal' || cleanRoute === 'report_installer') {
     if (normRole !== 'super_admin') {
       return {
         route: cleanRoute,
         allowed: false,
-        restrictedTitle: 'Akses Dibatasi: Audit Log',
-        restrictedDescription: `Audit Log dilindungi oleh layar dan API backend khusus Super Admin. Peran Anda (${normRole}) tidak memiliki akses efektif.`,
+        restrictedTitle: 'Akses Dibatasi: Khusus Super Admin',
+        restrictedDescription: `Rute (${cleanRoute}) hanya tersedia untuk Super Admin. Peran Anda (${normRole}) tidak memiliki izin membuka halaman ini.`,
         redirectTarget
       };
     }
   }
 
-  if (cleanRoute === 'templates') {
-    const allowed =
-      normRole === 'super_admin' ||
-      (normRole === 'dispatch' && permissionChecker('manage_whatsapp_templates'));
-    if (!allowed) {
+  if (cleanRoute === 'tickets' || cleanRoute === 'wo_management') {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch') {
       return {
         route: cleanRoute,
         allowed: false,
-        restrictedTitle: 'Akses Dibatasi: WhatsApp Templates',
-        restrictedDescription: `Modul Template WhatsApp hanya tersedia untuk Super Admin atau Dispatch dengan izin manage_whatsapp_templates.`,
+        restrictedTitle: 'Akses Dibatasi: Tiket WO',
+        restrictedDescription: `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Peran Anda (${normRole}) tidak memiliki izin.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'contractor_recap' || cleanRoute === 'rekap_laporan') {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Rekap Total WO per Kontraktor',
+        restrictedDescription: `Rekap Total WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Peran Anda (${normRole}) tidak memiliki izin.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'location_basecamp' || cleanRoute === 'contractors') {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Kontraktor & Basecamp',
+        restrictedDescription: `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'installer_portal' || cleanRoute === 'installer_tasks') {
+    if (normRole !== 'super_admin' && normRole !== 'installer') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Portal Installer',
+        restrictedDescription: `Modul Installer hanya tersedia untuk Super Admin dan Installer. Peran Anda (${normRole}) tidak memiliki akses.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'leader_portal' || cleanRoute === 'wo_assignment' || cleanRoute === 'reassign_wo' || cleanRoute === 'quota_settings' || cleanRoute === 'installer_mgmt') {
+    if (normRole !== 'super_admin' && normRole !== 'leader') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Portal Leader',
+        restrictedDescription: `Modul Leader Area (${cleanRoute}) hanya tersedia untuk Super Admin dan Leader. Peran Anda (${normRole}) tidak memiliki akses.`,
         redirectTarget
       };
     }
@@ -266,6 +315,16 @@ export function evaluateRouteAccess(
       allowed: false,
       restrictedTitle: 'Akses Dibatasi: Verifikasi',
       restrictedDescription: `Modul Verifikasi hanya tersedia untuk Super Admin dan Dispatch dengan izin efektif.`,
+      redirectTarget
+    };
+  }
+
+  if (cleanRoute === 'schedule' || cleanRoute === 'schedule_calendar') {
+    return {
+      route: cleanRoute,
+      allowed: false,
+      restrictedTitle: 'Akses Dibatasi: Menu Schedule Dihapus',
+      restrictedDescription: 'Menu Schedule telah dihapus pada navigasi terbaru. Anda diarahkan ke beranda operasional.',
       redirectTarget
     };
   }

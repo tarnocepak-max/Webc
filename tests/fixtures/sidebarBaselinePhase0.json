@@ -1,0 +1,168 @@
+{
+  "super_admin": {
+    "role": "super_admin",
+    "hasSidebar": true,
+    "mainMenus": [
+      { "order": 1, "id": "dashboard", "label": "Dashboard Monitoring" },
+      { "order": 2, "id": "tickets", "label": "Ticket MyRepublic" },
+      { "order": 3, "id": "contact_centre", "label": "Contact Centre" },
+      { "order": 4, "id": "overdue_wo", "label": "Overdue WO" },
+      { "order": 5, "id": "verification_desk", "label": "Antrean Verifikasi" }
+    ],
+    "workspaceGroups": [
+      {
+        "order": 1,
+        "id": "work_order_ops",
+        "name": "Work Order Operations",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "import", "label": "Import Data WO" },
+          { "order": 2, "id": "report_data_wo", "label": "Report Data WO" }
+        ]
+      },
+      {
+        "order": 2,
+        "id": "contractor_field_ops",
+        "name": "Contractor & Field Operations",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "leader_portal", "label": "Dashboard Leader" },
+          { "order": 2, "id": "progress_dashboard", "label": "Dashboard Progress WO" },
+          { "order": 3, "id": "contractor_recap", "label": "Rekap Total WO per Kontraktor" },
+          { "order": 4, "id": "location_basecamp", "label": "Kontraktor & Basecamp" },
+          { "order": 5, "id": "monitoring_maps", "label": "Monitoring Maps" },
+          { "order": 6, "id": "sla_monitoring", "label": "Monitoring SLA Kontraktor & Vendor" },
+          { "order": 7, "id": "quota_settings", "label": "Pengaturan Kuota" },
+          { "order": 8, "id": "installer_mgmt", "label": "Management Installer" },
+          { "order": 9, "id": "report_installer", "label": "Report Installer" },
+          { "order": 10, "id": "staff_leave_schedule", "label": "Cuti & Jadwal Staf" }
+        ]
+      },
+      {
+        "order": 3,
+        "id": "database_integrity",
+        "name": "Database & Data Integrity",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "database_management", "label": "Database Application" },
+          { "order": 2, "id": "database_sync", "label": "Monitoring Sinkronisasi" },
+          { "order": 3, "id": "offline_sync", "label": "Offline Sync Engine" },
+          { "order": 4, "id": "sheets_sync", "label": "Google Sheets Sync" }
+        ]
+      },
+      {
+        "order": 4,
+        "id": "system_admin",
+        "name": "System Administration",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "users", "label": "Management User" },
+          { "order": 2, "id": "management_role", "label": "Management Role" },
+          { "order": 3, "id": "droplist_management", "label": "Kategori Report" },
+          { "order": 4, "id": "setup", "label": "App Setting" },
+          { "order": 5, "id": "nav_config", "label": "Konfigurasi Menu Navigasi" },
+          { "order": 6, "id": "ui_builder", "label": "UI Configuration Builder" },
+          { "order": 7, "id": "audit_logs", "label": "Audit Log & History" },
+          { "order": 8, "id": "login_logs", "label": "Login Log" },
+          { "order": 9, "id": "staff_attendance", "label": "Absensi & Monitoring Staf" },
+          { "order": 10, "id": "system_health", "label": "System Health" },
+          { "order": 11, "id": "templates", "label": "WhatsApp Templates" },
+          { "order": 12, "id": "workflows", "label": "Workflow Automation" },
+          { "order": 13, "id": "sound_settings", "label": "Pengaturan Notifikasi" }
+        ]
+      }
+    ]
+  },
+  "dispatch": {
+    "role": "dispatch",
+    "hasSidebar": true,
+    "mainMenus": [
+      { "order": 1, "id": "dashboard", "label": "Dashboard Monitoring" },
+      { "order": 2, "id": "tickets", "label": "Ticket MyRepublic" },
+      { "order": 3, "id": "contact_centre", "label": "Contact Centre" },
+      { "order": 4, "id": "overdue_wo", "label": "Overdue WO" },
+      { "order": 5, "id": "verification_desk", "label": "Antrean Verifikasi" }
+    ],
+    "workspaceGroups": [
+      {
+        "order": 1,
+        "id": "work_order_ops",
+        "name": "Work Order Operations",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "form_sameday", "label": "Form Sameday" },
+          { "order": 2, "id": "report_data_wo", "label": "Report Data WO" }
+        ]
+      },
+      {
+        "order": 2,
+        "id": "contractor_field_ops",
+        "name": "Contractor & Field Operations",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "progress_dashboard", "label": "Dashboard Progress WO" },
+          { "order": 2, "id": "contractor_recap", "label": "Rekap Total WO per Kontraktor" },
+          { "order": 3, "id": "location_basecamp", "label": "Kontraktor & Basecamp" },
+          { "order": 4, "id": "monitoring_maps", "label": "Monitoring Maps" },
+          { "order": 5, "id": "sla_monitoring", "label": "Monitoring SLA Kontraktor & Vendor" },
+          { "order": 6, "id": "staff_leave_schedule", "label": "Cuti & Jadwal Staf" }
+        ]
+      },
+      {
+        "order": 3,
+        "id": "system_admin",
+        "name": "System Administration",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "droplist_management", "label": "Kategori Report" },
+          { "order": 2, "id": "setup", "label": "App Setting" },
+          { "order": 3, "id": "templates", "label": "WhatsApp Templates" },
+          { "order": 4, "id": "workflows", "label": "Workflow Automation" },
+          { "order": 5, "id": "sound_settings", "label": "Pengaturan Notifikasi" }
+        ]
+      }
+    ]
+  },
+  "leader": {
+    "role": "leader",
+    "hasSidebar": true,
+    "mainMenus": [
+      { "order": 1, "id": "dashboard", "label": "Dashboard Monitoring" },
+      { "order": 2, "id": "contact_centre", "label": "Contact Centre" },
+      { "order": 3, "id": "overdue_wo", "label": "Overdue WO" }
+    ],
+    "workspaceGroups": [
+      {
+        "order": 1,
+        "id": "contractor_field_ops",
+        "name": "Contractor & Field Operations",
+        "displayMode": "accordion",
+        "items": [
+          { "order": 1, "id": "wo_assignment", "label": "Assign WO" },
+          { "order": 2, "id": "reassign_wo", "label": "Reassign WO" },
+          { "order": 3, "id": "leader_portal", "label": "Dashboard Leader" },
+          { "order": 4, "id": "progress_dashboard", "label": "Dashboard Progress WO" },
+          { "order": 5, "id": "installer_mgmt", "label": "Management Installer" },
+          { "order": 6, "id": "quota_settings", "label": "Pengaturan Kuota" },
+          { "order": 7, "id": "contractor_recap", "label": "Rekap Total WO per Kontraktor" },
+          { "order": 8, "id": "location_basecamp", "label": "Kontraktor & Basecamp" },
+          { "order": 9, "id": "monitoring_maps", "label": "Monitoring Maps" },
+          { "order": 10, "id": "sla_monitoring", "label": "Monitoring SLA Kontraktor & Vendor" },
+          { "order": 11, "id": "staff_leave_schedule", "label": "Cuti & Jadwal Staf" }
+        ]
+      }
+    ]
+  },
+  "installer": {
+    "role": "installer",
+    "hasSidebar": false,
+    "mainMenus": [],
+    "workspaceGroups": [],
+    "bottomNavItems": [
+      { "order": 1, "id": "installer_dashboard", "label": "Dashboard" },
+      { "order": 2, "id": "installer_tasks", "label": "Tugas Saya" },
+      { "order": 3, "id": "installer_whatsapp", "label": "WhatsApp" },
+      { "order": 4, "id": "installer_chat", "label": "Live Chat" }
+    ]
+  }
+}

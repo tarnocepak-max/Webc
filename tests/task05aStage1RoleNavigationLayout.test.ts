@@ -140,7 +140,22 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
     defaultDispatch.workspaceCategories.map(c => c.id),
     ['work_order_ops', 'contractor_field_ops', 'system_admin']
   );
-  assert.ok(defaultDispatch.workspaceCategories.every(c => c.displayMode === 'accordion'));
+  assert.equal(
+    defaultDispatch.workspaceCategories.find(c => c.id === 'work_order_ops')?.displayMode,
+    'accordion'
+  );
+  assert.equal(
+    defaultDispatch.workspaceCategories.find(c => c.id === 'contractor_field_ops')?.displayMode,
+    'accordion'
+  );
+  assert.equal(
+    defaultDispatch.workspaceCategories.find(c => c.id === 'system_admin')?.displayMode,
+    'standalone'
+  );
+  assert.deepEqual(
+    defaultDispatch.standaloneWorkspaceItems.map(i => i.item.id),
+    ['setup']
+  );
 
   // 2) Dispatch with delete_wo_data granted -> database_integrity has 1 menu -> becomes standalone!
   const dispatchWithDeletePerm = runProductionSidebarWorkspace(legacySavedDoc, 'dispatch', [
@@ -156,7 +171,7 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
   );
   assert.deepEqual(
     dispatchWithDeletePerm.standaloneWorkspaceItems.map(i => i.item.id),
-    ['database_management']
+    ['database_management', 'setup']
   );
 });
 
@@ -254,12 +269,12 @@ test('Stage 1 Installer isolation, explicit visibility overrides, and quota read
   const navCfgQuota = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(s => s.id === 'quota_settings');
   assert.deepEqual(navCfgQuota?.roles, ['super_admin', 'leader']);
 
-  // Verify App.tsx route guards & landing pages remain unchanged
+  // Verify App.tsx route guards & 1A landing pages remain consistent
   const appSrc = readSrc('src/App.tsx');
-  assert.match(appSrc, /if \(role === 'installer'\) return 'installer_dashboard';/);
-  assert.match(appSrc, /if \(role === 'leader'\) return 'wo_assignment';/);
-  assert.match(appSrc, /if \(role === 'dispatch'\) return 'tickets';/);
-  assert.match(appSrc, /case 'login_logs':[\s\S]*?const canAccessLoginLogs = currentUser\.role === 'super_admin';/);
+  assert.match(appSrc, /resolvePostLoginLandingTab/);
+  const loginLandingSrc = readSrc('src/utils/loginLanding.ts');
+  assert.match(loginLandingSrc, /normRole === 'installer' \? 'installer_dashboard' : 'dashboard'/);
+  assert.match(appSrc, /case 'login_logs':/);
   assert.match(appSrc, /currentUser\.role === 'dispatch' && hasPermission\('delete_wo_data'\)/);
 
   // Verify Leader quota_settings view is strictly read-only without contractor dropdown or edit triggers

@@ -60,8 +60,32 @@ export const DISPATCH_REJECTED_BY_SCREEN_OR_API_PERMISSIONS: readonly DispatchSc
 ];
 
 /**
+ * Product Owner RBAC findings documented without UI/API modification (Fase 1F).
+ */
+export interface ProductOwnerRbacFinding {
+  id: string;
+  area: string;
+  uiSurface: string;
+  backendEndpoint: string;
+  summary: string;
+  actionStatus: 'reported_for_po_decision_do_not_fix';
+}
+
+export const PRODUCT_OWNER_RBAC_FINDINGS: readonly ProductOwnerRbacFinding[] = [
+  {
+    id: 'droplists_dispatch_read_vs_global_post_403',
+    area: 'Kategori Report (droplists)',
+    uiSurface: 'SetupHubView tab "droplists" (Kategori Report) terbuka untuk role dispatch',
+    backendEndpoint: 'POST /api/config/global (server.ts requireSuperAdmin)',
+    summary:
+      'Tab droplists (Kategori Report) terbuka untuk dispatch di SetupHubView, tetapi /api/config/global menolak simpan dari non-super_admin.',
+    actionStatus: 'reported_for_po_decision_do_not_fix'
+  }
+];
+
+/**
  * Items that are ONLY tabs inside SetupHubView (no standalone screen of their own).
- * Excluded from sidebar workspace in Fase 1E; consolidated under "Pusat pengaturan" (setup).
+ * Excluded from sidebar workspace in Fase 1E/1F; consolidated under "Pusat pengaturan" (setup).
  */
 export const SETUP_HUB_ONLY_MENU_IDS = new Set<string>([
   'droplist_management',
@@ -73,7 +97,8 @@ export const SETUP_HUB_ONLY_MENU_IDS = new Set<string>([
   'system_health',
   'users',
   'management_role',
-  'email_notifications'
+  'email_notifications',
+  'templates'
 ]);
 
 const DASHBOARD_CANONICAL_LABELS = new Set([
@@ -133,7 +158,11 @@ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
     'management user',
     'users',
     'management role',
-    'email notification'
+    'email notification',
+    'whatsapp',
+    'whatsapp templates',
+    'template whatsapp',
+    'templates'
   ]
 };
 
@@ -211,12 +240,6 @@ export function canAccessSidebarMenuId(
     return (
       normRole === 'super_admin' ||
       (normRole === 'dispatch' && permissionChecker('delete_wo_data'))
-    );
-  }
-  if (cleanId === 'templates') {
-    return (
-      normRole === 'super_admin' ||
-      (normRole === 'dispatch' && permissionChecker('manage_whatsapp_templates'))
     );
   }
   if (cleanId === 'setup') {

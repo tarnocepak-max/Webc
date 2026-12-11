@@ -99,177 +99,9 @@ function resolveSnapshotFromProduction(
   };
 }
 
-export const PHASE0_BASELINE_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = {
-  super_admin: {
-    role: 'super_admin',
-    hasSidebar: true,
-    mainMenus: [
-      { order: 1, id: 'dashboard', label: 'Dashboard Monitoring' },
-      { order: 2, id: 'tickets', label: 'Ticket MyRepublic' },
-      { order: 3, id: 'contact_centre', label: 'Contact Centre' },
-      { order: 4, id: 'overdue_wo', label: 'Overdue WO' },
-      { order: 5, id: 'verification_desk', label: 'Antrean Verifikasi' }
-    ],
-    workspaceGroups: [
-      {
-        order: 1,
-        id: 'work_order_ops',
-        name: 'Work Order Operations',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'import', label: 'Import Data WO' },
-          { order: 2, id: 'report_data_wo', label: 'Report Data WO' }
-        ]
-      },
-      {
-        order: 2,
-        id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'leader_portal', label: 'Dashboard Leader' },
-          { order: 2, id: 'progress_dashboard', label: 'Dashboard Progress WO' },
-          { order: 3, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
-          { order: 4, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
-          { order: 5, id: 'monitoring_maps', label: 'Monitoring Maps' },
-          { order: 6, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
-          { order: 7, id: 'quota_settings', label: 'Pengaturan Kuota' },
-          { order: 8, id: 'installer_mgmt', label: 'Management Installer' },
-          { order: 9, id: 'report_installer', label: 'Report Installer' },
-          { order: 10, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
-        ]
-      },
-      {
-        order: 3,
-        id: 'database_integrity',
-        name: 'Database & Data Integrity',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'database_management', label: 'Database Application' },
-          { order: 2, id: 'database_sync', label: 'Monitoring Sinkronisasi' },
-          { order: 3, id: 'offline_sync', label: 'Offline Sync Engine' },
-          { order: 4, id: 'sheets_sync', label: 'Google Sheets Sync' }
-        ]
-      },
-      {
-        order: 4,
-        id: 'system_admin',
-        name: 'System Administration',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'users', label: 'Management User' },
-          { order: 2, id: 'management_role', label: 'Management Role' },
-          { order: 3, id: 'droplist_management', label: 'Kategori Report' },
-          { order: 4, id: 'setup', label: 'App Setting' },
-          { order: 5, id: 'nav_config', label: 'Konfigurasi Menu Navigasi' },
-          { order: 6, id: 'ui_builder', label: 'UI Configuration Builder' },
-          { order: 7, id: 'audit_logs', label: 'Audit Log & History' },
-          { order: 8, id: 'login_logs', label: 'Login Log' },
-          { order: 9, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' },
-          { order: 10, id: 'system_health', label: 'System Health' },
-          { order: 11, id: 'templates', label: 'WhatsApp Templates' },
-          { order: 12, id: 'workflows', label: 'Workflow Automation' },
-          { order: 13, id: 'sound_settings', label: 'Pengaturan Notifikasi' }
-        ]
-      }
-    ]
-  },
-
-  dispatch: {
-    role: 'dispatch',
-    hasSidebar: true,
-    mainMenus: [
-      { order: 1, id: 'dashboard', label: 'Dashboard Monitoring' },
-      { order: 2, id: 'tickets', label: 'Ticket MyRepublic' },
-      { order: 3, id: 'contact_centre', label: 'Contact Centre' },
-      { order: 4, id: 'overdue_wo', label: 'Overdue WO' },
-      { order: 5, id: 'verification_desk', label: 'Antrean Verifikasi' }
-    ],
-    workspaceGroups: [
-      {
-        order: 1,
-        id: 'work_order_ops',
-        name: 'Work Order Operations',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'form_sameday', label: 'Form Sameday' },
-          { order: 2, id: 'report_data_wo', label: 'Report Data WO' }
-        ]
-      },
-      {
-        order: 2,
-        id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'progress_dashboard', label: 'Dashboard Progress WO' },
-          { order: 2, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
-          { order: 3, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
-          { order: 4, id: 'monitoring_maps', label: 'Monitoring Maps' },
-          { order: 5, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
-          { order: 6, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
-        ]
-      },
-      {
-        order: 3,
-        id: 'system_admin',
-        name: 'System Administration',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'droplist_management', label: 'Kategori Report' },
-          { order: 2, id: 'setup', label: 'App Setting' },
-          { order: 3, id: 'templates', label: 'WhatsApp Templates' },
-          { order: 4, id: 'workflows', label: 'Workflow Automation' },
-          { order: 5, id: 'sound_settings', label: 'Pengaturan Notifikasi' }
-        ]
-      }
-    ]
-  },
-
-  leader: {
-    role: 'leader',
-    hasSidebar: true,
-    mainMenus: [
-      { order: 1, id: 'dashboard', label: 'Dashboard Monitoring' },
-      { order: 2, id: 'contact_centre', label: 'Contact Centre' },
-      { order: 3, id: 'overdue_wo', label: 'Overdue WO' }
-    ],
-    workspaceGroups: [
-      {
-        order: 1,
-        id: 'contractor_field_ops',
-        name: 'Contractor & Field Operations',
-        displayMode: 'accordion',
-        items: [
-          { order: 1, id: 'wo_assignment', label: 'Assign WO' },
-          { order: 2, id: 'reassign_wo', label: 'Reassign WO' },
-          { order: 3, id: 'leader_portal', label: 'Dashboard Leader' },
-          { order: 4, id: 'progress_dashboard', label: 'Dashboard Progress WO' },
-          { order: 5, id: 'installer_mgmt', label: 'Management Installer' },
-          { order: 6, id: 'quota_settings', label: 'Pengaturan Kuota' },
-          { order: 7, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
-          { order: 8, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
-          { order: 9, id: 'monitoring_maps', label: 'Monitoring Maps' },
-          { order: 10, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
-          { order: 11, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
-        ]
-      }
-    ]
-  },
-
-  installer: {
-    role: 'installer',
-    hasSidebar: false,
-    mainMenus: [],
-    workspaceGroups: [],
-    bottomNavItems: [
-      { order: 1, id: 'installer_dashboard', label: 'Dashboard' },
-      { order: 2, id: 'installer_tasks', label: 'Tugas Saya' },
-      { order: 3, id: 'installer_whatsapp', label: 'WhatsApp' },
-      { order: 4, id: 'installer_chat', label: 'Live Chat' }
-    ]
-  }
-};
+export const PHASE0_BASELINE_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = JSON.parse(
+  fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/sidebarBaselinePhase0.json'), 'utf8')
+);
 
 export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = {
   super_admin: {
@@ -313,8 +145,7 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
           { order: 1, id: 'setup', label: 'Pusat pengaturan' },
           { order: 2, id: 'audit_logs', label: 'Audit Log & History' },
           { order: 3, id: 'login_logs', label: 'Login Log' },
-          { order: 4, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' },
-          { order: 5, id: 'templates', label: 'WhatsApp Templates' }
+          { order: 4, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' }
         ]
       }
     ]
@@ -346,10 +177,9 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
         order: 3,
         id: 'system_admin',
         name: 'System Administration',
-        displayMode: 'accordion',
+        displayMode: 'standalone',
         items: [
-          { order: 1, id: 'setup', label: 'Pusat pengaturan' },
-          { order: 2, id: 'templates', label: 'WhatsApp Templates' }
+          { order: 1, id: 'setup', label: 'Pusat pengaturan' }
         ]
       }
     ]
@@ -396,7 +226,7 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
   installer: PHASE0_BASELINE_MENU_SNAPSHOT.installer
 };
 
-test('Fase 1E Navigation Snapshot: production menuAccessRules output matches Fase 1E snapshot across all 4 roles', () => {
+test('Fase 1F Navigation Snapshot: production menuAccessRules output matches Fase 1F snapshot across all 4 roles', () => {
   const initialCategories = sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES);
   const initialDoc: NavigationConfigDoc = {
     categories: initialCategories,
@@ -408,7 +238,7 @@ test('Fase 1E Navigation Snapshot: production menuAccessRules output matches Fas
     accordionSettings: { allowMultipleOpenGroups: true },
     navigationVersion: 3,
     updatedAt: '2026-01-01T00:00:00.000Z',
-    updatedBy: 'Fase1E'
+    updatedBy: 'Fase1F'
   };
   const normalizedDoc = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
 
@@ -419,9 +249,115 @@ test('Fase 1E Navigation Snapshot: production menuAccessRules output matches Fas
     assert.deepEqual(
       fromInitial,
       PHASE1_MENU_SNAPSHOT[role],
-      `Fase 1E menu snapshot mismatch for ${role}`
+      `Fase 1F menu snapshot mismatch for ${role}`
     );
   }
+});
+
+test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every intentional change across all 4 roles', () => {
+  const flatten = (snap: RoleMenuBaselineSnapshot) => [
+    ...snap.mainMenus.map(m => ({ ...m, zone: 'main' as const, groupId: 'main', displayMode: 'standalone' as const })),
+    ...snap.workspaceGroups.flatMap(g =>
+      g.items.map(i => ({ ...i, zone: 'group' as const, groupId: g.id, displayMode: g.displayMode }))
+    )
+  ];
+
+  const computeRoleDiff = (role: UserRole) => {
+    const baseItems = flatten(PHASE0_BASELINE_MENU_SNAPSHOT[role]);
+    const nextItems = flatten(PHASE1_MENU_SNAPSHOT[role]);
+    const baseMap = new Map(baseItems.map(i => [i.id, i]));
+    const nextMap = new Map(nextItems.map(i => [i.id, i]));
+
+    const removed = baseItems.filter(i => !nextMap.has(i.id)).map(i => i.id).sort();
+    const added = nextItems.filter(i => !baseMap.has(i.id)).map(i => i.id).sort();
+    const renamed = nextItems
+      .filter(i => baseMap.has(i.id) && baseMap.get(i.id)!.label !== i.label)
+      .map(i => ({ id: i.id, from: baseMap.get(i.id)!.label, to: i.label }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const moved = nextItems
+      .filter(i => baseMap.has(i.id) && baseMap.get(i.id)!.groupId !== i.groupId)
+      .map(i => ({ id: i.id, fromGroup: baseMap.get(i.id)!.groupId, toGroup: i.groupId }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+
+    return { removed, added, renamed, moved };
+  };
+
+  // 1. Super Admin intentional diff vs Phase 0
+  const saDiff = computeRoleDiff('super_admin');
+  assert.deepEqual(saDiff.removed, [
+    'database_sync',
+    'droplist_management',
+    'management_role',
+    'nav_config',
+    'offline_sync',
+    'sheets_sync',
+    'sound_settings',
+    'system_health',
+    'templates',
+    'ui_builder',
+    'users',
+    'workflows'
+  ]);
+  assert.deepEqual(saDiff.added, ['data_sync']);
+  assert.deepEqual(saDiff.renamed, [
+    { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
+    { id: 'import', from: 'Import Data WO', to: 'Import WO' },
+    { id: 'report_data_wo', from: 'Report Data WO', to: 'Report WO' },
+    { id: 'setup', from: 'App Setting', to: 'Pusat pengaturan' },
+    { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
+    { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
+  ]);
+  assert.deepEqual(saDiff.moved, []);
+
+  // 2. Dispatch intentional diff vs Phase 0 (templates removed -> system_admin becomes standalone)
+  const dispDiff = computeRoleDiff('dispatch');
+  assert.deepEqual(dispDiff.removed, [
+    'droplist_management',
+    'sound_settings',
+    'templates',
+    'workflows'
+  ]);
+  assert.deepEqual(dispDiff.added, []);
+  assert.deepEqual(dispDiff.renamed, [
+    { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
+    { id: 'report_data_wo', from: 'Report Data WO', to: 'Report WO' },
+    { id: 'setup', from: 'App Setting', to: 'Pusat pengaturan' },
+    { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
+    { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
+  ]);
+  assert.deepEqual(dispDiff.moved, []);
+  assert.equal(
+    PHASE0_BASELINE_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'system_admin')?.displayMode,
+    'accordion'
+  );
+  assert.equal(
+    PHASE1_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'system_admin')?.displayMode,
+    'standalone'
+  );
+
+  // 3. Leader intentional diff vs Phase 0
+  const leaderDiff = computeRoleDiff('leader');
+  assert.deepEqual(leaderDiff.removed, ['leader_portal']);
+  assert.deepEqual(leaderDiff.added, []);
+  assert.deepEqual(leaderDiff.renamed, [
+    { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
+    { id: 'dashboard', from: 'Dashboard Monitoring', to: 'Dashboard Leader' }
+  ]);
+  assert.deepEqual(leaderDiff.moved, [
+    { id: 'contractor_recap', fromGroup: 'contractor_field_ops', toGroup: 'leader_field_monitoring' },
+    { id: 'installer_mgmt', fromGroup: 'contractor_field_ops', toGroup: 'leader_team_quota' },
+    { id: 'location_basecamp', fromGroup: 'contractor_field_ops', toGroup: 'leader_field_monitoring' },
+    { id: 'monitoring_maps', fromGroup: 'contractor_field_ops', toGroup: 'leader_field_monitoring' },
+    { id: 'progress_dashboard', fromGroup: 'contractor_field_ops', toGroup: 'leader_field_monitoring' },
+    { id: 'quota_settings', fromGroup: 'contractor_field_ops', toGroup: 'leader_team_quota' },
+    { id: 'reassign_wo', fromGroup: 'contractor_field_ops', toGroup: 'leader_team_quota' },
+    { id: 'sla_monitoring', fromGroup: 'contractor_field_ops', toGroup: 'leader_field_monitoring' },
+    { id: 'staff_leave_schedule', fromGroup: 'contractor_field_ops', toGroup: 'leader_team_quota' },
+    { id: 'wo_assignment', fromGroup: 'contractor_field_ops', toGroup: 'main' }
+  ]);
+
+  // 4. Installer intentional diff vs Phase 0: zero changes
+  assert.deepEqual(PHASE1_MENU_SNAPSHOT.installer, PHASE0_BASELINE_MENU_SNAPSHOT.installer);
 });
 
 test('Fase 0 Baseline styling metrics remain untouched during Fase 1 (Phase 2 handles styling)', () => {

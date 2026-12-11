@@ -6,28 +6,49 @@ import {
 } from '../types/navigation';
 import { DEFAULT_NAVIGATION_CONFIG } from '../constants/defaultNavigationConfig';
 import { supabaseDb, formatSupabaseErrorMessage } from './supabaseDb';
-import { FASE_1D_MENU_LABELS, migrateLegacyMenuLabel } from '../utils/navigationDocSanitizer';
+import {
+  FASE_1D_MENU_LABELS,
+  migrateLegacyMenuLabel,
+  resolveLegacyCanonicalMenuId
+} from '../utils/navigationDocSanitizer';
 
 const NAV_SETTING_KEY = 'navigation_config';
 
-const REMOVED_NAV_MENU_IDS = new Set(['schedule', 'schedule_calendar', 'management_data_portal']);
-const REMOVED_NAV_SUBMENU_IDS = new Set([
+const REMOVED_NAV_MENU_IDS = new Set([
+  'schedule',
+  'schedule_calendar',
+  'management_data_portal',
+  'users',
+  'management_role',
   'settings',
-  'droplist_management',
-  'setting_droplist',
-  'workflows',
-  'sound_settings',
+  'master_data',
+  'master_data_config',
+  'app_settings',
   'nav_config',
   'ui_builder',
   'system_health',
-  'users',
-  'management_role',
-  'email_notifications'
+  'workflows',
+  'sound_settings',
+  'droplist_management',
+  'setting_droplist',
+  'email_notifications',
+  'templates',
+  'installer_portal',
+  'installer_tasks',
+  'installer_dashboard',
+  'installer_whatsapp',
+  'installer_chat'
 ]);
+const REMOVED_NAV_SUBMENU_IDS = new Set([
+  ...REMOVED_NAV_MENU_IDS,
+  'tickets',
+  'wo_management'
+]);
+const LEGACY_NAV_SYNC_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
 const REMOVED_NAV_MENU_LABELS = new Set(['schedule', 'jadwal & kalender']);
 
 function isRemovedLegacyNavItem(id: any, label: any): boolean {
-  const normId = String(id || '').trim().toLowerCase();
+  const normId = resolveLegacyCanonicalMenuId(String(id || ''));
   const normLabel = String(label || '').trim().toLowerCase();
   return !normId || REMOVED_NAV_MENU_IDS.has(normId) || REMOVED_NAV_MENU_LABELS.has(normLabel);
 }
@@ -68,21 +89,34 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     return valid.length > 0 ? Array.from(new Set(valid)) : undefined;
   };
 
+  const submenuPromotionFromStandalone = new Set(['import', 'contractor_recap', 'database_management', 'setup']);
+  const promotedSubmenuItems: any[] = [];
+  const legacySyncVisibleFlags: boolean[] = [];
+
   const rawStandalone = Array.isArray(raw.standaloneMenus) ? raw.standaloneMenus : DEFAULT_NAVIGATION_CONFIG.standaloneMenus;
   const seenStandaloneIds = new Set<string>();
   const standaloneMenus: NavigationStandaloneMenu[] = [];
   for (let idx = 0; idx < rawStandalone.length; idx++) {
     const m = rawStandalone[idx];
     if (!m || isRemovedLegacyNavItem(m.id, m.name || m.label)) continue;
-    if (seenStandaloneIds.has(m.id)) continue;
-    seenStandaloneIds.add(m.id);
+    const canonicalId = resolveLegacyCanonicalMenuId(m.id);
+    if (LEGACY_NAV_SYNC_IDS.has(canonicalId)) {
+      legacySyncVisibleFlags.push(m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true);
+      continue;
+    }
+    if (submenuPromotionFromStandalone.has(canonicalId)) {
+      promotedSubmenuItems.push({ ...m, id: canonicalId });
+      continue;
+    }
+    if (seenStandaloneIds.has(canonicalId)) continue;
+    seenStandaloneIds.add(canonicalId);
     standaloneMenus.push({
-      id: m.id,
-      name: migrateLegacyMenuLabel(m.id, m.name || m.label),
-      icon: m.icon || (m.id === 'verification_desk' ? 'Inbox' : 'LayoutDashboard'),
+      id: canonicalId,
+      name: migrateLegacyMenuLabel(canonicalId, m.name || m.label),
+      icon: m.icon || (canonicalId === 'verification_desk' ? 'Inbox' : 'LayoutDashboard'),
       order: typeof m.order === 'number' ? m.order : idx + 1,
       visible: m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true,
-      roles: cleanRolesList(m.roles) || (m.id === 'verification_desk' ? ['super_admin', 'dispatch'] : undefined),
+      roles: cleanRolesList(m.roles) || (canonicalId === 'verification_desk' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: m.badgeKey,
       badgeColor: m.badgeColor
     });
@@ -122,28 +156,68 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     }
   }
 
-  const rawSubmenus = Array.isArray(raw.submenuItems) ? raw.submenuItems : DEFAULT_NAVIGATION_CONFIG.submenuItems;
+  const rawSubmenus = [
+    ...(Array.isArray(raw.submenuItems) ? raw.submenuItems : DEFAULT_NAVIGATION_CONFIG.submenuItems),
+    ...promotedSubmenuItems
+  ];
   const seenSubmenuIds = new Set<string>();
   const submenuItems: NavigationSubmenuItem[] = [];
   let legacySubVerification: any = null;
+  const hasExplicitDataSync = rawSubmenus.some(
+    s => String(s?.id || '').trim().toLowerCase() === 'data_sync'
+  );
 
   for (let idx = 0; idx < rawSubmenus.length; idx++) {
     const s = rawSubmenus[idx];
     if (!s || isRemovedLegacyNavItem(s.id, s.name || s.label)) continue;
-    const cleanSubId = String(s.id).trim().toLowerCase();
-    if (REMOVED_NAV_SUBMENU_IDS.has(cleanSubId)) continue;
+    const cleanSubId = resolveLegacyCanonicalMenuId(String(s.id));
+    if (LEGACY_NAV_SYNC_IDS.has(cleanSubId)) {
+      legacySyncVisibleFlags.push(s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true);
+      continue;
+    }
     if (cleanSubId === 'verification_desk') {
       if (!legacySubVerification) legacySubVerification = s;
       continue;
     }
-    if (seenSubmenuIds.has(s.id)) continue;
-    seenSubmenuIds.add(s.id);
+    if (cleanSubId === 'tickets') {
+      if (!seenStandaloneIds.has('tickets')) {
+        seenStandaloneIds.add('tickets');
+        standaloneMenus.push({
+          id: 'tickets',
+          name: migrateLegacyMenuLabel('tickets', s.name || s.label),
+          icon: s.icon || 'Ticket',
+          order: 2,
+          visible: s.visible !== undefined ? Boolean(s.visible) : true,
+          roles: cleanRolesList(s.roles) || ['super_admin', 'dispatch']
+        });
+      }
+      continue;
+    }
+    if (REMOVED_NAV_SUBMENU_IDS.has(cleanSubId)) continue;
+    if (seenSubmenuIds.has(cleanSubId)) continue;
+    seenSubmenuIds.add(cleanSubId);
 
     const rawCatId = s.categoryId || s.parentCategoryId || 'system_admin';
     const isReportDataWoLegacyCat =
-      s.id === 'report_data_wo' &&
+      cleanSubId === 'report_data_wo' &&
       (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
-    const resolvedCategoryId = isReportDataWoLegacyCat ? 'work_order_ops' : rawCatId;
+    const isImportLegacyCat =
+      cleanSubId === 'import' &&
+      (!rawCatId || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan' || rawCatId === 'Mandiri');
+    const isRecapLegacyCat =
+      cleanSubId === 'contractor_recap' &&
+      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
+    const isDatabaseLegacyCat =
+      cleanSubId === 'database_management' &&
+      (!rawCatId || rawCatId === 'system_admin' || rawCatId === 'app_setting' || rawCatId === 'administration');
+
+    const resolvedCategoryId = isReportDataWoLegacyCat || isImportLegacyCat
+      ? 'work_order_ops'
+      : isRecapLegacyCat
+      ? 'contractor_field_ops'
+      : isDatabaseLegacyCat
+      ? 'database_integrity'
+      : rawCatId;
     const resolvedOrder = isReportDataWoLegacyCat && s.order === 1
       ? 3
       : typeof s.order === 'number'
@@ -166,8 +240,10 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     const isStaffAttendance = cleanSubId === 'staff_attendance';
     const isStaffLeaveSchedule = cleanSubId === 'staff_leave_schedule';
     const isSetupHubMenu = cleanSubId === 'setup';
+    const isImportMenu = cleanSubId === 'import';
+    const isDataSyncMenu = cleanSubId === 'data_sync';
     submenuItems.push({
-      id: s.id,
+      id: cleanSubId,
       name: isInstallerMgmt
         ? 'Management Installer'
         : migrateLegacyMenuLabel(cleanSubId, s.name || s.label),
@@ -177,27 +253,55 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? s.icon || 'UserCheck'
         : isStaffLeaveSchedule
         ? s.icon || 'Calendar'
+        : isDataSyncMenu
+        ? s.icon || 'RefreshCw'
         : s.icon || 'FileSpreadsheet',
       categoryId: isStaffAttendance || isSetupHubMenu
         ? 'system_admin'
         : isStaffLeaveSchedule
         ? 'contractor_field_ops'
+        : isImportMenu
+        ? 'work_order_ops'
+        : isDataSyncMenu
+        ? 'database_integrity'
         : finalSubCatId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
       roles: isInstallerMgmt
         ? ['super_admin', 'leader']
-        : isStaffAttendance
+        : isStaffAttendance || isImportMenu || isDataSyncMenu
         ? ['super_admin']
         : isSetupHubMenu
         ? ['super_admin', 'dispatch']
         : isStaffLeaveSchedule
         ? ['super_admin', 'dispatch', 'leader']
-        : cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
+        : cleanedSubRoles || (cleanSubId === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: s.badgeKey,
       badgeColor: s.badgeColor,
       highlight: Boolean(s.highlight)
     });
+  }
+
+  if (!seenSubmenuIds.has('data_sync')) {
+    const syncDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'data_sync');
+    submenuItems.push({
+      id: 'data_sync',
+      name: FASE_1D_MENU_LABELS.data_sync,
+      icon: syncDefault?.icon || 'RefreshCw',
+      categoryId: 'database_integrity',
+      order: typeof syncDefault?.order === 'number' ? syncDefault.order : 2,
+      visible:
+        hasExplicitDataSync || legacySyncVisibleFlags.length === 0
+          ? syncDefault?.visible !== undefined
+            ? Boolean(syncDefault.visible)
+            : true
+          : legacySyncVisibleFlags.some(Boolean),
+      roles: ['super_admin'],
+      badgeKey: syncDefault?.badgeKey,
+      badgeColor: syncDefault?.badgeColor,
+      highlight: Boolean((syncDefault as any)?.highlight)
+    });
+    seenSubmenuIds.add('data_sync');
   }
 
   if (!seenSubmenuIds.has('installer_mgmt')) {

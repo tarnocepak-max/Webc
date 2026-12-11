@@ -207,6 +207,8 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   const canViewSystemHealth = isSuperadmin || (isDispatch && hasPermission('system_health'));
   const canViewAuditLogs = isSuperadmin || (isDispatch && hasPermission('view_audit_logs'));
   const canManageUsers = isSuperadmin || (isDispatch && hasPermission('manage_users'));
+  const canManageWhatsAppTemplates =
+    isSuperadmin || (isDispatch && hasPermission('manage_whatsapp_templates'));
   const canAccessDatabase =
     isSuperadmin ||
     (isDispatch && (hasPermission('delete_wo_data') || hasPermission('database_management')));
@@ -316,18 +318,21 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         icon: GitBranch
       });
       tabs.push({
-        key: 'whatsapp',
-        label: 'Template WhatsApp',
-        shortLabel: 'WhatsApp',
-        description: 'Template pesan dinamis Leader, Installer & konfirmasi pelanggan',
-        icon: MessageSquare
-      });
-      tabs.push({
         key: 'sound',
         label: 'Notifikasi & Audio',
         shortLabel: 'Notifikasi & Audio',
         description: 'Preferensi suara notifikasi, volume & alert operasional',
         icon: Volume2
+      });
+    }
+
+    if (canManageWhatsAppTemplates) {
+      tabs.push({
+        key: 'whatsapp',
+        label: 'Template WhatsApp',
+        shortLabel: 'WhatsApp',
+        description: 'Template pesan dinamis Leader, Installer & konfirmasi pelanggan',
+        icon: MessageSquare
       });
     }
 
@@ -446,6 +451,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
     canViewSystemHealth,
     canViewAuditLogs,
     canManageUsers,
+    canManageWhatsAppTemplates,
     canAccessDatabase,
     totalNavMenusCount,
     config.ticketsTable.columns.length,
@@ -710,7 +716,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         {currentTab === 'sheets_sync' && isSuperadmin && <GoogleSheetsSyncView />}
 
         {currentTab === 'workflows' && (isSuperadmin || isDispatch) && <WorkflowManager />}
-        {currentTab === 'whatsapp' && (isSuperadmin || isDispatch) && <TemplateBuilder />}
+        {currentTab === 'whatsapp' && canManageWhatsAppTemplates && <TemplateBuilder />}
         {currentTab === 'sound' && (isSuperadmin || isDispatch) && (
           <SoundSettingsView
             onNavigateTab={onNavigateTab}

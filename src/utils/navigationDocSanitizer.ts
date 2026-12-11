@@ -51,8 +51,56 @@ const REMOVED_SUBMENU_IDS = new Set([
   'system_health',
   'users',
   'management_role',
-  'email_notifications'
+  'email_notifications',
+  'templates',
+  'installer_portal',
+  'installer_tasks',
+  'installer_dashboard',
+  'installer_whatsapp',
+  'installer_chat',
+  'tickets',
+  'wo_management'
 ]);
+
+const REMOVED_STANDALONE_IDS = new Set([
+  ...REMOVED_MENU_IDS,
+  'users',
+  'management_role',
+  'settings',
+  'master_data',
+  'master_data_config',
+  'app_settings',
+  'nav_config',
+  'ui_builder',
+  'system_health',
+  'workflows',
+  'sound_settings',
+  'droplist_management',
+  'setting_droplist',
+  'email_notifications',
+  'templates',
+  'installer_portal',
+  'installer_tasks',
+  'installer_dashboard',
+  'installer_whatsapp',
+  'installer_chat',
+  'database_sync',
+  'offline_sync',
+  'sheets_sync'
+]);
+
+const LEGACY_ID_TO_CANONICAL_ID: Readonly<Record<string, string>> = {
+  wo_management: 'tickets',
+  import_excel: 'import',
+  rekap_laporan: 'contractor_recap',
+  data_deletion: 'database_management'
+};
+
+export function resolveLegacyCanonicalMenuId(rawId?: string): string {
+  const cleanId = String(rawId || '').trim().toLowerCase();
+  if (!cleanId) return '';
+  return LEGACY_ID_TO_CANONICAL_ID[cleanId] || cleanId;
+}
 
 const REMOVED_SUBMENU_LABELS = new Set([
   'reason report',
@@ -68,17 +116,24 @@ const REMOVED_SUBMENU_LABELS = new Set([
 
 export const FASE_1D_MENU_LABELS: Readonly<Record<string, string>> = {
   tickets: 'Tiket WO',
+  wo_management: 'Tiket WO',
   contact_centre: 'LiveChat',
   verification_desk: 'Verifikasi',
   import: 'Import WO',
+  import_excel: 'Import WO',
   report_data_wo: 'Report WO',
   setup: 'Pusat pengaturan',
+  contractor_recap: 'Rekap Total WO per Kontraktor',
+  rekap_laporan: 'Rekap Total WO per Kontraktor',
+  database_management: 'Database Application',
+  data_deletion: 'Database Application',
+  data_sync: 'Sinkronisasi data',
   droplist_management: 'Kategori Report',
   setting_droplist: 'Kategori Report'
 };
 
 const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
-  tickets: new Set(['tickets', 'ticket myrepublic', 'work order management', 'tiket wo']),
+  tickets: new Set(['tickets', 'wo_management', 'ticket myrepublic', 'work order management', 'tiket wo']),
   contact_centre: new Set(['contact_centre', 'contact centre', 'live chat', 'livechat']),
   verification_desk: new Set([
     'verification_desk',
@@ -87,9 +142,33 @@ const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
     'verifikasi qc',
     'verifikasi'
   ]),
-  import: new Set(['import', 'import data wo', 'import excel', 'import wo']),
+  import: new Set(['import', 'import_excel', 'import data wo', 'import excel', 'import wo']),
   report_data_wo: new Set(['report_data_wo', 'report data wo', 'report wo']),
   setup: new Set(['setup', 'app setting', 'pusat pengaturan']),
+  contractor_recap: new Set([
+    'contractor_recap',
+    'rekap_laporan',
+    'rekap laporan',
+    'rekap total wo',
+    'rekap total wo per kontraktor'
+  ]),
+  database_management: new Set([
+    'database_management',
+    'data_deletion',
+    'data deletion',
+    'hapus data',
+    'database application'
+  ]),
+  data_sync: new Set([
+    'data_sync',
+    'database_sync',
+    'offline_sync',
+    'sheets_sync',
+    'monitoring sinkronisasi',
+    'offline sync engine',
+    'google sheets sync',
+    'sinkronisasi data'
+  ]),
   droplist_management: new Set([
     'droplist_management',
     'setting droplist',
@@ -210,22 +289,34 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
 
   const seen = new Set<string>();
   const cleaned = items
-    .filter(item => {
-      if (!item || !item.id) return false;
-      const id = String(item.id).trim().toLowerCase();
+    .map(item => {
+      if (!item || !item.id) return null;
+      const canonicalId = resolveLegacyCanonicalMenuId(item.id);
       const label = String(item.label || '').trim().toLowerCase();
-      if (seen.has(id)) return false;
-      if (id === 'management_data_portal' || id === 'schedule' || id === 'schedule_calendar') return false;
-      if (REMOVED_STANDALONE_LABELS.has(label)) return false;
-      seen.add(id);
-      return true;
+      if (!canonicalId || REMOVED_STANDALONE_IDS.has(canonicalId)) return null;
+      if (REMOVED_STANDALONE_LABELS.has(label)) return null;
+      if (seen.has(canonicalId)) return null;
+      seen.add(canonicalId);
+      return {
+        ...item,
+        id: canonicalId
+      };
     })
+    .filter((item): item is StandaloneMenuItem => item !== null)
     .map(item => {
       const rawRoles = Array.isArray(item.roles) ? item.roles : ['super_admin'];
       const roles = Array.from(
         new Set(rawRoles.filter(r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'))
       );
       const migratedLabel = migrateLegacyMenuLabel(item.id, item.label);
+      if (item.id === 'tickets') {
+        const staffRoles = roles.filter(r => r === 'super_admin' || r === 'dispatch');
+        return {
+          ...item,
+          label: migratedLabel,
+          roles: staffRoles.length > 0 ? staffRoles : ['super_admin', 'dispatch']
+        };
+      }
       if (item.id === 'import') {
         return {
           ...item,
@@ -316,22 +407,28 @@ export function sanitizeSubmenuItems(
     item => String(item?.id || '').trim().toLowerCase() === 'data_sync'
   );
   const cleaned = items
-    .filter(item => {
-      if (!item || !item.id) return false;
-      const id = String(item.id).trim().toLowerCase();
+    .map(item => {
+      if (!item || !item.id) return null;
+      const rawLowerId = String(item.id).trim().toLowerCase();
+      const id = resolveLegacyCanonicalMenuId(rawLowerId);
       const label = String(item.label || '').trim().toLowerCase();
-      if (!id || seen.has(id)) return false;
-      if (id === 'verification_desk') return false;
+      if (!id) return null;
+      if (id === 'verification_desk') return null;
       if (LEGACY_DATA_SYNC_IDS.has(id)) {
         legacySyncVisibleFlags.push(item.visible !== false);
-        return false;
+        return null;
       }
       if (REMOVED_SUBMENU_IDS.has(id) || REMOVED_SUBMENU_LABELS.has(label)) {
-        return false;
+        return null;
       }
+      if (seen.has(id)) return null;
       seen.add(id);
-      return true;
+      return {
+        ...item,
+        id
+      };
     })
+    .filter((item): item is NavSubmenuItem => item !== null)
     .map(item => {
       const cleanRoleList = (Array.isArray(item.roles) ? item.roles : []).filter(
         r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'
@@ -621,28 +718,71 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
       ? [...rawDoc.submenuItems]
       : [...DEFAULT_SUBMENU_ITEMS];
 
-  // Extract verification_desk if it was previously saved as a submenu item so we preserve its visibility/roles
+  // Extract verification_desk or standalone tickets/wo_management if previously saved in submenuItems
   let legacySubVerification: NavSubmenuItem | undefined;
   const remainingRawSubmenus: NavSubmenuItem[] = [];
+  const legacyStandalonePromotions: StandaloneMenuItem[] = [];
+
   for (const sub of rawSubmenus) {
     if (!sub || !sub.id) continue;
-    if (String(sub.id).trim().toLowerCase() === 'verification_desk') {
+    const canonicalSubId = resolveLegacyCanonicalMenuId(sub.id);
+    if (canonicalSubId === 'verification_desk') {
       if (!legacySubVerification) {
         legacySubVerification = sub;
       }
       continue;
     }
-    remainingRawSubmenus.push(sub);
+    if (canonicalSubId === 'tickets') {
+      legacyStandalonePromotions.push({
+        id: 'tickets',
+        label: migrateLegacyMenuLabel('tickets', sub.label),
+        icon: sub.icon || 'Ticket',
+        order: typeof sub.order === 'number' ? sub.order : 2,
+        visible: sub.visible !== undefined ? sub.visible : true,
+        roles: Array.isArray(sub.roles) && sub.roles.length > 0 ? sub.roles : ['super_admin', 'dispatch']
+      });
+      continue;
+    }
+    if (LEGACY_DATA_SYNC_IDS.has(canonicalSubId)) {
+      remainingRawSubmenus.push(sub);
+      continue;
+    }
+    if (REMOVED_SUBMENU_IDS.has(canonicalSubId)) {
+      continue;
+    }
+    remainingRawSubmenus.push({
+      ...sub,
+      id: canonicalSubId
+    });
   }
 
-  // Move any legacy standalone items that belong in workspace submenu categories (e.g. import, setup, monitoring_maps)
-  const existingSubIds = new Set(remainingRawSubmenus.map(s => String(s?.id || '').trim()));
+  // Move any legacy standalone items that belong in workspace submenu categories (e.g. import/import_excel, rekap_laporan, data_deletion, setup, monitoring_maps)
+  // and strip legacy SetupHub-only / installer_portal / legacy sync IDs from standaloneMenus.
+  const existingSubIds = new Set(remainingRawSubmenus.map(s => resolveLegacyCanonicalMenuId(s?.id)));
   const filteredStandaloneInput: StandaloneMenuItem[] = [];
 
   for (const menu of rawStandalone) {
     if (!menu || !menu.id) continue;
-    const id = String(menu.id).trim();
+    const rawLowerId = String(menu.id).trim().toLowerCase();
+    const id = resolveLegacyCanonicalMenuId(rawLowerId);
     if (isRemovedScheduleMenu(id, menu.label) || id === 'management_data_portal') {
+      continue;
+    }
+    if (LEGACY_DATA_SYNC_IDS.has(id)) {
+      if (!existingSubIds.has('data_sync')) {
+        remainingRawSubmenus.push({
+          id: rawLowerId,
+          label: menu.label,
+          icon: menu.icon || 'RefreshCw',
+          categoryId: 'database_integrity',
+          order: 2,
+          visible: menu.visible !== undefined ? menu.visible : true,
+          roles: ['super_admin']
+        });
+      }
+      continue;
+    }
+    if (REMOVED_STANDALONE_IDS.has(id)) {
       continue;
     }
     const defaultSub = DEFAULT_SUBMENU_BY_ID.get(id);
@@ -651,7 +791,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
         existingSubIds.add(id);
         remainingRawSubmenus.push({
           ...defaultSub,
-          label: menu.label || defaultSub.label,
+          label: migrateLegacyMenuLabel(id, menu.label || defaultSub.label),
           icon: menu.icon || defaultSub.icon,
           visible: menu.visible !== undefined ? menu.visible : defaultSub.visible,
           roles: Array.isArray(menu.roles) && menu.roles.length > 0 ? menu.roles : defaultSub.roles
@@ -659,7 +799,16 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
       }
       continue;
     }
-    filteredStandaloneInput.push(menu);
+    filteredStandaloneInput.push({
+      ...menu,
+      id
+    });
+  }
+
+  for (const promoted of legacyStandalonePromotions) {
+    if (!filteredStandaloneInput.some(m => resolveLegacyCanonicalMenuId(m.id) === promoted.id)) {
+      filteredStandaloneInput.push(promoted);
+    }
   }
 
   if (legacySubVerification && !filteredStandaloneInput.some(m => m.id === 'verification_desk')) {

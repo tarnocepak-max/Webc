@@ -43,6 +43,11 @@ import {
   GuardedHubRoute,
   RestrictedAccessView
 } from './utils/routeAccessGuard';
+import {
+  clearLoginNavigationState,
+  resolvePostLoginLandingTab,
+  resolveSessionTabOnMount
+} from './utils/loginLanding';
 import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
 import { StaffAttendanceDialog } from './components/attendance/StaffAttendanceDialog';
 import type { StaffAttendanceTodayResponse } from './types/attendance';
@@ -122,10 +127,6 @@ const LoginLogView = lazyWithChunkRetry(
 const AuditLogViewer = lazyWithChunkRetry(
   () => import('./components/audit/AuditLogViewer').then(m => ({ default: m.AuditLogViewer })),
   'AuditLogViewer'
-);
-const TemplateBuilder = lazyWithChunkRetry(
-  () => import('./components/whatsapp/TemplateBuilder').then(m => ({ default: m.TemplateBuilder })),
-  'TemplateBuilder'
 );
 const ContractorAreaRecapView = lazyWithChunkRetry(
   () => import('./components/reports/ContractorAreaRecapView').then(m => ({ default: m.ContractorAreaRecapView })),
@@ -504,36 +505,47 @@ const MainLayout: React.FC = () => {
   );
 
   const getRoleSafeDefaultTab = (role?: string): string => {
-    if (role === 'installer') return 'installer_dashboard';
-    if (role === 'leader') return 'wo_assignment';
-    if (role === 'dispatch') return 'tickets';
-    return 'dashboard';
+    return resolvePostLoginLandingTab(role);
   };
 
-  // Initial active tab resolution: URL hash > localStorage > Role Default
+  // Initial active tab resolution: preserves URL hash > localStorage on refresh while logged in, else 1A landing
   const getInitialActiveTab = (): string => {
     if (!isLoggedIn) return 'dashboard';
     const role = currentUser?.role;
-    const isRemovedScheduleTab = (t: string) => t === 'schedule' || t === 'schedule_calendar';
     try {
       const hash = window.location.hash.replace('#', '').trim();
       const saved = safeLocalStorageGet(`morajaws_active_tab_${currentUser?.id || role}`);
-
-      if (isInstaller) {
-        if (hash && installerAllowedTabs.includes(hash)) return hash;
-        if (saved && installerAllowedTabs.includes(saved)) return saved;
-        return 'installer_dashboard';
-      }
-
-      if (hash && !isRemovedScheduleTab(hash)) return hash;
-      if (saved && !isRemovedScheduleTab(saved)) return saved;
-    } catch (e) {}
-
-    return getRoleSafeDefaultTab(role);
+      return resolveSessionTabOnMount({
+        isLoggedIn,
+        role,
+        hash,
+        savedTab: saved,
+        installerAllowedTabs
+      });
+    } catch {
+      return getRoleSafeDefaultTab(role);
+    }
   };
 
   const [activeTab, setActiveTab] = useState<string>(getInitialActiveTab);
   const [lazyRetryNonce, setLazyRetryNonce] = useState<number>(0);
+  const prevIsLoggedInRef = useRef<boolean>(isLoggedIn);
+
+  useEffect(() => {
+    const wasLoggedIn = prevIsLoggedInRef.current;
+    prevIsLoggedInRef.current = isLoggedIn;
+    if (!wasLoggedIn && isLoggedIn && currentUser?.role) {
+      const landingTab = resolvePostLoginLandingTab(currentUser.role);
+      setActiveTab(landingTab);
+      try {
+        const userKey = currentUser?.id || currentUser?.role || 'default';
+        safeLocalStorageSet(`morajaws_active_tab_${userKey}`, landingTab);
+        if (window.location.hash !== `#${landingTab}`) {
+          window.history.replaceState({ tab: landingTab }, '', `#${landingTab}`);
+        }
+      } catch {}
+    }
+  }, [isLoggedIn, currentUser?.id, currentUser?.role]);
 
   // Security guard: Reject any cross-date query params or disallowed route/hash for Installer
   useEffect(() => {
@@ -610,13 +622,7 @@ const MainLayout: React.FC = () => {
     if (activeTab === 'database_management' || activeTab === 'data_deletion') {
       const canAccessDb = currentUser.role === 'dispatch' && hasPermission('delete_wo_data');
       if (canAccessDb) return;
-      const safeHome =
-        currentUser.role === 'installer'
-          ? 'installer_dashboard'
-          : currentUser.role === 'leader'
-          ? 'wo_assignment'
-          : 'tickets';
-      setActiveTab(safeHome);
+      setActiveTab(getRoleSafeDefaultTab(currentUser.role));
       return;
     }
     const tabPermMap: Record<string, any> = {
@@ -631,15 +637,7 @@ const MainLayout: React.FC = () => {
       system_health: 'system_health'
     };
     if (activeTab === 'verification_desk' && !canAccessVerificationDesk(currentUser.role, hasPermission)) {
-      const safeHome =
-        currentUser.role === 'installer'
-          ? 'installer_dashboard'
-          : currentUser.role === 'leader'
-          ? 'wo_assignment'
-          : currentUser.role === 'dispatch'
-          ? 'tickets'
-          : 'dashboard';
-      setActiveTab(safeHome);
+      setActiveTab(getRoleSafeDefaultTab(currentUser.role));
       toast.warning(
         'Hak akses untuk Antrean Verifikasi tidak tersedia untuk akun Anda.',
         'Hak Akses Diperbarui'
@@ -648,13 +646,7 @@ const MainLayout: React.FC = () => {
     }
     // super_admin already returns early at the top of this effect; only leader (and super_admin) may access installer_mgmt
     if (activeTab === 'installer_mgmt' && currentUser.role !== 'leader') {
-      const safeHome =
-        currentUser.role === 'installer'
-          ? 'installer_dashboard'
-          : currentUser.role === 'dispatch'
-          ? 'tickets'
-          : 'dashboard';
-      setActiveTab(safeHome);
+      setActiveTab(getRoleSafeDefaultTab(currentUser.role));
       toast.warning(
         'Menu Management Installer hanya tersedia untuk Superadmin dan Leader Area.',
         'Hak Akses Dibatasi'
@@ -663,15 +655,7 @@ const MainLayout: React.FC = () => {
     }
     const reqPerm = tabPermMap[activeTab];
     if (reqPerm && !hasPermission(reqPerm)) {
-      const safeHome =
-        currentUser.role === 'installer'
-          ? 'installer_dashboard'
-          : currentUser.role === 'leader'
-          ? 'wo_assignment'
-          : currentUser.role === 'dispatch'
-          ? 'tickets'
-          : 'dashboard';
-      setActiveTab(safeHome);
+      setActiveTab(getRoleSafeDefaultTab(currentUser.role));
       toast.warning(
         'Hak akses untuk halaman ini baru saja dicabut oleh Super Admin. Dialihkan ke beranda aman.',
         'Hak Akses Diperbarui'
@@ -879,15 +863,7 @@ const MainLayout: React.FC = () => {
   const isFullWidth = config.global.contentWidth === 'full';
   const isFullChatMode = activeTab === 'contact_centre' || activeTab === 'installer_chat' || activeTab === 'live_chat';
   const currentSidebarState = config.global.sidebarState || (config.global.sidebarCollapsed ? 'minimized' : 'expanded');
-  const lastNonChatTabRef = useRef<string>(
-    currentUser?.role === 'installer'
-      ? 'installer_dashboard'
-      : currentUser?.role === 'leader'
-      ? 'wo_assignment'
-      : currentUser?.role === 'dispatch'
-      ? 'tickets'
-      : 'dashboard'
-  );
+  const lastNonChatTabRef = useRef<string>(resolvePostLoginLandingTab(currentUser?.role));
 
   useEffect(() => {
     if (!isFullChatMode && activeTab) {
@@ -955,10 +931,8 @@ const MainLayout: React.FC = () => {
     return (
       <StaffLoginPortal
         onLoginSuccess={(role) => {
-          if (role === 'installer') navigateTo('installer_dashboard');
-          else if (role === 'leader') navigateTo('wo_assignment');
-          else if (role === 'dispatch') navigateTo('tickets');
-          else navigateTo('dashboard');
+          clearLoginNavigationState();
+          navigateTo(resolvePostLoginLandingTab(role));
         }}
       />
     );
@@ -1249,17 +1223,12 @@ const MainLayout: React.FC = () => {
       case 'verification_desk': {
         const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
         if (!canAccessVerification) {
-          const redirectTarget =
-            currentUser.role === 'leader'
-              ? 'leader_portal'
-              : currentUser.role === 'dispatch'
-              ? 'tickets'
-              : 'dashboard';
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Dispatch Verification & QC Desk"
+            <RestrictedAccessView
+              routeId="verification_desk"
+              title="Akses Dibatasi: Verifikasi"
               description={`Modul Verifikasi QC hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
+              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
               onRedirect={setActiveTab}
             />
           );
@@ -1278,12 +1247,11 @@ const MainLayout: React.FC = () => {
           currentUser.role === 'dispatch' ||
           currentUser.role === 'leader';
         if (!canAccessMonitoringMaps) {
-          const redirectTarget = isInstaller ? 'installer_dashboard' : 'dashboard';
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Monitoring Maps GIS"
               description={`Modul Monitoring Maps hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
+              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
               onRedirect={setActiveTab}
             />
           );
@@ -1296,16 +1264,19 @@ const MainLayout: React.FC = () => {
           />
         );
       }
-      case 'tickets': {
-        const canAccessTicketMyRepublic =
-          currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
-        if (!canAccessTicketMyRepublic) {
-          const redirectTarget = isInstaller ? 'installer_dashboard' : 'dashboard';
+      case 'tickets':
+      case 'wo_management': {
+        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Ticket MyRepublic"
-              description={`Menu Ticket MyRepublic hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Tiket WO'}
+              description={
+                decision.restrictedDescription ||
+                `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
             />
           );
@@ -1369,22 +1340,18 @@ const MainLayout: React.FC = () => {
           />
         );
       case 'login_logs': {
-        const canAccessLoginLogs = currentUser.role === 'super_admin';
-        if (!canAccessLoginLogs) {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
+        const decision = evaluateRouteAccess('login_logs', currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Khusus Super Admin"
-              description={`Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
-              redirectTarget={redirectTarget}
+            <RestrictedAccessView
+              routeId="login_logs"
+              title={decision.restrictedTitle || 'Akses Dibatasi: Login Log'}
+              description={
+                decision.restrictedDescription ||
+                `Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
-              delayMs={1500}
             />
           );
         }
@@ -1442,12 +1409,11 @@ const MainLayout: React.FC = () => {
         );
       case 'installer_mgmt':
         if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
-          const redirectTarget = isInstaller ? 'installer_dashboard' : 'tickets';
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Management Installer"
               description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
+              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
               onRedirect={tab => navigateTo(tab)}
             />
           );
@@ -1455,16 +1421,11 @@ const MainLayout: React.FC = () => {
         return <ManagementInstallerView />;
       case 'quota_settings':
         if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Pengaturan Kuota WO Teknisi"
               description={`Kapasitas dan Pengaturan Kuota Harian WO Teknisi hanya tersedia untuk Superadmin dan Leader Area. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
+              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
               onRedirect={tab => navigateTo(tab)}
             />
           );
@@ -1480,11 +1441,43 @@ const MainLayout: React.FC = () => {
         );
       case 'contractor_recap':
       case 'rekap_laporan':
-      case 'report_installer':
+      case 'report_installer': {
+        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Rekap Laporan'}
+              description={
+                decision.restrictedDescription ||
+                `Halaman ini tidak tersedia untuk peran ${currentUser.role}.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={setActiveTab}
+            />
+          );
+        }
         return <ContractorAreaRecapView />;
+      }
       case 'location_basecamp':
-      case 'contractors':
+      case 'contractors': {
+        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Kontraktor & Basecamp'}
+              description={
+                decision.restrictedDescription ||
+                `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={setActiveTab}
+            />
+          );
+        }
         return <LocationBasecampView />;
+      }
       case 'sla_monitoring': {
         const canAccessSla =
           currentUser.role === 'super_admin' ||
@@ -1512,19 +1505,18 @@ const MainLayout: React.FC = () => {
       // Technician Portal (TASK INSTALLER) - Protected (Bagian 3: Only Superadmin and Installer)
       case 'installer_portal':
       case 'installer_tasks': {
-        if (currentUser.role === 'dispatch' || currentUser.role === 'leader') {
-          const targetTab = currentUser.role === 'dispatch' ? 'tickets' : 'leader_portal';
+        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Modul Khusus Installer"
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Installer'}
               description={
-                <>
-                  Sesuai Konstitusi Keamanan MoraJaws (Bagian 3), role <strong>{currentUser.role}</strong> tidak memiliki izin mengakses modul Installer. Anda dialihkan kembali ke Dashboard.
-                </>
+                decision.restrictedDescription ||
+                `Modul Installer hanya tersedia untuk Super Admin dan Installer.`
               }
-              redirectTarget={targetTab}
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
-              delayMs={0}
             />
           );
         }
@@ -1556,21 +1548,18 @@ const MainLayout: React.FC = () => {
 
       // Data Operations & Sync (Superadmin Exclusive)
       case 'management_data_portal': {
-        if (currentUser.role !== 'super_admin') {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
+        const decision = evaluateRouteAccess('management_data_portal', currentUser.role, hasPermission);
+        if (!decision.allowed) {
           return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Khusus Super Admin"
-              description={`Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
-              redirectTarget={redirectTarget}
+            <RestrictedAccessView
+              routeId="management_data_portal"
+              title={decision.restrictedTitle || 'Akses Dibatasi: Khusus Super Admin'}
+              description={
+                decision.restrictedDescription ||
+                `Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
-              delayMs={1500}
             />
           );
         }
@@ -1713,44 +1702,24 @@ const MainLayout: React.FC = () => {
         );
       }
       case 'staff_attendance': {
-        if (currentUser.role !== 'super_admin') {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Monitoring Absensi Staf"
-              description={`Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
-              onRedirect={setActiveTab}
-              delayMs={1500}
-            />
-          );
-        }
-        return <StaffAttendanceMonitoringView />;
-      }
-      case 'templates': {
-        const decision = evaluateRouteAccess('templates', currentUser.role, hasPermission);
+        const decision = evaluateRouteAccess('staff_attendance', currentUser.role, hasPermission);
         if (!decision.allowed) {
           return (
             <RestrictedAccessView
-              routeId="templates"
-              title={decision.restrictedTitle || 'Akses Dibatasi: WhatsApp Templates'}
+              routeId="staff_attendance"
+              title={decision.restrictedTitle || 'Akses Dibatasi: Monitoring Absensi Staf'}
               description={
                 decision.restrictedDescription ||
-                'Menu Template WhatsApp hanya dapat diakses oleh Superadmin atau Dispatch dengan izin manage_whatsapp_templates.'
+                `Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
               }
               redirectTarget={decision.redirectTarget}
               onRedirect={setActiveTab}
             />
           );
         }
-        return <TemplateBuilder />;
+        return <StaffAttendanceMonitoringView />;
       }
+      case 'templates':
       case 'system_health':
       case 'workflows':
       case 'setup':

@@ -454,13 +454,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           <button
             type="button"
             onClick={() =>
-              onNavigate(
-                currentUser.role === 'dispatch'
-                  ? 'tickets'
-                  : currentUser.role === 'leader'
-                  ? 'wo_assignment'
-                  : 'dashboard'
-              )
+              onNavigate(currentUser.role === 'installer' ? 'installer_dashboard' : 'dashboard')
             }
             aria-label="Beranda Operasional"
             title="Beranda Operasional"

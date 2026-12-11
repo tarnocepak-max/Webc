@@ -37,10 +37,10 @@ import { SetupHubView } from '../src/components/setup/SetupHubView.tsx';
 import { DataSyncHubView } from '../src/components/database/DataSyncHubView.tsx';
 import { AppContext } from '../src/context/AppContext.tsx';
 import { UIConfigContext } from '../src/context/UIConfigContext.tsx';
-import { OfflineSyncContext } from '../src/context/OfflineSyncContext.tsx';
-import { ToastContext } from '../src/context/ToastContext.tsx';
-import { AnimationContext } from '../src/context/AnimationContext.tsx';
-import { SoundContext } from '../src/context/SoundContext.tsx';
+import { OfflineSyncProvider } from '../src/context/OfflineSyncContext.tsx';
+import { ToastProvider } from '../src/context/ToastContext.tsx';
+import { AnimationProvider } from '../src/context/AnimationContext.tsx';
+import { MoraJawsSoundProvider } from '../src/context/SoundContext.tsx';
 import {
   PHASE0_BASELINE_MENU_SNAPSHOT,
   PHASE1_MENU_SNAPSHOT
@@ -163,80 +163,20 @@ function createProvidersWrapper(options: {
     lastCloudSyncTime: '2026-12-11T01:00:00.000Z'
   };
 
-  const mockOfflineValue: any = {
-    isOnline: true,
-    networkOnline: true,
-    serverReachable: true,
-    isSimulatedOffline: false,
-    toggleSimulatedOffline: () => {},
-    isSyncing: false,
-    activePendingCount: 0,
-    failedCount: 0,
-    pendingItems: [],
-    syncHistory: [],
-    lastSyncedAt: null,
-    lastSyncError: null,
-    syncVisualState: {
-      status: 'SYNCED',
-      pendingCount: 0,
-      failedCount: 0,
-      totalQueuedCount: 0,
-      label: 'Synced',
-      badgeText: 'Synced'
-    },
-    conflictStrategy: 'server_wins',
-    setConflictStrategy: () => {},
-    autoSyncOnReconnect: true,
-    setAutoSyncOnReconnect: () => {},
-    storageStats: { quota: 0, usage: 0, pendingBytes: 0, historyCount: 0 },
-    syncNow: async () => {},
-    retryFailed: async () => {},
-    retrySingleItem: async () => {},
-    removeQueueItem: async () => {},
-    clearQueue: async () => {},
-    exportBackup: async () => '',
-    importBackup: async () => {},
-    clearLocalDatabase: async () => {},
-    cleanupStaleCache: async () => {},
-    checkServerConnectivity: async () => true
-  };
-
-  const noopToast: any = {
-    toast: {
-      success: () => {},
-      error: () => {},
-      info: () => {},
-      warning: () => {}
-    },
-    showToast: () => {}
-  };
-
-  const mockAnimation: any = {
-    isAnimating: false,
-    triggerRefresh: async (fn: () => Promise<void>) => fn(),
-    withFloatingLoading: async (fn: () => Promise<void>) => fn()
-  };
-
-  const mockSound: any = {
-    playClick: () => {},
-    playSuccess: () => {},
-    playError: () => {}
-  };
-
   return function renderWithProviders(element: React.ReactElement): string {
     return renderToStaticMarkup(
       React.createElement(
-        ToastContext.Provider,
-        { value: noopToast },
+        ToastProvider,
+        null,
         React.createElement(
-          AnimationContext.Provider,
-          { value: mockAnimation },
+          AnimationProvider,
+          null,
           React.createElement(
-            SoundContext.Provider,
-            { value: mockSound },
+            MoraJawsSoundProvider,
+            null,
             React.createElement(
-              OfflineSyncContext.Provider,
-              { value: mockOfflineValue },
+              OfflineSyncProvider,
+              null,
               React.createElement(
                 UIConfigContext.Provider,
                 { value: mockUiConfigValue },
@@ -275,19 +215,20 @@ test('Fase 1E preserves baseline access, applies 1D labels, consolidates system_
     }
   }
   assert.equal(ROLE_NAVIGATION_LAYOUTS.super_admin.groupRule, 'accordion_min_2');
-  for (const separateId of ['setup', 'audit_logs', 'login_logs', 'staff_attendance', 'templates']) {
+  for (const separateId of ['setup', 'audit_logs', 'login_logs', 'staff_attendance']) {
     assert.ok(saPhase1E.includes(separateId), `super_admin must keep separate item ${separateId}`);
   }
+  assert.equal(saPhase1E.includes('templates'), false, 'Fase 1F removes templates from super_admin sidebar');
   assert.equal(
     PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.some(g => g.items.length === 0 || g.id === 'reports_analytics'),
     false,
     'Empty groups (including reports_analytics) must never be created'
   );
 
-  // 2. Dispatch: 1D labels + consolidated Pusat pengaturan; 9 hub-only items absent
+  // 2. Dispatch: 1D labels + consolidated Pusat pengaturan; hub-only items (including templates) absent
   const dispIds = flattenIds(PHASE1_MENU_SNAPSHOT.dispatch);
   assert.ok(dispIds.includes('setup'));
-  assert.ok(dispIds.includes('templates'));
+  assert.equal(dispIds.includes('templates'), false, 'Fase 1F removes templates from dispatch sidebar');
   for (const hubOnlyId of SETUP_HUB_ONLY_MENU_IDS) {
     assert.equal(dispIds.includes(hubOnlyId), false);
   }
@@ -332,7 +273,14 @@ test('Fase 1E Dispatch 8-condition RBAC matrix using production menuAccessRules 
   assert.equal(base.ids.has('import'), false);
   assert.equal(base.ids.has('login_logs'), false);
   assert.equal(base.ids.has('setup'), true);
-  assert.equal(base.ids.has('templates'), true);
+  assert.equal(base.ids.has('templates'), false);
+  const baseSysCat = base.ws.workspaceCategories.find(c => c.id === 'system_admin');
+  assert.ok(baseSysCat);
+  assert.equal(baseSysCat.displayMode, 'standalone');
+  assert.deepEqual(
+    baseSysCat.submenus.map(s => s.id),
+    ['setup']
+  );
 
   // Condition 1: delete_wo_data -> unlocks database_management (standalone)
   const withDelete = extractIds([...DEFAULT_ROLE_PERMISSIONS.dispatch, 'delete_wo_data']);
@@ -368,17 +316,14 @@ test('Fase 1E Dispatch 8-condition RBAC matrix using production menuAccessRules 
     true
   );
 
-  // Condition 8: manage_whatsapp_templates revoked -> templates disappears & system_admin shrinks to 1 item -> standalone!
-  const withoutWaTpl = extractIds(
-    DEFAULT_ROLE_PERMISSIONS.dispatch.filter(p => p !== 'manage_whatsapp_templates')
+  // Condition 8: templates moved into SetupHubView tab 'whatsapp', still gated by manage_whatsapp_templates
+  assert.equal(
+    evaluateRouteAccess('templates', 'dispatch', p => p === 'manage_whatsapp_templates').allowed,
+    true
   );
-  assert.equal(withoutWaTpl.ids.has('templates'), false);
-  const sysCatWithoutWa = withoutWaTpl.ws.workspaceCategories.find(c => c.id === 'system_admin');
-  assert.ok(sysCatWithoutWa);
-  assert.equal(sysCatWithoutWa.displayMode, 'standalone');
-  assert.deepEqual(
-    sysCatWithoutWa.submenus.map(s => s.id),
-    ['setup']
+  assert.equal(
+    evaluateRouteAccess('templates', 'dispatch', () => false).allowed,
+    false
   );
 
   // Security invariant: login_logs never visible to dispatch
@@ -408,12 +353,11 @@ test('Fase 1E SSR <Sidebar /> renders canonical 1D labels, role isolation, Leade
     'Pusat pengaturan',
     'Audit Log &amp; History',
     'Login Log',
-    'Absensi &amp; Monitoring Staf',
-    'WhatsApp Templates'
+    'Absensi &amp; Monitoring Staf'
   ]) {
     assert.ok(saHtml.includes(expectedText), `Superadmin SSR sidebar missing ${expectedText}`);
   }
-  for (const removedLabel of ['UI Builder', 'System Health', 'Management User', 'Management Role']) {
+  for (const removedLabel of ['UI Builder', 'System Health', 'Management User', 'Management Role', 'WhatsApp Templates']) {
     assert.equal(
       saHtml.includes(removedLabel),
       false,
@@ -459,7 +403,9 @@ test('Fase 1E SSR <Sidebar /> renders canonical 1D labels, role isolation, Leade
       onChangeState: () => {}
     })
   );
-  assert.equal(instHtml, '');
+  assert.equal(instHtml.includes('<aside'), false, 'Installer must not render <aside> Sidebar');
+  assert.equal(instHtml.includes('Menu utama'), false);
+  assert.equal(instHtml.includes('Ruang kerja'), false);
 
   // 4. DISPATCH SSR across each individual permission condition
   const dispatchBasePerms = DEFAULT_ROLE_PERMISSIONS.dispatch;
@@ -472,14 +418,14 @@ test('Fase 1E SSR <Sidebar /> renders canonical 1D labels, role isolation, Leade
     {
       name: 'default dispatch',
       perms: dispatchBasePerms,
-      expectPresent: ['Tiket WO', 'Verifikasi', 'Report WO', 'Pusat pengaturan', 'WhatsApp Templates'],
-      expectAbsent: ['Database Application', 'Audit Log', 'Import WO', 'Management User', 'Login Log']
+      expectPresent: ['Tiket WO', 'Verifikasi', 'Report WO', 'Pusat pengaturan', 'data-group-id="system_admin" data-nav-mode="standalone"'],
+      expectAbsent: ['Database Application', 'Audit Log', 'Import WO', 'Management User', 'Login Log', 'WhatsApp Templates']
     },
     {
       name: 'dispatch + delete_wo_data',
       perms: [...dispatchBasePerms, 'delete_wo_data'],
       expectPresent: ['Database Application', 'data-group-id="database_integrity" data-nav-mode="standalone"'],
-      expectAbsent: ['Audit Log', 'Import WO', 'Management User']
+      expectAbsent: ['Audit Log', 'Import WO', 'Management User', 'WhatsApp Templates']
     },
     {
       name: 'dispatch + database_management (screen/API mismatch -> hidden)',
@@ -518,7 +464,7 @@ test('Fase 1E SSR <Sidebar /> renders canonical 1D labels, role isolation, Leade
       expectAbsent: ['System Health']
     },
     {
-      name: 'dispatch without manage_whatsapp_templates (system_admin shrinks to standalone Pusat pengaturan)',
+      name: 'dispatch without manage_whatsapp_templates (system_admin remains standalone Pusat pengaturan)',
       perms: dispatchBasePerms.filter(p => p !== 'manage_whatsapp_templates'),
       expectPresent: ['Pusat pengaturan', 'data-group-id="system_admin" data-nav-mode="standalone"'],
       expectAbsent: ['WhatsApp Templates']
@@ -717,12 +663,13 @@ test('Fase 1E 1D label migration, search aliases, SetupHub Kategori Report, and 
   assert.equal(normalizedCfg.submenuItems.some(s => s.id === 'workflows'), false);
   assert.deepEqual(normalizeNavigationConfig(normalizedCfg), normalizedCfg);
 
-  // 5. Verify SetupHubView droplist tab name = "Kategori Report" & templates hybrid status (standalone TemplateBuilder + whatsapp tab in SetupHubView)
+  // 5. Verify SetupHubView droplist tab name = "Kategori Report" & #templates alias uses the same TemplateBuilder component inside SetupHubView whatsapp tab
   const setupHubSrc = readSrc('src/components/setup/SetupHubView.tsx');
   assert.match(setupHubSrc, /key:\s*'droplists'[\s\S]*?label:\s*'Kategori Report'/);
   assert.match(setupHubSrc, /key:\s*'whatsapp'[\s\S]*?TemplateBuilder/);
   const appSrc = readSrc('src/App.tsx');
-  assert.match(appSrc, /case\s+'templates':[\s\S]*?<TemplateBuilder\s*\/>/);
+  assert.match(appSrc, /case\s+'templates':[\s\S]*?<GuardedHubRoute/);
+  assert.doesNotMatch(appSrc, /<TemplateBuilder\s*\/>/);
 
   // 6. Verify realtime sync indicator still allows data_sync & legacy aliases
   assert.equal(isSyncIndicatorAllowedOnTab('data_sync'), true);

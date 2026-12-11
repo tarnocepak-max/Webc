@@ -278,7 +278,6 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // 3. KATEGORI: PELANGGAN — ACCORDION
   // =========================================================================
   { id: 'contact_centre', label: 'LiveChat', category: 'Pelanggan', order: 14, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'templates', label: 'Template WhatsApp', category: 'Pelanggan', order: 15, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
   // 4. KATEGORI: WORK ORDER OPERATIONS & LAPORAN — ACCORDION

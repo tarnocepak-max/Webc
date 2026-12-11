@@ -140,7 +140,7 @@ const isSubmenuActive = (subId: string, activeTab: string): boolean =>
       activeTab === 'offline_sync' ||
       activeTab === 'sheets_sync')) ||
   (subId === 'contractor_recap' && activeTab === 'rekap_laporan') ||
-  (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings'));
+  (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings' || activeTab === 'templates'));
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,

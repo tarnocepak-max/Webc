@@ -695,15 +695,6 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     order: 4,
     visible: true,
     roles: ['super_admin']
-  },
-  {
-    id: 'templates',
-    label: 'WhatsApp Templates',
-    icon: 'MessageSquareQuote',
-    categoryId: 'system_admin',
-    order: 5,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
   }
 ];
 

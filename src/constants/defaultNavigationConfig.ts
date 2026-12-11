@@ -264,15 +264,6 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       order: 4,
       visible: true,
       roles: ['super_admin']
-    },
-    {
-      id: 'templates',
-      name: 'WhatsApp Templates',
-      icon: 'MessageSquareQuote',
-      categoryId: 'system_admin',
-      order: 5,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
     }
   ]
 };

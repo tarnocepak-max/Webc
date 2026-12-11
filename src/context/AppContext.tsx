@@ -50,6 +50,7 @@ import {
 import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
 import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
 import { shouldShowSyncLoadingToast } from '../utils/syncToastPolicy';
+import { clearLoginNavigationState } from '../utils/loginLanding';
 import {
   installerGpsTracker,
   buildInstallerGpsFailure,
@@ -4498,6 +4499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return [...prev, authedUser];
       });
+      clearLoginNavigationState();
       setCurrentUser(authedUser);
       setIsLoggedIn(true);
 
@@ -4660,6 +4662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return [...prev, authedUser];
     });
+    clearLoginNavigationState();
     setCurrentUser(authedUser);
     setIsLoggedIn(true);
 

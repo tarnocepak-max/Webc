@@ -129,7 +129,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
-        menuIds: ['setup', 'audit_logs', 'login_logs', 'staff_attendance', 'templates']
+        menuIds: ['setup', 'audit_logs', 'login_logs', 'staff_attendance']
       }
     ]
   },
@@ -191,7 +191,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
-        menuIds: ['setup', 'templates']
+        menuIds: ['setup']
       }
     ]
   },

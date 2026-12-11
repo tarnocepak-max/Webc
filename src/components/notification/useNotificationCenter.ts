@@ -110,6 +110,7 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'my_profile'
     ]),
     leader: new Set([
+      'dashboard',
       'leader_portal',
       'wo_assignment',
       'reassign_wo',

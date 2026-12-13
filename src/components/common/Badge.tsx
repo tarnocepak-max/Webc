@@ -703,7 +703,7 @@ export interface UnifiedRoleBadgeVisualResolution {
 }
 
 export const UNIFIED_ROLE_BADGE_BASE_CLASS =
-  'inline-flex items-center gap-1.5 rounded-full border font-bold normal-case tracking-[0.01em] whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-150 select-none';
+  'mj-badge-role inline-flex items-center gap-1.5 rounded-full border font-bold normal-case tracking-[0.01em] whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-150 select-none';
 
 export const UNIFIED_ROLE_BADGE_SIZE_CLASSES: Record<'xs' | 'sm', string> = {
   sm: 'px-2.5 py-1 min-h-[24px] text-[11px] leading-[14px]',
@@ -716,31 +716,31 @@ export const UNIFIED_ROLE_BADGE_TONES: Record<UnifiedRoleBadgeToneKey, UnifiedRo
     tone: 'super_admin',
     defaultLabel: 'Superadmin',
     container:
-      'bg-[var(--mj-brand-primary)] text-white border-[var(--mj-brand-dark)] dark:border-[var(--mj-border-accent)]',
+      'bg-[var(--mj-brand-primary)] text-white border-[var(--mj-brand-dark)] dark:border-[var(--mj-border-accent)] [--mj-role-edge:var(--mj-brand-dark)]',
     dot: 'bg-[var(--mj-brand-soft)]'
   },
-  // Dispatch: Semantic Info tint + thin border
+  // Dispatch: Semantic Info tint + 3D edge token
   dispatch: {
     tone: 'dispatch',
     defaultLabel: 'Dispatch',
     container:
-      'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border-[var(--mj-status-info-border)]',
+      'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border-[var(--mj-status-info-border)] [--mj-role-edge:var(--mj-status-info-border)]',
     dot: 'bg-[var(--mj-status-info-dot)]'
   },
-  // Leader Area: Brand Lilac tint + thin border
+  // Leader Area: Brand Lilac tint + 3D edge token
   leader: {
     tone: 'leader',
     defaultLabel: 'Leader Area',
     container:
-      'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border-[var(--mj-status-assigned-border)]',
+      'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border-[var(--mj-status-assigned-border)] [--mj-role-edge:var(--mj-status-assigned-border)]',
     dot: 'bg-[var(--mj-status-assigned-dot)]'
   },
-  // Installer: Semantic Success tint + thin border
+  // Installer: Semantic Success tint + 3D edge token
   installer: {
     tone: 'installer',
     defaultLabel: 'Installer',
     container:
-      'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]',
+      'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)] [--mj-role-edge:var(--mj-status-success-border)]',
     dot: 'bg-[var(--mj-status-success-dot)]'
   },
   // Unknown / Other Role Fallback: Neutral Slate
@@ -748,7 +748,7 @@ export const UNIFIED_ROLE_BADGE_TONES: Record<UnifiedRoleBadgeToneKey, UnifiedRo
     tone: 'default',
     defaultLabel: 'User',
     container:
-      'bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border-[var(--mj-status-closed-border)]',
+      'bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border-[var(--mj-status-closed-border)] [--mj-role-edge:var(--mj-status-closed-border)]',
     dot: 'bg-[var(--mj-status-closed-dot)]'
   }
 };

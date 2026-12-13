@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import React from 'react';
+import React, { act, useEffect, useRef, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AppContext } from '../src/context/AppContext.tsx';
 import { UIConfigContext } from '../src/context/UIConfigContext.tsx';
@@ -1435,5 +1436,1907 @@ test('T1.1.1-D [ERROR + Vendor/Area Filter Consistency] Preserves exact Vendor/A
   assert.equal(html.includes('100% Valid'), false);
   assert.equal(html.includes('data-testid="dispatch-aging-bar-optimal"'), false);
   assert.equal(html.includes('data-testid="dispatch-compliance-geo-bar"'), false);
+});
+
+// ============================================================================
+// T1.1.2: SINGLE-INSTANCE REACT TRANSITION HARNESS (LIVE -> ERROR -> LIVE)
+// ============================================================================
+
+interface AppContextMountOptions {
+  user?: User;
+  perms?: Permission[];
+  hasPermissionFn?: (p: Permission) => boolean;
+  tickets?: Ticket[];
+  kpiSummary?: WOKpiSummary | null;
+  kpiError?: string | null;
+  lastKpiUpdatedAt?: string | null;
+  isKpiLoading?: boolean;
+  isDataLoading?: boolean;
+  kpiContractorFilter?: string;
+  kpiAreaFilter?: string;
+  overdueSummary?: {
+    totalOverdue: number;
+    criticalCount: number;
+    highCount: number;
+    warningCount: number;
+    criticalOverdueGt7Days: number;
+    overdueTickets: Ticket[];
+  };
+}
+
+class FakeStyleMap {
+  private map = new Map<string, string>();
+
+  private toKebab(prop: string): string {
+    if (prop.startsWith('--')) return prop;
+    return prop.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`);
+  }
+
+  setProperty(name: string, value: string | null | undefined) {
+    const key = this.toKebab(name);
+    if (value === null || value === undefined || String(value) === '') {
+      this.map.delete(key);
+    } else {
+      this.map.set(key, String(value));
+    }
+  }
+
+  getPropertyValue(name: string): string {
+    return this.map.get(this.toKebab(name)) ?? '';
+  }
+
+  removeProperty(name: string): string {
+    const key = this.toKebab(name);
+    const prev = this.map.get(key) ?? '';
+    this.map.delete(key);
+    return prev;
+  }
+
+  get cssText(): string {
+    return Array.from(this.map.entries())
+      .map(([k, v]) => `${k}:${v}`)
+      .join(';');
+  }
+
+  set cssText(raw: string) {
+    this.map.clear();
+    if (!raw) return;
+    for (const part of String(raw).split(';')) {
+      const idx = part.indexOf(':');
+      if (idx === -1) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k && v) this.setProperty(k, v);
+    }
+  }
+}
+
+function createStyleProxy(backing: FakeStyleMap): CSSStyleDeclaration {
+  return new Proxy(backing as unknown as CSSStyleDeclaration, {
+    get(target, prop) {
+      if (prop === 'cssText') return backing.cssText;
+      if (prop === 'setProperty') return backing.setProperty.bind(backing);
+      if (prop === 'getPropertyValue') return backing.getPropertyValue.bind(backing);
+      if (prop === 'removeProperty') return backing.removeProperty.bind(backing);
+      if (typeof prop === 'string') return backing.getPropertyValue(prop);
+      return (target as any)[prop];
+    },
+    set(_target, prop, value) {
+      if (prop === 'cssText') {
+        backing.cssText = String(value ?? '');
+        return true;
+      }
+      if (typeof prop === 'string') {
+        backing.setProperty(prop, value == null ? '' : String(value));
+        return true;
+      }
+      return true;
+    }
+  });
+}
+
+function escapeHtmlAttr(v: string): string {
+  return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function escapeHtmlText(v: string): string {
+  return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+class FakeNode {
+  nodeType: number;
+  nodeName: string;
+  ownerDocument: FakeDocument;
+  parentNode: FakeNode | null = null;
+  childNodes: FakeNode[] = [];
+  protected _nodeValue: string | null = null;
+
+  constructor(nodeType: number, nodeName: string, ownerDocument: FakeDocument) {
+    this.nodeType = nodeType;
+    this.nodeName = nodeName;
+    this.ownerDocument = ownerDocument;
+  }
+
+  get parentElement(): FakeElement | null {
+    return this.parentNode && this.parentNode.nodeType === 1 ? (this.parentNode as FakeElement) : null;
+  }
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get lastChild(): FakeNode | null {
+    return this.childNodes[this.childNodes.length - 1] ?? null;
+  }
+
+  get nextSibling(): FakeNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 && idx + 1 < this.parentNode.childNodes.length ? this.parentNode.childNodes[idx + 1] : null;
+  }
+
+  get previousSibling(): FakeNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx > 0 ? this.parentNode.childNodes[idx - 1] : null;
+  }
+
+  get nodeValue(): string | null {
+    return this._nodeValue;
+  }
+
+  set nodeValue(val: string | null) {
+    this._nodeValue = val === null ? null : String(val);
+  }
+
+  get textContent(): string {
+    if (this.nodeType === 3) return this._nodeValue ?? '';
+    if (this.nodeType === 8) return '';
+    return this.childNodes.map(c => c.textContent).join('');
+  }
+
+  set textContent(val: string) {
+    for (const c of [...this.childNodes]) {
+      this.removeChild(c);
+    }
+    if (val !== '') {
+      this.appendChild(this.ownerDocument.createTextNode(String(val)));
+    }
+  }
+
+  appendChild<T extends FakeNode>(child: T): T {
+    return this.insertBefore(child, null);
+  }
+
+  insertBefore<T extends FakeNode>(newNode: T, refNode: FakeNode | null): T {
+    if (newNode.nodeType === 11) {
+      for (const fragChild of [...newNode.childNodes]) {
+        this.insertBefore(fragChild, refNode);
+      }
+      return newNode;
+    }
+    if (newNode.parentNode) {
+      newNode.parentNode.removeChild(newNode);
+    }
+    newNode.parentNode = this;
+    if (!refNode) {
+      this.childNodes.push(newNode);
+    } else {
+      const idx = this.childNodes.indexOf(refNode);
+      if (idx === -1) {
+        this.childNodes.push(newNode);
+      } else {
+        this.childNodes.splice(idx, 0, newNode);
+      }
+    }
+    return newNode;
+  }
+
+  removeChild<T extends FakeNode>(child: T): T {
+    const idx = this.childNodes.indexOf(child);
+    if (idx !== -1) {
+      this.childNodes.splice(idx, 1);
+      child.parentNode = null;
+    }
+    return child;
+  }
+
+  contains(other: FakeNode | null): boolean {
+    if (!other) return false;
+    let cur: FakeNode | null = other;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  addEventListener(_type: string, _fn: any) {}
+  removeEventListener(_type: string, _fn: any) {}
+  dispatchEvent(_evt: any): boolean {
+    return true;
+  }
+}
+
+class FakeText extends FakeNode {
+  constructor(text: string, ownerDocument: FakeDocument) {
+    super(3, '#text', ownerDocument);
+    this._nodeValue = String(text);
+  }
+
+  get data(): string {
+    return this._nodeValue ?? '';
+  }
+
+  set data(v: string) {
+    this._nodeValue = String(v);
+  }
+}
+
+class FakeComment extends FakeNode {
+  constructor(text: string, ownerDocument: FakeDocument) {
+    super(8, '#comment', ownerDocument);
+    this._nodeValue = String(text);
+  }
+}
+
+class FakeDocumentFragment extends FakeNode {
+  constructor(ownerDocument: FakeDocument) {
+    super(11, '#document-fragment', ownerDocument);
+  }
+}
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+class FakeElement extends FakeNode {
+  tagName: string;
+  namespaceURI: string;
+  private attrs = new Map<string, string>();
+  private styleBacking = new FakeStyleMap();
+  style: CSSStyleDeclaration;
+  value: any = '';
+  defaultValue: any = '';
+  checked = false;
+  defaultChecked = false;
+  disabled = false;
+  selected = false;
+  multiple = false;
+  tabIndex = 0;
+  options: any[] = [];
+
+  constructor(tagName: string, ownerDocument: FakeDocument, namespaceURI = 'http://www.w3.org/1999/xhtml') {
+    const isHtml = namespaceURI === 'http://www.w3.org/1999/xhtml';
+    const normalized = isHtml ? tagName.toUpperCase() : tagName;
+    super(1, normalized, ownerDocument);
+    this.tagName = normalized;
+    this.namespaceURI = namespaceURI;
+    this.style = createStyleProxy(this.styleBacking);
+  }
+
+  get id(): string {
+    return this.attrs.get('id') ?? '';
+  }
+
+  set id(val: string) {
+    this.setAttribute('id', val);
+  }
+
+  get className(): string {
+    return this.attrs.get('class') ?? '';
+  }
+
+  set className(val: string) {
+    if (!val) this.attrs.delete('class');
+    else this.attrs.set('class', String(val));
+  }
+
+  get classList() {
+    const getTokens = () => new Set(this.className.split(/\s+/).filter(Boolean));
+    const save = (set: Set<string>) => {
+      this.className = Array.from(set).join(' ');
+    };
+    return {
+      add: (...cls: string[]) => {
+        const s = getTokens();
+        cls.forEach(c => s.add(c));
+        save(s);
+      },
+      remove: (...cls: string[]) => {
+        const s = getTokens();
+        cls.forEach(c => s.delete(c));
+        save(s);
+      },
+      contains: (c: string) => getTokens().has(c),
+      toggle: (c: string) => {
+        const s = getTokens();
+        if (s.has(c)) s.delete(c);
+        else s.add(c);
+        save(s);
+      }
+    };
+  }
+
+  setAttribute(name: string, value: string) {
+    const key = String(name);
+    if (key === 'style') {
+      this.styleBacking.cssText = String(value);
+      return;
+    }
+    this.attrs.set(key, String(value));
+  }
+
+  getAttribute(name: string): string | null {
+    if (name === 'style') {
+      const css = this.styleBacking.cssText;
+      return css ? css : null;
+    }
+    return this.attrs.has(name) ? this.attrs.get(name)! : null;
+  }
+
+  removeAttribute(name: string) {
+    if (name === 'style') {
+      this.styleBacking.cssText = '';
+      return;
+    }
+    this.attrs.delete(name);
+  }
+
+  hasAttribute(name: string): boolean {
+    if (name === 'style') return this.styleBacking.cssText !== '';
+    return this.attrs.has(name);
+  }
+
+  getAttributeNames(): string[] {
+    const names = Array.from(this.attrs.keys());
+    if (this.styleBacking.cssText !== '') names.push('style');
+    return names;
+  }
+
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
+  blur() {
+    if (this.ownerDocument.activeElement === this) {
+      this.ownerDocument.activeElement = null;
+    }
+  }
+
+  click() {}
+  scrollIntoView() {}
+  getBoundingClientRect() {
+    return { top: 0, left: 0, bottom: 40, right: 100, width: 100, height: 40 };
+  }
+
+  querySelectorAllByTestId(testId: string): FakeElement[] {
+    const found: FakeElement[] = [];
+    const visit = (node: FakeNode) => {
+      if (node.nodeType === 1) {
+        const el = node as FakeElement;
+        if (el.getAttribute('data-testid') === testId) {
+          found.push(el);
+        }
+      }
+      for (const child of node.childNodes) {
+        visit(child);
+      }
+    };
+    visit(this);
+    return found;
+  }
+
+  get innerHTML(): string {
+    return this.childNodes.map(c => serializeFakeNode(c)).join('');
+  }
+
+  set innerHTML(raw: string) {
+    if (raw === '') {
+      for (const c of [...this.childNodes]) {
+        this.removeChild(c);
+      }
+      return;
+    }
+    this.textContent = raw;
+  }
+
+  get outerHTML(): string {
+    return serializeFakeNode(this);
+  }
+}
+
+function serializeFakeNode(node: FakeNode): string {
+  if (node.nodeType === 3) {
+    return escapeHtmlText(node.nodeValue ?? '');
+  }
+  if (node.nodeType === 8) {
+    return '';
+  }
+  if (node.nodeType === 11) {
+    return node.childNodes.map(serializeFakeNode).join('');
+  }
+  if (node.nodeType !== 1) return '';
+  const el = node as FakeElement;
+  const tag = el.namespaceURI === 'http://www.w3.org/2000/svg' ? el.tagName : el.tagName.toLowerCase();
+  const attrParts: string[] = [];
+  for (const name of el.getAttributeNames()) {
+    const val = el.getAttribute(name);
+    if (val !== null) {
+      attrParts.push(`${name}="${escapeHtmlAttr(val)}"`);
+    }
+  }
+  const attrStr = attrParts.length > 0 ? ` ${attrParts.join(' ')}` : '';
+  if (VOID_TAGS.has(tag.toLowerCase())) {
+    return `<${tag}${attrStr}/>`;
+  }
+  const childrenHtml = el.childNodes.map(serializeFakeNode).join('');
+  return `<${tag}${attrStr}>${childrenHtml}</${tag}>`;
+}
+
+class FakeDocument extends FakeNode {
+  documentElement: FakeElement;
+  head: FakeElement;
+  body: FakeElement;
+  defaultView: any = null;
+  activeElement: FakeElement | null = null;
+  visibilityState = 'visible';
+
+  constructor() {
+    super(9, '#document', null as any);
+    this.ownerDocument = this;
+    this.documentElement = new FakeElement('html', this);
+    this.head = new FakeElement('head', this);
+    this.body = new FakeElement('body', this);
+    this.documentElement.appendChild(this.head);
+    this.documentElement.appendChild(this.body);
+    this.appendChild(this.documentElement);
+  }
+
+  createElement(tag: string): FakeElement {
+    return new FakeElement(tag, this, 'http://www.w3.org/1999/xhtml');
+  }
+
+  createElementNS(ns: string, tag: string): FakeElement {
+    return new FakeElement(tag, this, ns);
+  }
+
+  createTextNode(text: string): FakeText {
+    return new FakeText(text, this);
+  }
+
+  createComment(text: string): FakeComment {
+    return new FakeComment(text, this);
+  }
+
+  createDocumentFragment(): FakeDocumentFragment {
+    return new FakeDocumentFragment(this);
+  }
+
+  createEvent(_type: string) {
+    return { initEvent: noop };
+  }
+}
+
+function installTestDomShim() {
+  const savedDescriptors = new Map<string, PropertyDescriptor | undefined>();
+  const setGlobal = (key: string, value: any) => {
+    if (!savedDescriptors.has(key)) {
+      savedDescriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    }
+    Object.defineProperty(globalThis, key, {
+      value,
+      writable: true,
+      configurable: true,
+      enumerable: true
+    });
+  };
+
+  const doc = new FakeDocument();
+  const fakeWindow: any = {
+    document: doc,
+    navigator: { onLine: false, userAgent: 'node-test-morajaws', clipboard: { writeText: asyncNoop } },
+    location: { href: 'http://localhost:3000/', assign: noop },
+    innerWidth: 1280,
+    innerHeight: 800,
+    matchMedia: () => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: noop,
+      removeEventListener: noop,
+      addListener: noop,
+      removeListener: noop
+    }),
+    addEventListener: noop,
+    removeEventListener: noop,
+    dispatchEvent: () => true,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
+    requestAnimationFrame: (() => {
+      let id = 1;
+      return (_cb: FrameRequestCallback) => id++;
+    })(),
+    cancelAnimationFrame: noop,
+    getComputedStyle: () => ({}),
+    visualViewport: {
+      height: 800,
+      width: 1280,
+      offsetTop: 0,
+      addEventListener: noop,
+      removeEventListener: noop
+    },
+    Node: FakeNode,
+    Element: FakeElement,
+    HTMLElement: FakeElement,
+    SVGElement: FakeElement,
+    HTMLIFrameElement: class FakeHTMLIFrameElement extends FakeElement {},
+    HTMLInputElement: class FakeHTMLInputElement extends FakeElement {},
+    HTMLTextAreaElement: class FakeHTMLTextAreaElement extends FakeElement {},
+    HTMLSelectElement: class FakeHTMLSelectElement extends FakeElement {},
+    HTMLButtonElement: class FakeHTMLButtonElement extends FakeElement {},
+    HTMLFormElement: class FakeHTMLFormElement extends FakeElement {},
+    Text: FakeText,
+    Comment: FakeComment,
+    DocumentFragment: FakeDocumentFragment,
+    Document: FakeDocument,
+    AbortSignal: globalThis.AbortSignal,
+    AbortController: globalThis.AbortController,
+    Event: class FakeEvent {
+      type: string;
+      constructor(type: string) {
+        this.type = type;
+      }
+    },
+    CustomEvent: class FakeCustomEvent {
+      type: string;
+      detail: any;
+      constructor(type: string, init?: { detail?: any }) {
+        this.type = type;
+        this.detail = init?.detail;
+      }
+    }
+  };
+  doc.defaultView = fakeWindow;
+
+  setGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  setGlobal('window', fakeWindow);
+  setGlobal('document', doc);
+  setGlobal('navigator', fakeWindow.navigator);
+  setGlobal('requestAnimationFrame', fakeWindow.requestAnimationFrame);
+  setGlobal('cancelAnimationFrame', fakeWindow.cancelAnimationFrame);
+  setGlobal('Node', FakeNode);
+  setGlobal('Element', FakeElement);
+  setGlobal('HTMLElement', FakeElement);
+  setGlobal('SVGElement', FakeElement);
+  setGlobal('HTMLIFrameElement', fakeWindow.HTMLIFrameElement);
+  setGlobal('HTMLInputElement', fakeWindow.HTMLInputElement);
+  setGlobal('HTMLTextAreaElement', fakeWindow.HTMLTextAreaElement);
+  setGlobal('HTMLSelectElement', fakeWindow.HTMLSelectElement);
+  setGlobal('HTMLButtonElement', fakeWindow.HTMLButtonElement);
+  setGlobal('HTMLFormElement', fakeWindow.HTMLFormElement);
+  setGlobal('Text', FakeText);
+  setGlobal('Comment', FakeComment);
+  setGlobal('DocumentFragment', FakeDocumentFragment);
+  setGlobal('Document', FakeDocument);
+  setGlobal('Event', fakeWindow.Event);
+  setGlobal('CustomEvent', fakeWindow.CustomEvent);
+
+  return {
+    doc,
+    restore() {
+      for (const [key, desc] of savedDescriptors.entries()) {
+        if (desc === undefined) {
+          delete (globalThis as any)[key];
+        } else {
+          Object.defineProperty(globalThis, key, desc);
+        }
+      }
+    }
+  };
+}
+
+function buildMockAppContextValue(options: AppContextMountOptions) {
+  const user = options.user || makeUser('super_admin');
+  const tickets = options.tickets || [];
+  const scopedTickets = scopeTicketsForRoleClient(tickets, user);
+  const perms = options.perms ?? DEFAULT_ROLE_PERMISSIONS[user.role] ?? [];
+  const permSet = new Set<string>(perms);
+
+  return {
+    currentUser: user,
+    users: [user],
+    contractors: [
+      { id: 'ctr_alpha', name: 'PT Alpha' },
+      { id: 'ctr_beta', name: 'PT Beta' },
+      { id: 'ctr_alpha_prima', name: 'PT Alpha Prima' }
+    ],
+    contractorsList: ['PT Alpha', 'PT Alpha Prima', 'PT Beta'],
+    areasList: ['Bandung 01', 'Jakarta Selatan', 'Jakarta Selatan 2'],
+    coverageAreas: [
+      { id: 'a1', name: 'Jakarta Selatan' },
+      { id: 'a2', name: 'Jakarta Selatan 2' },
+      { id: 'a3', name: 'Bandung 01' }
+    ],
+    headerMappings: [],
+    rootCauseCategories: [],
+    tickets,
+    scopedTickets,
+    kpiSummary: options.kpiSummary === undefined ? null : options.kpiSummary,
+    kpiError: options.kpiError ?? null,
+    lastKpiUpdatedAt: options.lastKpiUpdatedAt ?? `${TODAY_WIB}T05:00:00.000Z`,
+    isKpiLoading: options.isKpiLoading ?? false,
+    isDataLoading: options.isDataLoading ?? false,
+    kpiContractorFilter: options.kpiContractorFilter ?? 'ALL',
+    kpiAreaFilter: options.kpiAreaFilter ?? 'ALL',
+    setKpiContractorFilter: noop,
+    setKpiAreaFilter: noop,
+    setActiveKpiDrilldown: noop,
+    setActiveImportBatchFilter: noop,
+    overdueSummary: options.overdueSummary ?? {
+      totalOverdue: 0,
+      criticalCount: 0,
+      highCount: 0,
+      warningCount: 0,
+      criticalOverdueGt7Days: 0,
+      overdueTickets: []
+    },
+    todayWIB: TODAY_WIB,
+    logout: noop,
+    setIsSessionModalOpen: noop,
+    setIsChangePasswordModalOpen: noop,
+    hasPermission: options.hasPermissionFn ?? ((p: Permission) => permSet.has(p)),
+    rolePermissions: { ...DEFAULT_ROLE_PERMISSIONS, [user.role]: perms },
+    totalLiveChatUnreadCount: 0,
+    ticketMyRepublicCount: 0,
+    databaseStatus: 'connected',
+    globalSyncStatus: { state: 'connected', label: 'Live SSE', detailLabel: 'Realtime active' },
+    lastSyncTime: `${TODAY_WIB}T05:00:00.000Z`,
+    refreshDatabaseData: asyncNoop,
+    refreshKpiSummary: asyncNoop,
+    refreshTicketById: async () => null,
+    verifyTechnicalReport: async () => ({ success: true }),
+    bulkVerifyTechnicalReports: async () => ({ success: true, succeededIds: [], failed: [] }),
+    approveProgressReport: async () => ({ success: true }),
+    bulkApproveProgressReports: async () => ({ success: true, succeededIds: [], failed: [] }),
+    rejectProgressReport: async () => ({ success: true }),
+    updateTicket: () => ({ success: true }),
+    getMessagesForTicket: () => [],
+    googleSheetsConfig: { spreadsheetId: '', sheetName: '', lastSyncStatus: '' },
+    updateGoogleSheetsConfig: asyncNoop,
+    notifications: [],
+    unreadAlertsCount: 0,
+    auditLogs: [],
+    loginLogs: [],
+    staffAttendanceRecords: [],
+    waTemplates: [],
+    workflows: [],
+    toast: {
+      success: noop,
+      error: noop,
+      info: noop,
+      warning: noop
+    }
+  };
+}
+
+async function mountWithStatefulAppContext(
+  renderElement: () => React.ReactElement,
+  initialOptions: AppContextMountOptions
+) {
+  const dom = installTestDomShim();
+  const container = dom.doc.createElement('div');
+  dom.doc.body.appendChild(container);
+
+  const doc = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
+  const mockUiConfigValue: any = {
+    isMobileView: false,
+    config: DEFAULT_UI_CONFIG,
+    navCategories: doc.categories,
+    standaloneMenus: doc.standaloneMenus,
+    submenuItems: doc.submenuItems,
+    accordionSettings: doc.accordionSettings,
+    lastCloudSyncTime: `${TODAY_WIB}T05:00:00.000Z`
+  };
+
+  let mountCount = 0;
+  let unmountCount = 0;
+  let renderCount = 0;
+  const observedInstanceTokens: string[] = [];
+  let setAppStateFn: ((updater: (prev: AppContextMountOptions) => AppContextMountOptions) => void) | null = null;
+
+  const MountProbe: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    const tokenRef = useRef(`inst_${Math.random().toString(36).slice(2, 10)}`);
+    renderCount += 1;
+    observedInstanceTokens.push(tokenRef.current);
+
+    useEffect(() => {
+      mountCount += 1;
+      return () => {
+        unmountCount += 1;
+      };
+    }, []);
+
+    return React.createElement(React.Fragment, null, children);
+  };
+
+  const StatefulHarness: React.FC = () => {
+    const [ctxOptions, setCtxOptions] = useState<AppContextMountOptions>(initialOptions);
+    setAppStateFn = setCtxOptions;
+    const mockAppValue = buildMockAppContextValue(ctxOptions);
+
+    return React.createElement(
+      ToastProvider,
+      null,
+      React.createElement(
+        AnimationProvider,
+        null,
+        React.createElement(
+          MoraJawsSoundProvider,
+          null,
+          React.createElement(
+            OfflineSyncProvider,
+            null,
+            React.createElement(
+              UIConfigContext.Provider,
+              { value: mockUiConfigValue },
+              React.createElement(
+                AppContext.Provider,
+                { value: mockAppValue as any },
+                React.createElement(MountProbe, null, renderElement())
+              )
+            )
+          )
+        )
+      )
+    );
+  };
+
+  const runAct = async (fn: () => void | Promise<void>) => {
+    try {
+      await act(fn);
+    } catch (err: any) {
+      if (err && Array.isArray(err.errors) && err.errors.length > 0) {
+        const details = err.errors
+          .map((e: any, i: number) => `[${i}] ${e?.stack || e?.message || String(e)}`)
+          .join('\n');
+        throw new Error(`React act() AggregateError:\n${details}`);
+      }
+      throw err;
+    }
+  };
+
+  let root: Root | null = null;
+  await runAct(async () => {
+    root = createRoot(container as unknown as HTMLElement);
+    root.render(React.createElement(StatefulHarness));
+  });
+
+  return {
+    container,
+    getHtml: () => container.innerHTML,
+    getText: () => container.textContent,
+    queryByTestId: (testId: string) => container.querySelectorAllByTestId(testId)[0] ?? null,
+    queryAllByTestId: (testId: string) => container.querySelectorAllByTestId(testId),
+    getLifecycleStats: () => ({
+      mountCount,
+      unmountCount,
+      renderCount,
+      uniqueInstanceTokens: Array.from(new Set(observedInstanceTokens))
+    }),
+    updateContext: async (patch: Partial<AppContextMountOptions>) => {
+      assert.ok(setAppStateFn, 'StatefulHarness must be mounted');
+      await runAct(async () => {
+        setAppStateFn!(prev => ({ ...prev, ...patch }));
+      });
+    },
+    unmount: async () => {
+      await runAct(async () => {
+        root?.unmount();
+      });
+      dom.restore();
+    }
+  };
+}
+
+function buildUniqueDispatchFixture() {
+  const recentIso = new Date(Date.now() - 4 * 60000).toISOString();
+  const warnIso = new Date(Date.now() - 22 * 60000).toISOString();
+  const critIso = new Date(Date.now() - 45 * 60000).toISOString();
+
+  // 23 unique tickets yielding completely distinct percentages:
+  // - 12 BUTUH APPROVAL: 5 (<15m), 4 (15-30m), 3 (>30m)
+  //   => targetMetPct = 41.7% (5/12)
+  //   => aging bars = 42% (optimal), 33% (warning), 25% (critical)
+  // - 8 APPROVED + 3 REVISI (11 decided today)
+  //   => ftrRatePct = 72.7% (8/11)
+  //   => approvedSharePct = 73% (8/11)
+  // - 23 submitted pool: 19 valid house geotag => geoCompliancePct = 82.6% (19/23)
+  // - 23 submitted pool: 13 full 3-point proof => proofCompletePct = 56.5% (13/23)
+  // - 22 checked-in today, 19 valid house geotag => geotagValidPct = 86% (19/22)
+  const makeFixtureTicket = (
+    idx: number,
+    opts: {
+      approvalStatus: 'BUTUH APPROVAL' | 'APPROVED' | 'REVISI';
+      dispatchApprovalStatus: string;
+      updatedAt: string;
+      hasGeo: boolean;
+      hasFull3PointProof: boolean;
+      checkedIn: boolean;
+    }
+  ): Ticket =>
+    makeTicket({
+      id: `t112_disp_${idx}`,
+      woNumber: `WO-T112-DISP-${idx}`,
+      approvalStatus: opts.approvalStatus,
+      dispatchApprovalStatus: opts.dispatchApprovalStatus as any,
+      reportStatusLabel: 'COMPLETE',
+      statusWOInstaller: 'Completed',
+      statusWOAgent: opts.approvalStatus === 'APPROVED' ? 'Done' : 'OPEN',
+      updatedAt: opts.updatedAt,
+      checkInAt: opts.checkedIn ? opts.updatedAt : undefined,
+      houseLocation: opts.hasGeo
+        ? { latitude: -6.213456, longitude: 106.823456, geotagStatus: 'valid', accuracyMeters: 8, capturedAt: opts.updatedAt, slotKey: 'customer_house' }
+        : undefined,
+      rosetRedamanDbm: opts.hasFull3PointProof ? -19.5 : undefined,
+      fatCode: opts.hasFull3PointProof ? `FAT-T112-${idx}` : '',
+      ontSerialNumber: opts.hasFull3PointProof ? `SN-T112-${idx}` : '',
+      technicalReport: {
+        submittedAt: opts.updatedAt,
+        workResult: 'COMPLETE',
+        opticalPowerRx: opts.hasFull3PointProof ? -19.5 : undefined,
+        deviceSerialNumber: opts.hasFull3PointProof ? `SN-T112-${idx}` : undefined
+      } as any
+    });
+
+  const tickets: Ticket[] = [
+    // 5 optimal (<15m) pending: geo=true, proof=true, checkedIn=true (cum: geo 5, proof 5, in 5)
+    ...[1, 2, 3, 4, 5].map(i =>
+      makeFixtureTicket(i, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true })
+    ),
+    // 4 warning (15-30m) pending: geo=true, proof=true, checkedIn=true (cum: geo 9, proof 9, in 9)
+    ...[6, 7, 8, 9].map(i =>
+      makeFixtureTicket(i, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: warnIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true })
+    ),
+    // 3 critical (>30m) pending: geo=true, proof=false, checkedIn=true (cum: geo 12, proof 9, in 12)
+    ...[10, 11, 12].map(i =>
+      makeFixtureTicket(i, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: critIso, hasGeo: true, hasFull3PointProof: false, checkedIn: true })
+    ),
+    // 4 APPROVED with full proof + geo + checkedIn (cum: geo 16, proof 13, in 16)
+    ...[13, 14, 15, 16].map(i =>
+      makeFixtureTicket(i, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true })
+    ),
+    // 3 APPROVED with geo + checkedIn, no full proof (cum: geo 19, proof 13, in 19)
+    ...[17, 18, 19].map(i =>
+      makeFixtureTicket(i, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: false, checkedIn: true })
+    ),
+    // 1 APPROVED without geo/proof and NOT checked in (cum: geo 19, proof 13, in 19)
+    makeFixtureTicket(20, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: false, hasFull3PointProof: false, checkedIn: false }),
+    // 3 REVISI without geo/proof, checkedIn=true (cum: geo 19, proof 13, in 22)
+    ...[21, 22, 23].map(i =>
+      makeFixtureTicket(i, { approvalStatus: 'REVISI', dispatchApprovalStatus: 'REVISI', updatedAt: recentIso, hasGeo: false, hasFull3PointProof: false, checkedIn: true })
+    )
+  ];
+
+  return {
+    tickets,
+    expected: {
+      targetMetPct: '41.7',
+      optimalBarPct: '42',
+      warningBarPct: '33',
+      criticalBarPct: '25',
+      approvedSharePct: '73',
+      geotagValidPct: '86',
+      geoCompliancePct: '82.6',
+      ftrRatePct: '72.7',
+      proofCompletePct: '56.5',
+      pendingLocalCount: 12,
+      revisionLocalCount: 3,
+      criticalLocalCount: 7
+    }
+  };
+}
+
+function buildUniqueStitchOpsFixture() {
+  // 13 today tickets: 11 checked-in, 7 valid house geotag => geotagPct = 64% (7/11)
+  // 3 distinct OLTs (OLT-T112-1..3), 5 distinct FATs (FAT-T112-1..5)
+  const opsTickets: Ticket[] = Array.from({ length: 13 }, (_, idx) => {
+    const n = idx + 1;
+    const isCheckedIn = n <= 11;
+    const hasGeo = n <= 7;
+    return makeTicket({
+      id: `t112_ops_${n}`,
+      woNumber: `WO-T112-OPS-${n}`,
+      oltCode: `OLT-T112-${((idx % 3) + 1)}`,
+      fatCode: `FAT-T112-${((idx % 5) + 1)}`,
+      checkInAt: isCheckedIn ? `${TODAY_WIB}T02:${String(n).padStart(2, '0')}:00.000Z` : undefined,
+      houseLocation: hasGeo
+        ? {
+            latitude: -6.213456 - idx * 0.001,
+            longitude: 106.823456 + idx * 0.001,
+            geotagStatus: 'valid',
+            capturedAt: `${TODAY_WIB}T02:${String(n).padStart(2, '0')}:00.000Z`,
+            slotKey: 'customer_house'
+          }
+        : undefined
+    });
+  });
+
+  // Unique backend summary percentages:
+  // - assignedPct = 74% (7400 / 10000)
+  // - approvalPct = 41.3% (4130 / 10000 => round = 41% in Queue tab, 41.3% in Overview)
+  // - completionPct = 28.7% (2870 / 10000 => round = 29% in Queue tab, 28.7% in Overview & Donut)
+  // - vendorLoadPct = 68% (6800 / 10000)
+  // - pipelineFillPct = 100% when approved > 0, or 83% when approved=0 & butuhApproval > 0
+  const liveOverviewSummary = makeTrapSummary({
+    dataCompleteness: 'COMPLETE',
+    counts: {
+      totalToday: 10000,
+      assigned: 7400,
+      unassigned: 2600,
+      butuhApproval: 38291,
+      approved: 4130,
+      approvedDone: 2870,
+      closed: 2870,
+      approvalRatePct: 41.3,
+      completionRatePct: 28.7
+    },
+    byVendor: [
+      {
+        contractorName: 'PT Sentinel Trap',
+        total: 6800,
+        unassigned: 27465,
+        assigned: 19482,
+        notCheckedIn: 14731,
+        checkedInProgress: 21849,
+        reportPending: 3173,
+        reportComplete: 41892,
+        reportReschedule: 1219,
+        reportCancel: 891,
+        butuhApproval: 38291,
+        approved: 4130,
+        revisionRejected: 49173,
+        closed: 2870,
+        unmapped: 4321
+      }
+    ]
+  });
+
+  const livePipeline83Summary = makeTrapSummary({
+    dataCompleteness: 'COMPLETE',
+    counts: {
+      totalToday: 10000,
+      assigned: 7400,
+      unassigned: 2600,
+      butuhApproval: 38291,
+      approved: 0,
+      approvedDone: 0,
+      closed: 0,
+      approvalRatePct: 0,
+      completionRatePct: 0
+    },
+    byVendor: liveOverviewSummary.byVendor
+  });
+
+  return {
+    opsTickets,
+    liveOverviewSummary,
+    livePipeline83Summary,
+    overdueSummary: {
+      totalOverdue: 17,
+      criticalCount: 9,
+      highCount: 4,
+      warningCount: 4,
+      criticalOverdueGt7Days: 9,
+      overdueTickets: [] as Ticket[]
+    }
+  };
+}
+
+test('T1.1.2-A [Single-Instance LIVE -> ERROR -> LIVE Transition] StitchOps Overview, Queue tab, Standalone StitchOpsCommandCenter, and StitchDispatchWorkspace transition on the SAME mounted React instance', async () => {
+  const adminUser = makeUser('super_admin');
+  const { opsTickets, liveOverviewSummary, livePipeline83Summary, overdueSummary } = buildUniqueStitchOpsFixture();
+  const errorOverviewSummary: WOKpiSummary = { ...liveOverviewSummary, dataCompleteness: 'INCOMPLETE' };
+
+  // 1. Mount OpsCommandHero Overview (WoDistributionMixCard + DashboardKpiSummaryCards + StitchOpsCommandCenter) ONCE
+  const overviewApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(OpsCommandHero, {
+        activeView: 'overview',
+        onChangeView: noop,
+        onNavigate: noop,
+        overviewTopSlot: React.createElement(DashboardKpiSummaryCards, {
+          sectionMode: 'unified_compact',
+          defaultPerspective: 'vendor',
+          hideErrorBanner: true,
+          onDrillDown: noop
+        })
+      }),
+    {
+      user: adminUser,
+      tickets: opsTickets,
+      kpiSummary: liveOverviewSummary,
+      kpiError: null,
+      overdueSummary
+    }
+  );
+
+  try {
+    const initialStats = overviewApp.getLifecycleStats();
+    assert.equal(initialStats.mountCount, 1);
+    assert.equal(initialStats.unmountCount, 0);
+    assert.equal(initialStats.uniqueInstanceTokens.length, 1);
+    const instanceToken = initialStats.uniqueInstanceTokens[0];
+
+    // Phase 1: LIVE assertions (all 6 StitchOps percentages + traps visible)
+    const liveHtml = overviewApp.getHtml();
+    assert.ok(overviewApp.queryByTestId('kpi-freshness-badge-live'));
+    assert.ok(overviewApp.queryByTestId('ops-geotag-pct-badge'));
+    assert.ok(liveHtml.includes('data-target-value="64"'), 'StitchOps geotagPct 64% must render in LIVE');
+    assert.ok(liveHtml.includes('Sudah Assign:'), 'DashboardKpiSummaryCards assigned label must render in LIVE');
+    assert.ok(liveHtml.includes('74%'), 'StitchOps assignedPct 74% must render in LIVE');
+    assert.ok(liveHtml.includes('data-target-value="41.3"'), 'StitchOps approvalPct 41.3% must render in LIVE');
+    assert.ok(liveHtml.includes('41.3%'), 'Approval Rate 41.3% must render in LIVE');
+    assert.ok(liveHtml.includes('data-target-value="28.7"'), 'StitchOps completionPct 28.7% must render in LIVE');
+    assert.ok(liveHtml.includes('28.7%'), 'Completion Rate 28.7% must render in LIVE');
+    assert.equal(overviewApp.queryByTestId('ops-vendor-load-bar')?.getAttribute('style'), 'width:68%');
+    assert.equal(overviewApp.queryByTestId('ops-pipeline-progress-track')?.getAttribute('style'), 'width:calc(100% - 6rem)');
+    assert.ok(liveHtml.includes('PT Sentinel Trap'));
+    assert.ok(liveHtml.includes('data-target-value="10000"'));
+
+    // Phase 2: Transition SAME instance LIVE -> ERROR
+    await overviewApp.updateContext({
+      kpiSummary: errorOverviewSummary,
+      kpiError: 'HTTP 503 Service Unavailable'
+    });
+
+    const errorStats = overviewApp.getLifecycleStats();
+    assert.equal(errorStats.mountCount, 1, 'Component must NOT remount on LIVE -> ERROR');
+    assert.equal(errorStats.unmountCount, 0, 'Component must NOT unmount on LIVE -> ERROR');
+    assert.deepEqual(errorStats.uniqueInstanceTokens, [instanceToken]);
+
+    const errorHtml = overviewApp.getHtml();
+    assert.ok(overviewApp.queryByTestId('kpi-freshness-badge-error'));
+    assert.equal(overviewApp.queryAllByTestId('kpi-reliability-banner-error').length, 1);
+    assert.equal(overviewApp.queryByTestId('ops-geotag-pct-badge'), null, 'geotagPct badge must disappear on ERROR');
+    assert.equal(overviewApp.queryByTestId('ops-vendor-load-bar'), null, 'vendorLoadPct bar must disappear on ERROR');
+    assert.equal(overviewApp.queryByTestId('ops-pipeline-progress-track'), null, 'pipelineFillPct track must disappear on ERROR');
+
+    for (const leak of [
+      '64%',
+      'data-target-value="64"',
+      '74%',
+      '41.3',
+      '28.7',
+      'width:68%',
+      'calc(100% - 6rem)',
+      '10000',
+      '38291',
+      '6800',
+      '7400',
+      '4130',
+      '2870',
+      'PT Sentinel Trap'
+    ]) {
+      assert.equal(errorHtml.includes(leak), false, `Overview ERROR must not leak ${leak}`);
+    }
+    assert.ok(errorHtml.includes('Approval: Tidak tersedia'));
+    assert.ok(errorHtml.includes('KPI live tidak tersedia (ERROR)'));
+    assert.ok(errorHtml.includes('Beban vendor live tidak tersedia (ERROR)'));
+    // Local operational telemetry preserved
+    assert.ok(errorHtml.includes('valid GPS (data lokal)'));
+    assert.ok(errorHtml.includes('WO-T112-OPS-1'));
+    assert.ok(errorHtml.includes('data-target-value="17"'));
+
+    // Phase 3: Transition SAME instance ERROR -> LIVE
+    await overviewApp.updateContext({
+      kpiSummary: liveOverviewSummary,
+      kpiError: null
+    });
+
+    const recoveredStats = overviewApp.getLifecycleStats();
+    assert.equal(recoveredStats.mountCount, 1, 'Component must NOT remount on ERROR -> LIVE');
+    assert.equal(recoveredStats.unmountCount, 0, 'Component must NOT unmount on ERROR -> LIVE');
+    assert.deepEqual(recoveredStats.uniqueInstanceTokens, [instanceToken]);
+
+    const recoveredHtml = overviewApp.getHtml();
+    assert.ok(overviewApp.queryByTestId('kpi-freshness-badge-live'));
+    assert.equal(overviewApp.queryByTestId('kpi-reliability-banner-error'), null);
+    assert.ok(overviewApp.queryByTestId('ops-geotag-pct-badge'));
+    assert.ok(recoveredHtml.includes('data-target-value="64"'));
+    assert.ok(recoveredHtml.includes('74%'));
+    assert.ok(recoveredHtml.includes('data-target-value="41.3"'));
+    assert.ok(recoveredHtml.includes('data-target-value="28.7"'));
+    assert.equal(overviewApp.queryByTestId('ops-vendor-load-bar')?.getAttribute('style'), 'width:68%');
+    assert.equal(overviewApp.queryByTestId('ops-pipeline-progress-track')?.getAttribute('style'), 'width:calc(100% - 6rem)');
+    assert.ok(recoveredHtml.includes('PT Sentinel Trap'));
+  } finally {
+    await overviewApp.unmount();
+  }
+
+  // 2. Standalone StitchOpsCommandCenter single-instance transition with distinct 83% pipelineFillPct
+  const stitchOpsStandalone = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(StitchOpsCommandCenter, {
+        onNavigate: noop,
+        onDrillDown: noop
+      }),
+    {
+      user: adminUser,
+      tickets: opsTickets,
+      kpiSummary: livePipeline83Summary,
+      kpiError: null,
+      overdueSummary
+    }
+  );
+
+  try {
+    const token = stitchOpsStandalone.getLifecycleStats().uniqueInstanceTokens[0];
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-pipeline-progress-track')?.getAttribute('style'), 'width:calc(83% - 6rem)');
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-vendor-load-bar')?.getAttribute('style'), 'width:68%');
+    assert.ok(stitchOpsStandalone.getHtml().includes('data-target-value="64"'));
+
+    await stitchOpsStandalone.updateContext({
+      kpiSummary: { ...livePipeline83Summary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(stitchOpsStandalone.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(stitchOpsStandalone.getLifecycleStats().uniqueInstanceTokens, [token]);
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-pipeline-progress-track'), null);
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-vendor-load-bar'), null);
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-geotag-pct-badge'), null);
+    assert.equal(stitchOpsStandalone.getHtml().includes('83%'), false);
+    assert.equal(stitchOpsStandalone.getHtml().includes('68%'), false);
+    assert.equal(stitchOpsStandalone.getHtml().includes('64%'), false);
+
+    await stitchOpsStandalone.updateContext({
+      kpiSummary: livePipeline83Summary,
+      kpiError: null
+    });
+    assert.equal(stitchOpsStandalone.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(stitchOpsStandalone.getLifecycleStats().uniqueInstanceTokens, [token]);
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-pipeline-progress-track')?.getAttribute('style'), 'width:calc(83% - 6rem)');
+    assert.equal(stitchOpsStandalone.queryByTestId('ops-vendor-load-bar')?.getAttribute('style'), 'width:68%');
+    assert.ok(stitchOpsStandalone.getHtml().includes('data-target-value="64"'));
+  } finally {
+    await stitchOpsStandalone.unmount();
+  }
+
+  // 3. OpsCommandHero Queue tab single-instance transition (completionPct 29%, approvalPct 41%, sparkline)
+  const queueApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(OpsCommandHero, {
+        activeView: 'queue',
+        onChangeView: noop,
+        onNavigate: noop
+      }),
+    {
+      user: adminUser,
+      tickets: opsTickets,
+      kpiSummary: liveOverviewSummary,
+      kpiError: null,
+      overdueSummary
+    }
+  );
+
+  try {
+    const token = queueApp.getLifecycleStats().uniqueInstanceTokens[0];
+    const qLive = queueApp.getHtml();
+    assert.ok(qLive.includes('Pipeline WO Sparkline'));
+    assert.ok(qLive.includes('data-target-value="29"'));
+    assert.ok(qLive.includes('width:29%'));
+    assert.ok(qLive.includes('data-target-value="41"'));
+
+    await queueApp.updateContext({
+      kpiSummary: errorOverviewSummary,
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(queueApp.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(queueApp.getLifecycleStats().uniqueInstanceTokens, [token]);
+    const qErr = queueApp.getHtml();
+    assert.equal(qErr.includes('Pipeline WO Sparkline'), false);
+    assert.equal(qErr.includes('data-target-value="29"'), false);
+    assert.equal(qErr.includes('width:29%'), false);
+    assert.equal(qErr.includes('data-target-value="41"'), false);
+    assert.ok(qErr.includes('width:0%'));
+    assert.ok(qErr.includes('Grafik KPI live tidak tersedia (ERROR)'));
+
+    await queueApp.updateContext({
+      kpiSummary: liveOverviewSummary,
+      kpiError: null
+    });
+    assert.equal(queueApp.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(queueApp.getLifecycleStats().uniqueInstanceTokens, [token]);
+    const qRec = queueApp.getHtml();
+    assert.ok(qRec.includes('Pipeline WO Sparkline'));
+    assert.ok(qRec.includes('data-target-value="29"'));
+    assert.ok(qRec.includes('width:29%'));
+    assert.ok(qRec.includes('data-target-value="41"'));
+  } finally {
+    await queueApp.unmount();
+  }
+
+  // 4. StitchDispatchWorkspace single-instance transition LIVE -> ERROR -> LIVE
+  const dispatchUser = makeUser('dispatch');
+  const dispatchSummary: WOKpiSummary = {
+    ...liveOverviewSummary,
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id
+  };
+  const dispatchWsApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(StitchDispatchWorkspace, {
+        onNavigate: noop,
+        onDrillDown: noop
+      }),
+    {
+      user: dispatchUser,
+      tickets: opsTickets,
+      kpiSummary: dispatchSummary,
+      kpiError: null,
+      overdueSummary
+    }
+  );
+
+  try {
+    const token = dispatchWsApp.getLifecycleStats().uniqueInstanceTokens[0];
+    assert.ok(dispatchWsApp.getHtml().includes('PT Sentinel Trap'));
+    assert.ok(dispatchWsApp.getHtml().includes('Leader Trap Sentinel'));
+    assert.ok(dispatchWsApp.getHtml().includes('data-target-value="38291"'));
+
+    await dispatchWsApp.updateContext({
+      kpiSummary: { ...dispatchSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(dispatchWsApp.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(dispatchWsApp.getLifecycleStats().uniqueInstanceTokens, [token]);
+    const errWs = dispatchWsApp.getHtml();
+    for (const trap of ['PT Sentinel Trap', 'Leader Trap Sentinel', '10000', '38291', '6800', '7400', '4130', '2870']) {
+      assert.equal(errWs.includes(trap), false, `StitchDispatchWorkspace ERROR must hide ${trap}`);
+    }
+    assert.ok(errWs.includes('Data Vendor KPI Tidak Tersedia'));
+    assert.ok(errWs.includes('WO-T112-OPS-1'));
+    assert.ok(errWs.includes('data-target-value="17"'));
+
+    await dispatchWsApp.updateContext({
+      kpiSummary: dispatchSummary,
+      kpiError: null
+    });
+    assert.equal(dispatchWsApp.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(dispatchWsApp.getLifecycleStats().uniqueInstanceTokens, [token]);
+    assert.ok(dispatchWsApp.getHtml().includes('PT Sentinel Trap'));
+    assert.ok(dispatchWsApp.getHtml().includes('Leader Trap Sentinel'));
+    assert.ok(dispatchWsApp.getHtml().includes('data-target-value="38291"'));
+  } finally {
+    await dispatchWsApp.unmount();
+  }
+});
+
+test('T1.1.2-B [Single-Instance DispatchVerificationDesk Transition] Verifies TargetMetPct, ApprovedSharePct, GeotagValidPct, GeoCompliancePct, FtrRatePct, ProofCompletePct, and all 6 progress bars on LIVE -> ERROR -> LIVE on the SAME React instance', async () => {
+  const dispatchUser = makeUser('dispatch');
+  const { tickets: fixtureTickets, expected } = buildUniqueDispatchFixture();
+
+  const liveSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    dataCompleteness: 'COMPLETE'
+  });
+  const errorSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    dataCompleteness: 'INCOMPLETE'
+  });
+
+  const deskApp = await mountWithStatefulAppContext(
+    () => React.createElement(DispatchVerificationDesk, { onNavigate: noop }),
+    {
+      user: dispatchUser,
+      tickets: fixtureTickets,
+      kpiSummary: liveSummary,
+      kpiError: null
+    }
+  );
+
+  try {
+    const initialStats = deskApp.getLifecycleStats();
+    assert.equal(initialStats.mountCount, 1);
+    assert.equal(initialStats.unmountCount, 0);
+    const token = initialStats.uniqueInstanceTokens[0];
+
+    // Phase 1: LIVE — assert all visible percentage KPIs, all 6 progress bars, and backend KPI counts
+    const assertDispatchLiveDom = (phaseLabel: string) => {
+      const html = deskApp.getHtml();
+      assert.equal(deskApp.queryByTestId('dispatch-aging-target-met')?.textContent, `${expected.targetMetPct}% Target Met`, `${phaseLabel}: targetMetPct`);
+      assert.equal(deskApp.queryByTestId('dispatch-compliance-geo-value')?.textContent, `${expected.geoCompliancePct}% Valid`, `${phaseLabel}: geoCompliancePct`);
+      assert.equal(deskApp.queryByTestId('dispatch-compliance-ftr-value')?.textContent, `${expected.ftrRatePct}%`, `${phaseLabel}: ftrRatePct`);
+      assert.equal(deskApp.queryByTestId('dispatch-compliance-proof-value')?.textContent, `${expected.proofCompletePct}%`, `${phaseLabel}: proofCompletePct`);
+
+      assert.equal(deskApp.queryByTestId('dispatch-aging-bar-optimal')?.getAttribute('style'), `width:${expected.optimalBarPct}%`, `${phaseLabel}: optimal bar`);
+      assert.equal(deskApp.queryByTestId('dispatch-aging-bar-warning')?.getAttribute('style'), `width:${expected.warningBarPct}%`, `${phaseLabel}: warning bar`);
+      assert.equal(deskApp.queryByTestId('dispatch-aging-bar-critical')?.getAttribute('style'), `width:${expected.criticalBarPct}%`, `${phaseLabel}: critical bar`);
+      assert.equal(deskApp.queryByTestId('dispatch-compliance-geo-bar')?.getAttribute('style'), `width:${expected.geoCompliancePct}%`, `${phaseLabel}: geo bar`);
+      assert.equal(deskApp.queryByTestId('dispatch-compliance-ftr-bar')?.getAttribute('style'), `width:${expected.ftrRatePct}%`, `${phaseLabel}: ftr bar`);
+      assert.equal(deskApp.queryByTestId('dispatch-compliance-proof-bar')?.getAttribute('style'), `width:${expected.proofCompletePct}%`, `${phaseLabel}: proof bar`);
+
+      assert.ok(html.includes('data-target-value="38291"'), `${phaseLabel}: backend butuhApproval`);
+      assert.ok(html.includes('data-target-value="49173"'), `${phaseLabel}: backend revisionRejected`);
+      assert.ok(html.includes('10000 WO Today'), `${phaseLabel}: backend totalToday`);
+    };
+
+    assertDispatchLiveDom('Initial LIVE');
+
+    // Phase 2: Transition SAME instance LIVE -> ERROR
+    await deskApp.updateContext({
+      kpiSummary: errorSummary,
+      kpiError: 'HTTP 503 Service Unavailable'
+    });
+
+    const errStats = deskApp.getLifecycleStats();
+    assert.equal(errStats.mountCount, 1, 'DispatchVerificationDesk must NOT remount on LIVE -> ERROR');
+    assert.equal(errStats.unmountCount, 0);
+    assert.deepEqual(errStats.uniqueInstanceTokens, [token]);
+
+    const errHtml = deskApp.getHtml();
+    const errText = deskApp.getText();
+    assert.ok(deskApp.queryByTestId('verification-desk-kpi-reliability-banner-error'));
+    assert.equal(deskApp.queryByTestId('dispatch-aging-target-met')?.textContent, 'KPI tidak tersedia');
+    assert.equal(deskApp.queryByTestId('dispatch-compliance-geo-value')?.textContent, 'KPI tidak tersedia');
+    assert.equal(deskApp.queryByTestId('dispatch-compliance-ftr-value')?.textContent, 'KPI tidak tersedia');
+    assert.equal(deskApp.queryByTestId('dispatch-compliance-proof-value')?.textContent, 'KPI tidak tersedia');
+
+    for (const barId of [
+      'dispatch-aging-bar-optimal',
+      'dispatch-aging-bar-warning',
+      'dispatch-aging-bar-critical',
+      'dispatch-compliance-geo-bar',
+      'dispatch-compliance-ftr-bar',
+      'dispatch-compliance-proof-bar'
+    ]) {
+      assert.equal(deskApp.queryByTestId(barId), null, `ERROR must remove progress bar ${barId}`);
+    }
+
+    for (const textLeak of [
+      expected.targetMetPct,
+      expected.geoCompliancePct,
+      expected.ftrRatePct,
+      expected.proofCompletePct,
+      `${expected.approvedSharePct}%`,
+      `${expected.geotagValidPct}%`,
+      '10000',
+      '38291',
+      '49173',
+      '6190'
+    ]) {
+      assert.equal(errText.includes(textLeak), false, `ERROR rendered text must not leak ${textLeak}`);
+    }
+
+    for (const htmlLeak of [
+      `${expected.targetMetPct}%`,
+      `${expected.geoCompliancePct}%`,
+      `${expected.ftrRatePct}%`,
+      `${expected.proofCompletePct}%`,
+      `${expected.approvedSharePct}%`,
+      `${expected.geotagValidPct}%`,
+      `width:${expected.optimalBarPct}%`,
+      `width:${expected.warningBarPct}%`,
+      `width:${expected.criticalBarPct}%`,
+      `width:${expected.geoCompliancePct}%`,
+      `width:${expected.ftrRatePct}%`,
+      `width:${expected.proofCompletePct}%`,
+      'data-target-value="10000"',
+      'data-target-value="38291"',
+      'data-target-value="49173"',
+      'data-target-value="6190"'
+    ]) {
+      assert.equal(errHtml.includes(htmlLeak), false, `ERROR HTML must not leak ${htmlLeak}`);
+    }
+
+    // Local operational queue must remain intact during ERROR
+    assert.ok(errHtml.includes(`Antrean operasional lokal: ${expected.pendingLocalCount} tiket`));
+    assert.ok(errHtml.includes(`Antrean revisi lokal: ${expected.revisionLocalCount} tiket`));
+    assert.ok(errHtml.includes(`${expected.criticalLocalCount} Tiket Mendekati / Lewat SLA`));
+    assert.ok(errHtml.includes('WO-T112-DISP-1'));
+    assert.ok(errHtml.includes('5 WO'));
+    assert.ok(errHtml.includes('4 WO'));
+    assert.ok(errHtml.includes('3 WO'));
+
+    // Phase 3: Transition SAME instance ERROR -> LIVE
+    await deskApp.updateContext({
+      kpiSummary: liveSummary,
+      kpiError: null
+    });
+
+    const recStats = deskApp.getLifecycleStats();
+    assert.equal(recStats.mountCount, 1, 'DispatchVerificationDesk must NOT remount on ERROR -> LIVE');
+    assert.equal(recStats.unmountCount, 0);
+    assert.deepEqual(recStats.uniqueInstanceTokens, [token]);
+
+    assert.equal(deskApp.queryByTestId('verification-desk-kpi-reliability-banner-error'), null);
+    assertDispatchLiveDom('Recovered LIVE');
+  } finally {
+    await deskApp.unmount();
+  }
+});
+
+test('T1.1.2-C [Single-Instance Operational Queue & Dynamic Vendor/Area Filter Consistency on ERROR] Preserves local queue, enforces exact Vendor/Area intersection, prevents cross-scope leakage, and recovers on ERROR -> LIVE', async () => {
+  const dispatchUser = makeUser('dispatch');
+  const recentIso = new Date(Date.now() - 4 * 60000).toISOString();
+  const pool: Ticket[] = [
+    makeTicket({
+      id: 'q_alpha_jks',
+      woNumber: 'WO-Q-ALPHA-JKS',
+      contractorId: 'ctr_alpha',
+      contractorName: 'PT Alpha',
+      contactorName: 'PT Alpha',
+      area: 'Jakarta Selatan',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      updatedAt: recentIso,
+      houseLocation: { latitude: -6.21, longitude: 106.82, geotagStatus: 'valid', capturedAt: recentIso, slotKey: 'customer_house' }
+    }),
+    makeTicket({
+      id: 'q_alpha_bdg',
+      woNumber: 'WO-Q-ALPHA-BDG',
+      contractorId: 'ctr_alpha',
+      contractorName: 'PT Alpha',
+      contactorName: 'PT Alpha',
+      area: 'Bandung 01',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      updatedAt: recentIso
+    }),
+    makeTicket({
+      id: 'q_beta_jks',
+      woNumber: 'WO-Q-BETA-JKS',
+      contractorId: 'ctr_beta',
+      contractorName: 'PT Beta',
+      contactorName: 'PT Beta',
+      area: 'Jakarta Selatan',
+      approvalStatus: 'REVISI',
+      dispatchApprovalStatus: 'REVISI',
+      reportStatusLabel: 'COMPLETE',
+      rejectedAt: recentIso
+    }),
+    // Substring traps
+    makeTicket({
+      id: 'q_alphaprima_jks2',
+      woNumber: 'WO-Q-ALPHAPRIMA-JKS2',
+      contractorId: 'ctr_alpha_prima',
+      contractorName: 'PT Alpha Prima',
+      contactorName: 'PT Alpha Prima',
+      area: 'Jakarta Selatan 2',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      updatedAt: recentIso
+    })
+  ];
+
+  const liveAllSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    contractorFilter: 'ALL',
+    areaFilter: 'ALL',
+    dataCompleteness: 'COMPLETE'
+  });
+
+  const deskFilterApp = await mountWithStatefulAppContext(
+    () => React.createElement(DispatchVerificationDesk, { onNavigate: noop }),
+    {
+      user: dispatchUser,
+      tickets: pool,
+      kpiContractorFilter: 'ALL',
+      kpiAreaFilter: 'ALL',
+      kpiSummary: liveAllSummary,
+      kpiError: null
+    }
+  );
+
+  try {
+    const token = deskFilterApp.getLifecycleStats().uniqueInstanceTokens[0];
+    assert.ok(deskFilterApp.getHtml().includes('WO-Q-ALPHA-JKS'));
+    assert.ok(deskFilterApp.getHtml().includes('WO-Q-ALPHA-BDG'));
+    assert.ok(deskFilterApp.getHtml().includes('WO-Q-BETA-JKS'));
+    assert.ok(deskFilterApp.getHtml().includes('WO-Q-ALPHAPRIMA-JKS2'));
+
+    // Transition to ERROR (ALL/ALL)
+    await deskFilterApp.updateContext({
+      kpiSummary: { ...liveAllSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.deepEqual(deskFilterApp.getLifecycleStats().uniqueInstanceTokens, [token]);
+    assert.ok(deskFilterApp.getHtml().includes('Antrean operasional lokal: 3 tiket'));
+    assert.ok(deskFilterApp.getHtml().includes('Antrean revisi lokal: 1 tiket'));
+
+    // Filter Vendor = PT Alpha, Area = ALL during ERROR
+    await deskFilterApp.updateContext({
+      kpiContractorFilter: 'PT Alpha',
+      kpiAreaFilter: 'ALL',
+      kpiSummary: { ...liveAllSummary, contractorFilter: 'PT Alpha', dataCompleteness: 'INCOMPLETE' }
+    });
+    let html = deskFilterApp.getHtml();
+    assert.ok(html.includes('WO-Q-ALPHA-JKS'));
+    assert.ok(html.includes('WO-Q-ALPHA-BDG'));
+    assert.equal(html.includes('WO-Q-BETA-JKS'), false);
+    assert.equal(html.includes('WO-Q-ALPHAPRIMA-JKS2'), false);
+    assert.ok(html.includes('Antrean operasional lokal: 2 tiket'));
+    assert.equal(deskFilterApp.queryByTestId('dispatch-aging-bar-optimal'), null);
+
+    // Filter Vendor = ALL, Area = Jakarta Selatan during ERROR
+    await deskFilterApp.updateContext({
+      kpiContractorFilter: 'ALL',
+      kpiAreaFilter: 'Jakarta Selatan',
+      kpiSummary: { ...liveAllSummary, areaFilter: 'Jakarta Selatan', dataCompleteness: 'INCOMPLETE' }
+    });
+    html = deskFilterApp.getHtml();
+    assert.ok(html.includes('WO-Q-ALPHA-JKS'));
+    assert.ok(html.includes('WO-Q-BETA-JKS'));
+    assert.equal(html.includes('WO-Q-ALPHA-BDG'), false);
+    assert.equal(html.includes('WO-Q-ALPHAPRIMA-JKS2'), false);
+    assert.ok(html.includes('Antrean operasional lokal: 1 tiket'));
+    assert.ok(html.includes('Antrean revisi lokal: 1 tiket'));
+
+    // Intersection Filter Vendor = PT Alpha, Area = Jakarta Selatan during ERROR
+    await deskFilterApp.updateContext({
+      kpiContractorFilter: 'PT Alpha',
+      kpiAreaFilter: 'Jakarta Selatan',
+      kpiSummary: { ...liveAllSummary, contractorFilter: 'PT Alpha', areaFilter: 'Jakarta Selatan', dataCompleteness: 'INCOMPLETE' }
+    });
+    html = deskFilterApp.getHtml();
+    assert.ok(html.includes('WO-Q-ALPHA-JKS'));
+    assert.equal(html.includes('WO-Q-ALPHA-BDG'), false);
+    assert.equal(html.includes('WO-Q-BETA-JKS'), false);
+    assert.equal(html.includes('WO-Q-ALPHAPRIMA-JKS2'), false);
+    assert.ok(html.includes('Antrean operasional lokal: 1 tiket'));
+    assert.equal(html.includes('100% Target Met'), false);
+    assert.equal(deskFilterApp.queryByTestId('dispatch-compliance-geo-bar'), null);
+
+    // Recover ERROR -> LIVE on exact filtered intersection
+    await deskFilterApp.updateContext({
+      kpiSummary: {
+        ...liveAllSummary,
+        contractorFilter: 'PT Alpha',
+        areaFilter: 'Jakarta Selatan',
+        dataCompleteness: 'COMPLETE'
+      },
+      kpiError: null
+    });
+    assert.equal(deskFilterApp.getLifecycleStats().mountCount, 1);
+    assert.deepEqual(deskFilterApp.getLifecycleStats().uniqueInstanceTokens, [token]);
+    assert.equal(deskFilterApp.queryByTestId('dispatch-aging-target-met')?.textContent, '100% Target Met');
+    assert.equal(deskFilterApp.queryByTestId('dispatch-compliance-geo-bar')?.getAttribute('style'), 'width:100%');
+    assert.ok(deskFilterApp.getHtml().includes('WO-Q-ALPHA-JKS'));
+    assert.equal(deskFilterApp.getHtml().includes('WO-Q-BETA-JKS'), false);
+  } finally {
+    await deskFilterApp.unmount();
+  }
+});
+
+test('T1.1.2-D [4-Role RBAC Single-Instance Transition & Strict Scope] Super Admin, Dispatch (with import_data), Leader, and Installer enforce permissions, scope isolation, and ERROR masking across LIVE -> ERROR -> LIVE', async () => {
+  const crossScopePool: Ticket[] = [
+    makeTicket({
+      id: 'rbac_alpha_jks_mine',
+      woNumber: 'WO-RBAC-ALPHA-JKS-MINE',
+      contractorId: 'ctr_alpha',
+      contractorName: 'PT Alpha',
+      contactorName: 'PT Alpha',
+      area: 'Jakarta Selatan',
+      installerId: 'usr_installer_t11',
+      installerName: 'Teknisi Satu',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE'
+    }),
+    makeTicket({
+      id: 'rbac_alpha_jks_other_tech',
+      woNumber: 'WO-RBAC-ALPHA-JKS-OTHERTECH',
+      contractorId: 'ctr_alpha',
+      contractorName: 'PT Alpha',
+      contactorName: 'PT Alpha',
+      area: 'Jakarta Selatan',
+      installerId: 'usr_installer_other',
+      installerName: 'Teknisi Lain',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE'
+    }),
+    makeTicket({
+      id: 'rbac_alpha_bdg',
+      woNumber: 'WO-RBAC-ALPHA-BDG',
+      contractorId: 'ctr_alpha',
+      contractorName: 'PT Alpha',
+      contactorName: 'PT Alpha',
+      area: 'Bandung 01',
+      installerId: 'usr_installer_t11',
+      installerName: 'Teknisi Satu',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE'
+    }),
+    makeTicket({
+      id: 'rbac_beta_jks',
+      woNumber: 'WO-RBAC-BETA-JKS',
+      contractorId: 'ctr_beta',
+      contractorName: 'PT Beta',
+      contactorName: 'PT Beta',
+      area: 'Jakarta Selatan',
+      installerId: 'usr_installer_t11',
+      installerName: 'Teknisi Satu',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE'
+    }),
+    makeTicket({
+      id: 'rbac_alphaprima_jks2',
+      woNumber: 'WO-RBAC-ALPHAPRIMA-JKS2',
+      contractorId: 'ctr_alpha_prima',
+      contractorName: 'PT Alpha Prima',
+      contactorName: 'PT Alpha Prima',
+      area: 'Jakarta Selatan 2',
+      installerId: 'usr_installer_t11',
+      installerName: 'Teknisi Satu',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE'
+    })
+  ];
+
+  // 1. Super Admin
+  const superUser = makeUser('super_admin');
+  const superLiveSummary = makeTrapSummary({
+    scopeRole: 'super_admin',
+    scopeUserId: superUser.id,
+    counts: { totalToday: 9753, butuhApproval: 4321, approved: 4086, approvedDone: 3101, approvalRatePct: 41.9, completionRatePct: 31.8 }
+  });
+  const superApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(OpsCommandHero, {
+        activeView: 'overview',
+        onChangeView: noop,
+        onNavigate: noop,
+        overviewTopSlot: React.createElement(DashboardKpiSummaryCards, {
+          sectionMode: 'unified_compact',
+          hideErrorBanner: true,
+          onDrillDown: noop
+        })
+      }),
+    {
+      user: superUser,
+      hasPermissionFn: () => true,
+      tickets: crossScopePool,
+      kpiSummary: superLiveSummary,
+      kpiError: null
+    }
+  );
+  try {
+    assert.ok(superApp.getHtml().includes('Import Data WO'));
+    assert.ok(superApp.getHtml().includes('data-target-value="9753"'));
+    assert.ok(superApp.getHtml().includes('41.9%'));
+    assert.ok(superApp.getHtml().includes('31.8%'));
+    await superApp.updateContext({
+      kpiSummary: { ...superLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(superApp.getLifecycleStats().mountCount, 1);
+    const errSuperHtml = superApp.getHtml();
+    const errSuperText = superApp.getText();
+    for (const trap of ['9753', '4321', '41.9', '31.8', 'PT Sentinel Trap']) {
+      assert.equal(errSuperText.includes(trap), false, `Super Admin ERROR text must not leak ${trap}`);
+      assert.equal(errSuperHtml.includes(trap), false, `Super Admin ERROR HTML must not leak ${trap}`);
+    }
+    assert.ok(superApp.getHtml().includes('Import Data WO'));
+    await superApp.updateContext({ kpiSummary: superLiveSummary, kpiError: null });
+    assert.equal(superApp.getLifecycleStats().mountCount, 1);
+    assert.ok(superApp.getHtml().includes('data-target-value="9753"'));
+    assert.ok(superApp.getHtml().includes('41.9%'));
+    assert.ok(superApp.getHtml().includes('31.8%'));
+  } finally {
+    await superApp.unmount();
+  }
+
+  // 2. Dispatch WITH import_data permission -> NEVER sees Import WO, transitions LIVE -> ERROR -> LIVE
+  const dispatchUser = makeUser('dispatch');
+  const dispatchWithImport = [...DEFAULT_ROLE_PERMISSIONS.dispatch, 'import_data' as Permission];
+  const dispatchLiveSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    counts: { totalToday: 8642, butuhApproval: 3219, approved: 3457, approvedDone: 2593, approvalRatePct: 42.6, completionRatePct: 31.4 }
+  });
+  const dispatchApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(Sidebar, { activeTab: 'dashboard', onNavigate: noop, sidebarState: 'expanded', onChangeState: noop }),
+        React.createElement(OpsCommandHero, {
+          activeView: 'overview',
+          onChangeView: noop,
+          onNavigate: noop,
+          overviewTopSlot: React.createElement(DashboardKpiSummaryCards, {
+            sectionMode: 'unified_compact',
+            hideErrorBanner: true,
+            onDrillDown: noop
+          })
+        })
+      ),
+    {
+      user: dispatchUser,
+      perms: dispatchWithImport,
+      hasPermissionFn: p => dispatchWithImport.includes(p),
+      tickets: crossScopePool,
+      kpiSummary: dispatchLiveSummary,
+      kpiError: null
+    }
+  );
+  try {
+    assert.equal(dispatchApp.getHtml().includes('Import Data WO'), false, 'Dispatch with import_data must NEVER see Import WO');
+    assert.ok(dispatchApp.getHtml().includes('Antrean Verifikasi QC'));
+    assert.ok(dispatchApp.getHtml().includes('data-target-value="8642"'));
+    assert.ok(dispatchApp.getHtml().includes('42.6%'));
+    assert.ok(dispatchApp.getHtml().includes('31.4%'));
+    await dispatchApp.updateContext({
+      kpiSummary: { ...dispatchLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(dispatchApp.getLifecycleStats().mountCount, 1);
+    assert.equal(dispatchApp.getHtml().includes('Import Data WO'), false);
+    const errDispatchHtml = dispatchApp.getHtml();
+    const errDispatchText = dispatchApp.getText();
+    for (const trap of ['8642', '3219', '42.6', '31.4', 'PT Sentinel Trap']) {
+      assert.equal(errDispatchText.includes(trap), false, `Dispatch ERROR text must not leak ${trap}`);
+    }
+    for (const htmlTrap of ['data-target-value="8642"', 'data-target-value="3219"', '42.6%', '31.4%', 'PT Sentinel Trap']) {
+      assert.equal(errDispatchHtml.includes(htmlTrap), false, `Dispatch ERROR HTML must not leak ${htmlTrap}`);
+    }
+    await dispatchApp.updateContext({ kpiSummary: dispatchLiveSummary, kpiError: null });
+    assert.equal(dispatchApp.getLifecycleStats().mountCount, 1);
+    assert.ok(dispatchApp.getHtml().includes('data-target-value="8642"'));
+    assert.ok(dispatchApp.getHtml().includes('42.6%'));
+    assert.ok(dispatchApp.getHtml().includes('31.4%'));
+  } finally {
+    await dispatchApp.unmount();
+  }
+
+  // 3. Leader (PT Alpha / Jakarta Selatan) -> strict Vendor+Area isolation + single-instance transition
+  const leaderUser = makeUser('leader', { contractorId: 'ctr_alpha', contractor: 'PT Alpha', area: 'Jakarta Selatan' });
+  const leaderLiveSummary = makeTrapSummary({
+    scopeRole: 'leader',
+    scopeUserId: leaderUser.id,
+    scopeContractorId: 'ctr_alpha',
+    scopeContractor: 'PT Alpha',
+    scopeArea: 'Jakarta Selatan',
+    counts: { totalToday: 7531, butuhApproval: 2468, approved: 3012, approvedDone: 2259, approvalRatePct: 43.8, completionRatePct: 32.9 }
+  });
+  const leaderApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(Sidebar, { activeTab: 'dashboard', onNavigate: noop, sidebarState: 'expanded', onChangeState: noop }),
+        React.createElement(DashboardKpiSummaryCards, {
+          sectionMode: 'operational_and_approval',
+          defaultPerspective: 'approval_queue',
+          onDrillDown: noop
+        })
+      ),
+    {
+      user: leaderUser,
+      hasPermissionFn: () => true,
+      tickets: crossScopePool,
+      kpiContractorFilter: 'PT Beta',
+      kpiAreaFilter: 'Bandung 01',
+      kpiSummary: leaderLiveSummary,
+      kpiError: null
+    }
+  );
+  try {
+    const liveLeaderHtml = leaderApp.getHtml();
+    assert.equal(liveLeaderHtml.includes('Import Data WO'), false);
+    assert.ok(liveLeaderHtml.includes('Scope:'));
+    assert.ok(liveLeaderHtml.includes('PT Alpha'));
+    assert.ok(liveLeaderHtml.includes('Jakarta Selatan'));
+    assert.equal(liveLeaderHtml.includes('WO-RBAC-BETA-JKS'), false);
+    assert.equal(liveLeaderHtml.includes('WO-RBAC-ALPHA-BDG'), false);
+    assert.equal(liveLeaderHtml.includes('WO-RBAC-ALPHAPRIMA-JKS2'), false);
+    // Reset filters to ALL/ALL so matched backend summary renders LIVE numbers
+    await leaderApp.updateContext({ kpiContractorFilter: 'ALL', kpiAreaFilter: 'ALL' });
+    assert.ok(leaderApp.getHtml().includes('data-target-value="7531"'));
+    assert.ok(leaderApp.getHtml().includes('43.8%'));
+    assert.ok(leaderApp.getHtml().includes('32.9%'));
+    assert.ok(leaderApp.getHtml().includes('WO-RBAC-ALPHA-JKS-MINE'));
+    assert.ok(leaderApp.getHtml().includes('WO-RBAC-ALPHA-JKS-OTHERTECH'));
+
+    await leaderApp.updateContext({
+      kpiSummary: { ...leaderLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(leaderApp.getLifecycleStats().mountCount, 1);
+    const errLeaderHtml = leaderApp.getHtml();
+    const errLeaderText = leaderApp.getText();
+    for (const trap of ['7531', '2468', '43.8', '32.9', 'PT Sentinel Trap']) {
+      assert.equal(errLeaderText.includes(trap), false, `Leader ERROR text must not leak ${trap}`);
+    }
+    for (const htmlTrap of ['data-target-value="7531"', 'data-target-value="2468"', '43.8%', '32.9%', 'PT Sentinel Trap']) {
+      assert.equal(errLeaderHtml.includes(htmlTrap), false, `Leader ERROR HTML must not leak ${htmlTrap}`);
+    }
+    assert.ok(errLeaderHtml.includes('WO-RBAC-ALPHA-JKS-MINE'));
+    assert.equal(errLeaderHtml.includes('WO-RBAC-BETA-JKS'), false);
+
+    await leaderApp.updateContext({ kpiSummary: leaderLiveSummary, kpiError: null });
+    assert.equal(leaderApp.getLifecycleStats().mountCount, 1);
+    assert.ok(leaderApp.getHtml().includes('data-target-value="7531"'));
+    assert.ok(leaderApp.getHtml().includes('43.8%'));
+    assert.ok(leaderApp.getHtml().includes('32.9%'));
+  } finally {
+    await leaderApp.unmount();
+  }
+
+  // 4. Installer (usr_installer_t11, PT Alpha, Jakarta Selatan) -> only own assigned tickets, NO cross-installer/vendor/area
+  const installerUser = makeUser('installer', {
+    id: 'usr_installer_t11',
+    contractorId: 'ctr_alpha',
+    contractor: 'PT Alpha',
+    area: 'Jakarta Selatan'
+  });
+  const installerLiveSummary = makeTrapSummary({
+    scopeRole: 'installer',
+    scopeUserId: installerUser.id,
+    scopeContractorId: 'ctr_alpha',
+    scopeContractor: 'PT Alpha',
+    scopeArea: 'Jakarta Selatan',
+    counts: { totalToday: 6420, butuhApproval: 1357, approved: 2568, approvedDone: 1926, approvalRatePct: 44.7, completionRatePct: 33.6 }
+  });
+  const installerApp = await mountWithStatefulAppContext(
+    () =>
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(Sidebar, { activeTab: 'dashboard', onNavigate: noop, sidebarState: 'expanded', onChangeState: noop }),
+        React.createElement(DashboardKpiSummaryCards, {
+          sectionMode: 'operational_and_approval',
+          defaultPerspective: 'approval_queue',
+          onDrillDown: noop
+        })
+      ),
+    {
+      user: installerUser,
+      hasPermissionFn: () => true,
+      tickets: crossScopePool,
+      kpiSummary: installerLiveSummary,
+      kpiError: null
+    }
+  );
+  try {
+    const liveInstHtml = installerApp.getHtml();
+    assert.equal(liveInstHtml.includes('Import Data WO'), false);
+    assert.equal(liveInstHtml.includes('Verification Desk'), false);
+    assert.ok(liveInstHtml.includes('Total WO Saya Hari Ini'));
+    assert.ok(liveInstHtml.includes('data-target-value="6420"'));
+    assert.ok(liveInstHtml.includes('44.7%'));
+    assert.ok(liveInstHtml.includes('33.6%'));
+    assert.ok(liveInstHtml.includes('WO-RBAC-ALPHA-JKS-MINE'));
+    assert.ok(liveInstHtml.includes('WO-RBAC-ALPHA-BDG'), 'Installer sees own assigned WO within same contractor regardless of area');
+    assert.equal(liveInstHtml.includes('WO-RBAC-ALPHA-JKS-OTHERTECH'), false, 'Installer must NEVER see another technician ticket');
+    assert.equal(liveInstHtml.includes('WO-RBAC-BETA-JKS'), false);
+    assert.equal(liveInstHtml.includes('WO-RBAC-ALPHAPRIMA-JKS2'), false);
+
+    await installerApp.updateContext({
+      kpiSummary: { ...installerLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    });
+    assert.equal(installerApp.getLifecycleStats().mountCount, 1);
+    const errInstHtml = installerApp.getHtml();
+    const errInstText = installerApp.getText();
+    for (const trap of ['6420', '1357', '44.7', '33.6', 'PT Sentinel Trap']) {
+      assert.equal(errInstText.includes(trap), false, `Installer ERROR text must not leak ${trap}`);
+    }
+    for (const htmlTrap of ['data-target-value="6420"', 'data-target-value="1357"', '44.7%', '33.6%', 'PT Sentinel Trap']) {
+      assert.equal(errInstHtml.includes(htmlTrap), false, `Installer ERROR HTML must not leak ${htmlTrap}`);
+    }
+    assert.ok(errInstHtml.includes('Approval: Tidak tersedia'));
+    assert.ok(errInstHtml.includes('WO-RBAC-ALPHA-JKS-MINE'));
+    assert.equal(errInstHtml.includes('WO-RBAC-ALPHA-JKS-OTHERTECH'), false);
+
+    await installerApp.updateContext({ kpiSummary: installerLiveSummary, kpiError: null });
+    assert.equal(installerApp.getLifecycleStats().mountCount, 1);
+    assert.ok(installerApp.getHtml().includes('data-target-value="6420"'));
+    assert.ok(installerApp.getHtml().includes('44.7%'));
+    assert.ok(installerApp.getHtml().includes('33.6%'));
+  } finally {
+    await installerApp.unmount();
+  }
 });
 

@@ -167,7 +167,7 @@ test('Report, Verification, and Work badges render unified per-family visuals an
   assert.ok(waHtml.includes('mj-badge-work') && !waHtml.includes('<svg'));
 });
 
-test('getKpiToneStyles supports Soft Glossy report, thin gradient verification, and flat work with backward-compatible defaults', () => {
+test('getKpiToneStyles supports 3D glossy report, 3D calm verification, and 3D neutral work with backward-compatible defaults', () => {
   const defaultWork = getKpiToneStyles('success');
   assert.equal(defaultWork.family, 'work');
   assert.equal(defaultWork.cornerTag, undefined);
@@ -290,4 +290,46 @@ test('Status Family CSS tokens in src/index.css meet WCAG AA (>= 4.5:1) on actua
       }
     }
   }
+});
+
+test('Status Family 3D KPI CSS contract enforces extruded edges, hover lift, solid work border, and reduced-motion opt-out', () => {
+  const css = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  const getRuleBody = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`));
+    assert.ok(match, `Missing CSS rule for ${selector}`);
+    return match[1];
+  };
+
+  const kpiReport = getRuleBody('.mj-kpi-report');
+  const kpiReportHover = getRuleBody('.mj-kpi-report:hover');
+  const kpiReportTile = getRuleBody('.mj-kpi-report-tile');
+  const kpiVerify = getRuleBody('.mj-kpi-verify');
+  const kpiVerifyHover = getRuleBody('.mj-kpi-verify:hover');
+  const kpiVerifyTile = getRuleBody('.mj-kpi-verify-tile');
+  const kpiWork = getRuleBody('.mj-kpi-work');
+  const kpiWorkHover = getRuleBody('.mj-kpi-work:hover');
+
+  assert.ok(kpiReport.includes('0 4px 0 0 color-mix'));
+  assert.ok(kpiReportTile.includes('0 2px 0 0 color-mix'));
+  assert.ok(kpiVerifyTile.includes('0 2px 0 0 color-mix'));
+  assert.ok(kpiVerify.includes('0 3px 0 0 color-mix'));
+  assert.ok(kpiWork.includes('0 3px 0 0 color-mix'));
+  assert.equal(kpiWork.includes('dashed'), false, '.mj-kpi-work must not use dashed border');
+  assert.ok(kpiWork.includes('border-style: solid'));
+
+  assert.ok(kpiReportHover.includes('translateY(-1px)'));
+  assert.ok(kpiVerifyHover.includes('translateY(-1px)'));
+  assert.ok(kpiWorkHover.includes('translateY(-1px)'));
+
+  const workHoverIdx = css.indexOf('.mj-kpi-work:hover');
+  const rmIdx = css.indexOf('@media (prefers-reduced-motion: reduce)', workHoverIdx);
+  assert.ok(rmIdx > workHoverIdx, 'Missing Status Family prefers-reduced-motion block');
+  const rmEnd = css.indexOf('}\n}', rmIdx);
+  assert.ok(rmEnd > rmIdx);
+  const rmBlock = css.slice(rmIdx, rmEnd + 3);
+  assert.ok(rmBlock.includes('.mj-kpi-report'));
+  assert.ok(rmBlock.includes('.mj-kpi-verify'));
+  assert.ok(rmBlock.includes('.mj-kpi-work'));
+  assert.ok(rmBlock.includes('.mj-badge-role'));
 });

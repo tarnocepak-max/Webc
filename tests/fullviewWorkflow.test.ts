@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import test from 'node:test';
@@ -295,16 +297,28 @@ test('resolveUnifiedStatusVisual enforces distinct Neon Exclusive color mapping 
     resolvedDots.add(res.dot || '');
   }
   assert.equal(resolvedTones.size, 13);
-  assert.equal(resolvedContainers.size, 13);
-  assert.equal(resolvedDots.size, 13);
+  assert.equal(resolvedContainers.size, 6);
+  assert.equal(resolvedDots.size, 6);
   assert.equal('teal_neon' in UNIFIED_NEON_TONES, false);
 
-  // 8. Verify ALL 13 tones define dark-mode classes on both container and dot
+  // 8. Verify ALL 13 tones map to canonical --mj-status-* CSS tokens without hardcoded hex
   const allToneKeys = Object.keys(UNIFIED_NEON_TONES) as NeonStatusToneKey[];
   assert.equal(allToneKeys.length, 13);
   for (const key of allToneKeys) {
-    assert.match(UNIFIED_NEON_TONES[key].container, /dark:/);
-    assert.match(UNIFIED_NEON_TONES[key].dot, /dark:/);
+    assert.match(
+      UNIFIED_NEON_TONES[key].container,
+      /var\(--mj-status-(?:success|warning|danger|info|assigned|closed)-bg\)/
+    );
+    assert.match(
+      UNIFIED_NEON_TONES[key].container,
+      /var\(--mj-status-(?:success|warning|danger|info|assigned|closed)-border\)/
+    );
+    assert.match(
+      UNIFIED_NEON_TONES[key].dot,
+      /var\(--mj-status-(?:success|warning|danger|info|assigned|closed)-dot\)/
+    );
+    assert.doesNotMatch(UNIFIED_NEON_TONES[key].container, /#[0-9a-fA-F]{3,8}/);
+    assert.doesNotMatch(UNIFIED_NEON_TONES[key].dot, /#[0-9a-fA-F]{3,8}/);
   }
 });
 
@@ -385,10 +399,10 @@ test('resolveWorkOrderHeaderStatusBadges eliminates duplicate COMPLETE badge whi
 test('resolveUnifiedRoleBadgeVisual enforces identical 3D structural geometry across all roles while preserving role color identities', () => {
   const cases = [
     { role: 'super_admin', expectedKey: 'super_admin', expectedLabel: 'Superadmin', textCheck: 'text-white' },
-    { role: 'dispatch', expectedKey: 'dispatch', expectedLabel: 'Dispatch', textCheck: 'text-white' },
-    { role: 'leader', expectedKey: 'leader', expectedLabel: 'Leader Area', textCheck: 'text-[#5145A6]' },
-    { role: 'installer', expectedKey: 'installer', expectedLabel: 'Installer', textCheck: 'text-[#1D5E6B]' },
-    { role: 'custom_auditor', expectedKey: 'default', expectedLabel: 'custom auditor', textCheck: 'text-[#334155]' }
+    { role: 'dispatch', expectedKey: 'dispatch', expectedLabel: 'Dispatch', textCheck: 'text-[var(--mj-status-info-text)]' },
+    { role: 'leader', expectedKey: 'leader', expectedLabel: 'Leader Area', textCheck: 'text-[var(--mj-status-assigned-text)]' },
+    { role: 'installer', expectedKey: 'installer', expectedLabel: 'Installer', textCheck: 'text-[var(--mj-status-success-text)]' },
+    { role: 'custom_auditor', expectedKey: 'default', expectedLabel: 'custom auditor', textCheck: 'text-[var(--mj-status-closed-text)]' }
   ] as const;
 
   const baseTokens = new Set<string>();
@@ -406,20 +420,20 @@ test('resolveUnifiedRoleBadgeVisual enforces identical 3D structural geometry ac
     sizeXsTokens.add(xs.sizeClass);
 
     // Every role shares identical pill radius, border, font-weight, whitespace, and 3D depth structure
+    assert.ok(sm.baseClass.includes('mj-badge-role'));
     assert.match(sm.baseClass, /\brounded-full\b/);
     assert.match(sm.baseClass, /\bborder\b/);
     assert.match(sm.baseClass, /\bfont-bold\b/);
     assert.match(sm.baseClass, /\bwhitespace-nowrap\b/);
 
-    // Every role has gradient surface, dimensional border, inner specular highlight, 3D shadow lip, and Dark Mode classes
-    assert.match(sm.containerClass, /\bbg-gradient-to-b\b/);
-    assert.match(sm.containerClass, /\bborder-\[/);
-    assert.match(sm.containerClass, /inset_0_1px_0/);
-    assert.match(sm.containerClass, /0_1\.5px_0_/);
-    assert.match(sm.containerClass, /\bdark:/);
+    // Every role uses token-backed border + --mj-role-edge variable, zero hex literals
+    assert.match(sm.containerClass, /border-\[var\(--mj-/);
+    assert.match(sm.containerClass, /\[--mj-role-edge:var\(--mj-[^)]+\)\]/);
+    assert.doesNotMatch(sm.containerClass, /#[0-9a-fA-F]{3,8}/);
     assert.ok(sm.containerClass.includes(item.textCheck));
     assert.ok(sm.dotClass.length > 0);
-    assert.match(sm.dotClass, /\bdark:/);
+    assert.match(sm.dotClass, /var\(--mj-/);
+    assert.doesNotMatch(sm.dotClass, /#[0-9a-fA-F]{3,8}/);
   }
 
   // Structural base and size classes must be 100% identical across all roles
@@ -429,6 +443,16 @@ test('resolveUnifiedRoleBadgeVisual enforces identical 3D structural geometry ac
   assert.equal([...baseTokens][0], UNIFIED_ROLE_BADGE_BASE_CLASS);
   assert.equal([...sizeSmTokens][0], UNIFIED_ROLE_BADGE_SIZE_CLASSES.sm);
   assert.equal([...sizeXsTokens][0], UNIFIED_ROLE_BADGE_SIZE_CLASSES.xs);
+
+  // Verify .mj-badge-role 3D CSS primitive in src/index.css
+  const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const roleCssMatch = css.match(/\.mj-badge-role\s*\{([^}]+)\}/);
+  assert.ok(roleCssMatch, 'src/index.css must define .mj-badge-role');
+  const roleCssBody = roleCssMatch[1];
+  assert.ok(roleCssBody.includes('linear-gradient'));
+  assert.ok(roleCssBody.includes('inset 0 1px 0'));
+  assert.ok(roleCssBody.includes('0 2px 0 0'));
+  assert.ok(roleCssBody.includes('--mj-role-edge'));
 
   // Custom label override works cleanly for compact slots without mutating role color tone
   const compactAdmin = resolveUnifiedRoleBadgeVisual('super_admin', 'ADMIN', 'xs');

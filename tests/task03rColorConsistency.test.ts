@@ -59,22 +59,22 @@ test('ContractorAreaRecapView Completed indicators consistently use Emerald in L
   const recapSrc = readWorkspaceFile('src/components/reports/ContractorAreaRecapView.tsx');
 
   // 1. KPI 2 completion percentage & progress bar
-  assert.ok(recapSrc.includes('text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300">\n                {executionRates.completionPct}%'));
-  assert.ok(recapSrc.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300 transition-all" style={{ width: `${executionRates.completionPct}%` }}'));
+  assert.ok(recapSrc.includes("text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300\">\n                {executionRates.completionPct !== null ? `${executionRates.completionPct}%` : '—'}"));
+  assert.ok(recapSrc.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300 transition-all" style={{ width: `${executionRates.completionPct ?? 0}%` }}'));
 
   // 2. Chart legend & Completed WO bars
   assert.ok(recapSrc.includes('bg-emerald-500 dark:bg-emerald-400" />\n                <span>Selesai (Complete)</span>'));
   assert.ok(recapSrc.includes("isPeak ? 'fill-emerald-700 dark:fill-emerald-400' : 'fill-emerald-500 dark:fill-emerald-500'"));
 
   // 3. Mobile completion progress bar & percentage
-  assert.ok(recapSrc.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate}%` }}'));
-  assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300 shrink-0">\n                              {rowRate}%'));
+  assert.ok(recapSrc.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate ?? 0}%` }}'));
+  assert.ok(recapSrc.includes("text-emerald-700 dark:text-emerald-300 shrink-0\">\n                              {rowRate !== null ? `${rowRate}%` : '—'}"));
 
   // 4. Desktop table completion percentages (area header, row, subtotal, grand total)
-  assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300">{groupRate}% Selesai'));
-  assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right">\n                                  {rowRate}%'));
-  assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300 text-right">\n                          {groupRate}%'));
-  assert.ok(recapSrc.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    Completion: {executionRates.completionPct}%'));
+  assert.ok(recapSrc.includes("text-emerald-700 dark:text-emerald-300\">{groupRate !== null ? `${groupRate}% Selesai` : '—'}"));
+  assert.ok(recapSrc.includes("text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right\">\n                                  {rowRate !== null ? `${rowRate}%` : '—'}"));
+  assert.ok(recapSrc.includes("text-emerald-700 dark:text-emerald-300 text-right\">\n                          {groupRate !== null ? `${groupRate}%` : '—'}"));
+  assert.ok(recapSrc.includes("text-emerald-700 dark:text-emerald-300 tabular-nums\">\n                    Completion: {executionRates.completionPct !== null ? `${executionRates.completionPct}%` : '—'}"));
 });
 
 test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Assign, Pending, Cancel, and progress bars remain intact', () => {
@@ -150,8 +150,8 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
   assert.equal(mobileCancelBlock.includes('emerald'), false, 'Mobile Cancel chip must stay Rose');
 
   // Mobile progress bar & percentage remain Emerald
-  assert.ok(mobileCardSection.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate}%` }}'));
-  assert.ok(mobileCardSection.includes('text-emerald-700 dark:text-emerald-300 shrink-0">\n                              {rowRate}%'));
+  assert.ok(mobileCardSection.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300" style={{ width: `${rowRate ?? 0}%` }}'));
+  assert.ok(mobileCardSection.includes("text-emerald-700 dark:text-emerald-300 shrink-0\">\n                              {rowRate !== null ? `${rowRate}%` : '—'}"));
 
   // --- B. Mobile Subtotal & Mobile Grand Total ---
   const mobileSubtotalSection = sliceBetween('Subtotal {group.areaName}', 'GRAND TOTAL</span>');
@@ -215,7 +215,7 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
   );
   assert.ok(
     desktopRowSection.includes('from-emerald-600 to-emerald-400 dark:from-emerald-500 dark:to-emerald-300') &&
-      desktopRowSection.includes('text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right">\n                                  {rowRate}%'),
+      desktopRowSection.includes("text-emerald-700 dark:text-emerald-300 tabular-nums w-11 text-right\">\n                                  {rowRate !== null ? `${rowRate}%` : '—'}"),
     'Desktop row progress bar and percentage must remain Emerald'
   );
 
@@ -241,7 +241,7 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
     'Desktop group.subtotal.cancel must stay Rose'
   );
   assert.ok(
-    desktopSubtotalSection.includes('text-emerald-700 dark:text-emerald-300 text-right">\n                          {groupRate}%'),
+    desktopSubtotalSection.includes("text-emerald-700 dark:text-emerald-300 text-right\">\n                          {groupRate !== null ? `${groupRate}%` : '—'}"),
     'Desktop subtotal groupRate% must remain Emerald'
   );
 
@@ -267,7 +267,7 @@ test('TASK 03S: Complete numeric cells & mobile Comp chips use Emerald while Ass
     'Desktop grandTotal.cancel must stay Rose'
   );
   assert.ok(
-    desktopGrandTotalSection.includes('text-emerald-700 dark:text-emerald-300 tabular-nums">\n                    Completion: {executionRates.completionPct}%'),
+    desktopGrandTotalSection.includes("text-emerald-700 dark:text-emerald-300 tabular-nums\">\n                    Completion: {executionRates.completionPct !== null ? `${executionRates.completionPct}%` : '—'}"),
     'Desktop grand total Completion% must remain Emerald'
   );
 });
@@ -294,7 +294,7 @@ test('TASK 03U: Desktop Complete column header uses Emerald consistently across 
   assert.ok(theadSection.includes('<th className="py-3 px-3 text-right text-rose-700 dark:text-rose-300" aria-sort={getAriaSort(\'cancel\')}>\n                    <div className="flex justify-end">\n                      <HeaderSortButton\n                        label="Cancel"'));
 
   // 2. Hero KPI grandTotal.complete must remain neutral text
-  const heroStart = recapSrc.indexOf('KPI 2: HIGHLIGHTED HERO CARD');
+  const heroStart = recapSrc.indexOf('KPI 2: Complete');
   const heroEnd = recapSrc.indexOf('KPI 3:', heroStart);
   assert.ok(heroStart > -1 && heroEnd > heroStart);
   const heroSection = recapSrc.slice(heroStart, heroEnd);

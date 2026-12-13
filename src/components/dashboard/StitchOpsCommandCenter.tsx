@@ -292,20 +292,21 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
   // Derived real metrics from filteredTodayTickets & users
   const telemetry = useMemo(() => {
     const total = c.totalToday;
-    const assignedPct = total > 0 ? Math.round((c.assigned / total) * 1000) / 10 : null;
+    const assignedPct = !isKpiHardError && total > 0 ? Math.round((c.assigned / total) * 1000) / 10 : null;
     const completedCount = c.approvedDone ?? 0;
-    const approvalPct = total > 0 ? Math.round((c.approved / total) * 1000) / 10 : null;
-    const completionPct = total > 0 ? Math.round((completedCount / total) * 1000) / 10 : null;
+    const approvalPct = !isKpiHardError && total > 0 ? Math.round((c.approved / total) * 1000) / 10 : null;
+    const completionPct = !isKpiHardError && total > 0 ? Math.round((completedCount / total) * 1000) / 10 : null;
 
     // Geotag verified count among checked-in or reported tickets
     const checkedInTickets = filteredTodayTickets.filter(t => isTicketCheckedIn(t));
     const geotagVerifiedCount = filteredTodayTickets.filter(t => getTicketHouseGeotagInfo(t).verified).length;
-    const geotagPct =
+    const rawGeotagPct =
       checkedInTickets.length > 0
         ? Math.min(100, Math.round((geotagVerifiedCount / checkedInTickets.length) * 100))
         : total > 0 && geotagVerifiedCount > 0
         ? Math.min(100, Math.round((geotagVerifiedCount / total) * 100))
         : null;
+    const geotagPct = isKpiHardError ? null : rawGeotagPct;
 
     // Top unassigned area/cluster
     const unassignedAreaCounts = new Map<string, number>();
@@ -391,7 +392,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       mappedCount,
       sparkHeights
     };
-  }, [c, filteredTodayTickets, users]);
+  }, [c, filteredTodayTickets, users, isKpiHardError]);
 
   const feedTechOptions = useMemo(() => {
     const set = new Set<string>();
@@ -600,6 +601,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
   }, [c, telemetry, isKpiHardError]);
 
   const topVendorLoad = effectiveSummary.byVendor[0];
+  const vendorLoadPct =
+    !isKpiHardError && topVendorLoad && c.totalToday > 0
+      ? Math.min(100, Math.round((topVendorLoad.total / c.totalToday) * 100))
+      : null;
 
   return (
     <div className="space-y-6">
@@ -676,15 +681,22 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               <span className="text-sm font-semibold text-[var(--mj-text-secondary)]">
                 Geotag &amp; Optical Node Telemetry
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)] text-[11px] font-semibold tabular-nums">
-                Geotag <AnimatedCount value={telemetry.geotagPct} suffix="%" isLoading={showLoadingPlaceholder} />
-              </span>
+              {!isKpiHardError && (
+                <span
+                  data-testid="ops-geotag-pct-badge"
+                  className="px-2 py-0.5 rounded-md bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)] text-[11px] font-semibold tabular-nums"
+                >
+                  Geotag <AnimatedCount value={telemetry.geotagPct} suffix="%" isLoading={showLoadingPlaceholder} />
+                </span>
+              )}
             </div>
             <div className="flex items-baseline gap-2">
               <span className="font-display text-2xl sm:text-[26px] leading-tight font-extrabold text-[var(--mj-text-primary)] tabular-nums">
                 <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">valid GPS</span>
+              <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                {isKpiHardError ? 'valid GPS (data lokal)' : 'valid GPS'}
+              </span>
             </div>
             <div className="text-xs font-medium text-[var(--mj-text-secondary)] tabular-nums">
               <AnimatedCount value={telemetry.oltCount} suffix=" OLT" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={telemetry.fatCount} suffix=" FAT" isLoading={showLoadingPlaceholder} />
@@ -762,8 +774,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--mj-text-muted)] shrink-0">
-            <span className="w-2 h-2 rounded-full bg-[var(--mj-status-success-dot)]" />
-            <span>Auto-sync aktif</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isKpiHardError ? 'bg-[var(--mj-status-danger-dot)]' : 'bg-[var(--mj-status-success-dot)]'
+              }`}
+            />
+            <span>{isKpiHardError ? 'KPI live tidak tersedia (ERROR)' : 'Auto-sync aktif'}</span>
           </div>
         </div>
 
@@ -772,10 +788,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             {/* Background Connecting Track */}
             <div className="absolute top-7 left-12 right-12 h-1 bg-[var(--mj-surface-hover)] rounded-full z-0" />
             {/* Active Progress Track */}
-            <div
-              className="absolute top-7 left-12 h-1 bg-[var(--mj-brand-primary)] rounded-full z-0 transition-all duration-300"
-              style={{ width: `calc(${pipelineFillPct}% - 6rem)` }}
-            />
+            {!isKpiHardError && pipelineFillPct > 0 && (
+              <div
+                data-testid="ops-pipeline-progress-track"
+                className="absolute top-7 left-12 h-1 bg-[var(--mj-brand-primary)] rounded-full z-0 transition-all duration-300"
+                style={{ width: `calc(${pipelineFillPct}% - 6rem)` }}
+              />
+            )}
 
             <div className="grid grid-cols-7 gap-2 relative z-10">
               {/* Stage 1: Import WO */}
@@ -985,9 +1004,11 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   ? topVendorLoad.contractorName
                   : 'Belum ada beban vendor'}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[11px] font-bold shrink-0">
-                Primary Vendor
-              </span>
+              {!isKpiHardError && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[11px] font-bold shrink-0">
+                  Primary Vendor
+                </span>
+              )}
             </div>
             <div className="flex items-center justify-between text-xs text-[var(--mj-text-secondary)] tabular-nums">
               <span>
@@ -1005,16 +1026,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               <span><AnimatedCount value={telemetry.fatCount} suffix=" FAT Mapped" isLoading={showLoadingPlaceholder} /></span>
             </div>
             <div className="w-full bg-[var(--mj-surface-hover)] h-2 rounded-full overflow-hidden">
-              <div
-                className="bg-[var(--mj-brand-primary)] h-full rounded-full transition-all duration-300"
-                style={{
-                  width: `${
-                    !isKpiHardError && topVendorLoad && c.totalToday > 0
-                      ? Math.min(100, Math.round((topVendorLoad.total / c.totalToday) * 100))
-                      : 0
-                  }%`
-                }}
-              />
+              {!isKpiHardError && vendorLoadPct !== null && (
+                <div
+                  data-testid="ops-vendor-load-bar"
+                  className="bg-[var(--mj-brand-primary)] h-full rounded-full transition-all duration-300"
+                  style={{ width: `${vendorLoadPct}%` }}
+                />
+              )}
             </div>
           </div>
 

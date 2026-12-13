@@ -503,13 +503,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         : null;
 
     const totalPendingCount = queueBuckets.pendingList.length;
-    const targetMetPct =
+    const rawTargetMetPct =
       totalPendingCount > 0 ? Math.round((optimalUnder15 / totalPendingCount) * 1000) / 10 : null;
 
     const approvedToday = todayTickets.filter(t => getTicketCanonicalApprovalStatus(t) === 'APPROVED').length;
     const revisionToday = todayTickets.filter(t => getTicketCanonicalApprovalStatus(t) === 'REVISION').length;
     const verifiedTodayTotal = approvedToday + revisionToday;
-    const approvedSharePct =
+    const rawApprovedSharePct =
       verifiedTodayTotal > 0 ? Math.round((approvedToday / verifiedTodayTotal) * 100) : null;
 
     const checkedInToday = todayTickets.filter(t => isTicketCheckedIn(t));
@@ -517,7 +517,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       const proof = getTicketProofStats(t);
       return proof.hasHouseValid;
     }).length;
-    const geotagValidPct =
+    const rawGeotagValidPct =
       checkedInToday.length > 0
         ? Math.min(100, Math.round((geotagValidToday / Math.max(checkedInToday.length, geotagValidToday)) * 100))
         : geotagValidToday > 0
@@ -532,7 +532,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         isTicketCheckedIn(t)
     );
     const geoMatchedTotal = submittedPool.filter(t => getTicketProofStats(t).hasHouseValid).length;
-    const geoCompliancePct =
+    const rawGeoCompliancePct =
       submittedPool.length > 0 ? Math.round((geoMatchedTotal / submittedPool.length) * 1000) / 10 : null;
 
     const decidedPool = activeOperationalTickets.filter(t => {
@@ -543,11 +543,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     // Distinct from shared/woKpiEngine.ts `ftrRatePct` (clean first-time submitted reports / all submitted reports);
     // formula intentionally preserved without altering existing business definition.
     const approvedPool = decidedPool.filter(t => getTicketCanonicalApprovalStatus(t) === 'APPROVED').length;
-    const ftrRatePct =
+    const rawFtrRatePct =
       decidedPool.length > 0 ? Math.round((approvedPool / decidedPool.length) * 1000) / 10 : null;
 
     const completeProofPool = submittedPool.filter(t => getTicketProofStats(t).verifiedPointsCount === 3).length;
-    const proofCompletePct =
+    const rawProofCompletePct =
       submittedPool.length > 0 ? Math.round((completeProofPool / submittedPool.length) * 1000) / 10 : null;
 
     return {
@@ -555,18 +555,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       optimalUnder15,
       warning15To30,
       criticalOver30,
-      targetMetPct,
+      targetMetPct: isKpiHardError ? null : rawTargetMetPct,
       approvedToday,
       revisionToday,
       verifiedTodayTotal,
-      approvedSharePct,
+      approvedSharePct: isKpiHardError ? null : rawApprovedSharePct,
       geotagValidToday,
-      geotagValidPct,
-      geoCompliancePct,
-      ftrRatePct,
-      proofCompletePct
+      geotagValidPct: isKpiHardError ? null : rawGeotagValidPct,
+      geoCompliancePct: isKpiHardError ? null : rawGeoCompliancePct,
+      ftrRatePct: isKpiHardError ? null : rawFtrRatePct,
+      proofCompletePct: isKpiHardError ? null : rawProofCompletePct
     };
-  }, [queueBuckets.pendingList, todayTickets, activeOperationalTickets]);
+  }, [queueBuckets.pendingList, todayTickets, activeOperationalTickets, isKpiHardError]);
 
   // Filtered queue list for left pane
   const displayedQueue = useMemo(() => {
@@ -1714,8 +1714,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Distribusi Aging Verifikasi SLA
               </span>
-              <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums">
-                {telemetryStats.targetMetPct !== null ? `${telemetryStats.targetMetPct}% Target Met` : '—'}
+              <span
+                data-testid="dispatch-aging-target-met"
+                className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums"
+              >
+                {isKpiHardError
+                  ? 'KPI tidak tersedia'
+                  : telemetryStats.targetMetPct !== null
+                  ? `${telemetryStats.targetMetPct}% Target Met`
+                  : '—'}
               </span>
             </div>
 
@@ -1731,16 +1738,19 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </span>
                 </div>
                 <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
-                    style={{
-                      width: `${
-                        queueBuckets.pendingList.length > 0
-                          ? Math.round((telemetryStats.optimalUnder15 / queueBuckets.pendingList.length) * 100)
-                          : 0
-                      }%`
-                    }}
-                  />
+                  {!isKpiHardError && (
+                    <div
+                      data-testid="dispatch-aging-bar-optimal"
+                      className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
+                      style={{
+                        width: `${
+                          queueBuckets.pendingList.length > 0
+                            ? Math.round((telemetryStats.optimalUnder15 / queueBuckets.pendingList.length) * 100)
+                            : 0
+                        }%`
+                      }}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -1755,16 +1765,19 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </span>
                 </div>
                 <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className="bg-[#C88735] dark:bg-amber-500 h-full transition-all"
-                    style={{
-                      width: `${
-                        queueBuckets.pendingList.length > 0
-                          ? Math.round((telemetryStats.warning15To30 / queueBuckets.pendingList.length) * 100)
-                          : 0
-                      }%`
-                    }}
-                  />
+                  {!isKpiHardError && (
+                    <div
+                      data-testid="dispatch-aging-bar-warning"
+                      className="bg-[#C88735] dark:bg-amber-500 h-full transition-all"
+                      style={{
+                        width: `${
+                          queueBuckets.pendingList.length > 0
+                            ? Math.round((telemetryStats.warning15To30 / queueBuckets.pendingList.length) * 100)
+                            : 0
+                        }%`
+                      }}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -1779,16 +1792,19 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </span>
                 </div>
                 <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className="bg-[#D45B66] dark:bg-[#ba1a1a] h-full transition-all"
-                    style={{
-                      width: `${
-                        queueBuckets.pendingList.length > 0
-                          ? Math.round((telemetryStats.criticalOver30 / queueBuckets.pendingList.length) * 100)
-                          : 0
-                      }%`
-                    }}
-                  />
+                  {!isKpiHardError && (
+                    <div
+                      data-testid="dispatch-aging-bar-critical"
+                      className="bg-[#D45B66] dark:bg-[#ba1a1a] h-full transition-all"
+                      style={{
+                        width: `${
+                          queueBuckets.pendingList.length > 0
+                            ? Math.round((telemetryStats.criticalOver30 / queueBuckets.pendingList.length) * 100)
+                            : 0
+                        }%`
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             </div>
@@ -2609,45 +2625,75 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Optical Geotagging &amp; Foto Rumah</span>
-                    <span className="font-bold text-[#218A63] dark:text-emerald-300 tabular-nums">
-                      {telemetryStats.geoCompliancePct !== null ? `${telemetryStats.geoCompliancePct}% Valid` : '—'}
+                    <span
+                      data-testid="dispatch-compliance-geo-value"
+                      className="font-bold text-[#218A63] dark:text-emerald-300 tabular-nums"
+                    >
+                      {isKpiHardError
+                        ? 'KPI tidak tersedia'
+                        : telemetryStats.geoCompliancePct !== null
+                        ? `${telemetryStats.geoCompliancePct}% Valid`
+                        : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
-                      style={{ width: `${telemetryStats.geoCompliancePct ?? 0}%` }}
-                    />
+                    {!isKpiHardError && telemetryStats.geoCompliancePct !== null && (
+                      <div
+                        data-testid="dispatch-compliance-geo-bar"
+                        className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
+                        style={{ width: `${telemetryStats.geoCompliancePct}%` }}
+                      />
+                    )}
                   </div>
                 </div>
 
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">First-Time-Right (FTR) Approval Rate</span>
-                    <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                      {telemetryStats.ftrRatePct !== null ? `${telemetryStats.ftrRatePct}%` : '—'}
+                    <span
+                      data-testid="dispatch-compliance-ftr-value"
+                      className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums"
+                    >
+                      {isKpiHardError
+                        ? 'KPI tidak tersedia'
+                        : telemetryStats.ftrRatePct !== null
+                        ? `${telemetryStats.ftrRatePct}%`
+                        : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-[var(--theme-primary)] dark:bg-[#58149c] h-full transition-all"
-                      style={{ width: `${telemetryStats.ftrRatePct ?? 0}%` }}
-                    />
+                    {!isKpiHardError && telemetryStats.ftrRatePct !== null && (
+                      <div
+                        data-testid="dispatch-compliance-ftr-bar"
+                        className="bg-[var(--theme-primary)] dark:bg-[#58149c] h-full transition-all"
+                        style={{ width: `${telemetryStats.ftrRatePct}%` }}
+                      />
+                    )}
                   </div>
                 </div>
 
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">3-Point Bukti Lengkap (Rumah + OPM + FAT)</span>
-                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      {telemetryStats.proofCompletePct !== null ? `${telemetryStats.proofCompletePct}%` : '—'}
+                    <span
+                      data-testid="dispatch-compliance-proof-value"
+                      className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
+                    >
+                      {isKpiHardError
+                        ? 'KPI tidak tersedia'
+                        : telemetryStats.proofCompletePct !== null
+                        ? `${telemetryStats.proofCompletePct}%`
+                        : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-[var(--theme-secondary)] dark:bg-[#6a46c1] h-full transition-all"
-                      style={{ width: `${telemetryStats.proofCompletePct ?? 0}%` }}
-                    />
+                    {!isKpiHardError && telemetryStats.proofCompletePct !== null && (
+                      <div
+                        data-testid="dispatch-compliance-proof-bar"
+                        className="bg-[var(--theme-secondary)] dark:bg-[#6a46c1] h-full transition-all"
+                        style={{ width: `${telemetryStats.proofCompletePct}%` }}
+                      />
+                    )}
                   </div>
                 </div>
               </div>

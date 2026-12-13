@@ -98,7 +98,7 @@ function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
   } as unknown as Ticket;
 }
 
-function makeTrapSummary(overrides: Partial<WOKpiSummary> & { counts?: Partial<WOKpiSummary['counts']> } = {}): WOKpiSummary {
+function makeTrapSummary(overrides: Omit<Partial<WOKpiSummary>, 'counts'> & { counts?: Partial<WOKpiSummary['counts']> } = {}): WOKpiSummary {
   const baseCounts: WOKpiSummary['counts'] = {
     totalToday: 10000,
     unassigned: 27465,
@@ -214,6 +214,14 @@ function renderWithAppContext(
     isDataLoading?: boolean;
     kpiContractorFilter?: string;
     kpiAreaFilter?: string;
+    overdueSummary?: {
+      totalOverdue: number;
+      criticalCount: number;
+      highCount: number;
+      warningCount: number;
+      criticalOverdueGt7Days: number;
+      overdueTickets: Ticket[];
+    };
   } = {}
 ): string {
   const user = options.user || makeUser('super_admin');
@@ -253,7 +261,7 @@ function renderWithAppContext(
     setKpiAreaFilter: noop,
     setActiveKpiDrilldown: noop,
     setActiveImportBatchFilter: noop,
-    overdueSummary: {
+    overdueSummary: options.overdueSummary ?? {
       totalOverdue: 0,
       criticalCount: 0,
       highCount: 0,
@@ -960,3 +968,472 @@ test('4D [4-Role RBAC & Import WO] Super Admin sees Import WO; Dispatch (even wi
   assert.equal(evaluateRouteAccess('verification_desk', 'installer', () => true).allowed, false);
   assert.equal(evaluateRouteAccess('installer_tasks', 'installer', () => true).allowed, true);
 });
+
+test('T1.1.1-A [DispatchVerificationDesk Residual KPI Error Leakage] Hides all KPI percentages and progress bars on ERROR, preserves local queue, and restores exact values on ERROR -> LIVE', () => {
+  const dispatchUser = makeUser('dispatch');
+  const recentIso = new Date(Date.now() - 4 * 60000).toISOString();
+  const warnIso = new Date(Date.now() - 22 * 60000).toISOString();
+  const critIso = new Date(Date.now() - 45 * 60000).toISOString();
+
+  // 14 unique tickets yielding distinct percentages:
+  // - 7 BUTUH APPROVAL: 3 (<15m), 2 (15-30m), 2 (>30m) => targetMetPct = 42.9, aging bars = 43%, 29%, 29%
+  // - 5 APPROVED + 2 REVISION => ftrRatePct = 71.4, approvedSharePct = 71
+  // - 11/14 valid house geotag => geoCompliancePct = 78.6
+  // - 9/14 complete 3-point proof (house + OPM + FAT/ONT) => proofCompletePct = 64.3
+  // - 13/14 checked in => geotagValidPct = 85
+  const makeFixtureTicket = (
+    idx: number,
+    opts: {
+      approvalStatus: 'BUTUH APPROVAL' | 'APPROVED' | 'REVISI';
+      dispatchApprovalStatus: string;
+      updatedAt: string;
+      hasGeo: boolean;
+      hasFull3PointProof: boolean;
+      checkedIn: boolean;
+    }
+  ): Ticket =>
+    makeTicket({
+      id: `t111_disp_${idx}`,
+      woNumber: `WO-DISP-UNQ-${idx}`,
+      approvalStatus: opts.approvalStatus,
+      dispatchApprovalStatus: opts.dispatchApprovalStatus as any,
+      reportStatusLabel: 'COMPLETE',
+      statusWOInstaller: 'Completed',
+      statusWOAgent: opts.approvalStatus === 'APPROVED' ? 'Done' : 'OPEN',
+      updatedAt: opts.updatedAt,
+      checkInAt: opts.checkedIn ? opts.updatedAt : undefined,
+      houseLocation: opts.hasGeo
+        ? { latitude: -6.213456, longitude: 106.823456, geotagStatus: 'valid', accuracyMeters: 8, capturedAt: opts.updatedAt, slotKey: 'customer_house' }
+        : undefined,
+      rosetRedamanDbm: opts.hasFull3PointProof ? -19.5 : undefined,
+      fatCode: opts.hasFull3PointProof ? `FAT-D-${idx}` : '',
+      ontSerialNumber: opts.hasFull3PointProof ? `SN-D-${idx}` : '',
+      technicalReport: {
+        submittedAt: opts.updatedAt,
+        workResult: 'COMPLETE',
+        opticalPowerRx: opts.hasFull3PointProof ? -19.5 : undefined,
+        deviceSerialNumber: opts.hasFull3PointProof ? `SN-D-${idx}` : undefined
+      } as any
+    });
+
+  const fixtureTickets: Ticket[] = [
+    // 3 optimal (<15m) pending, all with full 3-point proof + geo + checkin
+    makeFixtureTicket(1, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(2, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(3, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    // 2 warning (15-30m) pending, with full 3-point proof + geo + checkin
+    makeFixtureTicket(4, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: warnIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(5, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: warnIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    // 2 critical (>30m) pending, with geo + checkin but incomplete proof (no OPM/FAT)
+    makeFixtureTicket(6, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: critIso, hasGeo: true, hasFull3PointProof: false, checkedIn: true }),
+    makeFixtureTicket(7, { approvalStatus: 'BUTUH APPROVAL', dispatchApprovalStatus: 'NONE', updatedAt: critIso, hasGeo: true, hasFull3PointProof: false, checkedIn: true }),
+    // 5 APPROVED: 4 with full 3-point proof + geo + checkin, 1 without geo/proof & not checked in
+    makeFixtureTicket(8, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(9, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(10, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(11, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: true, hasFull3PointProof: true, checkedIn: true }),
+    makeFixtureTicket(12, { approvalStatus: 'APPROVED', dispatchApprovalStatus: 'DONE', updatedAt: recentIso, hasGeo: false, hasFull3PointProof: false, checkedIn: false }),
+    // 2 REVISION: no geo, no full proof, checked in
+    makeFixtureTicket(13, { approvalStatus: 'REVISI', dispatchApprovalStatus: 'REVISI', updatedAt: recentIso, hasGeo: false, hasFull3PointProof: false, checkedIn: true }),
+    makeFixtureTicket(14, { approvalStatus: 'REVISI', dispatchApprovalStatus: 'REVISI', updatedAt: recentIso, hasGeo: false, hasFull3PointProof: false, checkedIn: true })
+  ];
+
+  const liveSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    dataCompleteness: 'COMPLETE'
+  });
+  const errorSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    dataCompleteness: 'INCOMPLETE'
+  });
+
+  // 1. LIVE state
+  const liveHtml = renderWithAppContext(
+    React.createElement(DispatchVerificationDesk, { onNavigate: noop }),
+    {
+      user: dispatchUser,
+      tickets: fixtureTickets,
+      kpiSummary: liveSummary,
+      kpiError: null
+    }
+  );
+  assert.ok(liveHtml.includes('42.9% Target Met'), 'LIVE must show targetMetPct 42.9%');
+  assert.ok(liveHtml.includes('78.6% Valid'), 'LIVE must show geoCompliancePct 78.6%');
+  assert.ok(liveHtml.includes('71.4%'), 'LIVE must show ftrRatePct 71.4%');
+  assert.ok(liveHtml.includes('64.3%'), 'LIVE must show proofCompletePct 64.3%');
+  assert.ok(liveHtml.includes('data-testid="dispatch-aging-bar-optimal"'));
+  assert.ok(liveHtml.includes('width:43%'));
+  assert.ok(liveHtml.includes('width:29%'));
+  assert.ok(liveHtml.includes('data-testid="dispatch-compliance-geo-bar"'));
+  assert.ok(liveHtml.includes('width:78.6%'));
+  assert.ok(liveHtml.includes('data-testid="dispatch-compliance-ftr-bar"'));
+  assert.ok(liveHtml.includes('width:71.4%'));
+  assert.ok(liveHtml.includes('data-testid="dispatch-compliance-proof-bar"'));
+  assert.ok(liveHtml.includes('width:64.3%'));
+  assert.ok(liveHtml.includes('data-target-value="38291"'));
+
+  // 2. ERROR state
+  const errorHtml = renderWithAppContext(
+    React.createElement(DispatchVerificationDesk, { onNavigate: noop }),
+    {
+      user: dispatchUser,
+      tickets: fixtureTickets,
+      kpiSummary: errorSummary,
+      kpiError: 'HTTP 503'
+    }
+  );
+
+  // All 6 percentages and invalid progress bars must be hidden
+  for (const pctLeak of ['42.9', '78.6', '71.4', '64.3', '85%', '71%', 'width:43%', 'width:29%', 'width:78.6%', 'width:71.4%', 'width:64.3%']) {
+    assert.equal(errorHtml.includes(pctLeak), false, `DispatchVerificationDesk ERROR must not leak ${pctLeak}`);
+  }
+  for (const barTestId of [
+    'dispatch-aging-bar-optimal',
+    'dispatch-aging-bar-warning',
+    'dispatch-aging-bar-critical',
+    'dispatch-compliance-geo-bar',
+    'dispatch-compliance-ftr-bar',
+    'dispatch-compliance-proof-bar'
+  ]) {
+    assert.equal(errorHtml.includes(`data-testid="${barTestId}"`), false, `ERROR must not render progress bar ${barTestId}`);
+  }
+  for (const trap of ['10000', '38291', '49173', '6190']) {
+    assert.equal(errorHtml.includes(trap), false, `DispatchVerificationDesk ERROR must hide trap KPI ${trap}`);
+  }
+  assert.ok(errorHtml.includes('KPI tidak tersedia'));
+
+  // Local operational queue counts and tickets must remain visible
+  assert.ok(errorHtml.includes('Antrean operasional lokal: 7 tiket'));
+  assert.ok(errorHtml.includes('Antrean revisi lokal: 2 tiket'));
+  assert.ok(errorHtml.includes('4 Tiket Mendekati / Lewat SLA'));
+  assert.ok(errorHtml.includes('Semua ('));
+  assert.ok(errorHtml.includes('Kritis SLA ('));
+  assert.ok(errorHtml.includes('Revisi Baru ('));
+  assert.ok(errorHtml.includes('WO-DISP-UNQ-1'));
+  assert.ok(errorHtml.includes('3 WO'));
+  assert.ok(errorHtml.includes('2 WO'));
+
+  // 3. Recovery ERROR -> LIVE
+  const recoveredHtml = renderWithAppContext(
+    React.createElement(DispatchVerificationDesk, { onNavigate: noop }),
+    {
+      user: dispatchUser,
+      tickets: fixtureTickets,
+      kpiSummary: liveSummary,
+      kpiError: null
+    }
+  );
+  assert.ok(recoveredHtml.includes('42.9% Target Met'));
+  assert.ok(recoveredHtml.includes('78.6% Valid'));
+  assert.ok(recoveredHtml.includes('71.4%'));
+  assert.ok(recoveredHtml.includes('64.3%'));
+  assert.ok(recoveredHtml.includes('width:43%'));
+  assert.ok(recoveredHtml.includes('width:78.6%'));
+  assert.ok(recoveredHtml.includes('data-target-value="38291"'));
+});
+
+test('T1.1.1-B [StitchOpsCommandCenter Residual KPI Error Leakage] Hides geotagPct, vendorLoadPct bar, and pipelineFillPct track on ERROR while preserving local OLT/FAT/overdue counts and recovering on ERROR -> LIVE', () => {
+  const adminUser = makeUser('super_admin');
+
+  // 7 today tickets: 7 checked-in, 4 valid geotag => geotagPct = 57%, 2 distinct OLTs, 3 distinct FATs
+  const opsTickets: Ticket[] = [
+    makeTicket({
+      id: 'ops_1',
+      woNumber: 'WO-OPS-UNQ-1',
+      oltCode: 'OLT-UNQ-1',
+      fatCode: 'FAT-UNQ-1',
+      checkInAt: `${TODAY_WIB}T02:00:00.000Z`,
+      houseLocation: { latitude: -6.213456, longitude: 106.823456, geotagStatus: 'valid', capturedAt: `${TODAY_WIB}T02:00:00.000Z`, slotKey: 'customer_house' }
+    }),
+    makeTicket({
+      id: 'ops_2',
+      woNumber: 'WO-OPS-UNQ-2',
+      oltCode: 'OLT-UNQ-1',
+      fatCode: 'FAT-UNQ-2',
+      checkInAt: `${TODAY_WIB}T02:05:00.000Z`,
+      houseLocation: { latitude: -6.223456, longitude: 106.833456, geotagStatus: 'valid', capturedAt: `${TODAY_WIB}T02:05:00.000Z`, slotKey: 'customer_house' }
+    }),
+    makeTicket({
+      id: 'ops_3',
+      woNumber: 'WO-OPS-UNQ-3',
+      oltCode: 'OLT-UNQ-2',
+      fatCode: 'FAT-UNQ-3',
+      checkInAt: `${TODAY_WIB}T02:10:00.000Z`,
+      houseLocation: { latitude: -6.233456, longitude: 106.843456, geotagStatus: 'valid', capturedAt: `${TODAY_WIB}T02:10:00.000Z`, slotKey: 'customer_house' }
+    }),
+    makeTicket({
+      id: 'ops_4',
+      woNumber: 'WO-OPS-UNQ-4',
+      oltCode: 'OLT-UNQ-2',
+      fatCode: 'FAT-UNQ-3',
+      checkInAt: `${TODAY_WIB}T02:15:00.000Z`,
+      houseLocation: { latitude: -6.243456, longitude: 106.853456, geotagStatus: 'valid', capturedAt: `${TODAY_WIB}T02:15:00.000Z`, slotKey: 'customer_house' }
+    }),
+    makeTicket({
+      id: 'ops_5',
+      woNumber: 'WO-OPS-UNQ-5',
+      oltCode: 'OLT-UNQ-2',
+      fatCode: 'FAT-UNQ-3',
+      checkInAt: `${TODAY_WIB}T02:20:00.000Z`
+    }),
+    makeTicket({
+      id: 'ops_6',
+      woNumber: 'WO-OPS-UNQ-6',
+      oltCode: 'OLT-UNQ-2',
+      fatCode: 'FAT-UNQ-3',
+      checkInAt: `${TODAY_WIB}T02:25:00.000Z`
+    }),
+    makeTicket({
+      id: 'ops_7',
+      woNumber: 'WO-OPS-UNQ-7',
+      oltCode: 'OLT-UNQ-2',
+      fatCode: 'FAT-UNQ-3',
+      checkInAt: `${TODAY_WIB}T02:30:00.000Z`
+    })
+  ];
+
+  // Unique pipelineFillPct = 83% (closed=0, approved=0, butuhApproval=38291) & vendorLoadPct = 73% (7300 / 10000)
+  const liveSummary = makeTrapSummary({
+    dataCompleteness: 'COMPLETE',
+    counts: {
+      totalToday: 10000,
+      butuhApproval: 38291,
+      approved: 0,
+      approvedDone: 0,
+      closed: 0
+    },
+    byVendor: [
+      {
+        contractorName: 'PT Sentinel Trap',
+        total: 7300,
+        unassigned: 27465,
+        assigned: 19482,
+        notCheckedIn: 14731,
+        checkedInProgress: 21849,
+        reportPending: 3173,
+        reportComplete: 41892,
+        reportReschedule: 1219,
+        reportCancel: 891,
+        butuhApproval: 38291,
+        approved: 0,
+        revisionRejected: 49173,
+        closed: 0,
+        unmapped: 4321
+      }
+    ]
+  });
+  const errorSummary = { ...liveSummary, dataCompleteness: 'INCOMPLETE' as const };
+  const overdueSummary = {
+    totalOverdue: 17,
+    criticalCount: 9,
+    highCount: 4,
+    warningCount: 4,
+    criticalOverdueGt7Days: 9,
+    overdueTickets: []
+  };
+
+  // 1. LIVE state
+  const liveHtml = renderWithAppContext(
+    React.createElement(StitchOpsCommandCenter, {
+      onNavigate: noop,
+      onDrillDown: noop
+    }),
+    {
+      user: adminUser,
+      tickets: opsTickets,
+      kpiSummary: liveSummary,
+      kpiError: null,
+      overdueSummary
+    }
+  );
+  assert.ok(liveHtml.includes('data-testid="ops-geotag-pct-badge"'));
+  assert.ok(liveHtml.includes('data-target-value="57"'));
+  assert.ok(liveHtml.includes('data-testid="ops-pipeline-progress-track"'));
+  assert.ok(liveHtml.includes('calc(83% - 6rem)'));
+  assert.ok(liveHtml.includes('data-testid="ops-vendor-load-bar"'));
+  assert.ok(liveHtml.includes('width:73%'));
+  assert.ok(liveHtml.includes('PT Sentinel Trap'));
+  assert.ok(liveHtml.includes('data-target-value="38291"'));
+
+  // 2. ERROR state
+  const errorHtml = renderWithAppContext(
+    React.createElement(StitchOpsCommandCenter, {
+      onNavigate: noop,
+      onDrillDown: noop
+    }),
+    {
+      user: adminUser,
+      tickets: opsTickets,
+      kpiSummary: errorSummary,
+      kpiError: 'HTTP 503',
+      overdueSummary
+    }
+  );
+  assert.equal(errorHtml.includes('data-testid="ops-geotag-pct-badge"'), false, 'Geotag % badge must be hidden on ERROR');
+  assert.equal(errorHtml.includes('data-target-value="57"'), false, 'Geotag 57% must not leak on ERROR');
+  assert.equal(errorHtml.includes('57%'), false);
+  assert.equal(errorHtml.includes('data-testid="ops-pipeline-progress-track"'), false, 'Pipeline progress track must be hidden on ERROR');
+  assert.equal(errorHtml.includes('83%'), false, 'pipelineFillPct 83% must not leak on ERROR');
+  assert.equal(errorHtml.includes('data-testid="ops-vendor-load-bar"'), false, 'Vendor load progress bar must be hidden on ERROR');
+  assert.equal(errorHtml.includes('width:73%'), false, 'Vendor load 73% must not leak on ERROR');
+  for (const trap of ['10000', '38291', '7300', '27465', 'PT Sentinel Trap']) {
+    assert.equal(errorHtml.includes(trap), false, `StitchOpsCommandCenter ERROR must not leak ${trap}`);
+  }
+  assert.ok(errorHtml.includes('KPI live tidak tersedia (ERROR)'));
+  assert.ok(errorHtml.includes('Beban vendor live tidak tersedia (ERROR)'));
+
+  // Local OLT, FAT, Foto Rumah, overdue, and local WO feed remain visible and labeled
+  assert.ok(errorHtml.includes('valid GPS (data lokal)'));
+  assert.ok(errorHtml.includes('data-target-value="4"'));
+  assert.ok(errorHtml.includes('data-target-value="2"'));
+  assert.ok(errorHtml.includes('data-target-value="3"'));
+  assert.ok(errorHtml.includes('data-target-value="17"'));
+  assert.ok(errorHtml.includes('data-target-value="9"'));
+  assert.ok(errorHtml.includes('WO-OPS-UNQ-1'));
+
+  // 3. Recovery ERROR -> LIVE
+  const recoveredHtml = renderWithAppContext(
+    React.createElement(StitchOpsCommandCenter, {
+      onNavigate: noop,
+      onDrillDown: noop
+    }),
+    {
+      user: adminUser,
+      tickets: opsTickets,
+      kpiSummary: liveSummary,
+      kpiError: null,
+      overdueSummary
+    }
+  );
+  assert.ok(recoveredHtml.includes('data-testid="ops-geotag-pct-badge"'));
+  assert.ok(recoveredHtml.includes('data-target-value="57"'));
+  assert.ok(recoveredHtml.includes('calc(83% - 6rem)'));
+  assert.ok(recoveredHtml.includes('width:73%'));
+  assert.ok(recoveredHtml.includes('PT Sentinel Trap'));
+});
+
+test('T1.1.1-C [StitchDispatchWorkspace ERROR Leakage Guard & Local Triage Preservation] Masks vendor, leader, and lifecycle aggregates on ERROR while preserving local triage queue and recovering on ERROR -> LIVE', () => {
+  const dispatchUser = makeUser('dispatch');
+  const localTickets: Ticket[] = [
+    makeTicket({ id: 'sdw_1', woNumber: 'WO-SDW-UNQ-1', approvalStatus: 'BUTUH APPROVAL', reportStatusLabel: 'COMPLETE' }),
+    makeTicket({ id: 'sdw_2', woNumber: 'WO-SDW-UNQ-2', installerName: '', statusWOInstaller: 'Unassigned' }),
+    makeTicket({ id: 'sdw_3', woNumber: 'WO-SDW-UNQ-3', statusWOInstaller: 'In Progress' })
+  ];
+  const liveSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    dataCompleteness: 'COMPLETE'
+  });
+  const errorSummary = { ...liveSummary, dataCompleteness: 'INCOMPLETE' as const };
+  const overdueSummary = {
+    totalOverdue: 17,
+    criticalCount: 4,
+    highCount: 6,
+    warningCount: 7,
+    criticalOverdueGt7Days: 4,
+    overdueTickets: []
+  };
+
+  const liveHtml = renderWithAppContext(
+    React.createElement(StitchDispatchWorkspace, { onNavigate: noop, onDrillDown: noop }),
+    { user: dispatchUser, tickets: localTickets, kpiSummary: liveSummary, kpiError: null, overdueSummary }
+  );
+  assert.ok(liveHtml.includes('PT Sentinel Trap'));
+  assert.ok(liveHtml.includes('Leader Trap Sentinel'));
+  assert.ok(liveHtml.includes('data-target-value="38291"'));
+  assert.ok(liveHtml.includes('data-target-value="6190"'));
+
+  const errorHtml = renderWithAppContext(
+    React.createElement(StitchDispatchWorkspace, { onNavigate: noop, onDrillDown: noop }),
+    { user: dispatchUser, tickets: localTickets, kpiSummary: errorSummary, kpiError: 'HTTP 503', overdueSummary }
+  );
+  for (const trap of ['PT Sentinel Trap', 'Leader Trap Sentinel', '10000', '38291', '6190', '27465', '19482', '21849', '41892']) {
+    assert.equal(errorHtml.includes(trap), false, `StitchDispatchWorkspace ERROR must not leak ${trap}`);
+  }
+  assert.ok(errorHtml.includes('Data Vendor KPI Tidak Tersedia'));
+  assert.ok(errorHtml.includes('Ringkasan beban leader tidak ditampilkan saat status KPI ERROR.'));
+  assert.ok(errorHtml.includes('WO-SDW-UNQ-1'));
+  assert.ok(errorHtml.includes('WO-SDW-UNQ-2'));
+  assert.ok(errorHtml.includes('data-target-value="17"'));
+
+  const recoveredHtml = renderWithAppContext(
+    React.createElement(StitchDispatchWorkspace, { onNavigate: noop, onDrillDown: noop }),
+    { user: dispatchUser, tickets: localTickets, kpiSummary: liveSummary, kpiError: null, overdueSummary }
+  );
+  assert.ok(recoveredHtml.includes('PT Sentinel Trap'));
+  assert.ok(recoveredHtml.includes('Leader Trap Sentinel'));
+  assert.ok(recoveredHtml.includes('data-target-value="38291"'));
+});
+
+test('T1.1.1-D [ERROR + Vendor/Area Filter Consistency] Preserves exact Vendor/Area filtering on local queue during ERROR without leaking KPI percentages or cross-scope tickets', () => {
+  const dispatchUser = makeUser('dispatch');
+  const recentIso = new Date(Date.now() - 5 * 60000).toISOString();
+  const pool: Ticket[] = [
+    makeTicket({
+      id: 'ef1',
+      woNumber: 'WO-ERR-ALPHA-JKS',
+      contractorId: 'ctr_alpha',
+      contractorName: 'PT Alpha',
+      contactorName: 'PT Alpha',
+      area: 'Jakarta Selatan',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      updatedAt: recentIso,
+      houseLocation: { latitude: -6.213456, longitude: 106.823456, geotagStatus: 'valid', capturedAt: recentIso, slotKey: 'customer_house' }
+    }),
+    makeTicket({
+      id: 'ef2',
+      woNumber: 'WO-ERR-BETA-JKS',
+      contractorId: 'ctr_beta',
+      contractorName: 'PT Beta',
+      contactorName: 'PT Beta',
+      area: 'Jakarta Selatan',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      updatedAt: recentIso
+    }),
+    makeTicket({
+      id: 'ef3',
+      woNumber: 'WO-ERR-ALPHAPRIMA-JKS2',
+      contractorId: 'ctr_alpha_prima',
+      contractorName: 'PT Alpha Prima',
+      contactorName: 'PT Alpha Prima',
+      area: 'Jakarta Selatan 2',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      updatedAt: recentIso
+    })
+  ];
+
+  const errorSummary = makeTrapSummary({
+    scopeRole: 'dispatch',
+    scopeUserId: dispatchUser.id,
+    contractorFilter: 'PT Alpha',
+    areaFilter: 'Jakarta Selatan',
+    dataCompleteness: 'INCOMPLETE'
+  });
+
+  const html = renderWithAppContext(
+    React.createElement(DispatchVerificationDesk, { onNavigate: noop }),
+    {
+      user: dispatchUser,
+      tickets: pool,
+      kpiContractorFilter: 'PT Alpha',
+      kpiAreaFilter: 'Jakarta Selatan',
+      kpiSummary: errorSummary,
+      kpiError: 'HTTP 503'
+    }
+  );
+
+  assert.ok(html.includes('WO-ERR-ALPHA-JKS'));
+  assert.equal(html.includes('WO-ERR-BETA-JKS'), false);
+  assert.equal(html.includes('WO-ERR-ALPHAPRIMA-JKS2'), false);
+  assert.ok(html.includes('Antrean operasional lokal: 1 tiket'));
+  assert.equal(html.includes('100% Target Met'), false);
+  assert.equal(html.includes('100% Valid'), false);
+  assert.equal(html.includes('data-testid="dispatch-aging-bar-optimal"'), false);
+  assert.equal(html.includes('data-testid="dispatch-compliance-geo-bar"'), false);
+});
+

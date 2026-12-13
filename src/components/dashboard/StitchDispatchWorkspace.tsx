@@ -27,7 +27,8 @@ import {
   isTicketCheckedIn,
   isKpiSummaryMatchedCanonical,
   isTicketClosed,
-  matchesContractorAndAreaFilterCanonical
+  matchesContractorAndAreaFilterCanonical,
+  resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
@@ -61,6 +62,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     currentUser,
     scopedTickets,
     kpiSummary,
+    kpiError,
     isKpiLoading,
     isDataLoading,
     overdueSummary,
@@ -92,20 +94,39 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     });
   }, [scopedTickets, todayWIB, kpiContractorFilter, kpiAreaFilter]);
 
+  const isBackendSummaryMatched = useMemo(
+    () =>
+      Boolean(
+        kpiSummary &&
+          isKpiSummaryMatchedCanonical(kpiSummary, {
+            dateWIB: todayWIB,
+            scopeRole: currentUser.role,
+            scopeUserId: currentUser.id,
+            scopeContractorId: currentUser.contractorId,
+            scopeContractor: currentUser.contractor,
+            scopeArea: currentUser.area,
+            contractorFilter: kpiContractorFilter,
+            areaFilter: kpiAreaFilter
+          })
+      ),
+    [kpiSummary, todayWIB, currentUser, kpiContractorFilter, kpiAreaFilter]
+  );
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: isBackendSummaryMatched,
+        hasLocalTickets: (scopedTickets || []).length > 0
+      }),
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+  );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
+
   const effectiveSummary: WOKpiSummary = useMemo(() => {
-    if (
-      kpiSummary &&
-      isKpiSummaryMatchedCanonical(kpiSummary, {
-        dateWIB: todayWIB,
-        scopeRole: currentUser.role,
-        scopeUserId: currentUser.id,
-        scopeContractorId: currentUser.contractorId,
-        scopeContractor: currentUser.contractor,
-        scopeArea: currentUser.area,
-        contractorFilter: kpiContractorFilter,
-        areaFilter: kpiAreaFilter
-      })
-    ) {
+    if (isBackendSummaryMatched && kpiSummary) {
       return kpiSummary;
     }
     return computeClientKpiSummary(scopedTickets, currentUser, {
@@ -113,7 +134,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
       contractorFilter: kpiContractorFilter,
       areaFilter: kpiAreaFilter
     });
-  }, [kpiSummary, scopedTickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+  }, [isBackendSummaryMatched, kpiSummary, scopedTickets, currentUser, todayWIB, kpiContractorFilter, kpiAreaFilter]);
 
   const c = effectiveSummary.counts;
 
@@ -220,8 +241,8 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
       ? currentUser.area.toUpperCase()
       : 'SEMUA AREA AKTIF';
 
-  // Highlight lifecycle stage dynamically based on largest pending queue
-  const highlightStage = c.butuhApproval > 0 && c.butuhApproval >= c.unassigned ? 6 : 3;
+  // Highlight lifecycle stage dynamically based on largest pending queue (disabled when ERROR)
+  const highlightStage = isKpiHardError ? 0 : c.butuhApproval > 0 && c.butuhApproval >= c.unassigned ? 6 : 3;
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
@@ -285,7 +306,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 <span className="leading-tight">PHOTO QC STREAM</span>
               </div>
               <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
-                <AnimatedCount value={c.butuhApproval} suffix=" Queue" isLoading={showLoadingPlaceholder} />
+                <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} suffix=" Queue" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
             <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
@@ -709,10 +730,14 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                  {primaryVendor ? primaryVendor.contractorName : 'Semua Mitra Kontraktor'}
+                  {isKpiHardError
+                    ? 'Data Vendor KPI Tidak Tersedia'
+                    : primaryVendor
+                    ? primaryVendor.contractorName
+                    : 'Semua Mitra Kontraktor'}
                 </div>
                 <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                  {effectiveSummary.byVendor.length} Mitra Aktif · Area {scopeZoneLabel}
+                  {isKpiHardError ? 'KPI Live Error' : `${effectiveSummary.byVendor.length} Mitra Aktif`} · Area {scopeZoneLabel}
                 </div>
               </div>
               <span className="w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#58149c] mt-1.5 shrink-0" />
@@ -721,27 +746,27 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
             <div className="grid grid-cols-3 gap-2 text-center pt-1">
               <button
                 type="button"
-                onClick={() => onDrillDown('total_today', primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
+                onClick={() => onDrillDown('total_today', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
                 className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
               >
                 <div className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                  <AnimatedCount value={primaryVendor ? primaryVendor.total : c.totalToday} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : primaryVendor ? primaryVendor.total : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--theme-text-muted)]">Active WO</div>
               </button>
               <button
                 type="button"
-                onClick={() => onDrillDown('assigned', primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
+                onClick={() => onDrillDown('assigned', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
                 className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
               >
                 <div className="font-display text-lg font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                  <AnimatedCount value={effectiveSummary.byLeader.length} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : effectiveSummary.byLeader.length} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--theme-text-muted)]">Leaders Duty</div>
               </button>
               <button
                 type="button"
-                onClick={() => onDrillDown('checked_in_progress', primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
+                onClick={() => onDrillDown('checked_in_progress', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
                 className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
               >
                 <div className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
@@ -756,7 +781,11 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
             <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]">
               FIELD LEADERS ON DUTY
             </div>
-            {activeLeaders.length === 0 ? (
+            {isKpiHardError ? (
+              <div className="p-3 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] text-xs text-[var(--theme-text-muted)]">
+                Ringkasan beban leader tidak ditampilkan saat status KPI ERROR.
+              </div>
+            ) : activeLeaders.length === 0 ? (
               <div className="p-3 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] text-xs text-[var(--theme-text-muted)]">
                 Belum ada leader yang terpetakan pada WO hari ini.
               </div>
@@ -810,7 +839,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                   SECTOR COVERAGE
                 </div>
                 <div className="text-xs font-extrabold text-white truncate">
-                  Buka GIS Monitoring Maps (<AnimatedCount value={c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />)
+                  Buka GIS Monitoring Maps (<AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />)
                 </div>
               </div>
             </div>
@@ -916,7 +945,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                     isHighlighted ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                   }`}
                 >
-                  <AnimatedCount value={stage.subValue} suffix={stage.subSuffix} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : stage.subValue} suffix={stage.subSuffix} isLoading={showLoadingPlaceholder} />
                 </div>
               </button>
             );

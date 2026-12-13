@@ -22,8 +22,9 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
       ? Math.round((completedCount / counts.totalToday) * 1000) / 10
       : null;
 
-  // SVG Donut segments computed strictly from real counts
+  // SVG Donut segments computed strictly from real counts (empty when ERROR)
   const donutSegments = useMemo(() => {
+    if (isError) return [];
     const circumference = 2 * Math.PI * 46; // 289.026
     const total = counts.totalToday;
     const items = [
@@ -62,7 +63,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
       offset += len;
       return seg;
     });
-  }, [counts]);
+  }, [counts, isError]);
 
   return (
     <div
@@ -127,16 +128,32 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
               ) : null
             )}
         </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-          <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tabular-nums">
-            <AnimatedCount value={isError ? null : counts.totalToday} isLoading={isLoading} />
-          </span>
-          <span className="text-[9.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] uppercase tracking-wider mt-1">
-            TOTAL WO
-          </span>
-          <span className="text-[10px] font-bold text-[#218A63] dark:text-emerald-300 mt-0.5 tabular-nums">
-            <AnimatedCount value={completionPct} suffix="% Done" isLoading={isLoading} />
-          </span>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
+          {isError ? (
+            <>
+              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-muted)] dark:text-[#cabde8] leading-none tabular-nums">
+                —
+              </span>
+              <span className="text-[9.5px] font-bold text-[#9B2C37] dark:text-rose-300 uppercase tracking-wider mt-1">
+                Tidak tersedia
+              </span>
+              <span className="text-[9.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#cabde8] mt-0.5">
+                KPI Live Error
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tabular-nums">
+                <AnimatedCount value={counts.totalToday} isLoading={isLoading} />
+              </span>
+              <span className="text-[9.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] uppercase tracking-wider mt-1">
+                TOTAL WO
+              </span>
+              <span className="text-[10px] font-bold text-[#218A63] dark:text-emerald-300 mt-0.5 tabular-nums">
+                <AnimatedCount value={completionPct} suffix="% Done" isLoading={isLoading} />
+              </span>
+            </>
+          )}
         </div>
       </div>
 

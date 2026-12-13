@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
-import { computeClientKpiSummary, formatWibTimestampShort, isKpiSummaryMatchedCanonical, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
+import { computeClientKpiSummary, formatWibTimestampShort, isKpiSummaryMatchedCanonical, matchesContractorAndAreaFilterCanonical, resolveKpiFreshnessStatus } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
@@ -123,8 +123,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   const completionPct =
     counts.totalToday > 0 && !isKpiHardError ? Math.min(100, Math.round((completedCount / counts.totalToday) * 100)) : null;
 
-  // Build real 7-point hourly/status distribution curve from scopedTickets (zero fabricated metrics)
+  // Build real 7-point hourly/status distribution curve from scopedTickets (suppressed when KPI ERROR)
   const sparklineData = useMemo(() => {
+    if (isKpiHardError) return null;
     const stages = [
       counts.totalToday,
       counts.assigned,
@@ -148,12 +149,18 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
     const areaPath = `${linePath} L${width},${height} L0,${height} Z`;
     return { pts, linePath, areaPath };
-  }, [counts]);
+  }, [counts, isKpiHardError]);
 
-  // Active priority Work Orders from scopedTickets (strictly Today WIB — overdue WOs live in OVERDUE WO menu)
+  // Active priority Work Orders from scopedTickets (strictly Today WIB + active filters)
   const priorityQueueTickets = useMemo(() => {
     return scopedTickets
-      .filter(t => !t.isArchived && !t.isDeleted && getTicketAppointmentDate(t) === todayWIB)
+      .filter(
+        t =>
+          !t.isArchived &&
+          !t.isDeleted &&
+          getTicketAppointmentDate(t) === todayWIB &&
+          matchesContractorAndAreaFilterCanonical(t, kpiContractorFilter, kpiAreaFilter)
+      )
       .slice()
       .sort((a, b) => {
         const aNeed = a.approvalStatus === 'BUTUH APPROVAL' ? 0 : 1;
@@ -162,7 +169,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
       })
       .slice(0, 6);
-  }, [scopedTickets, todayWIB]);
+  }, [scopedTickets, todayWIB, kpiContractorFilter, kpiAreaFilter]);
 
   const handleCloudSyncClick = async () => {
     if (isSyncingNow) return;
@@ -229,7 +236,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         id: 'dispatch_verification',
         label: 'Antrean Verifikasi QC',
         icon: <ClipboardCheck className="w-4 h-4" />,
-        badgeCount: counts.butuhApproval,
+        badgeCount: isKpiHardError ? undefined : counts.butuhApproval,
         onClick: () => onChangeView('verification')
       };
 
@@ -330,7 +337,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       headline: 'Kendali Operasional',
       metadataItems: [
         formattedDate,
-        `${effectiveSummary.byVendor.length} vendor`,
+        isKpiHardError ? 'KPI vendor tidak tersedia' : `${effectiveSummary.byVendor.length} vendor`,
         kpiContractorFilter !== 'ALL' ? `Vendor: ${kpiContractorFilter}` : null,
         kpiAreaFilter !== 'ALL' ? `Area: ${kpiAreaFilter}` : null
       ],
@@ -344,6 +351,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     kpiAreaFilter,
     hasPermission,
     counts,
+    isKpiHardError,
     databaseStatus,
     overdueSummary.totalOverdue,
     effectiveSummary.byVendor.length
@@ -366,7 +374,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         shortLabel: 'Verifikasi',
         icon: <ClipboardCheck className="w-3.5 h-3.5" />,
         badgeVariant: 'pending',
-        count: counts.butuhApproval > 0 ? counts.butuhApproval : undefined,
+        count: !isKpiHardError && counts.butuhApproval > 0 ? counts.butuhApproval : undefined,
         countLoading: showLoadingPlaceholder
       });
     }
@@ -377,13 +385,13 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       shortLabel: 'Queue',
       icon: <Layers className="w-3.5 h-3.5" />,
       badgeVariant: 'neutral',
-      count: counts.totalToday,
-      showZeroCount: true,
+      count: isKpiHardError ? undefined : counts.totalToday,
+      showZeroCount: !isKpiHardError,
       countLoading: showLoadingPlaceholder
     });
 
     return items;
-  }, [currentUser.role, counts.butuhApproval, counts.totalToday, showLoadingPlaceholder]);
+  }, [currentUser.role, counts.butuhApproval, counts.totalToday, isKpiHardError, showLoadingPlaceholder]);
 
   const kpiUpdatedHourMinute = formatWibHourMinute(lastKpiUpdatedAt);
   const showKpiReliabilityBanner =
@@ -507,6 +515,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       {/* TAB 1B: STITCH AI DISPATCH VERIFICATION & QC DESK */}
       {activeView === 'verification' && (
         <DispatchVerificationDesk
+          hideErrorBanner
           onNavigate={onNavigate}
           onSelectTicket={onSelectTicket}
           onOpenWhatsApp={onOpenWhatsApp}
@@ -540,24 +549,40 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     <AnimatedCount value={isKpiHardError ? null : counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-[var(--mj-status-success-bg)] border border-[var(--mj-status-success-border)] text-[var(--mj-status-success-text)] font-mono text-[11px] font-semibold tabular-nums shrink-0">
-                  <AnimatedCount value={completionPct} suffix={`% ${KPI_DEFINITIONS.report_complete.shortLabel}`} isLoading={showLoadingPlaceholder} />
+                <span
+                  className={`px-2 py-0.5 rounded-md border font-mono text-[11px] font-semibold tabular-nums shrink-0 ${
+                    isKpiHardError
+                      ? 'bg-[var(--mj-status-danger-bg)] border-[var(--mj-status-danger-border)] text-[var(--mj-status-danger-text)]'
+                      : 'bg-[var(--mj-status-success-bg)] border-[var(--mj-status-success-border)] text-[var(--mj-status-success-text)]'
+                  }`}
+                >
+                  {isKpiHardError ? (
+                    'Tidak tersedia'
+                  ) : (
+                    <AnimatedCount value={completionPct} suffix={`% ${KPI_DEFINITIONS.report_complete.shortLabel}`} isLoading={showLoadingPlaceholder} />
+                  )}
                 </span>
               </div>
 
-              <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
-                <defs>
-                  <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="var(--mj-brand-primary)" stopOpacity="0.18" />
-                    <stop offset="100%" stopColor="var(--mj-brand-accent)" stopOpacity="0.01" />
-                  </linearGradient>
-                </defs>
-                <path d={sparklineData.areaPath} fill="url(#mj-ops-spark)" />
-                <path d={sparklineData.linePath} fill="none" stroke="var(--mj-brand-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                {sparklineData.pts.map((pt, idx) => (
-                  <circle key={idx} cx={pt.x} cy={pt.y} r="2.25" className="fill-[var(--mj-brand-text)]" />
-                ))}
-              </svg>
+              {sparklineData ? (
+                <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
+                  <defs>
+                    <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
+                      <stop offset="0%" stopColor="var(--mj-brand-primary)" stopOpacity="0.18" />
+                      <stop offset="100%" stopColor="var(--mj-brand-accent)" stopOpacity="0.01" />
+                    </linearGradient>
+                  </defs>
+                  <path d={sparklineData.areaPath} fill="url(#mj-ops-spark)" />
+                  <path d={sparklineData.linePath} fill="none" stroke="var(--mj-brand-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  {sparklineData.pts.map((pt, idx) => (
+                    <circle key={idx} cx={pt.x} cy={pt.y} r="2.25" className="fill-[var(--mj-brand-text)]" />
+                  ))}
+                </svg>
+              ) : (
+                <div className="h-11 rounded-lg bg-[var(--mj-surface-subtle)] border border-dashed border-[var(--mj-border-subtle)] flex items-center justify-center px-2 text-[11px] font-medium text-[var(--mj-text-muted)]">
+                  Grafik KPI live tidak tersedia (ERROR)
+                </div>
+              )}
 
               <div className="flex items-center justify-between text-xs font-mono text-[var(--mj-text-secondary)] tabular-nums pt-2 border-t border-[var(--mj-border-subtle)]">
                 <button
@@ -595,7 +620,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 }
               }}
               className={`rounded-2xl p-5 border shadow-[var(--mj-shadow-card)] space-y-3 hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer text-left ${
-                counts.butuhApproval > 0
+                !isKpiHardError && counts.butuhApproval > 0
                   ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)] hover:border-[var(--mj-status-warning)]'
                   : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
               }`}
@@ -611,7 +636,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 </div>
                 <span
                   className={`p-2 rounded-xl border shrink-0 ${
-                    counts.butuhApproval > 0
+                    !isKpiHardError && counts.butuhApproval > 0
                       ? 'bg-[var(--mj-status-warning-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
                       : 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
                   }`}
@@ -701,7 +726,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               >
                 <span className="text-[var(--mj-text-secondary)]">{KPI_DEFINITIONS.not_checked_in.label}:</span>
                 <span className="inline-flex items-center gap-1.5 font-bold text-[var(--mj-text-primary)]">
-                  {counts.notCheckedIn > 0 && (
+                  {!isKpiHardError && counts.notCheckedIn > 0 && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-warning-dot)] shrink-0" />
                   )}
                   <AnimatedCount value={isKpiHardError ? null : counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />

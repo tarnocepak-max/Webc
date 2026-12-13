@@ -46,6 +46,7 @@ import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import {
   DISPATCH_APPROVAL_OPTIONS,
   computeClientKpiSummary,
+  formatWibTimestampShort,
   getDispatchApprovalOutcomeLabel,
   getRecommendedDispatchWoAgentStatus,
   getTicketCanonicalApprovalStatus,
@@ -53,7 +54,8 @@ import {
   isKpiSummaryMatchedCanonical,
   isTicketClosed,
   matchesContractorAndAreaFilterCanonical,
-  normalizeDispatchWoAgentStatus
+  normalizeDispatchWoAgentStatus,
+  resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { buildGoogleMapsCoordinateUrl, buildGoogleMapsSearchUrl, formatCoordinates, isValidCoordinatePair } from '../../services/mapsService';
@@ -71,6 +73,7 @@ import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import {
   ApprovalCategoryIcon,
   ApprovalStatusSelect,
@@ -87,6 +90,7 @@ interface DispatchVerificationDeskProps {
   onNavigate: (tab: string) => void;
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onOpenWhatsApp?: (ticket: Ticket) => void;
+  hideErrorBanner?: boolean;
 }
 
 type QueueFilterTab = 'all' | 'critical' | 'revision';
@@ -237,12 +241,15 @@ function getTicketProofStats(ticket: Ticket) {
 export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> = ({
   onNavigate,
   onSelectTicket,
-  onOpenWhatsApp
+  onOpenWhatsApp,
+  hideErrorBanner = false
 }) => {
   const {
     currentUser,
     scopedTickets,
     kpiSummary,
+    kpiError,
+    lastKpiUpdatedAt,
     isKpiLoading,
     todayWIB,
     isDataLoading,
@@ -344,30 +351,36 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
   };
 
+  const isBackendSummaryMatched = useMemo(
+    () =>
+      Boolean(
+        kpiSummary &&
+          isKpiSummaryMatchedCanonical(kpiSummary, {
+            dateWIB: todayWIB,
+            scopeRole: currentUser.role,
+            scopeUserId: currentUser.id,
+            scopeContractorId: currentUser.contractorId,
+            scopeContractor: currentUser.contractor,
+            scopeArea: currentUser.area,
+            contractorFilter: activeContractorFilter,
+            areaFilter: activeAreaFilter
+          })
+      ),
+    [kpiSummary, todayWIB, currentUser, activeContractorFilter, activeAreaFilter]
+  );
+
   // Authoritative summary metrics respecting active global Vendor & Area filters
   const effectiveSummary: WOKpiSummary = useMemo(() => {
-    const clientFallback = computeClientKpiSummary(scopedTickets, currentUser, {
+    if (isBackendSummaryMatched && kpiSummary) {
+      return kpiSummary;
+    }
+    return computeClientKpiSummary(scopedTickets, currentUser, {
       dateWIB: todayWIB,
       contractorFilter: activeContractorFilter,
       areaFilter: activeAreaFilter
     });
-    if (
-      kpiSummary &&
-      isKpiSummaryMatchedCanonical(kpiSummary, {
-        dateWIB: todayWIB,
-        scopeRole: currentUser.role,
-        scopeUserId: currentUser.id,
-        scopeContractorId: currentUser.contractorId,
-        scopeContractor: currentUser.contractor,
-        scopeArea: currentUser.area,
-        contractorFilter: activeContractorFilter,
-        areaFilter: activeAreaFilter
-      })
-    ) {
-      return kpiSummary;
-    }
-    return clientFallback;
   }, [
+    isBackendSummaryMatched,
     kpiSummary,
     scopedTickets,
     currentUser,
@@ -389,6 +402,19 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       ),
     [scopedTickets, activeContractorFilter, activeAreaFilter]
   );
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: isBackendSummaryMatched,
+        hasLocalTickets: (scopedTickets || []).length > 0
+      }),
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+  );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
 
   const todayTickets = useMemo(
     () => activeOperationalTickets.filter(t => getTicketAppointmentDate(t) === todayWIB),
@@ -587,6 +613,25 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
     return displayedQueue[0] || queueBuckets.pendingList[0] || null;
   }, [selectedTicketId, displayedQueue, queueBuckets.pendingList, activeOperationalTickets]);
+
+  // Invalidate stale ticket selection, confirm dialogs, and queue pagination when Vendor/Area filters change
+  useEffect(() => {
+    setQueueLimit(12);
+  }, [activeContractorFilter, activeAreaFilter]);
+
+  useEffect(() => {
+    const validIds = new Set(activeOperationalTickets.map(t => t.id));
+    if (selectedTicketId && !validIds.has(selectedTicketId)) {
+      setSelectedTicketId(null);
+      setDecisionError(null);
+      setShowReschedulePanel(false);
+    }
+    setConfirmModalState(prev => {
+      if (!prev) return prev;
+      const filteredTargets = prev.targetTickets.filter(t => validIds.has(t.id));
+      return filteredTargets.length > 0 ? { ...prev, targetTickets: filteredTargets } : null;
+    });
+  }, [activeOperationalTickets, selectedTicketId]);
 
   // Sync decision notes, reschedule form & QC checklist ONLY when switching to a different ticket
   useEffect(() => {
@@ -1121,6 +1166,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
+            <KpiFreshnessBadge
+              status={freshnessStatus}
+              lastUpdatedAt={lastKpiUpdatedAt}
+              errorMessage={kpiError}
+              compact
+            />
             {activeContractorFilter !== 'ALL' && (
               <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold">
                 Vendor: {activeContractorFilter}
@@ -1188,6 +1239,48 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         </div>
       </div>
 
+      {/* 1B. Standalone KPI Freshness Reliability Banner (suppressed when embedded inside OpsCommandHero) */}
+      {!hideErrorBanner &&
+        (Boolean(kpiError) ||
+          freshnessStatus === 'STALE' ||
+          freshnessStatus === 'ERROR' ||
+          (freshnessStatus === 'ESTIMASI' && !isKpiLoading)) && (
+          <div
+            role="status"
+            data-testid={`verification-desk-kpi-reliability-banner-${freshnessStatus.toLowerCase()}`}
+            className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+              freshnessStatus === 'STALE'
+                ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
+                : freshnessStatus === 'ESTIMASI'
+                ? 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
+                : 'bg-[var(--mj-status-danger-bg)] border-[var(--mj-status-danger-border)] text-[var(--mj-status-danger-text)]'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span className="px-2 py-0.5 rounded-md border font-mono text-[10.5px] font-bold shrink-0 bg-[var(--mj-surface-card)]">
+                {freshnessStatus}
+              </span>
+              <span className="break-words font-medium">
+                {freshnessStatus === 'STALE'
+                  ? `Pembaruan KPI gagal (${kpiError || 'koneksi server terputus'}). Snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} WIB — antrean operasional dihitung langsung dari tiket tersedia.`
+                  : freshnessStatus === 'ESTIMASI'
+                  ? `Menampilkan angka estimasi lokal (bukan data live server)${kpiError ? ` — sinkronisasi gagal (${kpiError})` : ''}.`
+                  : `Data KPI live server tidak tersedia${kpiError ? ` (${kpiError})` : ''}. Angka agregat KPI disembunyikan; antrean operasional lokal tetap aktif sesuai scope.`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleManualRefresh()}
+              disabled={isRefreshingNow || isKpiLoading}
+              className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60 inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingNow || isKpiLoading ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingNow || isKpiLoading ? 'Memuat...' : 'Muat Ulang'}</span>
+            </button>
+          </div>
+        )}
+
       {/* 2. Primary Actionable 2-Card KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {/* Hero Highlight Card: Menunggu Verifikasi (Light: Unified Aqua-Violet Glass; Night: Preserved) */}
@@ -1221,10 +1314,17 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                <AnimatedCount value={counts.butuhApproval} isLoading={showLoadingPlaceholder} />
+                <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
+              </span>
             </div>
+            {isKpiHardError && (
+              <p className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-200 mt-1 tabular-nums">
+                Data KPI live tidak tersedia · Antrean operasional lokal: {queueBuckets.pendingList.length} tiket
+              </p>
+            )}
             <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5 tabular-nums">
               Rata-rata waktu tunggu:{' '}
               {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '—'}
@@ -1257,10 +1357,17 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#9D661F] dark:text-amber-300 tabular-nums">
-                <AnimatedCount value={counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
+                <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
+              </span>
             </div>
+            {isKpiHardError && (
+              <p className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-200 mt-1 tabular-nums">
+                Data KPI live tidak tersedia · Antrean revisi lokal: {queueBuckets.revisionList.length} tiket
+              </p>
+            )}
             <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5">
               Redaman FAT/Dropcore &amp; bukti ulang
             </p>
@@ -1288,10 +1395,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             >
               <OutcomeIcon className="w-3.5 h-3.5 shrink-0" />
               <span>{item.label}:</span>
-              <AnimatedCount value={item.numValue} isLoading={showLoadingPlaceholder} />
+              <AnimatedCount value={isKpiHardError ? null : item.numValue} isLoading={showLoadingPlaceholder} />
             </div>
           );
         })}
+        {isKpiHardError && (
+          <span className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-200 ml-auto">
+            Ringkasan hasil KPI live tidak tersedia
+          </span>
+        )}
       </div>
 
       {/* 3. Dedicated Verification Queue Hot Desk Workbench */}
@@ -2574,7 +2686,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
               <div className="pt-1 flex items-center justify-end text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                 <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-semibold">
-                  {counts.totalToday} WO Today
+                  {isKpiHardError ? 'KPI WO Today tidak tersedia' : `${counts.totalToday} WO Today`}
                 </span>
               </div>
             </div>

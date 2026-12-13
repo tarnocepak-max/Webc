@@ -81,7 +81,6 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 }) => {
   const {
     currentUser,
-    tickets,
     scopedTickets,
     todayWIB,
     kpiSummary,
@@ -98,7 +97,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     areasList
   } = useApp();
 
-  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
   const initialPerspective =
     (sectionMode === 'perspectives_only' || sectionMode === 'unified_compact') && defaultPerspective === 'overview'
@@ -294,6 +293,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       }
 
       const isActionable =
+        !isKpiHardError &&
         (key === 'butuh_approval' ||
           key === 'unassigned' ||
           key === 'revision_rejected' ||
@@ -312,7 +312,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         family: def.family || 'work'
       };
     };
-  }, [approvalRateDisplay, completionRateDisplay, isInstaller, todayWIB, valueMap]);
+  }, [approvalRateDisplay, completionRateDisplay, isInstaller, isKpiHardError, todayWIB, valueMap]);
 
   const tier2LifecycleCards = useMemo(
     () => DASHBOARD_TIER2_LIFECYCLE_KEYS.map(buildCardFromDef),
@@ -346,7 +346,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   }, [buildCardFromDef, isInstaller]);
 
   const approvalPreviewQueue = useMemo(() => {
-    const source = scopedTickets || tickets || [];
+    const source = scopedTickets || [];
     const seenIds = new Set<string>();
     return source
       .filter(t => {
@@ -371,7 +371,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           new Date(a.updatedAt || a.createdAt).getTime()
       )
       .slice(0, 5);
-  }, [scopedTickets, tickets, todayWIB, kpiContractorFilter, kpiAreaFilter, isInstaller]);
+  }, [scopedTickets, todayWIB, kpiContractorFilter, kpiAreaFilter, isInstaller]);
 
   const handleCardClick = (filterKey: WOKpiFilterKey) => {
     onDrillDown(filterKey, {
@@ -479,8 +479,8 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
     const assignedPct = c.totalToday > 0 && !isKpiHardError ? Math.round((c.assigned / c.totalToday) * 100) : null;
     const totalTone = getKpiToneStyles(totalDef.tone, false, totalDef.family || 'work');
-    const approvalTone = getKpiToneStyles(approvalDef.tone, c.butuhApproval > 0, approvalDef.family || 'verification');
-    const unassignedTone = getKpiToneStyles(unassignedDef.tone, c.unassigned > 0, unassignedDef.family || 'work');
+    const approvalTone = getKpiToneStyles(approvalDef.tone, !isKpiHardError && c.butuhApproval > 0, approvalDef.family || 'verification');
+    const unassignedTone = getKpiToneStyles(unassignedDef.tone, !isKpiHardError && c.unassigned > 0, unassignedDef.family || 'work');
 
     return (
       <div className="space-y-2.5">
@@ -585,12 +585,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </span>
               <span
                 className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 ${
-                  c.butuhApproval > 0
+                  isKpiHardError
+                    ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                    : c.butuhApproval > 0
                     ? approvalTone.badgeCls
                     : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                 }`}
               >
-                {c.butuhApproval > 0 ? 'Perlu Review' : 'Antrean Bersih'}
+                {isKpiHardError ? 'Tidak tersedia' : c.butuhApproval > 0 ? 'Perlu Review' : 'Antrean Bersih'}
               </span>
             </div>
 
@@ -630,17 +632,19 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 ${
-                    c.unassigned > 0
+                    isKpiHardError
+                      ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                      : c.unassigned > 0
                       ? unassignedTone.badgeCls
                       : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                   }`}
                 >
-                  {c.unassigned > 0 ? 'Perlu Assign' : 'Terdisposisi'}
+                  {isKpiHardError ? 'Tidak tersedia' : c.unassigned > 0 ? 'Perlu Assign' : 'Terdisposisi'}
                 </span>
               </div>
 
               <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
-                <span>Sudah Assign: <strong className="font-mono text-[var(--mj-text-primary)]">{assignedPct !== null ? `${assignedPct}%` : '—'}</strong></span>
+                <span>Sudah Assign: <strong className="font-mono text-[var(--mj-text-primary)]">{formatKpiMetricPct(assignedPct, { isError: isKpiHardError })}</strong></span>
                 <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
                   Disposisi <ChevronRight className="w-3.5 h-3.5" />
                 </span>
@@ -686,7 +690,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--mj-text-secondary)]">
         <span>
-          Antrean Terbaru {KPI_DEFINITIONS.butuh_approval.label} (<AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} /> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />)
+          Antrean Terbaru {KPI_DEFINITIONS.butuh_approval.label} (
+          <AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} />
+          {isKpiHardError ? (
+            ' tiket tersedia · Total KPI tidak tersedia'
+          ) : (
+            <> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /></>
+          )}
+          )
         </span>
         <span className="font-mono text-[var(--mj-brand-text)]">WIB {todayWIB}</span>
       </div>
@@ -742,18 +753,18 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     ...(sectionMode === 'full'
       ? [{ id: 'overview', label: `Ringkasan KPI (${fullModeCards.length})`, icon: Layers }]
       : []),
-    { id: 'vendor', label: `Perspektif Vendor / Kontraktor (${effectiveSummary.byVendor.length})`, icon: Building2 },
-    { id: 'area', label: `Per Area (${effectiveSummary.byArea.length})`, icon: MapPin },
-    { id: 'leader', label: `Per Leader (${effectiveSummary.byLeader.length})`, icon: Users },
-    { id: 'installer', label: `Per Teknisi (${effectiveSummary.byInstaller.length})`, icon: UserCheck }
+    { id: 'vendor', label: `Perspektif Vendor / Kontraktor (${isKpiHardError ? '—' : effectiveSummary.byVendor.length})`, icon: Building2 },
+    { id: 'area', label: `Per Area (${isKpiHardError ? '—' : effectiveSummary.byArea.length})`, icon: MapPin },
+    { id: 'leader', label: `Per Leader (${isKpiHardError ? '—' : effectiveSummary.byLeader.length})`, icon: Users },
+    { id: 'installer', label: `Per Teknisi (${isKpiHardError ? '—' : effectiveSummary.byInstaller.length})`, icon: UserCheck }
   ] as const;
 
   const unifiedSegmentedTabs = [
-    { id: 'vendor', label: `Vendor (${effectiveSummary.byVendor.length})`, icon: Building2 },
-    { id: 'area', label: `Area (${effectiveSummary.byArea.length})`, icon: MapPin },
-    { id: 'leader', label: `Leader (${effectiveSummary.byLeader.length})`, icon: Users },
-    { id: 'installer', label: `Teknisi (${effectiveSummary.byInstaller.length})`, icon: UserCheck },
-    { id: 'approval_queue', label: `Antrean Approval (${c.butuhApproval})`, icon: ClipboardCheck }
+    { id: 'vendor', label: `Vendor (${isKpiHardError ? '—' : effectiveSummary.byVendor.length})`, icon: Building2 },
+    { id: 'area', label: `Area (${isKpiHardError ? '—' : effectiveSummary.byArea.length})`, icon: MapPin },
+    { id: 'leader', label: `Leader (${isKpiHardError ? '—' : effectiveSummary.byLeader.length})`, icon: Users },
+    { id: 'installer', label: `Teknisi (${isKpiHardError ? '—' : effectiveSummary.byInstaller.length})`, icon: UserCheck },
+    { id: 'approval_queue', label: `Antrean Approval (${isKpiHardError ? '—' : c.butuhApproval})`, icon: ClipboardCheck }
   ] as const;
 
   const perspectiveTablesNode = (
@@ -784,7 +795,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           )}
 
           <ResponsiveDataTable
-            data={filteredVendors}
+            data={isKpiHardError ? [] : filteredVendors}
             getRowKey={row => row.contractorName}
             sortKey={vendorSort.column}
             sortDirection={vendorSort.direction}
@@ -833,10 +844,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 onClick: () => onDrillDown('closed', { contractor: row.contractorName })
               }
             ]}
-            emptyState={{
-              title: 'Belum ada data Work Order',
-              description: `Belum ada data Work Order yang cocok untuk tanggal operasional ${todayWIB}.`
-            }}
+            emptyState={
+              isKpiHardError
+                ? {
+                    title: 'Data KPI live tidak tersedia',
+                    description: 'Ringkasan agregat per vendor tidak ditampilkan saat status KPI ERROR. Gunakan tombol Refresh untuk memuat ulang.'
+                  }
+                : {
+                    title: 'Belum ada data Work Order',
+                    description: `Belum ada data Work Order yang cocok untuk tanggal operasional ${todayWIB}.`
+                  }
+            }
             columns={
               [
                 {
@@ -1076,7 +1094,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
           )}
           <ResponsiveDataTable
-            data={filteredAreas}
+            data={isKpiHardError ? [] : filteredAreas}
             getRowKey={a => a.area}
             sortKey={areaSort.column}
             sortDirection={areaSort.direction}
@@ -1094,10 +1112,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             mobileTitle={a => a.area}
             mobileSubtitle={a => `${a.total} Total WO • ${a.closed} Closed`}
             onRowClick={a => onDrillDown('total_today', { area: a.area })}
-            emptyState={{
-              title: 'Belum ada data area',
-              description: `Belum ada data area untuk ${todayWIB}.`
-            }}
+            emptyState={
+              isKpiHardError
+                ? {
+                    title: 'Data KPI live tidak tersedia',
+                    description: 'Ringkasan agregat per area tidak ditampilkan saat status KPI ERROR. Gunakan tombol Refresh untuk memuat ulang.'
+                  }
+                : {
+                    title: 'Belum ada data area',
+                    description: `Belum ada data area untuk ${todayWIB}.`
+                  }
+            }
             columns={
               [
                 {
@@ -1264,7 +1289,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
           )}
           <ResponsiveDataTable
-            data={filteredLeaders}
+            data={isKpiHardError ? [] : filteredLeaders}
             getRowKey={(l, idx) => `${l.leaderName}_${idx}`}
             sortKey={leaderSort.column}
             sortDirection={leaderSort.direction}
@@ -1288,10 +1313,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
               )
             }
-            emptyState={{
-              title: 'Belum ada data Leader',
-              description: `Belum ada data Leader untuk ${todayWIB}.`
-            }}
+            emptyState={
+              isKpiHardError
+                ? {
+                    title: 'Data KPI live tidak tersedia',
+                    description: 'Ringkasan agregat per leader tidak ditampilkan saat status KPI ERROR. Gunakan tombol Refresh untuk memuat ulang.'
+                  }
+                : {
+                    title: 'Belum ada data Leader',
+                    description: `Belum ada data Leader untuk ${todayWIB}.`
+                  }
+            }
             columns={
               [
                 {
@@ -1499,7 +1531,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
           )}
           <ResponsiveDataTable
-            data={filteredInstallers}
+            data={isKpiHardError ? [] : filteredInstallers}
             getRowKey={(inst, idx) => `${inst.installerName}_${idx}`}
             sortKey={installerSort.column}
             sortDirection={installerSort.direction}
@@ -1531,10 +1563,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 installerName: inst.installerName
               })
             }
-            emptyState={{
-              title: 'Belum ada teknisi yang di-assign',
-              description: `Belum ada teknisi yang di-assign untuk ${todayWIB}.`
-            }}
+            emptyState={
+              isKpiHardError
+                ? {
+                    title: 'Data KPI live tidak tersedia',
+                    description: 'Ringkasan agregat per teknisi tidak ditampilkan saat status KPI ERROR. Gunakan tombol Refresh untuk memuat ulang.'
+                  }
+                : {
+                    title: 'Belum ada teknisi yang di-assign',
+                    description: `Belum ada teknisi yang di-assign untuk ${todayWIB}.`
+                  }
+            }
             columns={
               [
                 {
@@ -1777,7 +1816,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         />
                       </div>
                       <span className="px-2 py-0.5 rounded-md bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] border border-[var(--mj-border-subtle)] font-mono text-[11px] font-semibold tabular-nums">
-                        Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · {KPI_DEFINITIONS.report_complete.shortLabel}: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
+                        {isKpiHardError ? (
+                          `Approval: Tidak tersedia · ${KPI_DEFINITIONS.report_complete.shortLabel}: Tidak tersedia`
+                        ) : (
+                          <>
+                            Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · {KPI_DEFINITIONS.report_complete.shortLabel}: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
+                          </>
+                        )}
                       </span>
                     </div>
                   </div>
@@ -1878,7 +1923,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       WIB: {todayWIB}
                     </span>
                     <span className="px-2 py-0.5 rounded-md bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] border border-[var(--mj-border-subtle)] font-mono text-[11px] font-semibold tabular-nums">
-                      Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
+                      {isKpiHardError ? (
+                        'Approval: Tidak tersedia · Done: Tidak tersedia'
+                      ) : (
+                        <>
+                          Approval: <AnimatedCount value={approvalRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={completionRateDisplay} suffix="%" isLoading={showLoadingPlaceholder} />
+                        </>
+                      )}
                     </span>
                   </div>
                   <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--mj-text-primary)]">
@@ -2023,7 +2074,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             )}
 
             {/* Unmapped Distribution Alert Banner (Dispatch & Super Admin) */}
-            {isGlobalRole && c.unmappedDistribution > 0 && (
+            {!isKpiHardError && isGlobalRole && c.unmappedDistribution > 0 && (
               <button
                 type="button"
                 onClick={() => handleCardClick('unmapped_distribution')}
@@ -2140,12 +2191,18 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums border ${
-                        c.butuhApproval > 0
+                        isKpiHardError
+                          ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                          : c.butuhApproval > 0
                           ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
                           : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                       }`}
                     >
-                      <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}
+                      {isKpiHardError ? (
+                        '— · Tidak tersedia'
+                      ) : (
+                        <><AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}</>
+                      )}
                     </span>
                   </div>
 
@@ -2247,7 +2304,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 <div className="flex items-start gap-3 min-w-0">
                   <div
                     className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                      c.butuhApproval > 0
+                      !isKpiHardError && c.butuhApproval > 0
                         ? 'bg-[var(--mj-status-warning-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
                         : 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
                     }`}
@@ -2261,12 +2318,18 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </h2>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums border ${
-                          c.butuhApproval > 0
+                          isKpiHardError
+                            ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                            : c.butuhApproval > 0
                             ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
                             : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                         }`}
                       >
-                        <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}
+                        {isKpiHardError ? (
+                          '— · Tidak tersedia'
+                        ) : (
+                          <><AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> {KPI_DEFINITIONS.butuh_approval.label}</>
+                        )}
                       </span>
                     </div>
                   </div>

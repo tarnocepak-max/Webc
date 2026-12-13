@@ -34,7 +34,8 @@ import {
   isTicketCheckedIn,
   isKpiSummaryMatchedCanonical,
   isTicketClosed,
-  matchesContractorAndAreaFilterCanonical
+  matchesContractorAndAreaFilterCanonical,
+  resolveKpiFreshnessStatus
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { buildGoogleMapsSearchUrl, isValidCoordinatePair } from '../../services/mapsService';
@@ -137,6 +138,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     users,
     scopedTickets,
     kpiSummary,
+    kpiError,
     overdueSummary,
     isKpiLoading,
     isDataLoading,
@@ -223,23 +225,42 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     });
   }, [baseTodayTickets, kpiContractorFilter, kpiAreaFilter, leaderFilter, searchQuery]);
 
+  const isBackendSummaryMatched = useMemo(
+    () =>
+      Boolean(
+        kpiSummary &&
+          isKpiSummaryMatchedCanonical(kpiSummary, {
+            dateWIB: todayWIB,
+            scopeRole: currentUser.role,
+            scopeUserId: currentUser.id,
+            scopeContractorId: currentUser.contractorId,
+            scopeContractor: currentUser.contractor,
+            scopeArea: currentUser.area,
+            contractorFilter: kpiContractorFilter,
+            areaFilter: kpiAreaFilter
+          })
+      ),
+    [kpiSummary, todayWIB, currentUser, kpiContractorFilter, kpiAreaFilter]
+  );
+
+  const freshnessStatus = useMemo(
+    () =>
+      resolveKpiFreshnessStatus({
+        kpiSummary,
+        kpiError,
+        isMatchedFilter: isBackendSummaryMatched,
+        hasLocalTickets: (scopedTickets || []).length > 0
+      }),
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+  );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
+
   // Authoritative summary when no local-only filters (search/leaderFilter) override it; otherwise live filtered computation
   const effectiveSummary: WOKpiSummary = useMemo(() => {
     const hasLocalOnlyFilter = searchQuery.trim() !== '' || leaderFilter !== 'ALL';
     if (!hasLocalOnlyFilter) {
-      if (
-        kpiSummary &&
-        isKpiSummaryMatchedCanonical(kpiSummary, {
-          dateWIB: todayWIB,
-          scopeRole: currentUser.role,
-          scopeUserId: currentUser.id,
-          scopeContractorId: currentUser.contractorId,
-          scopeContractor: currentUser.contractor,
-          scopeArea: currentUser.area,
-          contractorFilter: kpiContractorFilter,
-          areaFilter: kpiAreaFilter
-        })
-      ) {
+      if (isBackendSummaryMatched && kpiSummary) {
         return kpiSummary;
       }
       return computeClientKpiSummary(scopedTickets, currentUser, {
@@ -256,6 +277,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
   }, [
     searchQuery,
     leaderFilter,
+    isBackendSummaryMatched,
     kpiSummary,
     todayWIB,
     kpiContractorFilter,
@@ -508,28 +530,30 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
 
   const handleExportMatrix = () => {
     try {
+      const errKpi = 'Tidak tersedia (KPI ERROR)';
       const kpiRows = [
         { Metric: 'Operational Date (WIB)', Value: todayWIB },
+        { Metric: 'KPI Freshness Status', Value: freshnessStatus },
         { Metric: 'Vendor Filter', Value: kpiContractorFilter },
         { Metric: 'Area Filter', Value: kpiAreaFilter },
         { Metric: 'Leader Filter', Value: leaderFilter },
-        { Metric: 'Total WO Today', Value: c.totalToday },
-        { Metric: 'Assigned to Tech', Value: c.assigned },
-        { Metric: 'Unassigned Buffer', Value: c.unassigned },
-        { Metric: 'Checked-In / Progress', Value: c.checkedInProgress },
-        { Metric: 'Butuh Approval', Value: c.butuhApproval },
-        { Metric: 'Approved (Total)', Value: c.approved },
-        { Metric: 'Approved - Done', Value: c.approvedDone },
-        { Metric: 'Approved - Pending', Value: c.approvedPending },
-        { Metric: 'Approved - Reschedule', Value: c.approvedReschedule },
-        { Metric: 'Approved - Cancel', Value: c.approvedCancel },
-        { Metric: 'Approval Rate (%)', Value: telemetry.approvalPct ?? '—' },
-        { Metric: 'Completion Rate (%)', Value: telemetry.completionPct ?? '—' },
-        { Metric: 'Closed', Value: c.closed },
-        { Metric: 'Perlu Revisi', Value: c.revisionRejected },
-        { Metric: 'Report Pending', Value: c.reportPending },
-        { Metric: 'Report Reschedule', Value: c.reportReschedule },
-        { Metric: 'Report Cancel', Value: c.reportCancel }
+        { Metric: 'Total WO Today', Value: isKpiHardError ? errKpi : c.totalToday },
+        { Metric: 'Assigned to Tech', Value: isKpiHardError ? errKpi : c.assigned },
+        { Metric: 'Unassigned Buffer', Value: isKpiHardError ? errKpi : c.unassigned },
+        { Metric: 'Checked-In / Progress', Value: isKpiHardError ? errKpi : c.checkedInProgress },
+        { Metric: 'Butuh Approval', Value: isKpiHardError ? errKpi : c.butuhApproval },
+        { Metric: 'Approved (Total)', Value: isKpiHardError ? errKpi : c.approved },
+        { Metric: 'Approved - Done', Value: isKpiHardError ? errKpi : c.approvedDone },
+        { Metric: 'Approved - Pending', Value: isKpiHardError ? errKpi : c.approvedPending },
+        { Metric: 'Approved - Reschedule', Value: isKpiHardError ? errKpi : c.approvedReschedule },
+        { Metric: 'Approved - Cancel', Value: isKpiHardError ? errKpi : c.approvedCancel },
+        { Metric: 'Approval Rate (%)', Value: isKpiHardError ? errKpi : telemetry.approvalPct ?? '—' },
+        { Metric: 'Completion Rate (%)', Value: isKpiHardError ? errKpi : telemetry.completionPct ?? '—' },
+        { Metric: 'Closed', Value: isKpiHardError ? errKpi : c.closed },
+        { Metric: 'Perlu Revisi', Value: isKpiHardError ? errKpi : c.revisionRejected },
+        { Metric: 'Report Pending', Value: isKpiHardError ? errKpi : c.reportPending },
+        { Metric: 'Report Reschedule', Value: isKpiHardError ? errKpi : c.reportReschedule },
+        { Metric: 'Report Cancel', Value: isKpiHardError ? errKpi : c.reportCancel }
       ];
 
       const woRows = filteredTodayTickets.map(t => ({
@@ -563,9 +587,9 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     }
   };
 
-  // Lifecycle pipeline progression percentage (based on active downstream volume)
+  // Lifecycle pipeline progression percentage (based on active downstream volume; 0 when ERROR)
   const pipelineFillPct = useMemo(() => {
-    if (c.totalToday === 0) return 0;
+    if (isKpiHardError || c.totalToday === 0) return 0;
     if (c.closed > 0 || c.approved > 0) return 100;
     if (c.butuhApproval > 0) return 83;
     if (telemetry.totalReported > 0) return 67;
@@ -573,7 +597,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     if (c.assigned > 0) return 35;
     if (telemetry.mappedCount > 0) return 18;
     return 8;
-  }, [c, telemetry]);
+  }, [c, telemetry, isKpiHardError]);
 
   const topVendorLoad = effectiveSummary.byVendor[0];
 
@@ -762,7 +786,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    c.totalToday > 0
+                    !isKpiHardError && c.totalToday > 0
                       ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -773,7 +797,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   1. Import WO
                 </span>
                 <span className="text-xs font-bold tabular-nums text-[var(--mj-text-primary)]">
-                  <AnimatedCount value={c.totalToday} suffix=" Ingested" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.totalToday} suffix=" Ingested" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">{todayWIB}</span>
               </button>
@@ -786,7 +810,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    telemetry.mappedCount > 0
+                    !isKpiHardError && telemetry.mappedCount > 0
                       ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -797,10 +821,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   2. Auto Leader
                 </span>
                 <span className="text-xs font-bold tabular-nums text-[var(--mj-text-primary)]">
-                  <AnimatedCount value={telemetry.mappedCount} suffix=" Mapped" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : telemetry.mappedCount} suffix=" Mapped" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
-                  {c.unmappedDistribution > 0 ? <><AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Unmapped</> : 'Vendor Routing'}
+                  {isKpiHardError ? 'KPI tidak tersedia' : c.unmappedDistribution > 0 ? <><AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Unmapped</> : 'Vendor Routing'}
                 </span>
               </button>
 
@@ -812,7 +836,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    c.assigned > 0
+                    !isKpiHardError && c.assigned > 0
                       ? 'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border-[var(--mj-status-assigned-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -823,10 +847,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   3. Assignment
                 </span>
                 <span className="text-xs font-bold tabular-nums text-[var(--mj-text-primary)]">
-                  <AnimatedCount value={c.assigned} suffix=" Assigned" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.assigned} suffix=" Assigned" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
-                  {c.unassigned > 0 ? <><AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> Buffer</> : 'Penuh'}
+                  {isKpiHardError ? 'KPI tidak tersedia' : c.unassigned > 0 ? <><AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> Buffer</> : 'Penuh'}
                 </span>
               </button>
 
@@ -838,13 +862,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               >
                 <div
                   className={`relative w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    c.checkedInProgress > 0
+                    !isKpiHardError && c.checkedInProgress > 0
                       ? 'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border-[var(--mj-status-info-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
                   <Camera className="w-6 h-6" />
-                  {c.checkedInProgress > 0 && (
+                  {!isKpiHardError && c.checkedInProgress > 0 && (
                     <span className="absolute -top-2 -right-2 px-1.5 py-0.5 bg-[var(--mj-surface-elevated)] text-[var(--mj-status-info-text)] border border-[var(--mj-status-info-border)] text-[11px] leading-none font-bold rounded-full">
                       Aktif
                     </span>
@@ -854,7 +878,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   4. Check-in &amp; Geo
                 </span>
                 <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
-                  <AnimatedCount value={c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
                   <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
@@ -869,7 +893,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    telemetry.totalReported > 0
+                    !isKpiHardError && telemetry.totalReported > 0
                       ? 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border-[var(--mj-brand-tint-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -880,10 +904,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   5. Tech Report
                 </span>
                 <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
-                  <AnimatedCount value={telemetry.totalReported} suffix=" Submitted" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : telemetry.totalReported} suffix=" Submitted" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
-                  Complete: <AnimatedCount value={c.reportComplete} isLoading={showLoadingPlaceholder} />
+                  Complete: <AnimatedCount value={isKpiHardError ? null : c.reportComplete} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
 
@@ -895,7 +919,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    c.butuhApproval > 0
+                    !isKpiHardError && c.butuhApproval > 0
                       ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -906,7 +930,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   6. Verification
                 </span>
                 <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
-                  <AnimatedCount value={c.butuhApproval} suffix=" Pending QA" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} suffix=" Pending QA" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">Dispatch Review</span>
               </button>
@@ -924,10 +948,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   7. Terminal State
                 </span>
                 <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
-                  <AnimatedCount value={c.approvedDone} suffix=" Done" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isKpiHardError ? null : c.approvedDone} suffix=" Done" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
-                  Closed: <AnimatedCount value={c.closed} isLoading={showLoadingPlaceholder} />
+                  Closed: <AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
             </div>
@@ -948,14 +972,18 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               </p>
             </div>
             <span className="px-2.5 py-0.5 rounded-lg bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[11px] font-bold">
-              <AnimatedCount value={effectiveSummary.byVendor.length} suffix=" Mitra" isLoading={showLoadingPlaceholder} />
+              {isKpiHardError ? 'Mitra: Tidak tersedia' : <AnimatedCount value={effectiveSummary.byVendor.length} suffix=" Mitra" isLoading={showLoadingPlaceholder} />}
             </span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-display text-sm font-extrabold text-[var(--mj-text-primary)] truncate">
-                {topVendorLoad ? topVendorLoad.contractorName : 'Belum ada beban vendor'}
+                {isKpiHardError
+                  ? 'Beban vendor live tidak tersedia (ERROR)'
+                  : topVendorLoad
+                  ? topVendorLoad.contractorName
+                  : 'Belum ada beban vendor'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[11px] font-bold shrink-0">
                 Primary Vendor
@@ -963,7 +991,16 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </div>
             <div className="flex items-center justify-between text-xs text-[var(--mj-text-secondary)] tabular-nums">
               <span>
-                Quota: {topVendorLoad && c.totalToday > 0 ? <><AnimatedCount value={topVendorLoad.total} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} /></> : <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />}
+                Quota:{' '}
+                {isKpiHardError ? (
+                  'Tidak tersedia'
+                ) : topVendorLoad && c.totalToday > 0 ? (
+                  <>
+                    <AnimatedCount value={topVendorLoad.total} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                  </>
+                ) : (
+                  <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                )}
               </span>
               <span><AnimatedCount value={telemetry.fatCount} suffix=" FAT Mapped" isLoading={showLoadingPlaceholder} /></span>
             </div>
@@ -972,7 +1009,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 className="bg-[var(--mj-brand-primary)] h-full rounded-full transition-all duration-300"
                 style={{
                   width: `${
-                    topVendorLoad && c.totalToday > 0
+                    !isKpiHardError && topVendorLoad && c.totalToday > 0
                       ? Math.min(100, Math.round((topVendorLoad.total / c.totalToday) * 100))
                       : 0
                   }%`
@@ -1066,7 +1103,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               }`}
             >
               <Filter className="w-3.5 h-3.5" />
-              <span>Unassigned (<AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} />)</span>
+              <span>Unassigned (<AnimatedCount value={isKpiHardError ? null : c.unassigned} isLoading={showLoadingPlaceholder} />)</span>
             </button>
             <button
               type="button"

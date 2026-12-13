@@ -54,6 +54,7 @@ interface DashboardKpiSummaryCardsProps {
   compact?: boolean;
   defaultPerspective?: 'overview' | 'vendor' | 'area' | 'leader' | 'installer' | 'approval_queue';
   sectionMode?: 'full' | 'operational_and_approval' | 'perspectives_only' | 'unified_compact';
+  hideErrorBanner?: boolean;
 }
 
 interface KpiCardDef {
@@ -75,7 +76,8 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   onOpenVerificationDesk,
   compact = false,
   defaultPerspective = 'overview',
-  sectionMode = 'full'
+  sectionMode = 'full',
+  hideErrorBanner = false
 }) => {
   const {
     currentUser,
@@ -1984,23 +1986,36 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             </div>
             )}
 
-            {/* Error / Stale KPI State Banner */}
-            {kpiError && (
-              <div className="rounded-xl bg-[var(--mj-status-danger-bg)] border border-[var(--mj-status-danger-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--mj-status-danger-text)]">
+            {/* Error / Stale / Estimasi KPI State Banner (suppressed on Overview where OpsCommandHero shows the authoritative banner) */}
+            {!hideErrorBanner &&
+              (Boolean(kpiError) ||
+                freshnessStatus === 'STALE' ||
+                freshnessStatus === 'ERROR' ||
+                (freshnessStatus === 'ESTIMASI' && !isKpiLoading)) && (
+              <div
+                className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                  freshnessStatus === 'STALE'
+                    ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
+                    : freshnessStatus === 'ESTIMASI'
+                    ? 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
+                    : 'bg-[var(--mj-status-danger-bg)] border-[var(--mj-status-danger-border)] text-[var(--mj-status-danger-text)]'
+                }`}
+              >
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span className="break-words">
                     {freshnessStatus === 'STALE'
-                      ? `Pembaruan KPI terbaru gagal (${kpiError}). Menampilkan snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} (STALE).`
+                      ? `Pembaruan KPI terbaru gagal (${kpiError || 'koneksi server terputus'}). Menampilkan snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} WIB (STALE).`
                       : freshnessStatus === 'ESTIMASI'
-                      ? `Sinkronisasi KPI backend tertunda (${kpiError}). Menampilkan angka estimasi dari data lokal sinkron.`
-                      : `Data KPI gagal dimuat (${kpiError}). Silakan coba lagi.`}
+                      ? `Menampilkan angka estimasi lokal (bukan data live server)${kpiError ? ` — sinkronisasi server gagal (${kpiError})` : ''}.`
+                      : `Data KPI server gagal dimuat atau tidak lengkap${kpiError ? ` (${kpiError})` : ''}. Silakan coba lagi.`}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => refreshKpiSummary()}
-                  className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+                  disabled={isKpiLoading}
+                  className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60"
                 >
                   Coba Lagi
                 </button>

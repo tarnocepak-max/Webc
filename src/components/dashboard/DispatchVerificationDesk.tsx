@@ -52,6 +52,7 @@ import {
   isTicketCheckedIn,
   isKpiSummaryMatchedCanonical,
   isTicketClosed,
+  matchesContractorAndAreaFilterCanonical,
   normalizeDispatchWoAgentStatus
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
@@ -245,6 +246,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     isKpiLoading,
     todayWIB,
     isDataLoading,
+    kpiContractorFilter,
+    kpiAreaFilter,
     refreshDatabaseData,
     refreshKpiSummary,
     refreshTicketById,
@@ -257,6 +260,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     getMessagesForTicket,
     toast
   } = useApp();
+
+  const activeContractorFilter = kpiContractorFilter || 'ALL';
+  const activeAreaFilter = kpiAreaFilter || 'ALL';
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
   const { triggerRefresh } = useAnimation();
@@ -338,12 +344,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
   };
 
-  // Authoritative summary metrics
+  // Authoritative summary metrics respecting active global Vendor & Area filters
   const effectiveSummary: WOKpiSummary = useMemo(() => {
     const clientFallback = computeClientKpiSummary(scopedTickets, currentUser, {
       dateWIB: todayWIB,
-      contractorFilter: 'ALL',
-      areaFilter: 'ALL'
+      contractorFilter: activeContractorFilter,
+      areaFilter: activeAreaFilter
     });
     if (
       kpiSummary &&
@@ -351,21 +357,37 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         dateWIB: todayWIB,
         scopeRole: currentUser.role,
         scopeUserId: currentUser.id,
-        contractorFilter: 'ALL',
-        areaFilter: 'ALL'
+        scopeContractorId: currentUser.contractorId,
+        scopeContractor: currentUser.contractor,
+        scopeArea: currentUser.area,
+        contractorFilter: activeContractorFilter,
+        areaFilter: activeAreaFilter
       })
     ) {
       return kpiSummary;
     }
     return clientFallback;
-  }, [kpiSummary, scopedTickets, currentUser, todayWIB]);
+  }, [
+    kpiSummary,
+    scopedTickets,
+    currentUser,
+    todayWIB,
+    activeContractorFilter,
+    activeAreaFilter
+  ]);
 
   const counts = effectiveSummary.counts;
 
-  // Base active queue tickets from scopedTickets
+  // Base active queue tickets from scopedTickets aligned with active Vendor & Area filters
   const activeOperationalTickets = useMemo(
-    () => (scopedTickets || []).filter(t => !t.isDeleted && !t.isArchived),
-    [scopedTickets]
+    () =>
+      (scopedTickets || []).filter(
+        t =>
+          !t.isDeleted &&
+          !t.isArchived &&
+          matchesContractorAndAreaFilterCanonical(t, activeContractorFilter, activeAreaFilter)
+      ),
+    [scopedTickets, activeContractorFilter, activeAreaFilter]
   );
 
   const todayTickets = useMemo(
@@ -1099,6 +1121,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
+            {activeContractorFilter !== 'ALL' && (
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold">
+                Vendor: {activeContractorFilter}
+              </span>
+            )}
+            {activeAreaFilter !== 'ALL' && (
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold">
+                Area: {activeAreaFilter}
+              </span>
+            )}
           </div>
 
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight">

@@ -1,21 +1,24 @@
 import React, { useMemo } from 'react';
-import { WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
+import { KpiFreshnessStatus, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 export interface WoDistributionMixCardProps {
   counts: WOKpiSummary['counts'];
+  freshnessStatus?: KpiFreshnessStatus;
   isLoading?: boolean;
   onDrillDown: (filterKey: WOKpiFilterKey, filters?: { contractor?: string; area?: string }) => void;
 }
 
 export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
   counts,
+  freshnessStatus = 'LIVE',
   isLoading = false,
   onDrillDown
 }) => {
+  const isError = freshnessStatus === 'ERROR';
   const completedCount = counts.approvedDone ?? 0;
   const completionPct =
-    counts.totalToday > 0
+    counts.totalToday > 0 && !isError
       ? Math.round((completedCount / counts.totalToday) * 1000) / 10
       : null;
 
@@ -72,7 +75,23 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             WO Distribution Mix
           </h2>
           <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums leading-snug">
-            Proporsi live dari <AnimatedCount value={counts.totalToday} isLoading={isLoading} /> Work Order
+            {freshnessStatus === 'ERROR' ? (
+              'Data proporsi KPI gagal dimuat (ERROR)'
+            ) : freshnessStatus === 'STALE' ? (
+              <>
+                Proporsi snapshot (STALE — bukan live) dari{' '}
+                <AnimatedCount value={counts.totalToday} isLoading={isLoading} /> Work Order
+              </>
+            ) : freshnessStatus === 'ESTIMASI' ? (
+              <>
+                Proporsi estimasi lokal (bukan live) dari{' '}
+                <AnimatedCount value={counts.totalToday} isLoading={isLoading} /> Work Order
+              </>
+            ) : (
+              <>
+                Proporsi live dari <AnimatedCount value={counts.totalToday} isLoading={isLoading} /> Work Order
+              </>
+            )}
           </p>
         </div>
         <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-transparent shrink-0 whitespace-nowrap">
@@ -90,7 +109,8 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             className="stroke-[var(--theme-bg-secondary)] dark:stroke-[#2e1459]"
             strokeWidth="14"
           />
-          {counts.totalToday > 0 &&
+          {!isError &&
+            counts.totalToday > 0 &&
             donutSegments.map(seg =>
               seg.count > 0 ? (
                 <circle
@@ -109,7 +129,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
           <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tabular-nums">
-            <AnimatedCount value={counts.totalToday} isLoading={isLoading} />
+            <AnimatedCount value={isError ? null : counts.totalToday} isLoading={isLoading} />
           </span>
           <span className="text-[9.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] uppercase tracking-wider mt-1">
             TOTAL WO
@@ -158,7 +178,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
               <span className="leading-tight break-normal">{item.label}</span>
             </span>
             <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums shrink-0 whitespace-nowrap">
-              <AnimatedCount value={item.count} isLoading={isLoading} />
+              <AnimatedCount value={isError ? null : item.count} isLoading={isLoading} />
             </span>
           </button>
         ))}

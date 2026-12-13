@@ -221,7 +221,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   const commandHubConfig = useMemo(() => {
     const formattedDate = formatAppointmentDateDisplay(todayWIB) || todayWIB;
     const isDispatch = currentUser.role === 'dispatch';
-    const canImport = currentUser.role === 'super_admin' || hasPermission('import_data');
+    const canImport = currentUser.role === 'super_admin';
     const canSystemHealth = currentUser.role === 'super_admin' || hasPermission('system_health');
 
     if (isDispatch) {
@@ -240,16 +240,6 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           icon: <TicketIcon className="w-3.5 h-3.5" />,
           onClick: () => onNavigate('tickets')
         },
-        ...(canImport
-          ? [
-              {
-                id: 'dispatch_import',
-                label: 'Import WO',
-                icon: <CloudDownload className="w-3.5 h-3.5" />,
-                onClick: () => onNavigate('import')
-              }
-            ]
-          : []),
         {
           id: 'dispatch_overdue',
           label: 'Overdue WO',
@@ -396,6 +386,39 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   }, [currentUser.role, counts.butuhApproval, counts.totalToday, showLoadingPlaceholder]);
 
   const kpiUpdatedHourMinute = formatWibHourMinute(lastKpiUpdatedAt);
+  const showKpiReliabilityBanner =
+    Boolean(kpiError) ||
+    freshnessStatus === 'STALE' ||
+    freshnessStatus === 'ERROR' ||
+    (freshnessStatus === 'ESTIMASI' && !isKpiLoading);
+
+  const kpiBannerConfig =
+    freshnessStatus === 'STALE'
+      ? {
+          statusLabel: 'STALE',
+          wrapperClass:
+            'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]',
+          badgeClass:
+            'bg-[var(--mj-status-warning-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]',
+          message: `Pembaruan KPI terbaru gagal (${kpiError || 'koneksi server terputus'}). Menampilkan snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} WIB — data belum terkonfirmasi live.`
+        }
+      : freshnessStatus === 'ESTIMASI'
+      ? {
+          statusLabel: 'ESTIMASI',
+          wrapperClass:
+            'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]',
+          badgeClass:
+            'bg-[var(--mj-surface-card)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]',
+          message: `Menampilkan angka estimasi lokal (bukan data live server)${kpiError ? ` — sinkronisasi server gagal (${kpiError})` : ''}.`
+        }
+      : {
+          statusLabel: 'ERROR',
+          wrapperClass:
+            'bg-[var(--mj-status-danger-bg)] border-[var(--mj-status-danger-border)] text-[var(--mj-status-danger-text)]',
+          badgeClass:
+            'bg-[var(--mj-surface-card)] border-[var(--mj-status-danger-border)] text-[var(--mj-status-danger-text)]',
+          message: `Data KPI server gagal dimuat atau tidak lengkap${kpiError ? ` (${kpiError})` : ''}. Data live belum tersedia.`
+        };
 
   return (
     <section aria-label="MoraJaws Ops Command Center" className="space-y-3 sm:space-y-4">
@@ -406,10 +429,13 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         metadataItems={commandHubConfig.metadataItems}
         statusIndicator={{
           status: freshnessStatus,
-          timeText: kpiUpdatedHourMinute,
+          timeText:
+            freshnessStatus === 'ERROR' || freshnessStatus === 'ESTIMASI'
+              ? undefined
+              : kpiUpdatedHourMinute,
           title: kpiError
             ? `KPI ${freshnessStatus}: ${kpiError}`
-            : kpiUpdatedHourMinute
+            : kpiUpdatedHourMinute && freshnessStatus !== 'ERROR' && freshnessStatus !== 'ESTIMASI'
             ? `Status KPI ${freshnessStatus} · ${kpiUpdatedHourMinute} WIB`
             : `Status KPI ${freshnessStatus}`,
           testId: `kpi-freshness-badge-${freshnessStatus.toLowerCase()}`
@@ -422,22 +448,29 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         tabsAriaLabel="Ops Command View Switcher"
       />
 
-      {kpiError && activeView !== 'overview' && (
-        <div className="rounded-xl bg-[var(--mj-status-danger-bg)] border border-[var(--mj-status-danger-border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--mj-status-danger-text)]">
+      {showKpiReliabilityBanner && (
+        <div
+          role="status"
+          data-testid={`kpi-reliability-banner-${freshnessStatus.toLowerCase()}`}
+          className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${kpiBannerConfig.wrapperClass}`}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span className="break-words">
-              {freshnessStatus === 'STALE'
-                ? `Pembaruan KPI terbaru gagal (${kpiError}). Menampilkan snapshot terakhir pukul ${formatWibTimestampShort(lastKpiUpdatedAt)} (STALE).`
-                : `Data KPI gagal diperbarui (${kpiError}).`}
+            <span
+              className={`px-2 py-0.5 rounded-md border font-mono text-[10.5px] font-bold shrink-0 ${kpiBannerConfig.badgeClass}`}
+            >
+              {kpiBannerConfig.statusLabel}
             </span>
+            <span className="break-words font-medium">{kpiBannerConfig.message}</span>
           </div>
           <button
             type="button"
             onClick={() => refreshKpiSummary()}
-            className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+            disabled={isKpiLoading}
+            className="btn-3d-secondary px-3 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60 inline-flex items-center gap-1.5"
           >
-            Muat Ulang
+            <RefreshCw className={`w-3.5 h-3.5 ${isKpiLoading ? 'animate-spin' : ''}`} />
+            <span>{isKpiLoading ? 'Memuat...' : 'Muat Ulang'}</span>
           </button>
         </div>
       )}
@@ -448,6 +481,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
           {currentUser.role === 'super_admin' && (
             <WoDistributionMixCard
               counts={counts}
+              freshnessStatus={freshnessStatus}
               isLoading={showLoadingPlaceholder}
               onDrillDown={resolvedDrillDown}
             />

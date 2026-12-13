@@ -107,6 +107,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <DashboardKpiSummaryCards
               sectionMode="unified_compact"
               defaultPerspective="vendor"
+              hideErrorBanner
               onDrillDown={handleKpiDrillDown}
               onOpenHistoryReport={() => onNavigate('history_progress')}
               onSelectTicket={onSelectTicket}
@@ -123,6 +124,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <DashboardKpiSummaryCards
               sectionMode="full"
               defaultPerspective="vendor"
+              hideErrorBanner
               onDrillDown={handleKpiDrillDown}
               onOpenHistoryReport={() => onNavigate('history_progress')}
             />

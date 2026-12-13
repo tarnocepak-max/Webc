@@ -986,41 +986,963 @@ import bcrypt from "bcryptjs";
 // server/supabaseAdapter.ts
 import crypto3 from "crypto";
 
+// shared/woKpiEngine.ts
+function getJakartaDateStringCanonical(dateInput = /* @__PURE__ */ new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(dateInput);
+  } catch {
+    const jakartaMs = dateInput.getTime() + 7 * 60 * 60 * 1e3;
+    return new Date(jakartaMs).toISOString().slice(0, 10);
+  }
+}
+function isValidYmdCalendarDateCanonical(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < 2e3 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+function normalizeStrictAppointmentDateCanonical(raw) {
+  if (raw === null || raw === void 0) return null;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    if (raw >= 25569 && raw <= 9e4) {
+      const utcMs = Math.round((raw - 25569) * 86400 * 1e3);
+      const dt = new Date(utcMs);
+      if (!Number.isNaN(dt.getTime())) {
+        return getJakartaDateStringCanonical(dt);
+      }
+    }
+    return null;
+  }
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : getJakartaDateStringCanonical(raw);
+  }
+  const str = String(raw).trim();
+  if (!str) return null;
+  const lower = str.toLowerCase();
+  if (lower === "null" || lower === "undefined" || lower === "invalid date" || lower === "nan" || lower === "-") {
+    return null;
+  }
+  const ymdMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T|\s)/);
+  if (ymdMatch) {
+    const y = Number(ymdMatch[1]);
+    const m = Number(ymdMatch[2]);
+    const d = Number(ymdMatch[3]);
+    if (str.includes("T") && (str.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(str))) {
+      const dt = new Date(str);
+      if (!Number.isNaN(dt.getTime())) {
+        return getJakartaDateStringCanonical(dt);
+      }
+      return null;
+    }
+    if (!isValidYmdCalendarDateCanonical(y, m, d)) return null;
+    return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+  const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s|$)/);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]);
+    const y = Number(dmyMatch[3]);
+    if (!isValidYmdCalendarDateCanonical(y, m, d)) return null;
+    return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+  return null;
+}
+function getStrictAppointmentDateCanonical(ticket) {
+  if (!ticket || typeof ticket !== "object") return null;
+  const candidates = [
+    ticket.appointmentDate,
+    ticket.appointment_date,
+    ticket.scheduleAppointment,
+    ticket.scheduleAppointmentDate,
+    ticket.scheduleDate,
+    ticket.scheduledDate,
+    ticket.schedule_date
+  ];
+  for (const c of candidates) {
+    if (c !== void 0 && c !== null && String(c).trim() !== "") {
+      const normalized = normalizeStrictAppointmentDateCanonical(c);
+      if (normalized) return normalized;
+    }
+  }
+  return null;
+}
+var INVALID_IDENTIFIER_TOKENS = /* @__PURE__ */ new Set([
+  "null",
+  "undefined",
+  "nan",
+  "-",
+  "\u2014",
+  "\u2013",
+  "n/a",
+  "na",
+  "none",
+  "unknown"
+]);
+var AMBIGUOUS_SCOPE_TOKENS = /* @__PURE__ */ new Set([
+  ...INVALID_IDENTIFIER_TOKENS,
+  "all",
+  "*",
+  "any",
+  "semua",
+  "semua area",
+  "semua vendor",
+  "semua contractor",
+  "semua kontraktor"
+]);
+function normalizeCanonicalRecordId(raw) {
+  if (raw === null || raw === void 0) return "";
+  const trimmed = String(raw).trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (INVALID_IDENTIFIER_TOKENS.has(lower)) return "";
+  return lower;
+}
+function normalizeCanonicalWoNumber(raw) {
+  if (raw === null || raw === void 0) return "";
+  const trimmed = String(raw).trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (INVALID_IDENTIFIER_TOKENS.has(lower)) return "";
+  return trimmed.toUpperCase().replace(/\s+/g, "");
+}
+function parseEpochMsSafe(raw) {
+  if (raw === null || raw === void 0) return null;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  }
+  if (raw instanceof Date) {
+    const ms2 = raw.getTime();
+    return Number.isNaN(ms2) ? null : ms2;
+  }
+  const str = String(raw).trim();
+  if (!str) return null;
+  const ms = Date.parse(str);
+  return Number.isNaN(ms) ? null : ms;
+}
+function getTicketRecencyMs(ticket) {
+  if (!ticket || typeof ticket !== "object") return -1;
+  const explicitUpdated = parseEpochMsSafe(ticket.updatedAt) ?? parseEpochMsSafe(ticket.updated_at);
+  if (explicitUpdated !== null) return explicitUpdated;
+  const lifecycleCandidates = [
+    ticket.deletedAt,
+    ticket.deleted_at,
+    ticket.archivedAt,
+    ticket.archived_at,
+    ticket.closedAt,
+    ticket.closed_at,
+    ticket.approvedAt,
+    ticket.approved_at,
+    ticket.rejectedAt,
+    ticket.rejected_at,
+    ticket.technicalReport?.submittedAt,
+    ticket.checkOutAt,
+    ticket.checkInAt,
+    ticket.createdAt,
+    ticket.created_at
+  ];
+  let best = -1;
+  for (const c of lifecycleCandidates) {
+    const ms = parseEpochMsSafe(c);
+    if (ms !== null && ms > best) best = ms;
+  }
+  return best;
+}
+function getTicketCompletenessScore(ticket) {
+  if (!ticket || typeof ticket !== "object") return 0;
+  let score = 0;
+  if (normalizeCanonicalRecordId(ticket.id)) score += 10;
+  if (normalizeCanonicalWoNumber(ticket.woNumber || ticket.wo_number)) score += 6;
+  const approval = getTicketCanonicalApprovalStatusCanonical(ticket);
+  if (approval === "APPROVED") score += 8;
+  else if (approval === "BUTUH APPROVAL" || approval === "REVISION") score += 6;
+  if (getTicketCanonicalReportStatusCanonical(ticket) !== "NONE") score += 5;
+  if (hasActualSubmittedTechnicalReportCanonical(ticket)) score += 5;
+  if (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) score += 4;
+  if (hasValidHousePhotoCheckInCanonical(ticket)) score += 4;
+  else if (isTicketCheckedInCanonical(ticket)) score += 2;
+  if (isTicketAssignedCanonical(ticket)) score += 2;
+  if (normScopeIdentity(ticket.contractorId)) score += 2;
+  if (normScopeIdentity(ticket.area)) score += 1;
+  if (getStrictAppointmentDateCanonical(ticket)) score += 1;
+  return score;
+}
+function pickPreferredTicketRecordCanonical(existing, candidate) {
+  const existTs = getTicketRecencyMs(existing);
+  const candTs = getTicketRecencyMs(candidate);
+  if (candTs !== existTs) {
+    return candTs > existTs ? candidate : existing;
+  }
+  const existHasId = Boolean(normalizeCanonicalRecordId(existing.id));
+  const candHasId = Boolean(normalizeCanonicalRecordId(candidate.id));
+  if (candHasId !== existHasId) {
+    return candHasId ? candidate : existing;
+  }
+  const existScore = getTicketCompletenessScore(existing);
+  const candScore = getTicketCompletenessScore(candidate);
+  if (candScore !== existScore) {
+    return candScore > existScore ? candidate : existing;
+  }
+  const existId = normalizeCanonicalRecordId(existing.id);
+  const candId = normalizeCanonicalRecordId(candidate.id);
+  if (candId !== existId) {
+    return candId > existId ? candidate : existing;
+  }
+  const existWo = normalizeCanonicalWoNumber(existing.woNumber || existing.wo_number);
+  const candWo = normalizeCanonicalWoNumber(candidate.woNumber || candidate.wo_number);
+  return candWo > existWo ? candidate : existing;
+}
+function isExcludedTicketCanonical(ticket) {
+  if (!ticket || typeof ticket !== "object") return true;
+  if (Boolean(ticket.isDeleted) || Boolean(ticket.is_deleted) || Boolean(ticket.isArchived) || Boolean(ticket.is_archived)) {
+    return true;
+  }
+  if (typeof ticket.deletedAt === "string" && ticket.deletedAt.trim() !== "" || typeof ticket.deleted_at === "string" && ticket.deleted_at.trim() !== "" || typeof ticket.archivedAt === "string" && ticket.archivedAt.trim() !== "" || typeof ticket.archived_at === "string" && ticket.archived_at.trim() !== "") {
+    return true;
+  }
+  return false;
+}
+function dedupeTicketsWithDiagnosticsCanonical(tickets) {
+  const input = Array.isArray(tickets) ? tickets : [];
+  const stats = {
+    inputCount: input.length,
+    outputCount: 0,
+    excludedCount: 0,
+    invalidKeyCount: 0,
+    duplicateIdCount: 0,
+    duplicateWoNumberCount: 0
+  };
+  const tombstoneById = /* @__PURE__ */ new Map();
+  const tombstoneByWo = /* @__PURE__ */ new Map();
+  for (const t of input) {
+    if (!t || typeof t !== "object") {
+      stats.excludedCount++;
+      continue;
+    }
+    if (isExcludedTicketCanonical(t)) {
+      stats.excludedCount++;
+      const recId = normalizeCanonicalRecordId(t.id);
+      const woKey = normalizeCanonicalWoNumber(t.woNumber || t.wo_number);
+      const ts = getTicketRecencyMs(t);
+      if (recId) {
+        const prev = tombstoneById.get(recId);
+        if (prev === void 0 || ts > prev) tombstoneById.set(recId, ts);
+      }
+      if (woKey) {
+        const prev = tombstoneByWo.get(woKey);
+        if (prev === void 0 || ts > prev) tombstoneByWo.set(woKey, ts);
+      }
+    }
+  }
+  const slots = [];
+  const byId = /* @__PURE__ */ new Map();
+  const byWo = /* @__PURE__ */ new Map();
+  const rebindSlot = (oldIdx, newIdx) => {
+    for (const [k, v] of byId.entries()) {
+      if (v === oldIdx) byId.set(k, newIdx);
+    }
+    for (const [k, v] of byWo.entries()) {
+      if (v === oldIdx) byWo.set(k, newIdx);
+    }
+    slots[oldIdx] = null;
+  };
+  for (const t of input) {
+    if (isExcludedTicketCanonical(t)) continue;
+    const recId = normalizeCanonicalRecordId(t.id);
+    const woKey = normalizeCanonicalWoNumber(t.woNumber || t.wo_number);
+    if (!recId && !woKey) {
+      stats.invalidKeyCount++;
+      continue;
+    }
+    const activeTs = getTicketRecencyMs(t);
+    if (recId && tombstoneById.has(recId) && tombstoneById.get(recId) >= activeTs) {
+      stats.excludedCount++;
+      continue;
+    }
+    if (woKey && tombstoneByWo.has(woKey) && tombstoneByWo.get(woKey) > activeTs) {
+      stats.excludedCount++;
+      continue;
+    }
+    const existingIdIdx = recId ? byId.get(recId) : void 0;
+    const existingWoIdx = woKey ? byWo.get(woKey) : void 0;
+    if (existingIdIdx === void 0 && existingWoIdx === void 0) {
+      const idx = slots.length;
+      slots.push(t);
+      if (recId) byId.set(recId, idx);
+      if (woKey) byWo.set(woKey, idx);
+    } else if (existingIdIdx !== void 0 && existingWoIdx === void 0) {
+      stats.duplicateIdCount++;
+      slots[existingIdIdx] = pickPreferredTicketRecordCanonical(slots[existingIdIdx], t);
+      if (woKey) byWo.set(woKey, existingIdIdx);
+    } else if (existingIdIdx === void 0 && existingWoIdx !== void 0) {
+      stats.duplicateWoNumberCount++;
+      slots[existingWoIdx] = pickPreferredTicketRecordCanonical(slots[existingWoIdx], t);
+      if (recId) byId.set(recId, existingWoIdx);
+    } else if (existingIdIdx === existingWoIdx) {
+      stats.duplicateIdCount++;
+      slots[existingIdIdx] = pickPreferredTicketRecordCanonical(slots[existingIdIdx], t);
+    } else {
+      stats.duplicateWoNumberCount++;
+      const mergedExisting = pickPreferredTicketRecordCanonical(slots[existingIdIdx], slots[existingWoIdx]);
+      const winner = pickPreferredTicketRecordCanonical(mergedExisting, t);
+      const targetIdx = Math.min(existingIdIdx, existingWoIdx);
+      const droppedIdx = Math.max(existingIdIdx, existingWoIdx);
+      slots[targetIdx] = winner;
+      rebindSlot(droppedIdx, targetIdx);
+      if (recId) byId.set(recId, targetIdx);
+      if (woKey) byWo.set(woKey, targetIdx);
+    }
+  }
+  const deduped = slots.filter((item) => item !== null);
+  stats.outputCount = deduped.length;
+  return { tickets: deduped, stats };
+}
+function dedupeTicketsByCanonicalIdCanonical(tickets) {
+  return dedupeTicketsWithDiagnosticsCanonical(tickets).tickets;
+}
+function normScope(val) {
+  return String(val || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+function normScopeIdentity(val) {
+  const n = normScope(val);
+  if (!n || AMBIGUOUS_SCOPE_TOKENS.has(n)) return "";
+  return n;
+}
+function isScopeTextMatchCanonical(a, b) {
+  const na = normScopeIdentity(a);
+  const nb = normScopeIdentity(b);
+  if (!na || !nb) return false;
+  return na === nb;
+}
+function doesContractorScopeMatchCanonical(input) {
+  const uId = normScopeIdentity(input.userContractorId);
+  const uName = normScopeIdentity(input.userContractorName);
+  const tId = normScopeIdentity(input.targetContractorId);
+  const tName = normScopeIdentity(input.targetContractorName);
+  if (!uId && !uName) return false;
+  if (!tId && !tName) return false;
+  if (uId && tId) {
+    return uId === tId;
+  }
+  if (uName && tName) {
+    return uName === tName;
+  }
+  if (uId && !tId && tName) {
+    return uId === tName;
+  }
+  if (tId && !uId && uName) {
+    return uName === tId;
+  }
+  return false;
+}
+function doesAreaScopeMatchCanonical(userArea, targetArea) {
+  const ua = normScopeIdentity(userArea);
+  const ta = normScopeIdentity(targetArea);
+  if (!ua || !ta) return false;
+  return ua === ta;
+}
+function normalizeDispatchWoAgentStatusCanonical(rawValue) {
+  const s = String(rawValue || "").trim().toUpperCase();
+  if (!s) return null;
+  if (s === "APPROVED - DONE" || s === "DONE" || s === "COMPLETE" || s === "COMPLETED" || s === "RESOLVED") {
+    return "Done";
+  }
+  if (s === "APPROVED - PENDING" || s === "PENDING" || s === "PENDING TECHNICAL" || s === "TERTUNDA") {
+    return "Pending";
+  }
+  if (s === "APPROVED - RESCHEDULE" || s === "RESCHEDULE" || s === "RESCHEDULED") {
+    return "Reschedule";
+  }
+  if (s === "APPROVED - CANCEL" || s === "CANCEL" || s === "CANCELLED" || s === "CANCELED" || s === "BATAL") {
+    return "Cancel";
+  }
+  return null;
+}
+function getDispatchApprovalOutcomeLabelCanonical(status) {
+  switch (status) {
+    case "Pending":
+      return "Approved - Pending";
+    case "Reschedule":
+      return "Approved - Reschedule";
+    case "Cancel":
+      return "Approved - Cancel";
+    case "Done":
+    default:
+      return "Approved - Done";
+  }
+}
+function isValidGeoCoordPairCanonical(lat, lng) {
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
+  if (Math.abs(nLat) < 1e-4 && Math.abs(nLng) < 1e-4) return false;
+  return Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180;
+}
+function isTicketAssignedCanonical(ticket) {
+  if (!ticket) return false;
+  const hasInstallerName = Boolean(String(ticket.installerName || "").trim());
+  const hasInstallerId = Boolean(
+    String(
+      ticket.installerId || ticket.installerUserId || ticket.installerUid || ticket.assignedToUid || ticket.assignedTo || ""
+    ).trim()
+  );
+  const st = String(ticket.statusWOInstaller || "").trim().toLowerCase();
+  if (st === "unassigned" && !hasInstallerName) return false;
+  return hasInstallerName || hasInstallerId;
+}
+function isTicketCheckedInCanonical(ticket) {
+  if (!ticket) return false;
+  if (ticket.checkInAt && String(ticket.checkInAt).trim()) return true;
+  const ws = String(ticket.workSessionStatus || ticket.work_session_status || "").trim().toLowerCase();
+  if (ws === "sedang dikerjakan" || ws === "selesai") return true;
+  const inst = String(ticket.statusWOInstaller || ticket.status_wo_installer || "").trim().toUpperCase();
+  return inst === "PROGRESS" || inst === "ON SITE" || inst === "EN ROUTE" || inst === "IN PROGRESS";
+}
+function hasValidHousePhotoCheckInCanonical(ticket) {
+  if (!ticket) return false;
+  const hasCheckInTs = Boolean(ticket.checkInAt && String(ticket.checkInAt).trim());
+  if (!hasCheckInTs) return false;
+  const slots = Array.isArray(ticket.technicalReport?.photoSlots) ? ticket.technicalReport.photoSlots : [];
+  const houseSlot = slots.find(
+    (s) => s && s.slotKey === "customer_house" && Boolean(String(s.url || "").trim()) && s.uploadStatus !== "failed"
+  );
+  const houseLoc = ticket.houseLocation;
+  const hasSavedHousePhoto = Boolean(houseSlot?.url || String(houseLoc?.photoUrl || "").trim());
+  if (!hasSavedHousePhoto) return false;
+  const slotGpsOk = Boolean(
+    houseSlot && houseSlot.geotagStatus !== "missing" && isValidGeoCoordPairCanonical(houseSlot.latitude, houseSlot.longitude)
+  );
+  const locGpsOk = Boolean(houseLoc && isValidGeoCoordPairCanonical(houseLoc.latitude, houseLoc.longitude));
+  return slotGpsOk || locGpsOk;
+}
+function normalizeCanonicalReportStatusCanonical(rawValue) {
+  const s = String(rawValue || "").trim().toUpperCase();
+  if (!s) return "NONE";
+  if (s.includes("CANCEL") || s.includes("FAILED") || s.includes("BATAL")) return "CANCEL";
+  if (s.includes("RESCHEDULE") || s.includes("RESCH")) return "RESCHEDULE";
+  if (s.includes("PENDING") || s.includes("TERTUNDA") || s.includes("KENDALA") || s.includes("UNCOMPLETE")) {
+    return "PENDING";
+  }
+  if (s.includes("COMPLETE") || s.includes("INSTALLED") || s.includes("BERHASIL") || s.includes("DONE") || s.includes("RESOLVED")) {
+    return "COMPLETE";
+  }
+  return "NONE";
+}
+function hasActualSubmittedTechnicalReportCanonical(ticket) {
+  if (!ticket) return false;
+  const tr = ticket.technicalReport;
+  if (!tr || typeof tr !== "object") return false;
+  return Boolean(
+    String(tr.submittedAt || "").trim() || String(tr.mainCategory || "").trim() || String(tr.workResult || "").trim()
+  );
+}
+function getTicketCanonicalReportStatusCanonical(ticket) {
+  if (!ticket) return "NONE";
+  const latestReport = Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0 ? ticket.progressReports[0] : null;
+  const tr = ticket.technicalReport;
+  const hasActualTechReport = hasActualSubmittedTechnicalReportCanonical(ticket);
+  const hasExplicitReportSignal = Boolean(
+    latestReport || hasActualTechReport || String(ticket.reportStatusLabel || "").trim()
+  );
+  const hasSubmittedReport = Boolean(
+    hasExplicitReportSignal || ["BUTUH APPROVAL", "WAITING APPROVAL", "APPROVED", "REJECTED", "REVISI", "REVISION"].includes(
+      String(ticket.approvalStatus || "").trim().toUpperCase()
+    )
+  );
+  if (!hasSubmittedReport) return "NONE";
+  const candidates = [
+    latestReport?.reportStatusLabel,
+    latestReport?.reportStatus,
+    ticket.reportStatusLabel,
+    tr?.mainCategory,
+    tr?.workResult,
+    ...hasExplicitReportSignal ? [ticket.statusWOInstaller, ticket.statusWOAgent] : []
+  ];
+  for (const c of candidates) {
+    const normalized = normalizeCanonicalReportStatusCanonical(c);
+    if (normalized !== "NONE") return normalized;
+  }
+  return "NONE";
+}
+function getTicketCanonicalApprovalStatusCanonical(ticket) {
+  if (!ticket) return "NONE";
+  const raw = String(ticket.approvalStatus || "").trim().toUpperCase();
+  if (raw === "BUTUH APPROVAL" || raw === "WAITING APPROVAL" || raw === "PENDING APPROVAL") {
+    return "BUTUH APPROVAL";
+  }
+  if (raw === "APPROVED") return "APPROVED";
+  if (raw === "REJECTED" || raw === "REVISI" || raw === "REVISION" || raw === "REVISION / REJECTED") {
+    return "REVISION";
+  }
+  return "NONE";
+}
+function getTicketDispatchWoAgentOutcomeCanonical(ticket) {
+  if (!ticket) return null;
+  if (getTicketCanonicalApprovalStatusCanonical(ticket) !== "APPROVED") return null;
+  const fromAgent = normalizeDispatchWoAgentStatusCanonical(ticket.statusWOAgent);
+  if (fromAgent) return fromAgent;
+  const fromDispatchLabel = normalizeDispatchWoAgentStatusCanonical(ticket.dispatchApprovalStatus);
+  if (fromDispatchLabel) return fromDispatchLabel;
+  const repStatus = getTicketCanonicalReportStatusCanonical(ticket);
+  if (repStatus === "PENDING") return "Pending";
+  if (repStatus === "RESCHEDULE") return "Reschedule";
+  if (repStatus === "CANCEL") return "Cancel";
+  return "Done";
+}
+function isTicketClosedCanonical(ticket) {
+  if (!ticket) return false;
+  if (String(ticket.ticketResult || "").trim().toLowerCase() === "closed") return true;
+  const agent = String(ticket.statusWOAgent || "").trim().toLowerCase();
+  if (agent === "closed") return true;
+  if (getTicketCanonicalApprovalStatusCanonical(ticket) === "APPROVED") return true;
+  return false;
+}
+function isWoCompletedOrClosedCanonical(ticket) {
+  if (!ticket || typeof ticket !== "object") return false;
+  const ticketResult = String(ticket.ticketResult || "").trim().toLowerCase();
+  const approvalStatus = getTicketCanonicalApprovalStatusCanonical(ticket);
+  if (approvalStatus === "REVISION" && ticketResult !== "closed") {
+    return false;
+  }
+  if (ticketResult === "closed") return true;
+  if (approvalStatus === "APPROVED") return true;
+  if (ticket.closedAt && String(ticket.closedAt).trim()) return true;
+  const agent = String(ticket.statusWOAgent || ticket.status_wo_agent || "").trim().toLowerCase();
+  if (["done", "resolved", "closed", "cancel", "cancelled"].includes(agent)) {
+    return true;
+  }
+  const installer = String(ticket.statusWOInstaller || ticket.status_wo_installer || "").trim().toLowerCase();
+  if (["completed", "installed", "failed / cancelled", "cancel", "cancelled"].includes(installer)) {
+    return true;
+  }
+  return false;
+}
+function isInstallerActiveCheckedInUnfinishedCanonical(ticket) {
+  if (isExcludedTicketCanonical(ticket)) return false;
+  if (ticket.checkOutAt && String(ticket.checkOutAt).trim() !== "") {
+    return false;
+  }
+  if (isWoCompletedOrClosedCanonical(ticket)) {
+    return false;
+  }
+  const hasCheckInAt = Boolean(ticket.checkInAt && String(ticket.checkInAt).trim() !== "");
+  const workSessionStatus = String(ticket.workSessionStatus || ticket.work_session_status || "").trim().toLowerCase();
+  const hasOpenSession = Array.isArray(ticket.workSessions) && ticket.workSessions.some(
+    (s) => s && String(s.status || "").trim().toLowerCase() === "sedang dikerjakan" && (!s.checkOutAt || String(s.checkOutAt).trim() === "")
+  );
+  return hasCheckInAt || workSessionStatus === "sedang dikerjakan" || hasOpenSession;
+}
+function isTicketVisibleToInstallerTodayCanonical(ticket, todayWIB = getJakartaDateStringCanonical()) {
+  if (isExcludedTicketCanonical(ticket)) return false;
+  const refDate = normalizeStrictAppointmentDateCanonical(todayWIB) || getJakartaDateStringCanonical();
+  const appDate = getStrictAppointmentDateCanonical(ticket);
+  if (appDate && appDate === refDate) {
+    return true;
+  }
+  return isInstallerActiveCheckedInUnfinishedCanonical(ticket);
+}
+function isFieldRequestedWoCanonical(ticket) {
+  if (isExcludedTicketCanonical(ticket)) return false;
+  if (!isTicketAssignedCanonical(ticket)) return false;
+  if (isTicketClosedCanonical(ticket)) return false;
+  if (getTicketCanonicalReportStatusCanonical(ticket) !== "NONE") return false;
+  if (isTicketCheckedInCanonical(ticket) || Boolean(ticket.workStartedAt)) return false;
+  return true;
+}
+function isTicketUnmappedDistributionCanonical(ticket) {
+  if (!ticket) return false;
+  const ds = String(ticket.distributionStatus || "").trim().toLowerCase();
+  if (ds === "unmapped_contractor" || ds === "unmapped_leader" || ds === "coverage_mismatch" || ds === "schedule_not_available") {
+    return true;
+  }
+  return !String(ticket.leaderName || "").trim() && ds !== "distributed";
+}
+function matchesKpiFilterCanonical(ticket, filterKey) {
+  if (!ticket || isExcludedTicketCanonical(ticket)) return false;
+  const assigned = isTicketAssignedCanonical(ticket);
+  const checkedIn = isTicketCheckedInCanonical(ticket);
+  const validHouseCheckIn = hasValidHousePhotoCheckInCanonical(ticket);
+  const reportStatus = getTicketCanonicalReportStatusCanonical(ticket);
+  const approvalStatus = getTicketCanonicalApprovalStatusCanonical(ticket);
+  const approvedOutcome = getTicketDispatchWoAgentOutcomeCanonical(ticket);
+  const closed = isTicketClosedCanonical(ticket);
+  switch (filterKey) {
+    case "total_today":
+      return true;
+    case "unassigned":
+      return !assigned;
+    case "assigned":
+      return assigned;
+    case "not_checked_in":
+      return !checkedIn && !closed;
+    case "checked_in_progress":
+      return checkedIn && !closed && approvalStatus !== "APPROVED";
+    case "report_pending":
+    case "field_pending":
+      return reportStatus === "PENDING";
+    case "report_complete":
+    case "field_complete":
+      return reportStatus === "COMPLETE";
+    case "report_reschedule":
+    case "field_reschedule":
+      return reportStatus === "RESCHEDULE";
+    case "report_cancel":
+    case "field_cancel":
+      return reportStatus === "CANCEL";
+    case "field_checkin":
+      return validHouseCheckIn;
+    case "field_requested":
+      return isFieldRequestedWoCanonical(ticket);
+    case "butuh_approval":
+      return approvalStatus === "BUTUH APPROVAL";
+    case "approved":
+      return approvalStatus === "APPROVED";
+    case "approved_done":
+      return approvedOutcome === "Done";
+    case "approved_pending":
+      return approvedOutcome === "Pending";
+    case "approved_reschedule":
+      return approvedOutcome === "Reschedule";
+    case "approved_cancel":
+      return approvedOutcome === "Cancel";
+    case "revision_rejected":
+      return approvalStatus === "REVISION";
+    case "revision_unassigned":
+      return !assigned || approvalStatus === "REVISION";
+    case "kendala_revisi":
+      return !closed && approvalStatus !== "APPROVED" && approvalStatus !== "BUTUH APPROVAL" && (approvalStatus === "REVISION" || ticket.statusWOInstaller === "Pending Technical" || ticket.statusWOInstaller === "Failed / Cancelled" || reportStatus === "PENDING" || reportStatus === "CANCEL");
+    case "closed":
+      return closed;
+    case "unmapped_distribution":
+      return isTicketUnmappedDistributionCanonical(ticket);
+    default:
+      return false;
+  }
+}
+function computeFieldDispatchCountsCanonical(tickets) {
+  const deduped = dedupeTicketsByCanonicalIdCanonical(tickets || []);
+  const result = {
+    checkIn: 0,
+    complete: 0,
+    requested: 0,
+    reschedule: 0,
+    pending: 0,
+    cancel: 0
+  };
+  deduped.forEach((t) => {
+    const reportStatus = getTicketCanonicalReportStatusCanonical(t);
+    if (hasValidHousePhotoCheckInCanonical(t)) result.checkIn++;
+    if (reportStatus === "COMPLETE") result.complete++;
+    if (isFieldRequestedWoCanonical(t)) result.requested++;
+    if (reportStatus === "RESCHEDULE") result.reschedule++;
+    if (reportStatus === "PENDING") result.pending++;
+    if (reportStatus === "CANCEL") result.cancel++;
+  });
+  return result;
+}
+function computeKpiCountsFromScopedCanonical(scoped) {
+  const deduped = dedupeTicketsByCanonicalIdCanonical(scoped || []);
+  const counts = {
+    totalToday: deduped.length,
+    unassigned: 0,
+    assigned: 0,
+    notCheckedIn: 0,
+    checkedInProgress: 0,
+    reportPending: 0,
+    reportComplete: 0,
+    reportReschedule: 0,
+    reportCancel: 0,
+    butuhApproval: 0,
+    approved: 0,
+    approvedDone: 0,
+    approvedPending: 0,
+    approvedReschedule: 0,
+    approvedCancel: 0,
+    approvalRatePct: 0,
+    completionRatePct: 0,
+    revisionRejected: 0,
+    revisionUnassigned: 0,
+    kendalaRevisi: 0,
+    closed: 0,
+    unmappedDistribution: 0
+  };
+  deduped.forEach((t) => {
+    const assigned = isTicketAssignedCanonical(t);
+    const checkedIn = isTicketCheckedInCanonical(t);
+    const reportStatus = getTicketCanonicalReportStatusCanonical(t);
+    const approvalStatus = getTicketCanonicalApprovalStatusCanonical(t);
+    const approvedOutcome = getTicketDispatchWoAgentOutcomeCanonical(t);
+    const closed = isTicketClosedCanonical(t);
+    const unmapped = isTicketUnmappedDistributionCanonical(t);
+    if (assigned) counts.assigned++;
+    else counts.unassigned++;
+    if (!checkedIn && !closed) counts.notCheckedIn++;
+    if (checkedIn && !closed && approvalStatus !== "APPROVED") counts.checkedInProgress++;
+    if (reportStatus === "PENDING") counts.reportPending++;
+    else if (reportStatus === "COMPLETE") counts.reportComplete++;
+    else if (reportStatus === "RESCHEDULE") counts.reportReschedule++;
+    else if (reportStatus === "CANCEL") counts.reportCancel++;
+    if (approvalStatus === "BUTUH APPROVAL") counts.butuhApproval++;
+    else if (approvalStatus === "APPROVED") {
+      counts.approved++;
+      if (approvedOutcome === "Done") counts.approvedDone++;
+      else if (approvedOutcome === "Pending") counts.approvedPending++;
+      else if (approvedOutcome === "Reschedule") counts.approvedReschedule++;
+      else if (approvedOutcome === "Cancel") counts.approvedCancel++;
+    } else if (approvalStatus === "REVISION") {
+      counts.revisionRejected++;
+    }
+    if (matchesKpiFilterCanonical(t, "revision_unassigned")) counts.revisionUnassigned++;
+    if (matchesKpiFilterCanonical(t, "kendala_revisi")) counts.kendalaRevisi++;
+    if (closed) counts.closed++;
+    if (unmapped) counts.unmappedDistribution++;
+  });
+  counts.approvalRatePct = counts.totalToday > 0 ? Math.min(100, Math.round(counts.approved / counts.totalToday * 1e3) / 10) : null;
+  counts.completionRatePct = counts.totalToday > 0 ? Math.min(100, Math.round(counts.approvedDone / counts.totalToday * 1e3) / 10) : null;
+  return counts;
+}
+function matchesContractorAndAreaFilterCanonical(ticket, contractorFilter = "ALL", areaFilter = "ALL") {
+  if (!ticket) return false;
+  if (contractorFilter && contractorFilter !== "ALL") {
+    const matchContrById = isScopeTextMatchCanonical(contractorFilter, ticket.contractorId);
+    const matchContrByName = isScopeTextMatchCanonical(
+      contractorFilter,
+      ticket.contractorName || ticket.contactorName
+    );
+    if (!matchContrById && !matchContrByName) return false;
+  }
+  if (areaFilter && areaFilter !== "ALL") {
+    if (!isScopeTextMatchCanonical(ticket.area, areaFilter)) return false;
+  }
+  return true;
+}
+function filterTicketsForKpiDrilldownCanonical(scopedTickets, options = {}) {
+  const {
+    dateWIB,
+    scopeRole = "",
+    contractorFilter = "ALL",
+    areaFilter = "ALL",
+    installerName,
+    filterKey = "total_today"
+  } = options;
+  const dedupedAll = dedupeTicketsByCanonicalIdCanonical(scopedTickets || []);
+  const normTargetInst = normScope(installerName);
+  return dedupedAll.filter((t) => {
+    if (dateWIB) {
+      const appDate = getStrictAppointmentDateCanonical(t);
+      const matchesToday = Boolean(appDate && appDate === dateWIB);
+      const matchesInstallerCheckInException = String(scopeRole || "").toLowerCase() === "installer" && isInstallerActiveCheckedInUnfinishedCanonical(t);
+      if (!matchesToday && !matchesInstallerCheckInException) return false;
+    }
+    if (!matchesContractorAndAreaFilterCanonical(t, contractorFilter, areaFilter)) {
+      return false;
+    }
+    if (normTargetInst) {
+      const tInst = normScope(t.installerName || t.assignedTo);
+      if (!tInst || tInst !== normTargetInst) return false;
+    }
+    return matchesKpiFilterCanonical(t, filterKey);
+  });
+}
+function computeKpiSummaryCanonical(scopedTickets, options) {
+  const {
+    dateWIB,
+    scopeRole,
+    scopeUserId,
+    scopeContractorId,
+    scopeContractor,
+    scopeArea,
+    contractorFilter = "ALL",
+    areaFilter = "ALL",
+    dataCompleteness = "COMPLETE",
+    completenessWarning
+  } = options;
+  const activeTodayTickets = filterTicketsForKpiDrilldownCanonical(scopedTickets || [], {
+    dateWIB,
+    scopeRole,
+    contractorFilter,
+    areaFilter,
+    filterKey: "total_today"
+  });
+  const counts = computeKpiCountsFromScopedCanonical(activeTodayTickets);
+  const fieldDispatchCounts = computeFieldDispatchCountsCanonical(activeTodayTickets);
+  const vendorMap = /* @__PURE__ */ new Map();
+  const areaMap = /* @__PURE__ */ new Map();
+  const leaderMap = /* @__PURE__ */ new Map();
+  const installerMap = /* @__PURE__ */ new Map();
+  activeTodayTickets.forEach((t) => {
+    const assigned = isTicketAssignedCanonical(t);
+    const checkedIn = isTicketCheckedInCanonical(t);
+    const reportStatus = getTicketCanonicalReportStatusCanonical(t);
+    const approvalStatus = getTicketCanonicalApprovalStatusCanonical(t);
+    const approvedOutcome = getTicketDispatchWoAgentOutcomeCanonical(t);
+    const closed = isTicketClosedCanonical(t);
+    const unmapped = isTicketUnmappedDistributionCanonical(t);
+    const vendorName = String(t.contactorName || t.contractorName || "Tanpa Vendor").trim() || "Tanpa Vendor";
+    if (!vendorMap.has(vendorName)) {
+      vendorMap.set(vendorName, {
+        contractorId: t.contractorId || void 0,
+        contractorName: vendorName,
+        total: 0,
+        unassigned: 0,
+        assigned: 0,
+        notCheckedIn: 0,
+        checkedInProgress: 0,
+        reportPending: 0,
+        reportComplete: 0,
+        reportReschedule: 0,
+        reportCancel: 0,
+        butuhApproval: 0,
+        approved: 0,
+        approvedDone: 0,
+        approvedPending: 0,
+        approvedReschedule: 0,
+        approvedCancel: 0,
+        revisionRejected: 0,
+        closed: 0,
+        unmapped: 0
+      });
+    }
+    const vb = vendorMap.get(vendorName);
+    vb.total++;
+    if (assigned) vb.assigned++;
+    else vb.unassigned++;
+    if (!checkedIn && !closed) vb.notCheckedIn++;
+    if (checkedIn && !closed && approvalStatus !== "APPROVED") vb.checkedInProgress++;
+    if (reportStatus === "PENDING") vb.reportPending++;
+    if (reportStatus === "COMPLETE") vb.reportComplete++;
+    if (reportStatus === "RESCHEDULE") vb.reportReschedule++;
+    if (reportStatus === "CANCEL") vb.reportCancel++;
+    if (approvalStatus === "BUTUH APPROVAL") vb.butuhApproval++;
+    if (approvalStatus === "APPROVED") {
+      vb.approved++;
+      if (approvedOutcome === "Done") vb.approvedDone++;
+      else if (approvedOutcome === "Pending") vb.approvedPending++;
+      else if (approvedOutcome === "Reschedule") vb.approvedReschedule++;
+      else if (approvedOutcome === "Cancel") vb.approvedCancel++;
+    }
+    if (approvalStatus === "REVISION") vb.revisionRejected++;
+    if (closed) vb.closed++;
+    if (unmapped) vb.unmapped++;
+    const areaName = String(t.area || "Tanpa Area").trim() || "Tanpa Area";
+    if (!areaMap.has(areaName)) {
+      areaMap.set(areaName, {
+        area: areaName,
+        total: 0,
+        unassigned: 0,
+        checkedInProgress: 0,
+        butuhApproval: 0,
+        approved: 0,
+        approvedDone: 0,
+        approvedPending: 0,
+        approvedReschedule: 0,
+        approvedCancel: 0,
+        closed: 0
+      });
+    }
+    const ab = areaMap.get(areaName);
+    ab.total++;
+    if (!assigned) ab.unassigned++;
+    if (checkedIn && !closed && approvalStatus !== "APPROVED") ab.checkedInProgress++;
+    if (approvalStatus === "BUTUH APPROVAL") ab.butuhApproval++;
+    if (approvalStatus === "APPROVED") {
+      ab.approved++;
+      if (approvedOutcome === "Done") ab.approvedDone++;
+      else if (approvedOutcome === "Pending") ab.approvedPending++;
+      else if (approvedOutcome === "Reschedule") ab.approvedReschedule++;
+      else if (approvedOutcome === "Cancel") ab.approvedCancel++;
+    }
+    if (closed) ab.closed++;
+    const leaderName = String(t.leaderName || "Belum Terdistribusi").trim() || "Belum Terdistribusi";
+    const leaderKey = `${leaderName}::${vendorName}`;
+    if (!leaderMap.has(leaderKey)) {
+      leaderMap.set(leaderKey, {
+        leaderName,
+        contractorName: vendorName,
+        total: 0,
+        unassigned: 0,
+        assigned: 0,
+        checkedInProgress: 0,
+        butuhApproval: 0,
+        closed: 0
+      });
+    }
+    const lb = leaderMap.get(leaderKey);
+    lb.total++;
+    if (assigned) lb.assigned++;
+    else lb.unassigned++;
+    if (checkedIn && !closed && approvalStatus !== "APPROVED") lb.checkedInProgress++;
+    if (approvalStatus === "BUTUH APPROVAL") lb.butuhApproval++;
+    if (closed) lb.closed++;
+    if (assigned) {
+      const installerName = String(t.installerName || t.assignedTo || "Teknisi").trim() || "Teknisi";
+      const instKey = `${installerName}::${vendorName}`;
+      if (!installerMap.has(instKey)) {
+        installerMap.set(instKey, {
+          installerName,
+          contractorName: vendorName,
+          area: areaName,
+          total: 0,
+          checkedInProgress: 0,
+          butuhApproval: 0,
+          approved: 0,
+          approvedDone: 0,
+          revisionRejected: 0,
+          closed: 0
+        });
+      }
+      const ib = installerMap.get(instKey);
+      ib.total++;
+      if (checkedIn && !closed && approvalStatus !== "APPROVED") ib.checkedInProgress++;
+      if (approvalStatus === "BUTUH APPROVAL") ib.butuhApproval++;
+      if (approvalStatus === "APPROVED") {
+        ib.approved++;
+        if (approvedOutcome === "Done") ib.approvedDone++;
+      }
+      if (approvalStatus === "REVISION") ib.revisionRejected++;
+      if (closed) ib.closed++;
+    }
+  });
+  return {
+    dateWIB,
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    scopeRole,
+    ...scopeUserId !== void 0 ? { scopeUserId } : {},
+    ...scopeContractorId !== void 0 ? { scopeContractorId } : {},
+    ...scopeContractor !== void 0 ? { scopeContractor } : {},
+    ...scopeArea !== void 0 ? { scopeArea } : {},
+    contractorFilter: contractorFilter || "ALL",
+    areaFilter: areaFilter || "ALL",
+    dataCompleteness,
+    ...completenessWarning ? { completenessWarning } : {},
+    counts,
+    fieldDispatchCounts,
+    byVendor: Array.from(vendorMap.values()).sort((a, b) => b.total - a.total),
+    byArea: Array.from(areaMap.values()).sort((a, b) => b.total - a.total),
+    byLeader: Array.from(leaderMap.values()).sort((a, b) => b.total - a.total),
+    byInstaller: Array.from(installerMap.values()).sort((a, b) => b.total - a.total)
+  };
+}
+
 // server/appFlowHelpers.ts
 function norm(val) {
   return String(val || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 function isContractorMatch(a, b) {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
+  return isScopeTextMatchCanonical(a, b);
 }
 function isAreaMatch(a, b) {
-  const na = norm(a);
-  const nb = norm(b);
-  if (!na || !nb) return false;
-  return na === nb || na.includes(nb) || nb.includes(na);
+  return isScopeTextMatchCanonical(a, b);
 }
 function doesContractorScopeMatch(input) {
-  const uId = norm(input.userContractorId);
-  const uName = norm(input.userContractorName);
-  const tId = norm(input.targetContractorId);
-  const tName = norm(input.targetContractorName);
-  if (!uId && !uName) return false;
-  if (!tId && !tName) return false;
-  if (uId && tId && uId === tId) return true;
-  if (uName && tName && isContractorMatch(uName, tName)) return true;
-  if (uId && tName && isContractorMatch(uId, tName)) return true;
-  if (uName && tId && isContractorMatch(uName, tId)) return true;
-  return false;
+  return doesContractorScopeMatchCanonical(input);
 }
 function doesAreaScopeMatch(userArea, targetArea) {
-  const ua = norm(userArea);
-  if (!ua) return true;
-  const ta = norm(targetArea);
-  if (!ta) return false;
-  return isAreaMatch(ta, ua);
+  return doesAreaScopeMatchCanonical(userArea, targetArea);
 }
 function formatScopeLabel(contractorName, contractorId) {
   const name = String(contractorName || "").trim();
@@ -1029,20 +1951,31 @@ function formatScopeLabel(contractorName, contractorId) {
   return name || id || "-";
 }
 function userMatchesContractor(user, contractorObj, rawContractorName) {
-  const uContrId = norm(user?.contractorId || user?.contractor_id);
-  const uContrName = norm(user?.contractor);
+  const uContrId = user?.contractorId || user?.contractor_id;
+  const uContrName = user?.contractor;
   if (contractorObj) {
-    const cId = norm(contractorObj.id);
-    const cName = norm(contractorObj.name);
-    const cCode = norm(contractorObj.code);
-    if (uContrId && cId && uContrId === cId) return true;
-    if (uContrName && (isContractorMatch(uContrName, cName) || cCode && uContrName === cCode)) {
+    if (doesContractorScopeMatchCanonical({
+      userContractorId: uContrId,
+      userContractorName: uContrName,
+      targetContractorId: contractorObj.id,
+      targetContractorName: contractorObj.name
+    })) {
       return true;
+    }
+    const cCode = norm(contractorObj.code);
+    if (!uContrId && cCode && norm(uContrName) === cCode) {
+      return true;
+    }
+    if (norm(uContrId) && norm(contractorObj.id)) {
+      return false;
     }
   }
   if (rawContractorName) {
-    if (uContrName && isContractorMatch(uContrName, rawContractorName)) return true;
-    if (uContrId && isContractorMatch(uContrId, rawContractorName)) return true;
+    return doesContractorScopeMatchCanonical({
+      userContractorId: uContrId,
+      userContractorName: uContrName,
+      targetContractorName: rawContractorName
+    });
   }
   return false;
 }
@@ -1185,109 +2118,16 @@ function mapSupabaseMessageToModel(row) {
 
 // server/woClassificationService.ts
 function getJakartaDateStringServer(dateInput = /* @__PURE__ */ new Date()) {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Jakarta",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit"
-    }).format(dateInput);
-  } catch {
-    const jakartaMs = dateInput.getTime() + 7 * 60 * 60 * 1e3;
-    return new Date(jakartaMs).toISOString().slice(0, 10);
-  }
-}
-function isValidYmdCalendarDate(year, month, day) {
-  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
-  if (year < 2e3 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const d = new Date(Date.UTC(year, month - 1, day));
-  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+  return getJakartaDateStringCanonical(dateInput);
 }
 function normalizeStrictAppointmentDateServer(raw) {
-  if (raw === null || raw === void 0) return null;
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    if (raw >= 25569 && raw <= 9e4) {
-      const utcMs = Math.round((raw - 25569) * 86400 * 1e3);
-      const dt = new Date(utcMs);
-      if (!Number.isNaN(dt.getTime())) {
-        return getJakartaDateStringServer(dt);
-      }
-    }
-    return null;
-  }
-  if (raw instanceof Date) {
-    return Number.isNaN(raw.getTime()) ? null : getJakartaDateStringServer(raw);
-  }
-  const str = String(raw).trim();
-  if (!str) return null;
-  const lower = str.toLowerCase();
-  if (lower === "null" || lower === "undefined" || lower === "invalid date" || lower === "nan" || lower === "-") {
-    return null;
-  }
-  const ymdMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T|\s)/);
-  if (ymdMatch) {
-    const y = Number(ymdMatch[1]);
-    const m = Number(ymdMatch[2]);
-    const d = Number(ymdMatch[3]);
-    if (str.includes("T") && (str.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(str))) {
-      const dt = new Date(str);
-      if (!Number.isNaN(dt.getTime())) {
-        return getJakartaDateStringServer(dt);
-      }
-      return null;
-    }
-    if (!isValidYmdCalendarDate(y, m, d)) return null;
-    return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-  }
-  const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s|$)/);
-  if (dmyMatch) {
-    const d = Number(dmyMatch[1]);
-    const m = Number(dmyMatch[2]);
-    const y = Number(dmyMatch[3]);
-    if (!isValidYmdCalendarDate(y, m, d)) return null;
-    return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-  }
-  return null;
+  return normalizeStrictAppointmentDateCanonical(raw);
 }
 function getStrictAppointmentDateServer(ticket) {
-  if (!ticket || typeof ticket !== "object") return null;
-  const candidates = [
-    ticket.appointmentDate,
-    ticket.appointment_date,
-    ticket.scheduleAppointment,
-    ticket.scheduleAppointmentDate,
-    ticket.scheduleDate,
-    ticket.scheduledDate,
-    ticket.schedule_date
-  ];
-  for (const c of candidates) {
-    if (c !== void 0 && c !== null && String(c).trim() !== "") {
-      const normalized = normalizeStrictAppointmentDateServer(c);
-      if (normalized) return normalized;
-    }
-  }
-  return null;
+  return getStrictAppointmentDateCanonical(ticket);
 }
 function isWoCompletedOrClosedServer(ticket) {
-  if (!ticket || typeof ticket !== "object") return false;
-  const ticketResult = String(ticket.ticketResult || "").trim().toLowerCase();
-  const approvalStatus = String(ticket.approvalStatus || "").trim().toUpperCase();
-  const isRejectedOrRevision = approvalStatus === "REJECTED" || approvalStatus === "REVISI" || approvalStatus === "REVISION" || approvalStatus === "REVISION / REJECTED";
-  if (isRejectedOrRevision && ticketResult !== "closed") {
-    return false;
-  }
-  if (ticketResult === "closed") return true;
-  if (approvalStatus === "APPROVED") return true;
-  if (ticket.closedAt && String(ticket.closedAt).trim()) return true;
-  const agent = String(ticket.statusWOAgent || ticket.status_wo_agent || "").trim().toLowerCase();
-  if (["done", "resolved", "closed", "cancel", "cancelled"].includes(agent)) {
-    return true;
-  }
-  const installer = String(ticket.statusWOInstaller || ticket.status_wo_installer || "").trim().toLowerCase();
-  if (["completed", "installed", "failed / cancelled", "cancel", "cancelled"].includes(installer)) {
-    return true;
-  }
-  return false;
+  return isWoCompletedOrClosedCanonical(ticket);
 }
 function diffCalendarDaysYmd(earlierYmd, laterYmd) {
   const [ey, em, ed] = earlierYmd.split("-").map(Number);
@@ -1453,30 +2293,10 @@ function summarizeWorkOrderClassificationsServer(tickets, referenceDateWIB = get
   };
 }
 function isInstallerActiveCheckedInUnfinished(ticket) {
-  if (!ticket || typeof ticket !== "object") return false;
-  if (ticket.isDeleted || ticket.isArchived) return false;
-  if (ticket.checkOutAt && String(ticket.checkOutAt).trim() !== "") {
-    return false;
-  }
-  if (isWoCompletedOrClosedServer(ticket)) {
-    return false;
-  }
-  const hasCheckInAt = Boolean(ticket.checkInAt && String(ticket.checkInAt).trim() !== "");
-  const workSessionStatus = String(ticket.workSessionStatus || ticket.work_session_status || "").trim().toLowerCase();
-  const hasOpenSession = Array.isArray(ticket.workSessions) && ticket.workSessions.some(
-    (s) => s && String(s.status || "").trim().toLowerCase() === "sedang dikerjakan" && (!s.checkOutAt || String(s.checkOutAt).trim() === "")
-  );
-  return hasCheckInAt || workSessionStatus === "sedang dikerjakan" || hasOpenSession;
+  return isInstallerActiveCheckedInUnfinishedCanonical(ticket);
 }
 function isTicketVisibleToInstallerToday(ticket, todayWIB = getJakartaDateStringServer()) {
-  if (!ticket || typeof ticket !== "object") return false;
-  if (ticket.isDeleted || ticket.isArchived) return false;
-  const refDate = normalizeStrictAppointmentDateServer(todayWIB) || getJakartaDateStringServer();
-  const appDate = getStrictAppointmentDateServer(ticket);
-  if (appDate && appDate === refDate) {
-    return true;
-  }
-  return isInstallerActiveCheckedInUnfinished(ticket);
+  return isTicketVisibleToInstallerTodayCanonical(ticket, todayWIB);
 }
 
 // src/services/appointmentDateParser.ts
@@ -2250,11 +3070,11 @@ function normMatchText(val) {
 function doesContractorScopeMatchLite(aContractorId, aContractorName, bContractorId, bContractorName) {
   const aid = normMatchText(aContractorId);
   const bid = normMatchText(bContractorId);
-  if (aid && bid && aid === bid) return true;
+  if (aid && bid) return aid === bid;
   const aname = normMatchText(aContractorName);
   const bname = normMatchText(bContractorName);
   if (!aname || !bname) return false;
-  return aname === bname || aname.includes(bname) || bname.includes(aname);
+  return aname === bname;
 }
 function resolveInstallerForUpdateImport(rawName, users = [], scope) {
   if (isEmptyImportValue(rawName)) {
@@ -9488,6 +10308,7 @@ async function getWorkOrdersFromSupabase(options = {}) {
     const MAX_CHUNKS = 25;
     const allRows = [];
     let useFallbackColumns = false;
+    let reachedCapWithFullChunk = false;
     for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
       const start = chunkIdx * CHUNK_SIZE;
       const end = start + CHUNK_SIZE - 1;
@@ -9513,8 +10334,32 @@ async function getWorkOrdersFromSupabase(options = {}) {
       if (rows.length < CHUNK_SIZE) {
         break;
       }
+      if (chunkIdx === MAX_CHUNKS - 1) {
+        reachedCapWithFullChunk = true;
+      }
     }
-    return { success: true, data: allRows.map(postgresRowToTicket) };
+    if (reachedCapWithFullChunk) {
+      const probeIndex = MAX_CHUNKS * CHUNK_SIZE;
+      const probeRes = await buildBaseQuery("id").range(probeIndex, probeIndex);
+      if (probeRes.error) {
+        const classified = classifySupabaseError(probeRes.error);
+        return { success: false, error: classified };
+      }
+      if (Array.isArray(probeRes.data) && probeRes.data.length > 0) {
+        return {
+          success: false,
+          error: {
+            code: "PAGINATION_LIMIT_EXCEEDED",
+            message: `Pengambilan data Work Order melebihi batas pengaman ${probeIndex} record. Data tidak lengkap sehingga ringkasan KPI ditahan.`
+          }
+        };
+      }
+    }
+    const mappedTickets = allRows.map(postgresRowToTicket);
+    if (!options.includeDeleted && !options.includeArchived) {
+      return { success: true, data: dedupeTicketsByCanonicalIdCanonical(mappedTickets) };
+    }
+    return { success: true, data: mappedTickets };
   } catch (err) {
     const classified = classifySupabaseError(err);
     return { success: false, error: classified };
@@ -9590,25 +10435,42 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
       }
     }
     if (options.userRole === "installer" && options.userId) {
-      const safeUid = sanitizePostgrestQuotedValue(options.userId);
-      const installerOrParts = [];
-      if (useExtendedInstallerCols) {
-        if (!missingWorkOrderColumnsCache.has("installer_id")) {
-          installerOrParts.push(`installer_id.eq.${safeUid}`);
-        }
-        if (!missingWorkOrderColumnsCache.has("installer_uid")) {
-          installerOrParts.push(`installer_uid.eq.${safeUid}`);
-        }
-        if (!missingWorkOrderColumnsCache.has("assigned_to_uid")) {
-          installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
-        }
-      }
-      installerOrParts.push(
-        `payload->>installerId.eq.${safeUid}`,
-        `payload->>installerUid.eq.${safeUid}`,
-        `payload->>assignedToUid.eq.${safeUid}`
+      const candidateUids = Array.from(
+        new Set(
+          [options.userId, options.userFirebaseUid].map((v) => String(v || "").trim()).filter(Boolean)
+        )
       );
-      q = q.or(installerOrParts.join(","));
+      const installerOrParts = [];
+      for (const uid of candidateUids) {
+        const safeUid = sanitizePostgrestQuotedValue(uid);
+        if (useExtendedInstallerCols) {
+          if (!missingWorkOrderColumnsCache.has("installer_id")) {
+            installerOrParts.push(`installer_id.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has("installer_user_id")) {
+            installerOrParts.push(`installer_user_id.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has("installer_uid")) {
+            installerOrParts.push(`installer_uid.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has("assigned_to_uid")) {
+            installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
+          }
+          if (!missingWorkOrderColumnsCache.has("assigned_to_id")) {
+            installerOrParts.push(`assigned_to_id.eq.${safeUid}`);
+          }
+        }
+        installerOrParts.push(
+          `payload->>installerId.eq.${safeUid}`,
+          `payload->>installerUserId.eq.${safeUid}`,
+          `payload->>installerUid.eq.${safeUid}`,
+          `payload->>assignedToUid.eq.${safeUid}`,
+          `payload->>assignedToId.eq.${safeUid}`
+        );
+      }
+      if (installerOrParts.length > 0) {
+        q = q.or(installerOrParts.join(","));
+      }
     } else if (options.userRole === "leader" && options.userContractor) {
       const lc = sanitizePostgrestIlikeTerm(options.userContractor);
       if (lc) {
@@ -9665,6 +10527,174 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
+}
+async function getAllInstallerWorkOrdersFromSupabasePaginated(options = {}, fetchPageFn = getWorkOrdersFromSupabasePaginated, config = {}) {
+  const PAGE_LIMIT = Math.max(1, Number(config.pageLimit || 500) || 500);
+  const MAX_PAGES = Math.max(1, Number(config.maxPages || 50) || 50);
+  let firstRes;
+  try {
+    firstRes = await fetchPageFn({
+      ...options,
+      page: 1,
+      limit: PAGE_LIMIT,
+      offset: 0
+    });
+  } catch (err) {
+    return {
+      success: false,
+      error: {
+        code: "PAGINATION_FETCH_ERROR",
+        message: err?.message || "Gagal memuat halaman pertama data Work Order Installer."
+      }
+    };
+  }
+  if (!firstRes.success || !firstRes.data) {
+    return firstRes;
+  }
+  const firstRows = Array.isArray(firstRes.data.tickets) ? firstRes.data.tickets : [];
+  const rawRows = [...firstRows];
+  let pagesFetched = 1;
+  let latestReportedTotal = typeof firstRes.data.total === "number" && Number.isFinite(firstRes.data.total) ? Math.max(0, firstRes.data.total) : firstRows.length;
+  let declaredTotalPages = Math.max(
+    1,
+    Number(firstRes.data.totalPages || 0) || Math.ceil(latestReportedTotal / PAGE_LIMIT),
+    Math.ceil(latestReportedTotal / PAGE_LIMIT)
+  );
+  let totalChangedDuringPagination = false;
+  const buildPayload = (isComplete, completenessWarning) => {
+    const deduped2 = dedupeTicketsWithDiagnosticsCanonical(rawRows);
+    const duplicatesRemoved = deduped2.stats.duplicateIdCount + deduped2.stats.duplicateWoNumberCount;
+    const excludedOrInvalidCount = deduped2.stats.excludedCount + deduped2.stats.invalidKeyCount;
+    return {
+      tickets: deduped2.tickets,
+      total: Math.max(latestReportedTotal, deduped2.tickets.length),
+      reportedTotal: latestReportedTotal,
+      page: 1,
+      limit: Math.max(PAGE_LIMIT, deduped2.tickets.length),
+      totalPages: isComplete ? 1 : declaredTotalPages,
+      pagesFetched,
+      isComplete,
+      totalChangedDuringPagination,
+      completenessStatus: isComplete ? "COMPLETE" : "INCOMPLETE",
+      ...completenessWarning ? { completenessWarning } : {},
+      dedupeStats: {
+        rawRowsFetched: deduped2.stats.inputCount,
+        uniqueActiveCount: deduped2.tickets.length,
+        duplicatesRemoved,
+        excludedOrInvalidCount
+      }
+    };
+  };
+  if (declaredTotalPages > MAX_PAGES) {
+    const msg = `Data Work Order Installer melebihi batas pengaman pagination (${declaredTotalPages} halaman / ${latestReportedTotal} record, batas ${MAX_PAGES} halaman / ${MAX_PAGES * PAGE_LIMIT} record).`;
+    return {
+      success: false,
+      error: {
+        code: "PAGINATION_LIMIT_EXCEEDED",
+        message: msg
+      },
+      data: buildPayload(false, msg)
+    };
+  }
+  let prematureEmptyPage = null;
+  for (let currentPage = 2; currentPage <= declaredTotalPages; currentPage++) {
+    if (currentPage > MAX_PAGES) {
+      const msg = `Data Work Order Installer melebihi batas pengaman pagination saat berjalan (${declaredTotalPages} halaman / ${latestReportedTotal} record, batas ${MAX_PAGES} halaman).`;
+      return {
+        success: false,
+        error: {
+          code: "PAGINATION_LIMIT_EXCEEDED",
+          message: msg
+        },
+        data: buildPayload(false, msg)
+      };
+    }
+    let nextRes;
+    try {
+      nextRes = await fetchPageFn({
+        ...options,
+        page: currentPage,
+        limit: PAGE_LIMIT,
+        offset: (currentPage - 1) * PAGE_LIMIT
+      });
+    } catch (err) {
+      return {
+        success: false,
+        error: {
+          code: "PAGINATION_FETCH_ERROR",
+          message: err?.message || `Gagal memuat halaman ${currentPage} data Work Order Installer.`
+        }
+      };
+    }
+    if (!nextRes.success || !nextRes.data) {
+      return nextRes;
+    }
+    pagesFetched++;
+    if (typeof nextRes.data.total === "number" && Number.isFinite(nextRes.data.total)) {
+      const pageTotal = Math.max(0, nextRes.data.total);
+      if (pageTotal !== latestReportedTotal) {
+        totalChangedDuringPagination = true;
+        latestReportedTotal = pageTotal;
+      }
+    }
+    const nextDeclaredTotalPages = Math.max(
+      1,
+      Number(nextRes.data.totalPages || 0) || Math.ceil(latestReportedTotal / PAGE_LIMIT),
+      Math.ceil(latestReportedTotal / PAGE_LIMIT)
+    );
+    if (nextDeclaredTotalPages > declaredTotalPages) {
+      declaredTotalPages = nextDeclaredTotalPages;
+      if (declaredTotalPages > MAX_PAGES) {
+        const msg = `Total data Work Order Installer bertambah melampaui batas pengaman pagination (${declaredTotalPages} halaman / ${latestReportedTotal} record, batas ${MAX_PAGES} halaman).`;
+        return {
+          success: false,
+          error: {
+            code: "PAGINATION_LIMIT_EXCEEDED",
+            message: msg
+          },
+          data: buildPayload(false, msg)
+        };
+      }
+    }
+    const rows = Array.isArray(nextRes.data.tickets) ? nextRes.data.tickets : [];
+    if (rows.length === 0) {
+      if (currentPage < declaredTotalPages) {
+        prematureEmptyPage = currentPage;
+        break;
+      }
+      break;
+    }
+    rawRows.push(...rows);
+  }
+  const deduped = dedupeTicketsWithDiagnosticsCanonical(rawRows);
+  const accountedCount = deduped.tickets.length + deduped.stats.excludedCount;
+  if (prematureEmptyPage !== null && accountedCount < latestReportedTotal) {
+    const msg = `Halaman kosong tak terduga pada halaman ${prematureEmptyPage} dari ${declaredTotalPages} (diterima ${accountedCount} dari ${latestReportedTotal} record).`;
+    return {
+      success: false,
+      error: {
+        code: "PAGINATION_INCOMPLETE",
+        message: msg
+      },
+      data: buildPayload(false, msg)
+    };
+  }
+  if (latestReportedTotal > 0 && accountedCount < latestReportedTotal) {
+    const msg = `Data Work Order Installer tidak lengkap: diterima ${accountedCount} record unik/terklasifikasi dari total ${latestReportedTotal} record yang dilaporkan server${totalChangedDuringPagination ? " (total berubah selama pagination)" : ""}.`;
+    return {
+      success: false,
+      error: {
+        code: "PAGINATION_INCOMPLETE",
+        message: msg
+      },
+      data: buildPayload(false, msg)
+    };
+  }
+  const warning = totalChangedDuringPagination ? `Total record server berubah selama pagination; seluruh ${latestReportedTotal} record terbaru telah terverifikasi.` : void 0;
+  return {
+    success: true,
+    data: buildPayload(true, warning)
+  };
 }
 async function getWorkOrdersByImportJobFromSupabase(jobId, options = {}) {
   const client = getSupabaseBackendClient();
@@ -18123,398 +19153,34 @@ function resolvePersistedWoRemarks(ticket, expectedTicketId) {
 
 // server/woLifecycleService.ts
 function normalizeDispatchWoAgentStatus(rawValue) {
-  const s = String(rawValue || "").trim().toUpperCase();
-  if (!s) return null;
-  if (s === "APPROVED - DONE" || s === "DONE" || s === "COMPLETE" || s === "COMPLETED" || s === "RESOLVED") {
-    return "Done";
-  }
-  if (s === "APPROVED - PENDING" || s === "PENDING" || s === "PENDING TECHNICAL" || s === "TERTUNDA") {
-    return "Pending";
-  }
-  if (s === "APPROVED - RESCHEDULE" || s === "RESCHEDULE" || s === "RESCHEDULED") {
-    return "Reschedule";
-  }
-  if (s === "APPROVED - CANCEL" || s === "CANCEL" || s === "CANCELLED" || s === "CANCELED" || s === "BATAL") {
-    return "Cancel";
-  }
-  return null;
+  return normalizeDispatchWoAgentStatusCanonical(rawValue);
 }
 function getDispatchApprovalOutcomeLabel(status) {
-  switch (status) {
-    case "Pending":
-      return "Approved - Pending";
-    case "Reschedule":
-      return "Approved - Reschedule";
-    case "Cancel":
-      return "Approved - Cancel";
-    case "Done":
-    default:
-      return "Approved - Done";
-  }
-}
-function isValidGeoCoordPairServer(lat, lng) {
-  const nLat = Number(lat);
-  const nLng = Number(lng);
-  if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
-  if (Math.abs(nLat) < 1e-4 && Math.abs(nLng) < 1e-4) return false;
-  return Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180;
+  return getDispatchApprovalOutcomeLabelCanonical(status);
 }
 function getTicketAppointmentDateServer(ticket) {
-  return getStrictAppointmentDateServer(ticket) || "";
+  return getStrictAppointmentDateCanonical(ticket) || "";
 }
 function isTicketAssigned(ticket) {
-  if (!ticket) return false;
-  const hasInstallerName = Boolean(String(ticket.installerName || "").trim());
-  const hasInstallerId = Boolean(String(ticket.installerId || ticket.assignedTo || "").trim());
-  const st = String(ticket.statusWOInstaller || "").trim().toLowerCase();
-  if (st === "unassigned" && !hasInstallerName) return false;
-  return hasInstallerName || hasInstallerId;
+  return isTicketAssignedCanonical(ticket);
 }
 function isTicketCheckedIn(ticket) {
-  if (!ticket) return false;
-  if (ticket.checkInAt && String(ticket.checkInAt).trim()) return true;
-  const ws = String(ticket.workSessionStatus || "").trim().toLowerCase();
-  if (ws === "sedang dikerjakan" || ws === "selesai") return true;
-  const inst = String(ticket.statusWOInstaller || "").trim().toUpperCase();
-  return inst === "PROGRESS" || inst === "ON SITE" || inst === "EN ROUTE" || inst === "IN PROGRESS";
-}
-function hasValidHousePhotoCheckIn(ticket) {
-  if (!ticket) return false;
-  const hasCheckInTs = Boolean(ticket.checkInAt && String(ticket.checkInAt).trim());
-  if (!hasCheckInTs) return false;
-  const slots = Array.isArray(ticket.technicalReport?.photoSlots) ? ticket.technicalReport.photoSlots : [];
-  const houseSlot = slots.find(
-    (s) => s && s.slotKey === "customer_house" && Boolean(String(s.url || "").trim()) && s.uploadStatus !== "failed"
-  );
-  const houseLoc = ticket.houseLocation;
-  const hasSavedHousePhoto = Boolean(houseSlot?.url || String(houseLoc?.photoUrl || "").trim());
-  if (!hasSavedHousePhoto) return false;
-  const slotGpsOk = Boolean(
-    houseSlot && houseSlot.geotagStatus !== "missing" && isValidGeoCoordPairServer(houseSlot.latitude, houseSlot.longitude)
-  );
-  const locGpsOk = Boolean(houseLoc && isValidGeoCoordPairServer(houseLoc.latitude, houseLoc.longitude));
-  return slotGpsOk || locGpsOk;
+  return isTicketCheckedInCanonical(ticket);
 }
 function normalizeCanonicalReportStatus(rawValue) {
-  const s = String(rawValue || "").trim().toUpperCase();
-  if (!s) return "NONE";
-  if (s.includes("CANCEL") || s.includes("FAILED") || s.includes("BATAL")) return "CANCEL";
-  if (s.includes("RESCHEDULE") || s.includes("RESCH")) return "RESCHEDULE";
-  if (s.includes("PENDING") || s.includes("TERTUNDA") || s.includes("KENDALA") || s.includes("UNCOMPLETE")) return "PENDING";
-  if (s.includes("COMPLETE") || s.includes("INSTALLED") || s.includes("BERHASIL") || s.includes("DONE") || s.includes("RESOLVED")) {
-    return "COMPLETE";
-  }
-  return "NONE";
-}
-function getTicketCanonicalReportStatus(ticket) {
-  if (!ticket) return "NONE";
-  const latestReport = Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0 ? ticket.progressReports[0] : null;
-  const tr = ticket.technicalReport;
-  const hasActualTechReport = Boolean(
-    tr && (String(tr.submittedAt || "").trim() || String(tr.mainCategory || "").trim() || String(tr.workResult || "").trim())
-  );
-  const hasExplicitReportSignal = Boolean(
-    latestReport || hasActualTechReport || String(ticket.reportStatusLabel || "").trim()
-  );
-  const hasSubmittedReport = Boolean(
-    hasExplicitReportSignal || ["BUTUH APPROVAL", "WAITING APPROVAL", "APPROVED", "REJECTED", "REVISI", "REVISION"].includes(
-      String(ticket.approvalStatus || "").trim().toUpperCase()
-    )
-  );
-  if (!hasSubmittedReport) return "NONE";
-  const candidates = [
-    latestReport?.reportStatusLabel,
-    latestReport?.reportStatus,
-    ticket.reportStatusLabel,
-    tr?.mainCategory,
-    tr?.workResult,
-    ...hasExplicitReportSignal ? [ticket.statusWOInstaller, ticket.statusWOAgent] : []
-  ];
-  for (const c of candidates) {
-    const normalized = normalizeCanonicalReportStatus(c);
-    if (normalized !== "NONE") return normalized;
-  }
-  return "NONE";
+  return normalizeCanonicalReportStatusCanonical(rawValue);
 }
 function getTicketCanonicalApprovalStatus(ticket) {
-  if (!ticket) return "NONE";
-  const raw = String(ticket.approvalStatus || "").trim().toUpperCase();
-  if (raw === "BUTUH APPROVAL" || raw === "WAITING APPROVAL" || raw === "PENDING APPROVAL") {
-    return "BUTUH APPROVAL";
-  }
-  if (raw === "APPROVED") return "APPROVED";
-  if (raw === "REJECTED" || raw === "REVISI" || raw === "REVISION" || raw === "REVISION / REJECTED") {
-    return "REVISION";
-  }
-  return "NONE";
+  return getTicketCanonicalApprovalStatusCanonical(ticket);
 }
 function getTicketDispatchWoAgentOutcome(ticket) {
-  if (!ticket) return null;
-  if (getTicketCanonicalApprovalStatus(ticket) !== "APPROVED") return null;
-  const fromAgent = normalizeDispatchWoAgentStatus(ticket.statusWOAgent);
-  if (fromAgent) return fromAgent;
-  const fromDispatchLabel = normalizeDispatchWoAgentStatus(ticket.dispatchApprovalStatus);
-  if (fromDispatchLabel) return fromDispatchLabel;
-  const repStatus = getTicketCanonicalReportStatus(ticket);
-  if (repStatus === "PENDING") return "Pending";
-  if (repStatus === "RESCHEDULE") return "Reschedule";
-  if (repStatus === "CANCEL") return "Cancel";
-  return "Done";
+  return getTicketDispatchWoAgentOutcomeCanonical(ticket);
 }
 function isTicketClosed(ticket) {
-  if (!ticket) return false;
-  if (String(ticket.ticketResult || "").trim().toLowerCase() === "closed") return true;
-  const agent = String(ticket.statusWOAgent || "").trim().toLowerCase();
-  if (agent === "closed") return true;
-  if (getTicketCanonicalApprovalStatus(ticket) === "APPROVED") return true;
-  return false;
-}
-function isFieldRequestedWo(ticket) {
-  if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
-  if (!isTicketAssigned(ticket)) return false;
-  if (isTicketClosed(ticket)) return false;
-  if (getTicketCanonicalReportStatus(ticket) !== "NONE") return false;
-  if (isTicketCheckedIn(ticket) || Boolean(ticket.workStartedAt)) return false;
-  return true;
-}
-function isTicketUnmappedDistribution(ticket) {
-  if (!ticket) return false;
-  const ds = String(ticket.distributionStatus || "").trim().toLowerCase();
-  if (ds === "unmapped_contractor" || ds === "unmapped_leader" || ds === "coverage_mismatch" || ds === "schedule_not_available") {
-    return true;
-  }
-  return !String(ticket.leaderName || "").trim() && ds !== "distributed";
+  return isTicketClosedCanonical(ticket);
 }
 function computeKpiSummary(scopedTickets, options) {
-  const { dateWIB, scopeRole, contractorFilter = "ALL", areaFilter = "ALL" } = options;
-  const dedupedMap = /* @__PURE__ */ new Map();
-  (scopedTickets || []).forEach((t) => {
-    if (!t || t.isDeleted || t.isArchived) return;
-    const key = String(t.id || t.woNumber || "").trim();
-    if (!key) return;
-    dedupedMap.set(key, t);
-  });
-  const activeTodayTickets = Array.from(dedupedMap.values()).filter((t) => {
-    const appDate = getTicketAppointmentDateServer(t);
-    const matchesToday = Boolean(appDate && appDate === dateWIB);
-    const matchesInstallerCheckInException = scopeRole === "installer" && isInstallerActiveCheckedInUnfinished(t);
-    if (!matchesToday && !matchesInstallerCheckInException) return false;
-    if (contractorFilter && contractorFilter !== "ALL") {
-      const cName = String(t.contactorName || t.contractorName || "").trim().toLowerCase();
-      if (cName !== contractorFilter.trim().toLowerCase()) return false;
-    }
-    if (areaFilter && areaFilter !== "ALL") {
-      const aName = String(t.area || "").trim().toLowerCase();
-      if (aName !== areaFilter.trim().toLowerCase()) return false;
-    }
-    return true;
-  });
-  const counts = {
-    totalToday: activeTodayTickets.length,
-    unassigned: 0,
-    assigned: 0,
-    notCheckedIn: 0,
-    checkedInProgress: 0,
-    reportPending: 0,
-    reportComplete: 0,
-    reportReschedule: 0,
-    reportCancel: 0,
-    butuhApproval: 0,
-    approved: 0,
-    approvedDone: 0,
-    approvedPending: 0,
-    approvedReschedule: 0,
-    approvedCancel: 0,
-    approvalRatePct: 0,
-    completionRatePct: 0,
-    revisionRejected: 0,
-    closed: 0,
-    unmappedDistribution: 0
-  };
-  const fieldDispatchCounts = {
-    checkIn: 0,
-    complete: 0,
-    requested: 0,
-    reschedule: 0,
-    pending: 0,
-    cancel: 0
-  };
-  const vendorMap = /* @__PURE__ */ new Map();
-  const areaMap = /* @__PURE__ */ new Map();
-  const leaderMap = /* @__PURE__ */ new Map();
-  const installerMap = /* @__PURE__ */ new Map();
-  activeTodayTickets.forEach((t) => {
-    const assigned = isTicketAssigned(t);
-    const checkedIn = isTicketCheckedIn(t);
-    const reportStatus = getTicketCanonicalReportStatus(t);
-    const approvalStatus = getTicketCanonicalApprovalStatus(t);
-    const approvedOutcome = getTicketDispatchWoAgentOutcome(t);
-    const closed = isTicketClosed(t);
-    const unmapped = isTicketUnmappedDistribution(t);
-    if (hasValidHousePhotoCheckIn(t)) fieldDispatchCounts.checkIn++;
-    if (reportStatus === "COMPLETE") fieldDispatchCounts.complete++;
-    if (isFieldRequestedWo(t)) fieldDispatchCounts.requested++;
-    if (reportStatus === "RESCHEDULE") fieldDispatchCounts.reschedule++;
-    if (reportStatus === "PENDING") fieldDispatchCounts.pending++;
-    if (reportStatus === "CANCEL") fieldDispatchCounts.cancel++;
-    if (assigned) counts.assigned++;
-    else counts.unassigned++;
-    if (!checkedIn && !closed) counts.notCheckedIn++;
-    if (checkedIn && !closed && approvalStatus !== "APPROVED") counts.checkedInProgress++;
-    if (reportStatus === "PENDING") counts.reportPending++;
-    else if (reportStatus === "COMPLETE") counts.reportComplete++;
-    else if (reportStatus === "RESCHEDULE") counts.reportReschedule++;
-    else if (reportStatus === "CANCEL") counts.reportCancel++;
-    if (approvalStatus === "BUTUH APPROVAL") counts.butuhApproval++;
-    else if (approvalStatus === "APPROVED") {
-      counts.approved++;
-      if (approvedOutcome === "Done") counts.approvedDone++;
-      else if (approvedOutcome === "Pending") counts.approvedPending++;
-      else if (approvedOutcome === "Reschedule") counts.approvedReschedule++;
-      else if (approvedOutcome === "Cancel") counts.approvedCancel++;
-    } else if (approvalStatus === "REVISION") counts.revisionRejected++;
-    if (closed) counts.closed++;
-    if (unmapped) counts.unmappedDistribution++;
-    const vendorName = String(t.contactorName || t.contractorName || "Tanpa Vendor").trim() || "Tanpa Vendor";
-    if (!vendorMap.has(vendorName)) {
-      vendorMap.set(vendorName, {
-        contractorId: t.contractorId || void 0,
-        contractorName: vendorName,
-        total: 0,
-        unassigned: 0,
-        assigned: 0,
-        notCheckedIn: 0,
-        checkedInProgress: 0,
-        reportPending: 0,
-        reportComplete: 0,
-        reportReschedule: 0,
-        reportCancel: 0,
-        butuhApproval: 0,
-        approved: 0,
-        approvedDone: 0,
-        approvedPending: 0,
-        approvedReschedule: 0,
-        approvedCancel: 0,
-        revisionRejected: 0,
-        closed: 0,
-        unmapped: 0
-      });
-    }
-    const vb = vendorMap.get(vendorName);
-    vb.total++;
-    if (assigned) vb.assigned++;
-    else vb.unassigned++;
-    if (!checkedIn && !closed) vb.notCheckedIn++;
-    if (checkedIn && !closed && approvalStatus !== "APPROVED") vb.checkedInProgress++;
-    if (reportStatus === "PENDING") vb.reportPending++;
-    if (reportStatus === "COMPLETE") vb.reportComplete++;
-    if (reportStatus === "RESCHEDULE") vb.reportReschedule++;
-    if (reportStatus === "CANCEL") vb.reportCancel++;
-    if (approvalStatus === "BUTUH APPROVAL") vb.butuhApproval++;
-    if (approvalStatus === "APPROVED") {
-      vb.approved++;
-      if (approvedOutcome === "Done") vb.approvedDone++;
-      else if (approvedOutcome === "Pending") vb.approvedPending++;
-      else if (approvedOutcome === "Reschedule") vb.approvedReschedule++;
-      else if (approvedOutcome === "Cancel") vb.approvedCancel++;
-    }
-    if (approvalStatus === "REVISION") vb.revisionRejected++;
-    if (closed) vb.closed++;
-    if (unmapped) vb.unmapped++;
-    const areaName = String(t.area || "Tanpa Area").trim() || "Tanpa Area";
-    if (!areaMap.has(areaName)) {
-      areaMap.set(areaName, {
-        area: areaName,
-        total: 0,
-        unassigned: 0,
-        checkedInProgress: 0,
-        butuhApproval: 0,
-        approved: 0,
-        approvedDone: 0,
-        approvedPending: 0,
-        approvedReschedule: 0,
-        approvedCancel: 0,
-        closed: 0
-      });
-    }
-    const ab = areaMap.get(areaName);
-    ab.total++;
-    if (!assigned) ab.unassigned++;
-    if (checkedIn && !closed && approvalStatus !== "APPROVED") ab.checkedInProgress++;
-    if (approvalStatus === "BUTUH APPROVAL") ab.butuhApproval++;
-    if (approvalStatus === "APPROVED") {
-      ab.approved++;
-      if (approvedOutcome === "Done") ab.approvedDone++;
-      else if (approvedOutcome === "Pending") ab.approvedPending++;
-      else if (approvedOutcome === "Reschedule") ab.approvedReschedule++;
-      else if (approvedOutcome === "Cancel") ab.approvedCancel++;
-    }
-    if (closed) ab.closed++;
-    const leaderName = String(t.leaderName || "Belum Terdistribusi").trim() || "Belum Terdistribusi";
-    const leaderKey = `${leaderName}::${vendorName}`;
-    if (!leaderMap.has(leaderKey)) {
-      leaderMap.set(leaderKey, {
-        leaderName,
-        contractorName: vendorName,
-        total: 0,
-        unassigned: 0,
-        assigned: 0,
-        checkedInProgress: 0,
-        butuhApproval: 0,
-        closed: 0
-      });
-    }
-    const lb = leaderMap.get(leaderKey);
-    lb.total++;
-    if (assigned) lb.assigned++;
-    else lb.unassigned++;
-    if (checkedIn && !closed && approvalStatus !== "APPROVED") lb.checkedInProgress++;
-    if (approvalStatus === "BUTUH APPROVAL") lb.butuhApproval++;
-    if (closed) lb.closed++;
-    if (assigned) {
-      const installerName = String(t.installerName || t.assignedTo || "Teknisi").trim() || "Teknisi";
-      const instKey = `${installerName}::${vendorName}`;
-      if (!installerMap.has(instKey)) {
-        installerMap.set(instKey, {
-          installerName,
-          contractorName: vendorName,
-          area: areaName,
-          total: 0,
-          checkedInProgress: 0,
-          butuhApproval: 0,
-          approved: 0,
-          approvedDone: 0,
-          revisionRejected: 0,
-          closed: 0
-        });
-      }
-      const ib = installerMap.get(instKey);
-      ib.total++;
-      if (checkedIn && !closed && approvalStatus !== "APPROVED") ib.checkedInProgress++;
-      if (approvalStatus === "BUTUH APPROVAL") ib.butuhApproval++;
-      if (approvalStatus === "APPROVED") {
-        ib.approved++;
-        if (approvedOutcome === "Done") ib.approvedDone++;
-      }
-      if (approvalStatus === "REVISION") ib.revisionRejected++;
-      if (closed) ib.closed++;
-    }
-  });
-  counts.approvalRatePct = counts.totalToday > 0 ? Math.min(100, Math.round(counts.approved / counts.totalToday * 1e3) / 10) : 0;
-  counts.completionRatePct = counts.totalToday > 0 ? Math.min(100, Math.round(counts.approvedDone / counts.totalToday * 1e3) / 10) : 0;
-  return {
-    dateWIB,
-    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    scopeRole,
-    contractorFilter: contractorFilter || "ALL",
-    areaFilter: areaFilter || "ALL",
-    counts,
-    fieldDispatchCounts,
-    byVendor: Array.from(vendorMap.values()).sort((a, b) => b.total - a.total),
-    byArea: Array.from(areaMap.values()).sort((a, b) => b.total - a.total),
-    byLeader: Array.from(leaderMap.values()).sort((a, b) => b.total - a.total),
-    byInstaller: Array.from(installerMap.values()).sort((a, b) => b.total - a.total)
-  };
+  return computeKpiSummaryCanonical(scopedTickets, options);
 }
 function extractProgressReportHistoryFromTickets(tickets) {
   const items = [];
@@ -18703,7 +19369,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Volume appointment harian (WIB)",
     tone: "neutral",
     icon: "layers",
-    tier: 1
+    tier: 1,
+    family: "work"
   },
   unassigned: {
     key: "unassigned",
@@ -18712,7 +19379,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Menunggu Leader pilih teknisi",
     tone: "warning",
     icon: "user_x",
-    tier: 1
+    tier: 1,
+    family: "work"
   },
   assigned: {
     key: "assigned",
@@ -18721,7 +19389,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Teknisi sudah ditugaskan",
     tone: "info",
     icon: "user_check",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
   not_checked_in: {
     key: "not_checked_in",
@@ -18730,7 +19399,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Menunggu check-in teknisi di lokasi",
     tone: "neutral",
     icon: "clock",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
   checked_in_progress: {
     key: "checked_in_progress",
@@ -18739,7 +19409,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Sedang dikerjakan di lapangan",
     tone: "info",
     icon: "activity",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
   report_pending: {
     key: "report_pending",
@@ -18748,7 +19419,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Pending",
     tone: "warning",
     icon: "file_warning",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   report_complete: {
     key: "report_complete",
@@ -18757,7 +19429,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Complete",
     tone: "success",
     icon: "check_circle",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   report_reschedule: {
     key: "report_reschedule",
@@ -18766,7 +19439,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Reschedule",
     tone: "info",
     icon: "calendar_clock",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   report_cancel: {
     key: "report_cancel",
@@ -18775,7 +19449,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Cancel",
     tone: "danger",
     icon: "x_circle",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   butuh_approval: {
     key: "butuh_approval",
@@ -18784,7 +19459,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Antrean verifikasi Dispatch",
     tone: "warning",
     icon: "clipboard_check",
-    tier: 1
+    tier: 1,
+    family: "verification"
   },
   approved: {
     key: "approved",
@@ -18793,43 +19469,48 @@ var KPI_DEFINITIONS = {
     sublabel: "Sudah disetujui Dispatch",
     tone: "success",
     icon: "check_circle",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   approved_done: {
     key: "approved_done",
     label: "Approved - Complete",
-    shortLabel: "Complete",
+    shortLabel: "Approved \xB7 Complete",
     sublabel: "Hasil Dispatch: Complete \xB7 Closed",
     tone: "success",
     icon: "check_circle",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   approved_pending: {
     key: "approved_pending",
     label: "Approved - Pending",
-    shortLabel: "Pending",
+    shortLabel: "Approved \xB7 Pending",
     sublabel: "Hasil Dispatch: Pending \xB7 Closed",
     tone: "warning",
     icon: "clock",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   approved_reschedule: {
     key: "approved_reschedule",
     label: "Approved - Reschedule",
-    shortLabel: "Reschedule",
+    shortLabel: "Approved \xB7 Reschedule",
     sublabel: "Hasil Dispatch: Reschedule \xB7 Closed",
     tone: "info",
     icon: "calendar_clock",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   approved_cancel: {
     key: "approved_cancel",
     label: "Approved - Cancel",
-    shortLabel: "Cancel",
+    shortLabel: "Approved \xB7 Cancel",
     sublabel: "Hasil Dispatch: Cancel \xB7 Closed",
     tone: "danger",
     icon: "x_circle",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   revision_rejected: {
     key: "revision_rejected",
@@ -18838,7 +19519,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Dikembalikan ke teknisi",
     tone: "danger",
     icon: "rotate_ccw",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   revision_unassigned: {
     key: "revision_unassigned",
@@ -18847,7 +19529,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Butuh revisi atau penugasan teknisi",
     tone: "warning",
     icon: "alert_triangle",
-    tier: 3
+    tier: 3,
+    family: "work"
   },
   kendala_revisi: {
     key: "kendala_revisi",
@@ -18856,7 +19539,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Revisi Dispatch atau kendala teknis",
     tone: "danger",
     icon: "alert_triangle",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
   closed: {
     key: "closed",
@@ -18865,7 +19549,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Finalisasi verifikasi Dispatch",
     tone: "neutral",
     icon: "lock",
-    tier: 3
+    tier: 3,
+    family: "verification"
   },
   unmapped_distribution: {
     key: "unmapped_distribution",
@@ -18874,16 +19559,22 @@ var KPI_DEFINITIONS = {
     sublabel: "Belum masuk scope Leader",
     tone: "warning",
     icon: "alert_triangle",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
+  // Catatan semantik KPI Field:
+  // - field_checkin: aktivitas (non-eksklusif) — dapat beririsan dengan status laporan; jangan dijumlahkan ke total WO unik.
+  // - field_complete / field_pending / field_reschedule / field_cancel: status laporan kanonik (saling eksklusif satu sama lain).
+  // - field_requested: status awal (sudah assign, belum check-in, belum ada laporan).
   field_checkin: {
     key: "field_checkin",
     label: "Check-in",
     shortLabel: "Check-in",
-    sublabel: "Foto Rumah + GPS Valid",
+    sublabel: "Aktivitas \xB7 Foto Rumah + GPS Valid",
     tone: "info",
     icon: "camera",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
   field_complete: {
     key: "field_complete",
@@ -18892,7 +19583,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Complete",
     tone: "success",
     icon: "check_circle",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   field_requested: {
     key: "field_requested",
@@ -18901,7 +19593,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Sudah assign, menunggu check-in",
     tone: "neutral",
     icon: "clipboard_list",
-    tier: 2
+    tier: 2,
+    family: "work"
   },
   field_reschedule: {
     key: "field_reschedule",
@@ -18910,7 +19603,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Reschedule",
     tone: "info",
     icon: "calendar_clock",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   field_pending: {
     key: "field_pending",
@@ -18919,7 +19613,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Pending",
     tone: "warning",
     icon: "hourglass",
-    tier: 2
+    tier: 2,
+    family: "report"
   },
   field_cancel: {
     key: "field_cancel",
@@ -18928,7 +19623,8 @@ var KPI_DEFINITIONS = {
     sublabel: "Laporan teknisi: Cancel",
     tone: "danger",
     icon: "x_circle",
-    tier: 2
+    tier: 2,
+    family: "report"
   }
 };
 var KPI_FILTER_LABELS = Object.keys(KPI_DEFINITIONS).reduce(
@@ -18985,7 +19681,7 @@ var LEADER_PROGRESS_KPI_ITEMS = [
     category: "untouch",
     kpiKey: "not_checked_in",
     label: KPI_DEFINITIONS.not_checked_in.shortLabel,
-    tone: "info",
+    tone: KPI_DEFINITIONS.not_checked_in.tone,
     icon: "clock"
   },
   {
@@ -19020,46 +19716,13 @@ var LEADER_PROGRESS_KPI_ITEMS = [
 
 // src/services/woLifecycleService.ts
 function normalizeDispatchWoAgentStatus2(rawValue) {
-  const s = String(rawValue || "").trim().toUpperCase();
-  if (!s) return null;
-  if (s === "APPROVED - DONE" || s === "DONE" || s === "COMPLETE" || s === "COMPLETED" || s === "RESOLVED") {
-    return "Done";
-  }
-  if (s === "APPROVED - PENDING" || s === "PENDING" || s === "PENDING TECHNICAL" || s === "TERTUNDA") {
-    return "Pending";
-  }
-  if (s === "APPROVED - RESCHEDULE" || s === "RESCHEDULE" || s === "RESCHEDULED") {
-    return "Reschedule";
-  }
-  if (s === "APPROVED - CANCEL" || s === "CANCEL" || s === "CANCELLED" || s === "CANCELED" || s === "BATAL") {
-    return "Cancel";
-  }
-  return null;
+  return normalizeDispatchWoAgentStatusCanonical(rawValue);
 }
 function getDispatchApprovalOutcomeLabel2(status) {
-  switch (status) {
-    case "Pending":
-      return "Approved - Pending";
-    case "Reschedule":
-      return "Approved - Reschedule";
-    case "Cancel":
-      return "Approved - Cancel";
-    case "Done":
-    default:
-      return "Approved - Done";
-  }
+  return getDispatchApprovalOutcomeLabelCanonical(status);
 }
 function getTicketCanonicalApprovalStatus2(ticket) {
-  if (!ticket) return "NONE";
-  const raw = String(ticket.approvalStatus || "").trim().toUpperCase();
-  if (raw === "BUTUH APPROVAL" || raw === "WAITING APPROVAL" || raw === "PENDING APPROVAL") {
-    return "BUTUH APPROVAL";
-  }
-  if (raw === "APPROVED") return "APPROVED";
-  if (raw === "REJECTED" || raw === "REVISI" || raw === "REVISION" || raw === "REVISION / REJECTED") {
-    return "REVISION";
-  }
-  return "NONE";
+  return getTicketCanonicalApprovalStatusCanonical(ticket);
 }
 
 // src/services/ticketMyRepublicHelpers.ts
@@ -39028,22 +39691,12 @@ function checkTicketAccess(ticket, user) {
   }
   if (user.role === "installer") {
     if (!user.id || !user.id.trim()) return false;
-    const uContrId = String(user.contractorId || "").trim().toLowerCase();
-    const uContrName = String(user.contractor || "").trim().toLowerCase();
-    if (!uContrId && !uContrName) return false;
-    const tContrId = String(ticket.contractorId || "").trim().toLowerCase();
-    const tContrName = String(ticket.contractorName || ticket.contactorName || "").trim().toLowerCase();
-    if (!tContrId && !tContrName) return false;
-    let matchContr = false;
-    if (uContrId && tContrId && uContrId === tContrId) {
-      matchContr = true;
-    } else if (uContrName && tContrName && isContractorMatch(uContrName, tContrName)) {
-      matchContr = true;
-    } else if (uContrId && tContrName && isContractorMatch(uContrId, tContrName)) {
-      matchContr = true;
-    } else if (uContrName && tContrId && isContractorMatch(uContrName, tContrId)) {
-      matchContr = true;
-    }
+    const matchContr = doesContractorScopeMatch({
+      userContractorId: user.contractorId,
+      userContractorName: user.contractor,
+      targetContractorId: ticket.contractorId,
+      targetContractorName: ticket.contractorName || ticket.contactorName
+    });
     if (!matchContr) return false;
     const assignedId = String(
       ticket.installerId || ticket.installerUserId || ticket.installerUid || ticket.assignedToUid || ticket.assignedToId || ""
@@ -46343,14 +46996,13 @@ async function createExpressApp(options) {
       const areaFilter = typeof req.query.area === "string" && req.query.area.trim() ? req.query.area.trim() : "ALL";
       let rawTickets = [];
       if (isSupabaseMode()) {
-        const sbResult = user.role === "installer" ? await getWorkOrdersFromSupabasePaginated({
-          page: 1,
-          limit: 500,
+        const sbResult = user.role === "installer" ? await getAllInstallerWorkOrdersFromSupabasePaginated({
           includeArchived: false,
           includeDeleted: false,
           lightweight: false,
           userRole: "installer",
           userId: user.id,
+          userFirebaseUid: user.firebaseUid,
           userContractor: user.contractor || user.contractorId
         }) : await getWorkOrdersFromSupabase({
           appointmentDate: dateWIB,
@@ -46358,11 +47010,13 @@ async function createExpressApp(options) {
           includeDeleted: false
         });
         if (!sbResult.success) {
-          if (!isLocalJsonModeAllowed()) {
+          const errCode = sbResult.error?.code;
+          const isCompletenessError = errCode === "PAGINATION_LIMIT_EXCEEDED" || errCode === "PAGINATION_INCOMPLETE";
+          if (isCompletenessError || !isLocalJsonModeAllowed()) {
             return res.status(503).json({
               success: false,
-              code: "SUPABASE_UNAVAILABLE",
-              error: "Gagal menghitung KPI Dashboard dari Supabase."
+              code: isCompletenessError ? errCode : "SUPABASE_UNAVAILABLE",
+              error: isCompletenessError && sbResult.error?.message || "Gagal menghitung KPI Dashboard dari Supabase."
             });
           }
           rawTickets = db.tickets || [];
@@ -46373,12 +47027,19 @@ async function createExpressApp(options) {
         rawTickets = db.tickets || [];
       }
       const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
-      const summary = computeKpiSummary(scoped, {
-        dateWIB,
-        scopeRole: user.role,
-        contractorFilter,
-        areaFilter
-      });
+      const summary = {
+        ...computeKpiSummary(scoped, {
+          dateWIB,
+          scopeRole: user.role,
+          contractorFilter,
+          areaFilter
+        }),
+        scopeUserId: user.id,
+        scopeContractorId: user.contractorId || null,
+        scopeContractor: user.contractor || null,
+        scopeArea: user.area || null,
+        dataCompleteness: "COMPLETE"
+      };
       return res.json({ success: true, summary, data: summary });
     } catch (err) {
       console.error("[API /api/dashboard/kpi-summary] Error:", err);
@@ -50577,22 +51238,37 @@ async function createExpressApp(options) {
         if (usePaginated) {
           const reqLimit = limit ? Math.min(500, Math.max(1, parseInt(limit, 10) || 100)) : 100;
           const reqPage = page ? Math.max(1, parseInt(page, 10) || 1) : 1;
-          const sbPaged = await getWorkOrdersFromSupabasePaginated({
+          const sbPaged = isInstallerRole2 ? await getAllInstallerWorkOrdersFromSupabasePaginated({
             area,
             contractorId,
             contractor,
             installerName,
             statusWOAgent,
             statusWOInstaller,
-            appointmentDate: isInstallerRole2 ? void 0 : normalizedApptDate,
-            appointmentDateFrom: isInstallerRole2 ? void 0 : normalizedDateFrom,
-            appointmentDateTo: isInstallerRole2 ? void 0 : normalizedDateTo,
             search,
-            includeArchived: isInstallerRole2 ? false : includeArchived === "true",
-            includeDeleted: isInstallerRole2 ? false : includeDeleted === "true",
-            limit: isInstallerRole2 ? 500 : reqLimit,
-            offset: isInstallerRole2 ? void 0 : offset ? parseInt(offset, 10) : void 0,
-            page: isInstallerRole2 ? 1 : reqPage,
+            includeArchived: false,
+            includeDeleted: false,
+            lightweight: lightweight !== "false",
+            userRole: user.role,
+            userId: user.id,
+            userFirebaseUid: user.firebaseUid,
+            userContractor: user.contractor || user.contractorId
+          }) : await getWorkOrdersFromSupabasePaginated({
+            area,
+            contractorId,
+            contractor,
+            installerName,
+            statusWOAgent,
+            statusWOInstaller,
+            appointmentDate: normalizedApptDate,
+            appointmentDateFrom: normalizedDateFrom,
+            appointmentDateTo: normalizedDateTo,
+            search,
+            includeArchived: includeArchived === "true",
+            includeDeleted: includeDeleted === "true",
+            limit: reqLimit,
+            offset: offset ? parseInt(offset, 10) : void 0,
+            page: reqPage,
             lightweight: lightweight !== "false",
             userRole: user.role,
             userId: user.id,
@@ -54741,17 +55417,33 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       );
       if (isSupabaseMode() && !isAllLimit && !hasClientOnlyFilters) {
         const isInstallerRole2 = req.user.role === "installer";
-        const pagedRes = await getWorkOrdersFromSupabasePaginated({
-          page: isInstallerRole2 ? 1 : page,
-          limit: isInstallerRole2 ? 500 : limit,
+        const pagedRes = isInstallerRole2 ? await getAllInstallerWorkOrdersFromSupabasePaginated({
+          includeArchived: false,
+          includeDeleted: false,
+          area: qArea && qArea.toLowerCase() !== "all" ? qArea : void 0,
+          contractor: qContractor && qContractor.toLowerCase() !== "all" ? qContractor : void 0,
+          statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== "all" ? qStatusAgent : void 0,
+          statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== "all" ? qStatusInstaller : void 0,
+          search: qSearch || void 0,
+          updatedSince: qUpdatedSince || void 0,
+          sortBy,
+          sortDir,
+          lightweight: phase === "critical",
+          userRole: req.user.role,
+          userId: req.user.id,
+          userFirebaseUid: req.user.firebaseUid,
+          userContractor: req.user.contractor || req.user.contractorId
+        }) : await getWorkOrdersFromSupabasePaginated({
+          page,
+          limit,
           includeArchived,
           area: qArea && qArea.toLowerCase() !== "all" ? qArea : void 0,
           contractor: qContractor && qContractor.toLowerCase() !== "all" ? qContractor : void 0,
           statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== "all" ? qStatusAgent : void 0,
           statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== "all" ? qStatusInstaller : void 0,
-          appointmentDate: isInstallerRole2 ? void 0 : qApptDate || void 0,
-          appointmentDateFrom: isInstallerRole2 ? void 0 : qApptDateFrom || void 0,
-          appointmentDateTo: isInstallerRole2 ? void 0 : qApptDateTo || void 0,
+          appointmentDate: qApptDate || void 0,
+          appointmentDateFrom: qApptDateFrom || void 0,
+          appointmentDateTo: qApptDateTo || void 0,
           search: qSearch || void 0,
           updatedSince: qUpdatedSince || void 0,
           sortBy,

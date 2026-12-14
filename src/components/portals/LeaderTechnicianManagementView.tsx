@@ -37,6 +37,7 @@ interface LeaderTechnicianManagementViewProps {
   todayTickets: Ticket[];
   allContractorTickets: Ticket[];
   isLeaderRole: boolean;
+  canRegisterInstaller?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => void;
   onSelectTechnicianDetail: (installer: User) => void;
@@ -74,6 +75,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
   todayTickets,
   allContractorTickets,
   isLeaderRole,
+  canRegisterInstaller,
   isRefreshing = false,
   onRefresh,
   onSelectTechnicianDetail,
@@ -81,6 +83,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
   onSelectTicket,
   onRegisterInstaller
 }) => {
+  const canRegister = canRegisterInstaller ?? isLeaderRole;
   const { isCompactUI } = useResponsiveViewport();
   const { toast } = useToast();
 
@@ -263,6 +266,10 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
 
   const handleSubmitAddInstaller = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canRegister) {
+      toast.error('Akses Ditolak: Hanya Leader Area yang dapat mendaftarkan akun Installer baru.', 'Akses Ditolak');
+      return;
+    }
     if (isRegisteringInstaller) return;
     if (!instName.trim() || !instUsername.trim() || !instPhone.trim()) {
       toast.error('Nama lengkap, username login, dan nomor WhatsApp wajib diisi.', 'Data Belum Lengkap');
@@ -338,7 +345,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
             <span>Refresh</span>
           </button>
 
-          {isLeaderRole && (
+          {canRegister && (
             <button
               type="button"
               onClick={() => setShowAddForm(prev => !prev)}
@@ -352,7 +359,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
       </div>
 
       {/* COLLAPSIBLE ADD INSTALLER FORM (Leader Scope Only) */}
-      {showAddForm && isLeaderRole && (
+      {showAddForm && canRegister && (
         <form
           onSubmit={handleSubmitAddInstaller}
           className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-4 sm:p-5 shadow-[0_4px_14px_rgba(var(--theme-text-rgb),0.05)] space-y-4 animate-fadeIn"

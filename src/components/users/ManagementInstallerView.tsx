@@ -24,19 +24,40 @@ import {
   BadgeCheck,
   ToggleRight,
   RotateCcw,
-  CalendarCheck2
+  CalendarCheck2,
+  Users2
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
-import { User as UserType } from '../../types';
+import { Ticket, User as UserType } from '../../types';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { RoleBadge } from '../common/Badge';
 import { DropdownActionItem } from '../common/ActionDropdownMenu';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
-import { isContractorScopeMatchClient } from '../../services/assignmentClientHelpers';
+import {
+  isContractorScopeMatchClient,
+  isTicketInLeaderScope
+} from '../../services/assignmentClientHelpers';
+import {
+  dedupeTicketsByCanonicalId,
+  hasValidLeaderScope,
+  isScopeTextMatchCanonical,
+  isTicketInLeaderScopeCanonicalClient
+} from '../../services/woLifecycleService';
+import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
+import {
+  buildTechnicianCapacitySummaries,
+  DEFAULT_LEADER_QUOTA_CONFIG,
+  fetchLeaderQuotaConfig,
+  fetchLeaderTechnicianCapacity,
+  normalizeQuotaKeySlug,
+  resolveLeaderQuotaAccess,
+  type LeaderQuotaConfig
+} from '../../services/leaderQuotaService';
+import { supabaseDb } from '../../services/supabaseDb';
 import {
   getInstallersList,
   leaderCreateInstaller,
@@ -48,6 +69,8 @@ import {
 import { MAX_PASSWORD_LENGTH, validateStrongPasswordClient } from '../../utils/passwordPolicy';
 import { SearchableAreaDropdown, SearchableContractorDropdown } from './UserManagementView';
 import { InstallerAttendanceTab } from './InstallerAttendanceTab';
+import { LeaderTechnicianManagementView } from '../portals/LeaderTechnicianManagementView';
+import { InstallerDetailModal } from '../portals/InstallerDetailModal';
 
 function isUserLocked(user: UserType): boolean {
   return Boolean(
@@ -74,13 +97,26 @@ function isAreaInLeaderScope(targetArea?: string | null, leaderArea?: string | n
   return ta === la || ta.includes(la) || la.includes(ta);
 }
 
-export const ManagementInstallerView: React.FC = () => {
+export interface ManagementInstallerViewProps {
+  onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
+  onNavigate?: (tab: string) => void;
+}
+
+export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = ({
+  onSelectTicket,
+  onNavigate
+}) => {
   const {
     currentUser,
     users,
+    tickets,
     contractors,
+    contractorsList,
     coverageAreas,
+    areasList,
     todayWIB,
+    refreshActiveTickets,
+    registerInstallerAccount,
     refreshDatabaseData
   } = useApp();
   const { toast } = useToast();
@@ -91,8 +127,11 @@ export const ManagementInstallerView: React.FC = () => {
   const isSuperAdmin = currentUser?.role === 'super_admin';
   const isAuthorized = isLeader || isSuperAdmin;
 
-  const [activeSubTab, setActiveSubTab] = useState<'data' | 'attendance'>('data');
+  const [activeSubTab, setActiveSubTab] = useState<'data' | 'roster' | 'attendance'>('data');
   const [attendanceSyncNonce, setAttendanceSyncNonce] = useState(0);
+  const [selectedInstallerForDetail, setSelectedInstallerForDetail] = useState<UserType | null>(null);
+  const [rosterQuotaConfig, setRosterQuotaConfig] = useState<LeaderQuotaConfig>(DEFAULT_LEADER_QUOTA_CONFIG);
+  const [isRefreshingRoster, setIsRefreshingRoster] = useState(false);
 
   // Authoritative list fetched from /api/installers, hydrated alongside live AppContext users
   const [serverInstallers, setServerInstallers] = useState<UserType[] | null>(null);
@@ -242,6 +281,111 @@ export const ManagementInstallerView: React.FC = () => {
     }
     return [];
   }, [users, serverInstallers, isSuperAdmin, isLeader, currentUser?.contractorId, currentUser?.contractor, currentUser?.area]);
+
+  // Operational Roster state for "Tim Teknisi" sub-tab (mirrors legacy LeaderPortal installer_mgmt)
+  const rosterDisplayContractor =
+    leaderResolvedContractorName ||
+    (isLeader ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Semua Mitra Kontraktor');
+  const rosterDisplayArea =
+    currentUser?.area || (isLeader ? 'Area Belum Terikat' : areasList?.[0] || 'Semua Area');
+  const isLeaderScopeMissing = isLeader && !hasValidLeaderScope(currentUser);
+
+  const rosterQuotaAccess = useMemo(
+    () => resolveLeaderQuotaAccess(currentUser, isSuperAdmin ? contractorsList?.[0] || '' : leaderResolvedContractorName),
+    [currentUser, isSuperAdmin, contractorsList, leaderResolvedContractorName]
+  );
+
+  useEffect(() => {
+    if (activeSubTab !== 'roster' || !isAuthorized) return;
+    let active = true;
+    const contractorScope = rosterQuotaAccess.contractorScope;
+    if (!rosterQuotaAccess.canFetch) {
+      setRosterQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
+    } else {
+      const req = isSuperAdmin
+        ? fetchLeaderQuotaConfig(contractorScope)
+        : fetchLeaderTechnicianCapacity();
+      req
+        .then(res => {
+          if (!active) return;
+          if (res.success && res.config) {
+            setRosterQuotaConfig(res.config);
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (!contractorScope) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const targetKey = normalizeQuotaKeySlug(contractorScope);
+    const unsubQuota = supabaseDb.subscribeToChanges({
+      table: 'app_settings',
+      onPayload: (payload: any) => {
+        if (!active || !payload) return;
+        const evtKey = payload?.record?.key ?? payload?.key;
+        const evtVal = payload?.record?.value ?? payload?.value;
+        if (evtKey === targetKey && evtVal && typeof evtVal === 'object') {
+          setRosterQuotaConfig(prev => ({
+            ...prev,
+            ...evtVal,
+            customInstallerLimits: { ...(evtVal.customInstallerLimits || {}) }
+          }));
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubQuota();
+    };
+  }, [activeSubTab, isAuthorized, isSuperAdmin, rosterQuotaAccess.canFetch, rosterQuotaAccess.contractorScope]);
+
+  const rosterContractorTickets = useMemo(() => {
+    const matchesRosterScope = (t: Ticket): boolean => {
+      if (!t || t.isArchived || t.isDeleted) return false;
+      if (isLeaderScopeMissing) return false;
+      if (isSuperAdmin) return true;
+      return isTicketInLeaderScopeCanonicalClient(t, currentUser) || isTicketInLeaderScope(t, currentUser);
+    };
+    return dedupeTicketsByCanonicalId((tickets || []).filter(matchesRosterScope));
+  }, [tickets, isLeaderScopeMissing, isSuperAdmin, currentUser]);
+
+  const rosterTodayTickets = useMemo(() => {
+    return rosterContractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
+  }, [rosterContractorTickets, todayWIB]);
+
+  const rosterClusterOptions = useMemo(() => {
+    const set = new Set<string>();
+    rosterTodayTickets.forEach(t => {
+      const c = String(t.clusterName || t.area || '').trim();
+      if (c) set.add(c);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [rosterTodayTickets]);
+
+  const activeRosterInstallers = useMemo(() => {
+    const leaderAreaText = String(currentUser?.area || '').trim();
+    return scopedInstallers.filter(u => {
+      if (u.active === false || u.isArchived || u.isDeleted) return false;
+      if (isLeader && leaderAreaText && u.area && !isScopeTextMatchCanonical(u.area, leaderAreaText)) {
+        return false;
+      }
+      return true;
+    });
+  }, [scopedInstallers, isLeader, currentUser?.area]);
+
+  const rosterTechnicianSummaries = useMemo(() => {
+    return buildTechnicianCapacitySummaries({
+      installers: activeRosterInstallers,
+      todayTickets: rosterTodayTickets,
+      quotaConfig: rosterQuotaConfig,
+      targetDate: todayWIB
+    });
+  }, [activeRosterInstallers, rosterTodayTickets, rosterQuotaConfig, todayWIB]);
 
   const stats = useMemo(() => {
     const total = scopedInstallers.length;
@@ -755,15 +899,27 @@ export const ManagementInstallerView: React.FC = () => {
               onClick={() => {
                 if (activeSubTab === 'attendance') {
                   setAttendanceSyncNonce(n => n + 1);
+                } else if (activeSubTab === 'roster') {
+                  setIsRefreshingRoster(true);
+                  void Promise.all([
+                    fetchAuthoritativeInstallers(true),
+                    refreshActiveTickets?.()
+                  ]).finally(() => setIsRefreshingRoster(false));
                 } else {
                   void fetchAuthoritativeInstallers();
                 }
               }}
-              disabled={isLoadingList}
+              disabled={isLoadingList || isRefreshingRoster}
               className="btn-3d-ceramic min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
-              <span>{activeSubTab === 'attendance' ? 'Sinkronkan Absensi' : 'Sinkronkan Daftar'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList || isRefreshingRoster ? 'animate-spin' : ''}`} />
+              <span>
+                {activeSubTab === 'attendance'
+                  ? 'Sinkronkan Absensi'
+                  : activeSubTab === 'roster'
+                  ? 'Sinkronkan Tim'
+                  : 'Sinkronkan Daftar'}
+              </span>
             </button>
 
             {isLeader && activeSubTab === 'data' && (
@@ -807,11 +963,11 @@ export const ManagementInstallerView: React.FC = () => {
             </div>
           )}
 
-          {/* Segmented Tab Switcher: Data Installer | Absensi Installer */}
+          {/* Segmented Tab Switcher: Data Installer | Tim Teknisi | Absensi Installer */}
           <div
             role="tablist"
             aria-label="Submenu Management Installer"
-            className="mj-tactile-tab-bar inline-flex p-1 rounded-xl self-start lg:self-auto shrink-0"
+            className="mj-tactile-tab-bar inline-flex flex-wrap p-1 rounded-xl self-start lg:self-auto shrink-0"
           >
             <button
               type="button"
@@ -826,6 +982,20 @@ export const ManagementInstallerView: React.FC = () => {
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Data Installer</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'roster'}
+              onClick={() => setActiveSubTab('roster')}
+              className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                activeSubTab === 'roster'
+                  ? 'btn-3d-primary text-white'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+              }`}
+            >
+              <Users2 className="w-3.5 h-3.5" />
+              <span>Tim Teknisi</span>
             </button>
             <button
               type="button"
@@ -854,6 +1024,74 @@ export const ManagementInstallerView: React.FC = () => {
           leaderAreaName={currentUser?.area || ''}
           externalSyncNonce={attendanceSyncNonce}
         />
+      ) : activeSubTab === 'roster' ? (
+        <>
+          <LeaderTechnicianManagementView
+            displayContractor={rosterDisplayContractor}
+            displayArea={rosterDisplayArea}
+            clusterOptions={rosterClusterOptions}
+            technicians={rosterTechnicianSummaries}
+            todayTickets={rosterTodayTickets}
+            allContractorTickets={rosterContractorTickets}
+            isLeaderRole={isAuthorized}
+            canRegisterInstaller={isLeader}
+            isRefreshing={isRefreshingRoster}
+            onRefresh={() => {
+              setIsRefreshingRoster(true);
+              void Promise.all([
+                fetchAuthoritativeInstallers(true),
+                refreshActiveTickets?.()
+              ])
+                .then(() => {
+                  toast.success('Data Tim Teknisi berhasil diperbarui dari database.', 'Data Diperbarui');
+                })
+                .finally(() => setIsRefreshingRoster(false));
+            }}
+            onSelectTechnicianDetail={inst => setSelectedInstallerForDetail(inst)}
+            onAssignWorkOrderToTechnician={inst => {
+              toast.info(
+                `Pilih WO pada antrean Assign WO untuk langsung ditugaskan ke ${inst.name}.`,
+                'Siap Tugaskan WO'
+              );
+              onNavigate?.('wo_assignment');
+            }}
+            onSelectTicket={ticket => onSelectTicket?.(ticket)}
+            onRegisterInstaller={async payload => {
+              if (!isLeader) {
+                return {
+                  success: false,
+                  error: 'Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer baru.'
+                };
+              }
+              const res = await registerInstallerAccount(payload);
+              if (res.success) {
+                await fetchAuthoritativeInstallers(true);
+              }
+              return { success: res.success, error: res.error };
+            }}
+          />
+
+          <InstallerDetailModal
+            installer={selectedInstallerForDetail}
+            isOpen={Boolean(selectedInstallerForDetail)}
+            onClose={() => setSelectedInstallerForDetail(null)}
+            contractorTickets={rosterContractorTickets}
+            onSelectTicket={ticket => onSelectTicket?.(ticket)}
+            maxDailyQuota={
+              selectedInstallerForDetail
+                ? rosterQuotaConfig.customInstallerLimits[selectedInstallerForDetail.name] ||
+                  rosterQuotaConfig.defaultMaxDailyQuota
+                : rosterQuotaConfig.defaultMaxDailyQuota
+            }
+            onQuickAssign={installerName => {
+              toast.info(
+                `Membuka antrean Assign WO untuk penugasan ke ${installerName}.`,
+                'Siap Tugaskan WO'
+              );
+              onNavigate?.('wo_assignment');
+            }}
+          />
+        </>
       ) : (
         <>
       {notice && (

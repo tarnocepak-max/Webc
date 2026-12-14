@@ -45,12 +45,10 @@ import {
   UserCheck,
   MessageSquare,
   Clock,
-  UserPlus,
   Building2,
   Phone,
   AlertCircle,
   Check,
-  Lock,
   Calendar,
   Sliders,
   Gauge,
@@ -63,8 +61,6 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
-  FileText,
-  Activity,
   FileUp,
   MapPin,
   ArrowRightLeft
@@ -87,11 +83,8 @@ import {
   ColumnConfig
 } from './LeaderColumnSettingsModal';
 import { mergeLeaderColumnsConfig } from '../../utils/uiLayoutHelpers';
-import { InstallerDetailModal } from './InstallerDetailModal';
 import { UploadAssignModal } from './UploadAssignModal';
-import { LeaderProgressDashboardView } from './LeaderProgressDashboardView';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
-import { ContractorAreaRecapView } from '../reports/ContractorAreaRecapView';
 import {
   DailyLimitSettingsModal,
   BulkReassignModal,
@@ -99,10 +92,8 @@ import {
 } from './LeaderQuotaModals';
 import { LeaderQuotaSidebar } from './LeaderQuotaSidebar';
 import { LeaderAssignMatrixPanel } from './LeaderAssignMatrixPanel';
-import { LeaderTechnicianManagementView } from './LeaderTechnicianManagementView';
 import { LeaderReassignView } from './LeaderReassignView';
 import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
-import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
 import {
   countLeaderUnsignWorkOrders,
   filterLeaderUnsignWorkOrders,
@@ -134,20 +125,13 @@ import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal'
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
 import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
 
-export type LeaderPortalTab =
-  | 'dashboard'
-  | 'wo_assignment'
-  | 'reassign_wo'
-  | 'progress_dashboard'
-  | 'installer_mgmt'
-  | 'quota_settings'
-  | 'contractor_recap';
+export type LeaderPortalTab = 'wo_assignment' | 'reassign_wo';
 
 interface LeaderPortalProps {
   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onOpenWhatsApp?: (ticket: Ticket) => void;
   onNavigate?: (tab: string) => void;
-  activeLeaderTab?: LeaderPortalTab;
+  activeLeaderTab?: LeaderPortalTab | string;
   onLeaderTabChange?: (tab: LeaderPortalTab) => void;
 }
 
@@ -183,7 +167,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     currentUser,
     users,
     todayWIB,
-    registerInstallerAccount,
     templates,
     toast,
     contractorsList,
@@ -208,15 +191,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const assignInFlightRef = useRef(false);
   const bulkReassignInFlightRef = useRef(false);
 
-  // Navigation tab in portal: Dedicated tabs for Dashboard Leader, Assign WO, Reassign WO, Pendaftaran Akun Teknisi, Dashboard Progress WO, Quota, and Rekap Area
-  const [internalTab, setInternalTab] = useState<LeaderPortalTab>(
-    activeLeaderTab || 'wo_assignment'
+  // Navigation tab in portal: Assign WO & Reassign WO
+  const normalizeLeaderTab = (tab?: string): LeaderPortalTab =>
+    tab === 'reassign_wo' ? 'reassign_wo' : 'wo_assignment';
+
+  const [internalTab, setInternalTab] = useState<LeaderPortalTab>(() =>
+    normalizeLeaderTab(activeLeaderTab)
   );
-  const activeTab = activeLeaderTab || internalTab;
+  const activeTab = activeLeaderTab ? normalizeLeaderTab(activeLeaderTab) : internalTab;
 
   useEffect(() => {
     if (activeLeaderTab) {
-      setInternalTab(activeLeaderTab);
+      setInternalTab(normalizeLeaderTab(activeLeaderTab));
     }
   }, [activeLeaderTab]);
 
@@ -247,24 +233,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const isLeaderScopeMissing = isLeaderRole && !hasValidLeaderScope(currentUser);
   const leaderContractor = String(currentUser.contractor || '').trim();
   const leaderArea = currentUser.area || '';
-  const allQuotaContractors = useMemo(() => {
-    const set = new Set<string>();
-    (contractorsList || []).forEach(c => {
-      const clean = String(c || '').trim();
-      if (clean) set.add(clean);
-    });
-    (users || []).forEach(u => {
-      const clean = String(u.contractor || '').trim();
-      if (clean) set.add(clean);
-    });
-    if (leaderContractor) set.add(leaderContractor);
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [contractorsList, users, leaderContractor]);
-  const [selectedQuotaContractor, setSelectedQuotaContractor] = useState<string>(
+  const [selectedQuotaContractor] = useState<string>(
     () => (isSuperAdminRole ? leaderContractor || contractorsList?.[0] || '' : leaderContractor)
   );
   const displayContractor =
-    (isSuperAdminRole && activeTab === 'quota_settings' && selectedQuotaContractor) ||
     leaderContractor ||
     (isLeaderRole ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Belum Terpetakan');
   const displayArea = leaderArea || (isLeaderRole ? 'Area Belum Terikat' : areasList?.[0] || 'Belum Terpetakan');
@@ -563,7 +535,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
 
   // Modals state
-  const [selectedInstallerForDetail, setSelectedInstallerForDetail] = useState<User | null>(null);
   const [isUploadAssignModalOpen, setIsUploadAssignModalOpen] = useState(false);
   const [isBulkAssignModalOpen, setIsBulkAssignModalOpen] = useState(false);
   const [isDailyLimitModalOpen, setIsDailyLimitModalOpen] = useState(false);
@@ -2915,12 +2886,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     );
   }, [todayContractorTickets]);
 
-  const isStandaloneFocusedTab =
-    activeTab === 'dashboard' ||
-    activeTab === 'installer_mgmt' ||
-    activeTab === 'progress_dashboard' ||
-    activeTab === 'contractor_recap' ||
-    activeTab === 'reassign_wo';
+  const isStandaloneFocusedTab = activeTab === 'reassign_wo';
 
   const leaderFreshnessStatus = useMemo(
     () =>
@@ -2940,7 +2906,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     [kpiSummary, kpiError, todayWIB, currentUser.role, currentUser.id, currentUser.contractorId, leaderContractor, leaderArea, todayContractorTickets.length]
   );
 
-  if (isLeaderScopeMissing && activeTab !== 'dashboard') {
+  if (isLeaderScopeMissing) {
     return (
       <section
         data-testid="leader-portal-scope-unavailable"
@@ -2984,11 +2950,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight"
                 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
               >
-                {activeTab === 'quota_settings'
-                  ? isSuperAdminRole
-                    ? 'Manajemen Kuota Harian'
-                    : 'Kapasitas Kuota Teknisi'
-                  : 'Penugasan Perintah Kerja'}
+                Penugasan Perintah Kerja
               </h1>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
@@ -3091,7 +3053,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
             {/* Mobile Compact 2 / Desktop 4: Teknisi Ready */}
             <div
-              onClick={() => setActiveTab('installer_mgmt')}
+              onClick={() => onNavigate?.('installer_mgmt')}
               className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between cursor-pointer hover:border-[#16A36A] transition-all"
             >
               <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
@@ -3238,10 +3200,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         <div className="hidden md:flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--theme-bg-secondary)] dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-[#35105E] overflow-x-auto scrollbar-none">
           {[
             { id: 'wo_assignment' as const, label: 'Assign WO', badge: activeAssignUnassignedCount, icon: Layers },
-            { id: 'reassign_wo' as const, label: 'Reassign WO', badge: activeAssignedEligibleForReassign.length, icon: ArrowRightLeft },
-            { id: 'progress_dashboard' as const, label: 'Progress Live', icon: Activity },
-            { id: 'installer_mgmt' as const, label: 'Tim Teknisi', badge: myInstallers.length, icon: UserPlus },
-            { id: 'contractor_recap' as const, label: 'Rekap Mitra', icon: FileText }
+            { id: 'reassign_wo' as const, label: 'Reassign WO', badge: activeAssignedEligibleForReassign.length, icon: ArrowRightLeft }
           ].map(item => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -3326,23 +3285,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         </div>
       )}
 
-      {/* ============================================================ */}
-      {/* DASHBOARD LEADER VIEW (STITCH LEADER COMMAND HUB)            */}
-      {/* ============================================================ */}
-      {activeTab === 'dashboard' && (
-        <StitchLeaderCommandHub
-          onNavigate={tab => (onNavigate ? onNavigate(tab) : setActiveTab(tab as LeaderPortalTab))}
-          onSelectTicket={onSelectTicket}
-          onOpenWhatsApp={onOpenWhatsApp}
-          onSwitchLeaderTab={(tab, preset) => {
-            if (preset) setStatusFilter(preset);
-            setActiveTab(tab);
-            setCurrentPage(1);
-          }}
-        />
-      )}
-
-      {/* ============================================================ */}
       {/* TAB 1: ASSIGN WO & SLOT MATRIX (STITCH 2-PANEL WORKSPACE)    */}
       {/* ============================================================ */}
       {activeTab === 'wo_assignment' && (
@@ -3614,450 +3556,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             handleRefresh();
           }}
           onJumpToAssignTab={() => setActiveTab('wo_assignment')}
-          onJumpToProgressTab={() => setActiveTab('progress_dashboard')}
+          onJumpToProgressTab={() => (onNavigate ? onNavigate('progress_dashboard') : setActiveTab('wo_assignment'))}
         />
-      )}
-
-      {/* ============================================================ */}
-      {/* TAB 2: DASHBOARD PROGRESS WO                                 */}
-      {/* ============================================================ */}
-      {activeTab === 'progress_dashboard' && (
-        <LeaderProgressDashboardView
-          onSelectTicket={onSelectTicket}
-          onOpenWhatsApp={onOpenWhatsApp}
-        />
-      )}
-
-      {/* ============================================================ */}
-      {/* TAB 3: MANAJEMEN TEKNISI & PENDAFTARAN AKUN (STITCH)         */}
-      {/* ============================================================ */}
-      {activeTab === 'installer_mgmt' && (
-        <LeaderTechnicianManagementView
-          displayContractor={displayContractor}
-          displayArea={displayArea}
-          clusterOptions={clusterOptions}
-          technicians={technicianSummaries}
-          todayTickets={todayContractorTickets}
-          allContractorTickets={contractorTickets}
-          isLeaderRole={canAssignOrReassign}
-          onRefresh={() => {
-            refreshActiveTickets();
-            handleRefresh();
-          }}
-          onSelectTechnicianDetail={inst => setSelectedInstallerForDetail(inst)}
-          onAssignWorkOrderToTechnician={inst => {
-            setBulkQuickInstaller(inst.name);
-            setBulkQuickInstallerId(inst.id);
-            setStatusFilter('all');
-            setActiveTab('wo_assignment');
-            setCurrentPage(1);
-            toast.info(
-              `Pilih WO pada antrean untuk langsung ditugaskan ke ${inst.name}.`,
-              'Siap Tugaskan WO'
-            );
-          }}
-          onSelectTicket={onSelectTicket}
-          onRegisterInstaller={async payload => {
-            const res = await registerInstallerAccount(payload);
-            return { success: res.success, error: res.error };
-          }}
-        />
-      )}
-
-      {/* ============================================================ */}
-      {/* TAB: REKAPITULASI AREA & KONTRAKTOR                          */}
-      {/* ============================================================ */}
-      {activeTab === 'contractor_recap' && (
-        <ContractorAreaRecapView />
-      )}
-
-      {/* ============================================================ */}
-      {/* TAB 4: KUOTA & KAPASITAS TEKNISI (READ-ONLY LEADER / ADMIN)  */}
-      {/* ============================================================ */}
-      {activeTab === 'quota_settings' && !isSuperAdminRole && !isLeaderRole && (
-        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-rose-200 dark:border-rose-800 p-6 text-center space-y-2 text-xs">
-          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
-          <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
-            Akses Ditolak: Pengaturan Kuota WO Teknisi
-          </div>
-          <p className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-            Hanya Superadmin yang berwenang mengubah konfigurasi kuota harian teknisi, dan Leader hanya dapat memantau kapasitas kontraktornya.
-          </p>
-        </div>
-      )}
-      {activeTab === 'quota_settings' && !isSuperAdminRole && isLeaderRole && (
-        <div
-          data-testid="leader-quota-readonly-view"
-          className="grid gap-4 text-xs grid-cols-1 lg:grid-cols-12 items-start"
-        >
-          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
-                  <Gauge className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h3
-                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
-                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                  >
-                    Kapasitas &amp; Kuota Harian Teknisi
-                  </h3>
-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                    {isLeaderQuotaUnavailable
-                      ? `Status kapasitas mitra tidak tersedia · ${displayArea}`
-                      : `Pemantauan read-only kapasitas mitra ${effectiveQuotaContractor} · ${displayArea}`}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  Mode Read-Only
-                </span>
-                {isLeaderQuotaUnavailable ? (
-                  <span
-                    data-testid="leader-quota-unavailable-pill"
-                    className="px-2.5 py-1 rounded-full bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 font-mono text-[10.5px] font-bold text-[#9B2C37] dark:text-rose-300 shrink-0"
-                  >
-                    UNAVAILABLE
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
-                    AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {isLeaderQuotaUnavailable ? (
-              <div
-                data-testid="leader-quota-unavailable"
-                className="rounded-xl bg-[#FCE9EB]/70 dark:bg-rose-950/35 border border-[#F3C5CA] dark:border-rose-800/80 p-5 text-center space-y-2"
-              >
-                <Lock className="w-7 h-7 text-[#9B2C37] dark:text-rose-300 mx-auto" />
-                <div className="font-bold text-sm text-[#9B2C37] dark:text-rose-200">
-                  Data Kapasitas &amp; Kuota Teknisi Tidak Tersedia
-                </div>
-                <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-xl mx-auto">
-                  {quotaUnavailableReason ||
-                    'Identitas kontraktor akun Leader belum terikat atau backend menolak akses kapasitas. Hubungi Superadmin untuk memetakan kontraktor akun Anda.'}
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
-                  <span>
-                    Data kapasitas ditampilkan sesuai kontraktor akun Anda (<strong>{effectiveQuotaContractor}</strong>) dari endpoint kapasitas teknisi. Perubahan batas kuota harian &amp; pengecualian tetap dikelola oleh Superadmin.
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      <span>Limit Maksimal per Teknisi</span>
-                      <Users2 className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                        {quotaSettings.defaultMaxDailyQuota}
-                      </span>
-                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                        WO / TEKNISI
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      <span>Kapasitas Sektor Hari Ini</span>
-                      <Gauge className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                        {totalMaxSlots}
-                      </span>
-                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                        SLOT ({technicianSummaries.length} TEKNISI)
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      <span>Kebijakan Penugasan</span>
-                      <Lock className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
-                      {quotaSettings.enforceStrictLimit ? 'Strict Limit Aktif' : 'Soft Warning'}
-                    </div>
-                    <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                      Dikelola oleh Superadmin
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
-                      Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
-                    </span>
-                    <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
-                      {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
-                    </span>
-                  </div>
-                  <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        quotaUtilizationPct >= 90
-                          ? 'bg-[#BA1A1A]'
-                          : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
-                      }`}
-                      style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
-                      Rincian Kapasitas Teknisi ({effectiveQuotaContractor})
-                    </h4>
-                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
-                      {technicianSummaries.length} teknisi aktif
-                    </span>
-                  </div>
-
-                  {technicianSummaries.length === 0 ? (
-                    <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
-                      Belum ada teknisi aktif pada kontraktor {effectiveQuotaContractor}.
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
-                      {technicianSummaries.map(tech => (
-                        <div
-                          key={tech.installer.id}
-                          className="px-3.5 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
-                              {tech.installer.name}
-                            </div>
-                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                              {tech.liveStatusLabel} · {tech.liveLocationLabel}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {tech.hasCustomLimit && (
-                              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] font-bold">
-                                Custom Limit
-                              </span>
-                            )}
-                            <span className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                              {tech.assignedCount} / {tech.maxLimit} WO
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                tech.isFull
-                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              }`}
-                            >
-                              {tech.isFull ? 'PENUH' : `${tech.remainingSlots} Sisa`}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-      {activeTab === 'quota_settings' && isSuperAdminRole && (
-        <div className={`grid gap-4 text-xs ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
-          {/* Card 1: Pengaturan Kuota Harian & Limit Teknisi */}
-          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
-                  <Sliders className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h3
-                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
-                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-                  >
-                    Pengaturan Kuota Harian &amp; Limit Teknisi
-                  </h3>
-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                    Kontrol distribusi beban kerja harian {effectiveQuotaContractor} · {displayArea}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {allQuotaContractors.length > 0 && (
-                  <select
-                    aria-label="Pilih Kontraktor untuk Pengaturan Kuota"
-                    value={effectiveQuotaContractor}
-                    onChange={e => setSelectedQuotaContractor(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
-                  >
-                    {allQuotaContractors.map(c => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
-                  AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
-                </span>
-              </div>
-            </div>
-
-            {/* 2-Column Numeric Limit & Capacity Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  <span>Limit Maksimal per Teknisi</span>
-                  <Users2 className="w-3.5 h-3.5" />
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="number"
-                    min={1}
-                    max={12}
-                    disabled={!isSuperAdminRole || isSavingQuota}
-                    value={quotaSettings.defaultMaxDailyQuota}
-                    onChange={e => saveQuotaSettings({ defaultMaxDailyQuota: Number(e.target.value) })}
-                    className="tactile-debossed-input w-20 px-3 py-2 bg-white dark:bg-[#1E1238] border border-[#CBD5E1] dark:border-[#4b386b] rounded-xl font-mono font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:border-[var(--theme-primary)] tabular-nums"
-                  />
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    WO / TEKNISI
-                  </span>
-                </div>
-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                  Kapasitas standar per teknisi sebelum status menjadi penuh.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  <span>Kapasitas Sektor Hari Ini</span>
-                  <Gauge className="w-3.5 h-3.5" />
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                    {totalMaxSlots}
-                  </span>
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    SLOT ({technicianSummaries.length} TEKNISI)
-                  </span>
-                </div>
-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-                  Total kapasitas aktif seluruh installer terdaftar hari ini.
-                </p>
-              </div>
-            </div>
-
-            {/* Utilisasi Kapasitas Tim Gauge */}
-            <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
-                  Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
-                </span>
-                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
-                  {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
-                </span>
-              </div>
-              <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    quotaUtilizationPct >= 90 ? 'bg-[#BA1A1A]' : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
-                  }`}
-                  style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Strict Limit Enforcement Card (Crystal Mist Light Mode / Preserved Dark Purple-Maroon Night Mode) */}
-            <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#480123] border border-[var(--theme-primary-border)] dark:border-[#58149C]/60 text-[var(--theme-text-primary)] dark:text-white p-4 space-y-3 shadow-md">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-white/10 border border-[var(--theme-primary-border)] dark:border-white/15 flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-white block truncate">
-                      Strict Limit Enforcement
-                    </span>
-                    <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/80 block truncate">
-                      Kunci penugasan otomatis jika teknisi mencapai kuota ({quotaSettings.defaultMaxDailyQuota}/{quotaSettings.defaultMaxDailyQuota})
-                    </span>
-                  </div>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    disabled={!isSuperAdminRole || isSavingQuota}
-                    checked={quotaSettings.enforceStrictLimit}
-                    onChange={e => saveQuotaSettings({ enforceStrictLimit: e.target.checked })}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-[#CBD5E1] dark:bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#16A36A]" />
-                </label>
-              </div>
-              <div className="rounded-xl bg-white/80 dark:bg-white/8 border border-[var(--theme-border)] dark:border-white/12 px-3 py-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF] flex items-start gap-2">
-                <AlertCircle className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
-                <span>
-                  {quotaSettings.enforceStrictLimit
-                    ? 'Aktif: Sistem memblokir Assign/Reassign ke teknisi berkuota penuh kecuali diberi pengecualian manual di bawah ini.'
-                    : 'Nonaktif: Leader masih dapat menugaskan WO melebihi kuota dengan peringatan konfirmasi.'}
-                </span>
-              </div>
-            </div>
-
-            {/* Pengecualian & Custom Limit Per Teknisi */}
-            <div className="space-y-2.5 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
-                    Pengecualian &amp; Penyesuaian Kapasitas Teknisi
-                  </h4>
-                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    {Object.keys(quotaSettings.customInstallerLimits || {}).length} override kuota khusus tersimpan
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsDailyLimitModalOpen(true)}
-                  className="mj-btn-leader-neutral mj-btn-compact px-3.5 py-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs cursor-pointer shrink-0"
-                >
-                  Kelola Custom Limit
-                </button>
-              </div>
-
-              {Object.keys(quotaSettings.customInstallerLimits || {}).length > 0 && (
-                <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
-                  {Object.entries(quotaSettings.customInstallerLimits || {}).slice(0, 4).map(([instName, limitVal]) => (
-                    <div
-                      key={instName}
-                      className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160D29] flex items-center justify-between gap-2"
-                    >
-                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">{instName}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold text-[10.5px] shrink-0">
-                        {limitVal} WO / Hari
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {/* ============================================================ */}
@@ -4338,22 +3838,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           </div>
         )}
       </ResponsiveModal>
-
-      {/* ============================================================ */}
-      {/* MODAL 4: INSTALLER DETAIL 7 TAB MODAL                        */}
-      {/* ============================================================ */}
-      <InstallerDetailModal
-        installer={selectedInstallerForDetail}
-        isOpen={Boolean(selectedInstallerForDetail)}
-        onClose={() => setSelectedInstallerForDetail(null)}
-        contractorTickets={contractorTickets}
-        onSelectTicket={onSelectTicket}
-        maxDailyQuota={selectedInstallerForDetail ? getMaxQuotaForInstaller(selectedInstallerForDetail.name) : quotaSettings.defaultMaxDailyQuota}
-        onQuickAssign={installerName => {
-          setBulkTargetInstaller(installerName);
-          setIsBulkAssignModalOpen(true);
-        }}
-      />
 
       {/* ============================================================ */}
       {/* MODAL 6: UPLOAD ASSIGN WO MODAL                             */}

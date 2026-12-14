@@ -1,0 +1,4155 @@
+diff --git a/docs/nav/PROGRESS.md b/docs/nav/PROGRESS.md
+new file mode 100644
+index 0000000..32a5f82
+--- /dev/null
++++ b/docs/nav/PROGRESS.md
+@@ -0,0 +1,57 @@
++# MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
++
++**Terakhir Diperbarui:** 2026-12-14  
++**Status Saat Ini:** Tahap 3 — Commit 2 **SELESAI** (termasuk 7 verifikasi & perbaikan bersyarat). **Menunggu persetujuan PO sebelum memulai Commit 3.**
++
++---
++
++## 1. Ringkasan Tahapan (Selesai vs Sisa)
++
++| Tahap / Commit | Judul / Ruang Lingkup | Status | Artefak / Patch |
++|---|---|---|---|
++| **Tahap 1** | Audit Navigasi, Route Guard, RBAC & Duplikasi UI | **SELESAI** | `docs/nav/01_AUDIT.md`, `docs/nav/KNOWN_ISSUES.md` |
++| **Tahap 2** | Desain 7 Grup Domain, Matriks 4 Role × Menu & Pemetaan Alias | **SELESAI** | `docs/nav/02_DESIGN.md`, `docs/nav/patches/tahap-2.patch` |
++| **Tahap 3 — Commit 1** | Security Guard Fix (`evaluateRouteAccess` untuk `leader_portal`, `wo_assignment`, `reassign_wo`, `report_data_wo`, `history_progress`, `progress_dashboard` + `navigateTo` redirect) | **SELESAI** | `docs/nav/patches/tahap-3-commit-1.patch` |
++| **Tahap 3 — Commit 2** | Ekstraksi `QuotaSettingsView.tsx`, hapus sub-tab duplikat `LeaderPortal.tsx`, integrasi `Tim Teknisi` di `ManagementInstallerView.tsx`, + 7 poin verifikasi/perbaikan bersyarat | **SELESAI (Menunggu ACC PO)** | `docs/nav/patches/tahap-3-commit-2.patch` (inkremental di atas Commit 1) |
++| **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, update highlight `Sidebar.tsx` | **SISA (BELUM DIMULAI)** | *Menunggu persetujuan PO setelah review Commit 2* |
++| **Tahap 4 — Commit 4** | Hapus modul navigasi orphan (`NavigationContext`, `defaultNavigationConfig`, `navigationService`, `NavigationManagementView`) setelah verifikasi `0` import aktif | **SISA (BELUM DIMULAI)** | *Setelah Commit 3 selesai & terverifikasi* |
++
++---
++
++## 2. Rekap Keputusan (PO Binding Decisions)
++
++### Keputusan Baseline (`DEC-01` s.d. `DEC-09` dari `docs/nav/02_DESIGN.md`)
++- **DEC-01:** Kegagalan baseline subtest Fase 3C (`tests/sidebarBaselineSnapshot.test.ts:369`, 166 kelas `dark:*-[#hex]` pada `navIconPalette.ts`) dicatat sebagai *known issue* di `docs/nav/KNOWN_ISSUES.md` (**JANGAN diperbaiki** pada pekerjaan konsolidasi navigasi).
++- **DEC-02:** Pelacakan tanpa `.git` lokal menggunakan daftar file berubah dan patch berurutan (`docs/nav/patches/tahap-*.patch`) per tahap/commit.
++- **DEC-03:** `LeaderPortal` dipecah; `quota_settings` menjadi komponen mandiri `QuotaSettingsView.tsx`; seluruh 7 route lama (`leader_portal`, `wo_assignment`, `reassign_wo`, `dashboard`, `progress_dashboard`, `installer_mgmt`, `contractor_recap`) tetap terbuka via alias/route.
++- **DEC-04:** RBAC `dispatch` mengikuti backend `requireSuperAdmin`; tidak membuka endpoint backend baru.
++- **DEC-05:** `installer_mgmt` untuk `super_admin` dijadikan read-only (sudah mulai diamankan di registrasi installer pada Commit 2; pembatasan row-action edit/reset diselesaikan penuh di Commit 3); `form_sameday` eksklusif `dispatch` (Commit 3).
++- **DEC-06:** `report_installer` diarahkan sebagai alias ke `contractor_recap`; `management_data_portal` di-resurface khusus `super_admin` (Commit 3).
++- **DEC-07:** Orphan navigation dihapus pada Commit 4 terakhir; `import` di Work Order Management, `monitoring_maps` di Workforce & Contractor (Commit 3).
++- **DEC-08:** Security Guard Fix diselesaikan lebih dahulu pada Commit 1 memakai `evaluateRouteAccess` dan aturan `menuAccessRules` yang sudah ada.
++- **DEC-09:** Endpoint backend `PUT/PATCH /api/installers/:id` di `server.ts` tidak diubah pada konsolidasi navigasi ini (`KI-02`).
++
++### Perbaikan & Keputusan Teknis Tambahan Saat Verifikasi Bersyarat Commit 2
++1. **Ekstraksi `AppMainRouteSwitch` (`src/App.tsx:282-965`):** Dipindahkan apa adanya dari `MainLayout.renderContent()` (`55` `case` branch + `default`, total `App.tsx` = `64` branch / `59` route ID unik + `2` blok redirect `schedule`/`schedule_calendar` = `61` route ID) dengan props opsional `*Override` khusus unit/SSR test agar routing bisa diuji tanpa me-mount konteks penuh `MainLayout`.
++2. **Timer Auto-Redirect Stabil (`useRef`):** `RestrictedAccessView` (`src/utils/routeAccessGuard.tsx:385-404`) dan `AccessDeniedRedirectView` (`src/App.tsx:198-226`) kini menyimpan `onRedirect` ke `onRedirectRef` sehingga `useEffect` timer tidak di-reset saat komponen induk mengalami re-render dengan callback inline baru.
++3. **Pembatasan Registrasi Installer untuk `super_admin`:** Menutup celah UI pada sub-tab `Tim Teknisi` di `ManagementInstallerView.tsx:1037` (`canRegisterInstaller={isLeader}`) dan `LeaderTechnicianManagementView.tsx` agar tombol `+ Tambah Teknisi`, form registrasi inline, dan handler `onRegisterInstaller` tidak tersedia bagi `super_admin` (selaras dengan backend `403 INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN`), sementara `leader` tetap memiliki izin registrasi penuh.
++4. **Patch Inkremental Commit 2:** `docs/nav/patches/tahap-3-commit-2.patch` dibuat bersih sebagai diff inkremental langsung di atas state pasca `tahap-3-commit-1.patch` (menghilangkan trailing whitespace pada baris kosong `src/App.tsx`) dan terverifikasi lulus `git apply --check` secara berurutan (`tahap-3-commit-1.patch` → `tahap-3-commit-2.patch`).
++
++---
++
++## 3. Daftar File Berubah pada Commit 2
++
++| File | Jenis Perubahan | Ringkasan |
++|---|---|---|
++| `src/components/workforce/QuotaSettingsView.tsx` | **BARU** | Ekstraksi penuh UI & logika kuota (`super_admin` R/W + `leader` read-only + `dispatch` access denied + `DailyLimitSettingsModal`) dari `LeaderPortal.tsx`. |
++| `src/components/portals/LeaderPortal.tsx` | **DIUBAH** | Hapus UI/state kuota & sub-tab duplikat (`dashboard`, `progress_dashboard`, `installer_mgmt`, `contractor_recap`); fokus pada `wo_assignment` & `reassign_wo`. |
++| `src/components/portals/LeaderTechnicianManagementView.tsx` | **DIUBAH** | Tambah prop opsional `canRegisterInstaller?: boolean` (default `isLeaderRole`) untuk mengontrol visibilitas & eksekusi registrasi teknisi baru. |
++| `src/components/users/ManagementInstallerView.tsx` | **DIUBAH** | Integrasi sub-tab `Tim Teknisi`, kunci `canRegisterInstaller={isLeader}` & guard `onRegisterInstaller` agar `super_admin` tidak dapat mengakses aksi registrasi. |
++| `src/utils/routeAccessGuard.tsx` | **DIUBAH** | Stabilisasi timer auto-redirect pada `RestrictedAccessView` menggunakan `onRedirectRef = useRef(onRedirect)`. |
++| `src/App.tsx` | **DIUBAH** | Arahkan `quota_settings` ke `<QuotaSettingsView />`, petakan `leader_portal` ke `wo_assignment`, ekstrak `AppMainRouteSwitch`, ekspor & stabilkan `AccessDeniedRedirectView` dengan `onRedirectRef`. |
++| `tests/leaderPortalSplitQuotaExtract.test.ts` | **BARU** | Verifikasi ekstraksi `QuotaSettingsView` (statis & SSR per role `super_admin`/`leader`/`dispatch`), pemisahan `LeaderPortal`, `ManagementInstallerView` + `Tim Teknisi` registrasi (`super_admin` hidden vs `leader` visible), serta routing `AppMainRouteSwitch`. |
++| `tests/routeAccessGuardHash.test.ts` | **DIUBAH** | Tambah test stabilitas timer redirect saat parent re-render & test resolusi `#hash` + akses per role (`super_admin`, `leader`, `dispatch`, `installer`) untuk semua 7 route lama. |
++| `tests/uiAccessRefinementAudit.test.ts` | **DIUBAH** | Sesuaikan path baca file audit kuota dari `LeaderPortal.tsx` ke `QuotaSettingsView.tsx` tanpa mengubah/melemahkan asersi. |
++| `tests/task05aStage1RoleNavigationLayout.test.ts` | **DIUBAH** | Sesuaikan path baca file kuota & marker slice blok Superadmin di `QuotaSettingsView.tsx` tanpa mengubah/melemahkan 5 asersi read-only. |
++| `docs/nav/PROGRESS.md` | **BARU** | Ringkasan progres, keputusan, status selesai/sisa, dan daftar file berubah. |
++| `docs/nav/patches/tahap-3-commit-2.patch` | **DIPERBARUI** | Patch inkremental terverifikasi di atas `tahap-3-commit-1.patch`. |
+diff --git a/src/App.tsx b/src/App.tsx
+index 1f278ba..f7fe3c8 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -164,6 +164,10 @@ const ManagementInstallerView = lazyWithChunkRetry(
+   () => import('./components/users/ManagementInstallerView').then(m => ({ default: m.ManagementInstallerView })),
+   'ManagementInstallerView'
+ );
++const QuotaSettingsView = lazyWithChunkRetry(
++  () => import('./components/workforce/QuotaSettingsView').then(m => ({ default: m.QuotaSettingsView })),
++  'QuotaSettingsView'
++);
+ const StaffAttendanceMonitoringView = lazyWithChunkRetry(
+   () =>
+     import('./components/attendance/StaffAttendanceMonitoringView').then(m => ({
+@@ -191,20 +195,23 @@ interface AccessDeniedRedirectViewProps {
+   delayMs?: number;
+ }
+ 
+-const AccessDeniedRedirectView: React.FC<AccessDeniedRedirectViewProps> = ({
++export const AccessDeniedRedirectView: React.FC<AccessDeniedRedirectViewProps> = ({
+   title,
+   description,
+   redirectTarget,
+   onRedirect,
+   delayMs = 1200
+ }) => {
++  const onRedirectRef = useRef(onRedirect);
++  onRedirectRef.current = onRedirect;
++
+   useEffect(() => {
+     if (delayMs <= 0) return;
+     const timer = window.setTimeout(() => {
+-      onRedirect(redirectTarget);
++      onRedirectRef.current(redirectTarget);
+     }, delayMs);
+     return () => window.clearTimeout(timer);
+-  }, [redirectTarget, onRedirect, delayMs]);
++  }, [redirectTarget, delayMs]);
+ 
+   return (
+     <div className="p-8 text-center bg-white dark:bg-[#1E1238] rounded-2xl border-2 border-rose-300 dark:border-[#BA1A1A]/60 shadow-md max-w-lg mx-auto my-12 space-y-3">
+@@ -238,8 +245,723 @@ const WO_NAVIGATION_ROUTES = new Set([
+   'monitoring_maps'
+ ]);
+ 
+-const getRoleSafeDefaultTab = (role?: string): string => {
+-  return resolvePostLoginLandingTab(role);
++const getRoleSafeDefaultTab = (role?: string): string => {
++  return resolvePostLoginLandingTab(role);
++};
++
++export interface AppMainRouteSwitchProps {
++  activeTab: string;
++  currentUser: { role: string };
++  hasPermission: (permission: Permission) => boolean;
++  navigateTo: (tab: string) => void;
++  setActiveTab: (tab: string) => void;
++  leaderSubTab: LeaderTabType;
++  tickets: Ticket[];
++  dataDeletionNavContext: DeletionNavContext | null;
++  myProfileSubTab: MyProfileSubTab;
++  setMyProfileSubTab: (tab: MyProfileSubTab) => void;
++  isMobileView: boolean;
++  currentSidebarState: string;
++  liveChatInitialTicketId?: string;
++  lastNonChatTab?: string;
++  handleOpenTicketDetail: (
++    ticket: Ticket,
++    defaultTab?: 'overview' | 'report' | 'chat' | 'history'
++  ) => void;
++  handleOpenWhatsAppModal: (ticket: Ticket) => void;
++  renderLeaderPortalOverride?: (props: {
++    activeLeaderTab: 'wo_assignment' | 'reassign_wo' | LeaderTabType;
++  }) => React.ReactNode;
++  renderDashboardOverride?: () => React.ReactNode;
++  renderQuotaSettingsOverride?: () => React.ReactNode;
++  renderManagementInstallerOverride?: () => React.ReactNode;
++  renderProgressDashboardOverride?: () => React.ReactNode;
++  renderContractorRecapOverride?: () => React.ReactNode;
++}
++
++export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
++  activeTab,
++  currentUser,
++  hasPermission,
++  navigateTo,
++  setActiveTab,
++  leaderSubTab,
++  tickets,
++  dataDeletionNavContext,
++  myProfileSubTab,
++  setMyProfileSubTab,
++  isMobileView,
++  currentSidebarState,
++  liveChatInitialTicketId,
++  lastNonChatTab = 'dashboard',
++  handleOpenTicketDetail,
++  handleOpenWhatsAppModal,
++  renderLeaderPortalOverride,
++  renderDashboardOverride,
++  renderQuotaSettingsOverride,
++  renderManagementInstallerOverride,
++  renderProgressDashboardOverride,
++  renderContractorRecapOverride
++}) => {
++  switch (activeTab) {
++    // Dispatch Management
++    case 'dashboard':
++      if (renderDashboardOverride) {
++        return <>{renderDashboardOverride()}</>;
++      }
++      return (
++        <DashboardOverview
++          onNavigate={tab => navigateTo(tab)}
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++        />
++      );
++    case 'verification_desk': {
++      const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
++      if (!canAccessVerification) {
++        return (
++          <RestrictedAccessView
++            routeId="verification_desk"
++            title="Akses Dibatasi: Verifikasi"
++            description={`Modul Verifikasi QC hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
++            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <DispatchVerificationDesk
++          onNavigate={tab => navigateTo(tab)}
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++        />
++      );
++    }
++    case 'monitoring_maps': {
++      const canAccessMonitoringMaps =
++        currentUser.role === 'super_admin' ||
++        currentUser.role === 'dispatch' ||
++        currentUser.role === 'leader';
++      if (!canAccessMonitoringMaps) {
++        return (
++          <AccessDeniedRedirectView
++            title="Akses Ditolak: Monitoring Maps GIS"
++            description={`Modul Monitoring Maps hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
++            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <MonitoringMapsView
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onNavigate={tab => navigateTo(tab)}
++        />
++      );
++    }
++    case 'tickets':
++    case 'wo_management': {
++      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Tiket WO'}
++            description={
++              decision.restrictedDescription ||
++              `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <TicketsTable
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onNavigate={tab => navigateTo(tab)}
++        />
++      );
++    }
++    case 'overdue_wo': {
++      const canAccessOverdue =
++        currentUser.role === 'super_admin' ||
++        currentUser.role === 'dispatch' ||
++        currentUser.role === 'leader';
++      if (!canAccessOverdue) {
++        const redirectTarget = getRoleSafeDefaultTab(currentUser.role);
++        return (
++          <AccessDeniedRedirectView
++            title="Akses Ditolak: Overdue WO"
++            description={`Menu Overdue WO hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
++            redirectTarget={redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <OverdueWorkOrdersView
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onNavigate={tab => navigateTo(tab)}
++        />
++      );
++    }
++    case 'form_sameday': {
++      const decision = evaluateRouteAccess('form_sameday', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId="form_sameday"
++            title={decision.restrictedTitle || 'Akses Dibatasi: Form Sameday'}
++            description={decision.restrictedDescription || 'Form Sameday Express eksklusif untuk peran Dispatch Ops.'}
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <FormSamedayView />;
++    }
++    case 'report_data_wo': {
++      const decision = evaluateRouteAccess('report_data_wo', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Report WO'}
++            description={
++              decision.restrictedDescription ||
++              `Menu Report WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <ReportDataWOView />;
++    }
++    case 'history_progress': {
++      const decision = evaluateRouteAccess('history_progress', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Riwayat Progress WO'}
++            description={
++              decision.restrictedDescription ||
++              `Menu Riwayat Progress WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <HistoryProgressReportView
++          onSelectTicket={tid => {
++            const found = tickets.find(t => t.id === tid);
++            if (found) handleOpenTicketDetail(found, 'history');
++          }}
++        />
++      );
++    }
++    case 'login_logs': {
++      const decision = evaluateRouteAccess('login_logs', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId="login_logs"
++            title={decision.restrictedTitle || 'Akses Dibatasi: Login Log'}
++            description={
++              decision.restrictedDescription ||
++              `Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <LoginLogView />;
++    }
++    case 'setting_droplist':
++      return (
++        <GuardedHubRoute
++          route={activeTab}
++          role={currentUser.role}
++          hasPermission={hasPermission}
++          onRedirect={tab => navigateTo(tab)}
++          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
++          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
++        />
++      );
++
++    // Leader & Contractor Basecamp (WO CONTRACTOR)
++    case 'leader_portal': {
++      const decision = evaluateRouteAccess('leader_portal', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
++            description={
++              decision.restrictedDescription ||
++              `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      const nextLeaderTab: 'wo_assignment' | 'reassign_wo' =
++        leaderSubTab === 'reassign_wo' ? 'reassign_wo' : 'wo_assignment';
++      if (renderLeaderPortalOverride) {
++        return <>{renderLeaderPortalOverride({ activeLeaderTab: nextLeaderTab })}</>;
++      }
++      return (
++        <LeaderPortal
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onNavigate={tab => navigateTo(tab)}
++          activeLeaderTab={nextLeaderTab}
++          onLeaderTabChange={tab => navigateTo(tab)}
++        />
++      );
++    }
++    case 'wo_assignment': {
++      const decision = evaluateRouteAccess('wo_assignment', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
++            description={
++              decision.restrictedDescription ||
++              `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      if (renderLeaderPortalOverride) {
++        return <>{renderLeaderPortalOverride({ activeLeaderTab: 'wo_assignment' })}</>;
++      }
++      return (
++        <LeaderPortal
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onNavigate={tab => navigateTo(tab)}
++          activeLeaderTab="wo_assignment"
++          onLeaderTabChange={tab => navigateTo(tab)}
++        />
++      );
++    }
++    case 'reassign_wo': {
++      const decision = evaluateRouteAccess('reassign_wo', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
++            description={
++              decision.restrictedDescription ||
++              `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      if (renderLeaderPortalOverride) {
++        return <>{renderLeaderPortalOverride({ activeLeaderTab: 'reassign_wo' })}</>;
++      }
++      return (
++        <LeaderPortal
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onNavigate={tab => navigateTo(tab)}
++          activeLeaderTab="reassign_wo"
++          onLeaderTabChange={tab => navigateTo(tab)}
++        />
++      );
++    }
++    case 'progress_dashboard': {
++      const decision = evaluateRouteAccess('progress_dashboard', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Dashboard Progress WO'}
++            description={
++              decision.restrictedDescription ||
++              `Dashboard Progress WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      if (renderProgressDashboardOverride) {
++        return <>{renderProgressDashboardOverride()}</>;
++      }
++      return (
++        <LeaderProgressDashboardView
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++        />
++      );
++    }
++    case 'installer_mgmt':
++      if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
++        return (
++          <AccessDeniedRedirectView
++            title="Akses Ditolak: Management Installer"
++            description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
++            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      if (renderManagementInstallerOverride) {
++        return <>{renderManagementInstallerOverride()}</>;
++      }
++      return (
++        <ManagementInstallerView
++          onSelectTicket={handleOpenTicketDetail}
++          onNavigate={tab => navigateTo(tab)}
++        />
++      );
++    case 'quota_settings':
++      if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
++        return (
++          <AccessDeniedRedirectView
++            title="Akses Ditolak: Pengaturan Kuota WO Teknisi"
++            description={`Kapasitas dan Pengaturan Kuota Harian WO Teknisi hanya tersedia untuk Superadmin dan Leader Area. Role Anda (${currentUser.role}) tidak memiliki izin.`}
++            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      if (renderQuotaSettingsOverride) {
++        return <>{renderQuotaSettingsOverride()}</>;
++      }
++      return <QuotaSettingsView />;
++    case 'contractor_recap':
++    case 'rekap_laporan':
++    case 'report_installer': {
++      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Rekap Laporan'}
++            description={
++              decision.restrictedDescription ||
++              `Halaman ini tidak tersedia untuk peran ${currentUser.role}.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      if (renderContractorRecapOverride) {
++        return <>{renderContractorRecapOverride()}</>;
++      }
++      return <ContractorAreaRecapView />;
++    }
++    case 'location_basecamp':
++    case 'contractors': {
++      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Kontraktor & Basecamp'}
++            description={
++              decision.restrictedDescription ||
++              `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <LocationBasecampView />;
++    }
++    case 'sla_monitoring': {
++      const canAccessSla =
++        currentUser.role === 'super_admin' ||
++        currentUser.role === 'dispatch' ||
++        currentUser.role === 'leader';
++      if (!canAccessSla) {
++        const redirectTarget = getRoleSafeDefaultTab(currentUser.role);
++        return (
++          <AccessDeniedRedirectView
++            title="Akses Ditolak: Monitoring SLA Kontraktor & Vendor"
++            description={`Modul Monitoring SLA Kontraktor & Vendor hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
++            redirectTarget={redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <SlaTelemetryDashboardView
++          onSelectTicket={handleOpenTicketDetail}
++          onNavigate={tab => navigateTo(tab)}
++        />
++      );
++    }
++
++    // Technician Portal (TASK INSTALLER) - Protected (Bagian 3: Only Superadmin and Installer)
++    case 'installer_portal':
++    case 'installer_tasks': {
++      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Installer'}
++            description={
++              decision.restrictedDescription ||
++              `Modul Installer hanya tersedia untuk Super Admin dan Installer.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++
++      return (
++        <InstallerPortal
++          initialFilter={activeTab === 'installer_tasks' ? 'tugas_baru' : 'all'}
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++        />
++      );
++    }
++
++    // Contact & Messaging
++    case 'contact_centre':
++    case 'live_chat':
++      return (
++        <ContactCentreView
++          initialTicketId={liveChatInitialTicketId}
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++          onExitLiveChat={
++            isMobileView || currentSidebarState === 'closed'
++              ? () => navigateTo(lastNonChatTab || 'dashboard')
++              : undefined
++          }
++        />
++      );
++
++    // Data Operations & Sync (Superadmin Exclusive)
++    case 'management_data_portal': {
++      const decision = evaluateRouteAccess('management_data_portal', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId="management_data_portal"
++            title={decision.restrictedTitle || 'Akses Dibatasi: Khusus Super Admin'}
++            description={
++              decision.restrictedDescription ||
++              `Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return (
++        <ManagementDataPortal
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++        />
++      );
++    }
++    case 'data_sync':
++    case 'database_sync':
++    case 'sheets_sync':
++    case 'offline_sync':
++      return (
++        <GuardedHubRoute
++          route={activeTab}
++          role={currentUser.role}
++          hasPermission={hasPermission}
++          onRedirect={tab => navigateTo(tab)}
++          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
++          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
++        />
++      );
++    case 'database_management':
++    case 'data_deletion': {
++      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Database Application'}
++            description={
++              decision.restrictedDescription ||
++              'Akses Database Application tidak tersedia untuk peran Anda.'
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      const resolvedSubmenu =
++        activeTab === 'data_deletion'
++          ? 'data_deletion'
++          : currentUser.role === 'super_admin'
++          ? dataDeletionNavContext
++            ? 'data_deletion'
++            : 'overview'
++          : 'data_deletion';
++      return (
++        <DatabaseManagementView
++          initialSubmenu={resolvedSubmenu}
++          initialDeletionContext={dataDeletionNavContext}
++        />
++      );
++    }
++    case 'import':
++    case 'import_excel': {
++      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId={decision.route}
++            title={decision.restrictedTitle || 'Akses Dibatasi: Import WO'}
++            description={
++              decision.restrictedDescription ||
++              'Otoritas modul Import WO di antarmuka dibatasi khusus untuk Super Admin.'
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <TextToTableImporter onImportSuccess={() => setActiveTab('tickets')} />;
++    }
++
++    // System, Roles, Users & Config (Consolidated into SETUP TERPUSAT MORAJAWS)
++    case 'users':
++    case 'management_role':
++    case 'settings':
++    case 'ui_builder':
++      return (
++        <GuardedHubRoute
++          route={activeTab}
++          role={currentUser.role}
++          hasPermission={hasPermission}
++          onRedirect={tab => navigateTo(tab)}
++          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
++          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
++        />
++      );
++    case 'audit_logs': {
++      const decision = evaluateRouteAccess('audit_logs', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId="audit_logs"
++            title={decision.restrictedTitle || 'Akses Dibatasi: Audit Log'}
++            description={
++              decision.restrictedDescription ||
++              'Audit Log dilindungi khusus Super Admin di layar dan API backend.'
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <AuditLogViewer />;
++    }
++    case 'my_profile':
++      return (
++        <MyProfileView
++          initialSubTab={myProfileSubTab}
++          onSubTabChange={setMyProfileSubTab}
++        />
++      );
++    case 'staff_leave_schedule': {
++      const canAccessStaffLeave =
++        currentUser.role === 'super_admin' ||
++        currentUser.role === 'dispatch' ||
++        currentUser.role === 'leader';
++      if (!canAccessStaffLeave) {
++        return (
++          <AccessDeniedRedirectView
++            title="Akses Ditolak: Jadwal & Cuti Staf"
++            description={`Modul Pengelolaan Jadwal & Cuti Staf hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap.`}
++            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
++            onRedirect={tab => navigateTo(tab)}
++            delayMs={1200}
++          />
++        );
++      }
++      return (
++        <StaffLeaveScheduleView
++          onOpenMyProfileLeave={() => {
++            setMyProfileSubTab('cuti_izin');
++            navigateTo('my_profile');
++          }}
++        />
++      );
++    }
++    case 'staff_attendance': {
++      const decision = evaluateRouteAccess('staff_attendance', currentUser.role, hasPermission);
++      if (!decision.allowed) {
++        return (
++          <RestrictedAccessView
++            routeId="staff_attendance"
++            title={decision.restrictedTitle || 'Akses Dibatasi: Monitoring Absensi Staf'}
++            description={
++              decision.restrictedDescription ||
++              `Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
++            }
++            redirectTarget={decision.redirectTarget}
++            onRedirect={tab => navigateTo(tab)}
++          />
++        );
++      }
++      return <StaffAttendanceMonitoringView />;
++    }
++    case 'templates':
++    case 'system_health':
++    case 'workflows':
++    case 'setup':
++    case 'nav_config':
++    case 'sound_settings':
++    case 'email_notifications':
++    case 'droplist_management':
++    case 'setting_droplist_status':
++    case 'setting_droplist_reason':
++    case 'setting_droplist_rootcause':
++      return (
++        <GuardedHubRoute
++          route={activeTab}
++          role={currentUser.role}
++          hasPermission={hasPermission}
++          onRedirect={tab => navigateTo(tab)}
++          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
++          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
++        />
++      );
++
++    default:
++      return (
++        <DashboardOverview
++          onNavigate={tab => navigateTo(tab)}
++          onSelectTicket={handleOpenTicketDetail}
++          onOpenWhatsApp={handleOpenWhatsAppModal}
++        />
++      );
++  }
+ };
+ 
+ const MainLayout: React.FC = () => {
+@@ -1214,644 +1936,26 @@ const MainLayout: React.FC = () => {
+       }
+     }
+ 
+-    switch (activeTab) {
+-      // Dispatch Management
+-      case 'dashboard':
+-        return (
+-          <DashboardOverview
+-            onNavigate={tab => navigateTo(tab)}
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-          />
+-        );
+-      case 'verification_desk': {
+-        const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
+-        if (!canAccessVerification) {
+-          return (
+-            <RestrictedAccessView
+-              routeId="verification_desk"
+-              title="Akses Dibatasi: Verifikasi"
+-              description={`Modul Verifikasi QC hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <DispatchVerificationDesk
+-            onNavigate={tab => navigateTo(tab)}
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-          />
+-        );
+-      }
+-      case 'monitoring_maps': {
+-        const canAccessMonitoringMaps =
+-          currentUser.role === 'super_admin' ||
+-          currentUser.role === 'dispatch' ||
+-          currentUser.role === 'leader';
+-        if (!canAccessMonitoringMaps) {
+-          return (
+-            <AccessDeniedRedirectView
+-              title="Akses Ditolak: Monitoring Maps GIS"
+-              description={`Modul Monitoring Maps hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <MonitoringMapsView
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onNavigate={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-      case 'tickets':
+-      case 'wo_management': {
+-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Tiket WO'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <TicketsTable
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onNavigate={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-      case 'overdue_wo': {
+-        const canAccessOverdue =
+-          currentUser.role === 'super_admin' ||
+-          currentUser.role === 'dispatch' ||
+-          currentUser.role === 'leader';
+-        if (!canAccessOverdue) {
+-          const redirectTarget = getRoleSafeDefaultTab(currentUser.role);
+-          return (
+-            <AccessDeniedRedirectView
+-              title="Akses Ditolak: Overdue WO"
+-              description={`Menu Overdue WO hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+-              redirectTarget={redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <OverdueWorkOrdersView
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onNavigate={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-      case 'form_sameday': {
+-        const decision = evaluateRouteAccess('form_sameday', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId="form_sameday"
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Form Sameday'}
+-              description={decision.restrictedDescription || 'Form Sameday Express eksklusif untuk peran Dispatch Ops.'}
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <FormSamedayView />;
+-      }
+-      case 'report_data_wo': {
+-        const decision = evaluateRouteAccess('report_data_wo', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Report WO'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Menu Report WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <ReportDataWOView />;
+-      }
+-      case 'history_progress': {
+-        const decision = evaluateRouteAccess('history_progress', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Riwayat Progress WO'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Menu Riwayat Progress WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <HistoryProgressReportView
+-            onSelectTicket={tid => {
+-              const found = tickets.find(t => t.id === tid);
+-              if (found) handleOpenTicketDetail(found, 'history');
+-            }}
+-          />
+-        );
+-      }
+-      case 'login_logs': {
+-        const decision = evaluateRouteAccess('login_logs', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId="login_logs"
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Login Log'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <LoginLogView />;
+-      }
+-      case 'setting_droplist':
+-        return (
+-          <GuardedHubRoute
+-            route={activeTab}
+-            role={currentUser.role}
+-            hasPermission={hasPermission}
+-            onRedirect={tab => navigateTo(tab)}
+-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+-          />
+-        );
+-
+-      // Leader & Contractor Basecamp (WO CONTRACTOR)
+-      case 'leader_portal': {
+-        const decision = evaluateRouteAccess('leader_portal', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <LeaderPortal
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onNavigate={tab => navigateTo(tab)}
+-            activeLeaderTab={leaderSubTab === 'monitoring_maps' ? 'wo_assignment' : leaderSubTab}
+-            onLeaderTabChange={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-      case 'wo_assignment': {
+-        const decision = evaluateRouteAccess('wo_assignment', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <LeaderPortal
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onNavigate={tab => navigateTo(tab)}
+-            activeLeaderTab="wo_assignment"
+-            onLeaderTabChange={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-      case 'reassign_wo': {
+-        const decision = evaluateRouteAccess('reassign_wo', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <LeaderPortal
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onNavigate={tab => navigateTo(tab)}
+-            activeLeaderTab="reassign_wo"
+-            onLeaderTabChange={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-      case 'progress_dashboard': {
+-        const decision = evaluateRouteAccess('progress_dashboard', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Dashboard Progress WO'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Dashboard Progress WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <LeaderProgressDashboardView
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-          />
+-        );
+-      }
+-      case 'installer_mgmt':
+-        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
+-          return (
+-            <AccessDeniedRedirectView
+-              title="Akses Ditolak: Management Installer"
+-              description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <ManagementInstallerView />
+-        );
+-      case 'quota_settings':
+-        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
+-          return (
+-            <AccessDeniedRedirectView
+-              title="Akses Ditolak: Pengaturan Kuota WO Teknisi"
+-              description={`Kapasitas dan Pengaturan Kuota Harian WO Teknisi hanya tersedia untuk Superadmin dan Leader Area. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-        <LeaderPortal
+-          onSelectTicket={handleOpenTicketDetail}
+-          onOpenWhatsApp={handleOpenWhatsAppModal}
+-          onNavigate={tab => navigateTo(tab)}
+-          activeLeaderTab="quota_settings"
+-          onLeaderTabChange={tab => navigateTo(tab)}
+-        />
+-      );
+-      case 'contractor_recap':
+-      case 'rekap_laporan':
+-      case 'report_installer': {
+-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Rekap Laporan'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Halaman ini tidak tersedia untuk peran ${currentUser.role}.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <ContractorAreaRecapView />;
+-      }
+-      case 'location_basecamp':
+-      case 'contractors': {
+-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Kontraktor & Basecamp'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <LocationBasecampView />;
+-      }
+-      case 'sla_monitoring': {
+-        const canAccessSla =
+-          currentUser.role === 'super_admin' ||
+-          currentUser.role === 'dispatch' ||
+-          currentUser.role === 'leader';
+-        if (!canAccessSla) {
+-          const redirectTarget = getRoleSafeDefaultTab(currentUser.role);
+-          return (
+-            <AccessDeniedRedirectView
+-              title="Akses Ditolak: Monitoring SLA Kontraktor & Vendor"
+-              description={`Modul Monitoring SLA Kontraktor & Vendor hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+-              redirectTarget={redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <SlaTelemetryDashboardView
+-            onSelectTicket={handleOpenTicketDetail}
+-            onNavigate={tab => navigateTo(tab)}
+-          />
+-        );
+-      }
+-  
+-      // Technician Portal (TASK INSTALLER) - Protected (Bagian 3: Only Superadmin and Installer)
+-      case 'installer_portal':
+-      case 'installer_tasks': {
+-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Installer'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Modul Installer hanya tersedia untuk Super Admin dan Installer.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-  
+-        return (
+-          <InstallerPortal
+-            initialFilter={activeTab === 'installer_tasks' ? 'tugas_baru' : 'all'}
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-          />
+-        );
+-      }
+-  
+-      // Contact & Messaging
+-      case 'contact_centre':
+-      case 'live_chat':
+-        return (
+-          <ContactCentreView
+-            initialTicketId={liveChatInitialTicketId}
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-            onExitLiveChat={
+-              isMobileView || currentSidebarState === 'closed'
+-                ? () => navigateTo(lastNonChatTabRef.current || 'dashboard')
+-                : undefined
+-            }
+-          />
+-        );
+-  
+-      // Data Operations & Sync (Superadmin Exclusive)
+-      case 'management_data_portal': {
+-        const decision = evaluateRouteAccess('management_data_portal', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId="management_data_portal"
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Khusus Super Admin'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return (
+-          <ManagementDataPortal
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-          />
+-        );
+-      }
+-      case 'data_sync':
+-      case 'database_sync':
+-      case 'sheets_sync':
+-      case 'offline_sync':
+-        return (
+-          <GuardedHubRoute
+-            route={activeTab}
+-            role={currentUser.role}
+-            hasPermission={hasPermission}
+-            onRedirect={tab => navigateTo(tab)}
+-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+-          />
+-        );
+-      case 'database_management':
+-      case 'data_deletion': {
+-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Database Application'}
+-              description={
+-                decision.restrictedDescription ||
+-                'Akses Database Application tidak tersedia untuk peran Anda.'
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        const resolvedSubmenu =
+-          activeTab === 'data_deletion'
+-            ? 'data_deletion'
+-            : currentUser.role === 'super_admin'
+-            ? dataDeletionNavContext
+-              ? 'data_deletion'
+-              : 'overview'
+-            : 'data_deletion';
+-        return (
+-          <DatabaseManagementView
+-            initialSubmenu={resolvedSubmenu}
+-            initialDeletionContext={dataDeletionNavContext}
+-          />
+-        );
+-      }
+-      case 'import':
+-      case 'import_excel': {
+-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId={decision.route}
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Import WO'}
+-              description={
+-                decision.restrictedDescription ||
+-                'Otoritas modul Import WO di antarmuka dibatasi khusus untuk Super Admin.'
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <TextToTableImporter onImportSuccess={() => setActiveTab('tickets')} />;
+-      }
+-  
+-      // System, Roles, Users & Config (Consolidated into SETUP TERPUSAT MORAJAWS)
+-      case 'users':
+-      case 'management_role':
+-      case 'settings':
+-      case 'ui_builder':
+-        return (
+-          <GuardedHubRoute
+-            route={activeTab}
+-            role={currentUser.role}
+-            hasPermission={hasPermission}
+-            onRedirect={tab => navigateTo(tab)}
+-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+-          />
+-        );
+-      case 'audit_logs': {
+-        const decision = evaluateRouteAccess('audit_logs', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId="audit_logs"
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Audit Log'}
+-              description={
+-                decision.restrictedDescription ||
+-                'Audit Log dilindungi khusus Super Admin di layar dan API backend.'
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <AuditLogViewer />;
+-      }
+-      case 'my_profile':
+-        return (
+-          <MyProfileView
+-            initialSubTab={myProfileSubTab}
+-            onSubTabChange={setMyProfileSubTab}
+-          />
+-        );
+-      case 'staff_leave_schedule': {
+-        const canAccessStaffLeave =
+-          currentUser.role === 'super_admin' ||
+-          currentUser.role === 'dispatch' ||
+-          currentUser.role === 'leader';
+-        if (!canAccessStaffLeave) {
+-          return (
+-            <AccessDeniedRedirectView
+-              title="Akses Ditolak: Jadwal & Cuti Staf"
+-              description={`Modul Pengelolaan Jadwal & Cuti Staf hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap.`}
+-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+-              onRedirect={tab => navigateTo(tab)}
+-              delayMs={1200}
+-            />
+-          );
+-        }
+-        return (
+-          <StaffLeaveScheduleView
+-            onOpenMyProfileLeave={() => {
+-              setMyProfileSubTab('cuti_izin');
+-              navigateTo('my_profile');
+-            }}
+-          />
+-        );
+-      }
+-      case 'staff_attendance': {
+-        const decision = evaluateRouteAccess('staff_attendance', currentUser.role, hasPermission);
+-        if (!decision.allowed) {
+-          return (
+-            <RestrictedAccessView
+-              routeId="staff_attendance"
+-              title={decision.restrictedTitle || 'Akses Dibatasi: Monitoring Absensi Staf'}
+-              description={
+-                decision.restrictedDescription ||
+-                `Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+-              }
+-              redirectTarget={decision.redirectTarget}
+-              onRedirect={tab => navigateTo(tab)}
+-            />
+-          );
+-        }
+-        return <StaffAttendanceMonitoringView />;
+-      }
+-      case 'templates':
+-      case 'system_health':
+-      case 'workflows':
+-      case 'setup':
+-      case 'nav_config':
+-      case 'sound_settings':
+-      case 'email_notifications':
+-      case 'droplist_management':
+-      case 'setting_droplist_status':
+-      case 'setting_droplist_reason':
+-      case 'setting_droplist_rootcause':
+-        return (
+-          <GuardedHubRoute
+-            route={activeTab}
+-            role={currentUser.role}
+-            hasPermission={hasPermission}
+-            onRedirect={tab => navigateTo(tab)}
+-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+-          />
+-        );
+-  
+-      default:
+-        return (
+-          <DashboardOverview
+-            onNavigate={tab => navigateTo(tab)}
+-            onSelectTicket={handleOpenTicketDetail}
+-            onOpenWhatsApp={handleOpenWhatsAppModal}
+-          />
+-        );
+-    }
++    return (
++      <AppMainRouteSwitch
++        activeTab={activeTab}
++        currentUser={currentUser}
++        hasPermission={hasPermission}
++        navigateTo={navigateTo}
++        setActiveTab={setActiveTab}
++        leaderSubTab={leaderSubTab}
++        tickets={tickets}
++        dataDeletionNavContext={dataDeletionNavContext}
++        myProfileSubTab={myProfileSubTab}
++        setMyProfileSubTab={setMyProfileSubTab}
++        isMobileView={isMobileView}
++        currentSidebarState={currentSidebarState}
++        liveChatInitialTicketId={liveChatInitialTicketId}
++        lastNonChatTab={lastNonChatTabRef.current}
++        handleOpenTicketDetail={handleOpenTicketDetail}
++        handleOpenWhatsAppModal={handleOpenWhatsAppModal}
++      />
++    );
+   };
+ 
+   return (
+diff --git a/src/components/portals/LeaderPortal.tsx b/src/components/portals/LeaderPortal.tsx
+index e743c10..dc79800 100644
+--- a/src/components/portals/LeaderPortal.tsx
++++ b/src/components/portals/LeaderPortal.tsx
+@@ -45,12 +45,10 @@ import {
+   UserCheck,
+   MessageSquare,
+   Clock,
+-  UserPlus,
+   Building2,
+   Phone,
+   AlertCircle,
+   Check,
+-  Lock,
+   Calendar,
+   Sliders,
+   Gauge,
+@@ -63,8 +61,6 @@ import {
+   ChevronDown,
+   ChevronRight,
+   Eye,
+-  FileText,
+-  Activity,
+   FileUp,
+   MapPin,
+   ArrowRightLeft
+@@ -87,11 +83,8 @@ import {
+   ColumnConfig
+ } from './LeaderColumnSettingsModal';
+ import { mergeLeaderColumnsConfig } from '../../utils/uiLayoutHelpers';
+-import { InstallerDetailModal } from './InstallerDetailModal';
+ import { UploadAssignModal } from './UploadAssignModal';
+-import { LeaderProgressDashboardView } from './LeaderProgressDashboardView';
+ import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
+-import { ContractorAreaRecapView } from '../reports/ContractorAreaRecapView';
+ import {
+   DailyLimitSettingsModal,
+   BulkReassignModal,
+@@ -99,10 +92,8 @@ import {
+ } from './LeaderQuotaModals';
+ import { LeaderQuotaSidebar } from './LeaderQuotaSidebar';
+ import { LeaderAssignMatrixPanel } from './LeaderAssignMatrixPanel';
+-import { LeaderTechnicianManagementView } from './LeaderTechnicianManagementView';
+ import { LeaderReassignView } from './LeaderReassignView';
+ import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
+-import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
+ import {
+   countLeaderUnsignWorkOrders,
+   filterLeaderUnsignWorkOrders,
+@@ -134,20 +125,13 @@ import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal'
+ import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
+ import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
+ 
+-export type LeaderPortalTab =
+-  | 'dashboard'
+-  | 'wo_assignment'
+-  | 'reassign_wo'
+-  | 'progress_dashboard'
+-  | 'installer_mgmt'
+-  | 'quota_settings'
+-  | 'contractor_recap';
++export type LeaderPortalTab = 'wo_assignment' | 'reassign_wo';
+ 
+ interface LeaderPortalProps {
+   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
+   onOpenWhatsApp?: (ticket: Ticket) => void;
+   onNavigate?: (tab: string) => void;
+-  activeLeaderTab?: LeaderPortalTab;
++  activeLeaderTab?: LeaderPortalTab | string;
+   onLeaderTabChange?: (tab: LeaderPortalTab) => void;
+ }
+ 
+@@ -183,7 +167,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+     currentUser,
+     users,
+     todayWIB,
+-    registerInstallerAccount,
+     templates,
+     toast,
+     contractorsList,
+@@ -208,15 +191,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+   const assignInFlightRef = useRef(false);
+   const bulkReassignInFlightRef = useRef(false);
+ 
+-  // Navigation tab in portal: Dedicated tabs for Dashboard Leader, Assign WO, Reassign WO, Pendaftaran Akun Teknisi, Dashboard Progress WO, Quota, and Rekap Area
+-  const [internalTab, setInternalTab] = useState<LeaderPortalTab>(
+-    activeLeaderTab || 'wo_assignment'
++  // Navigation tab in portal: Assign WO & Reassign WO
++  const normalizeLeaderTab = (tab?: string): LeaderPortalTab =>
++    tab === 'reassign_wo' ? 'reassign_wo' : 'wo_assignment';
++
++  const [internalTab, setInternalTab] = useState<LeaderPortalTab>(() =>
++    normalizeLeaderTab(activeLeaderTab)
+   );
+-  const activeTab = activeLeaderTab || internalTab;
++  const activeTab = activeLeaderTab ? normalizeLeaderTab(activeLeaderTab) : internalTab;
+ 
+   useEffect(() => {
+     if (activeLeaderTab) {
+-      setInternalTab(activeLeaderTab);
++      setInternalTab(normalizeLeaderTab(activeLeaderTab));
+     }
+   }, [activeLeaderTab]);
+ 
+@@ -247,24 +233,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+   const isLeaderScopeMissing = isLeaderRole && !hasValidLeaderScope(currentUser);
+   const leaderContractor = String(currentUser.contractor || '').trim();
+   const leaderArea = currentUser.area || '';
+-  const allQuotaContractors = useMemo(() => {
+-    const set = new Set<string>();
+-    (contractorsList || []).forEach(c => {
+-      const clean = String(c || '').trim();
+-      if (clean) set.add(clean);
+-    });
+-    (users || []).forEach(u => {
+-      const clean = String(u.contractor || '').trim();
+-      if (clean) set.add(clean);
+-    });
+-    if (leaderContractor) set.add(leaderContractor);
+-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+-  }, [contractorsList, users, leaderContractor]);
+-  const [selectedQuotaContractor, setSelectedQuotaContractor] = useState<string>(
++  const [selectedQuotaContractor] = useState<string>(
+     () => (isSuperAdminRole ? leaderContractor || contractorsList?.[0] || '' : leaderContractor)
+   );
+   const displayContractor =
+-    (isSuperAdminRole && activeTab === 'quota_settings' && selectedQuotaContractor) ||
+     leaderContractor ||
+     (isLeaderRole ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Belum Terpetakan');
+   const displayArea = leaderArea || (isLeaderRole ? 'Area Belum Terikat' : areasList?.[0] || 'Belum Terpetakan');
+@@ -563,7 +535,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
+ 
+   // Modals state
+-  const [selectedInstallerForDetail, setSelectedInstallerForDetail] = useState<User | null>(null);
+   const [isUploadAssignModalOpen, setIsUploadAssignModalOpen] = useState(false);
+   const [isBulkAssignModalOpen, setIsBulkAssignModalOpen] = useState(false);
+   const [isDailyLimitModalOpen, setIsDailyLimitModalOpen] = useState(false);
+@@ -2915,12 +2886,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+     );
+   }, [todayContractorTickets]);
+ 
+-  const isStandaloneFocusedTab =
+-    activeTab === 'dashboard' ||
+-    activeTab === 'installer_mgmt' ||
+-    activeTab === 'progress_dashboard' ||
+-    activeTab === 'contractor_recap' ||
+-    activeTab === 'reassign_wo';
++  const isStandaloneFocusedTab = activeTab === 'reassign_wo';
+ 
+   const leaderFreshnessStatus = useMemo(
+     () =>
+@@ -2940,7 +2906,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+     [kpiSummary, kpiError, todayWIB, currentUser.role, currentUser.id, currentUser.contractorId, leaderContractor, leaderArea, todayContractorTickets.length]
+   );
+ 
+-  if (isLeaderScopeMissing && activeTab !== 'dashboard') {
++  if (isLeaderScopeMissing) {
+     return (
+       <section
+         data-testid="leader-portal-scope-unavailable"
+@@ -2984,11 +2950,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+                 className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight"
+                 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+               >
+-                {activeTab === 'quota_settings'
+-                  ? isSuperAdminRole
+-                    ? 'Manajemen Kuota Harian'
+-                    : 'Kapasitas Kuota Teknisi'
+-                  : 'Penugasan Perintah Kerja'}
++                Penugasan Perintah Kerja
+               </h1>
+ 
+               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+@@ -3091,7 +3053,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+ 
+             {/* Mobile Compact 2 / Desktop 4: Teknisi Ready */}
+             <div
+-              onClick={() => setActiveTab('installer_mgmt')}
++              onClick={() => onNavigate?.('installer_mgmt')}
+               className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between cursor-pointer hover:border-[#16A36A] transition-all"
+             >
+               <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+@@ -3238,10 +3200,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+         <div className="hidden md:flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--theme-bg-secondary)] dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-[#35105E] overflow-x-auto scrollbar-none">
+           {[
+             { id: 'wo_assignment' as const, label: 'Assign WO', badge: activeAssignUnassignedCount, icon: Layers },
+-            { id: 'reassign_wo' as const, label: 'Reassign WO', badge: activeAssignedEligibleForReassign.length, icon: ArrowRightLeft },
+-            { id: 'progress_dashboard' as const, label: 'Progress Live', icon: Activity },
+-            { id: 'installer_mgmt' as const, label: 'Tim Teknisi', badge: myInstallers.length, icon: UserPlus },
+-            { id: 'contractor_recap' as const, label: 'Rekap Mitra', icon: FileText }
++            { id: 'reassign_wo' as const, label: 'Reassign WO', badge: activeAssignedEligibleForReassign.length, icon: ArrowRightLeft }
+           ].map(item => {
+             const Icon = item.icon;
+             const isActive = activeTab === item.id;
+@@ -3326,23 +3285,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+         </div>
+       )}
+ 
+-      {/* ============================================================ */}
+-      {/* DASHBOARD LEADER VIEW (STITCH LEADER COMMAND HUB)            */}
+-      {/* ============================================================ */}
+-      {activeTab === 'dashboard' && (
+-        <StitchLeaderCommandHub
+-          onNavigate={tab => (onNavigate ? onNavigate(tab) : setActiveTab(tab as LeaderPortalTab))}
+-          onSelectTicket={onSelectTicket}
+-          onOpenWhatsApp={onOpenWhatsApp}
+-          onSwitchLeaderTab={(tab, preset) => {
+-            if (preset) setStatusFilter(preset);
+-            setActiveTab(tab);
+-            setCurrentPage(1);
+-          }}
+-        />
+-      )}
+-
+-      {/* ============================================================ */}
+       {/* TAB 1: ASSIGN WO & SLOT MATRIX (STITCH 2-PANEL WORKSPACE)    */}
+       {/* ============================================================ */}
+       {activeTab === 'wo_assignment' && (
+@@ -3614,452 +3556,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+             handleRefresh();
+           }}
+           onJumpToAssignTab={() => setActiveTab('wo_assignment')}
+-          onJumpToProgressTab={() => setActiveTab('progress_dashboard')}
+-        />
+-      )}
+-
+-      {/* ============================================================ */}
+-      {/* TAB 2: DASHBOARD PROGRESS WO                                 */}
+-      {/* ============================================================ */}
+-      {activeTab === 'progress_dashboard' && (
+-        <LeaderProgressDashboardView
+-          onSelectTicket={onSelectTicket}
+-          onOpenWhatsApp={onOpenWhatsApp}
+-        />
+-      )}
+-
+-      {/* ============================================================ */}
+-      {/* TAB 3: MANAJEMEN TEKNISI & PENDAFTARAN AKUN (STITCH)         */}
+-      {/* ============================================================ */}
+-      {activeTab === 'installer_mgmt' && (
+-        <LeaderTechnicianManagementView
+-          displayContractor={displayContractor}
+-          displayArea={displayArea}
+-          clusterOptions={clusterOptions}
+-          technicians={technicianSummaries}
+-          todayTickets={todayContractorTickets}
+-          allContractorTickets={contractorTickets}
+-          isLeaderRole={canAssignOrReassign}
+-          onRefresh={() => {
+-            refreshActiveTickets();
+-            handleRefresh();
+-          }}
+-          onSelectTechnicianDetail={inst => setSelectedInstallerForDetail(inst)}
+-          onAssignWorkOrderToTechnician={inst => {
+-            setBulkQuickInstaller(inst.name);
+-            setBulkQuickInstallerId(inst.id);
+-            setStatusFilter('all');
+-            setActiveTab('wo_assignment');
+-            setCurrentPage(1);
+-            toast.info(
+-              `Pilih WO pada antrean untuk langsung ditugaskan ke ${inst.name}.`,
+-              'Siap Tugaskan WO'
+-            );
+-          }}
+-          onSelectTicket={onSelectTicket}
+-          onRegisterInstaller={async payload => {
+-            const res = await registerInstallerAccount(payload);
+-            return { success: res.success, error: res.error };
+-          }}
++          onJumpToProgressTab={() => (onNavigate ? onNavigate('progress_dashboard') : setActiveTab('wo_assignment'))}
+         />
+       )}
+ 
+-      {/* ============================================================ */}
+-      {/* TAB: REKAPITULASI AREA & KONTRAKTOR                          */}
+-      {/* ============================================================ */}
+-      {activeTab === 'contractor_recap' && (
+-        <ContractorAreaRecapView />
+-      )}
+-
+-      {/* ============================================================ */}
+-      {/* TAB 4: KUOTA & KAPASITAS TEKNISI (READ-ONLY LEADER / ADMIN)  */}
+-      {/* ============================================================ */}
+-      {activeTab === 'quota_settings' && !isSuperAdminRole && !isLeaderRole && (
+-        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-rose-200 dark:border-rose-800 p-6 text-center space-y-2 text-xs">
+-          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
+-          <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
+-            Akses Ditolak: Pengaturan Kuota WO Teknisi
+-          </div>
+-          <p className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-            Hanya Superadmin yang berwenang mengubah konfigurasi kuota harian teknisi, dan Leader hanya dapat memantau kapasitas kontraktornya.
+-          </p>
+-        </div>
+-      )}
+-      {activeTab === 'quota_settings' && !isSuperAdminRole && isLeaderRole && (
+-        <div
+-          data-testid="leader-quota-readonly-view"
+-          className="grid gap-4 text-xs grid-cols-1 lg:grid-cols-12 items-start"
+-        >
+-          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
+-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+-              <div className="flex items-center gap-3 min-w-0">
+-                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
+-                  <Gauge className="w-5 h-5" />
+-                </div>
+-                <div className="min-w-0">
+-                  <h3
+-                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
+-                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+-                  >
+-                    Kapasitas &amp; Kuota Harian Teknisi
+-                  </h3>
+-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+-                    {isLeaderQuotaUnavailable
+-                      ? `Status kapasitas mitra tidak tersedia · ${displayArea}`
+-                      : `Pemantauan read-only kapasitas mitra ${effectiveQuotaContractor} · ${displayArea}`}
+-                  </p>
+-                </div>
+-              </div>
+-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+-                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                  Mode Read-Only
+-                </span>
+-                {isLeaderQuotaUnavailable ? (
+-                  <span
+-                    data-testid="leader-quota-unavailable-pill"
+-                    className="px-2.5 py-1 rounded-full bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 font-mono text-[10.5px] font-bold text-[#9B2C37] dark:text-rose-300 shrink-0"
+-                  >
+-                    UNAVAILABLE
+-                  </span>
+-                ) : (
+-                  <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
+-                    AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
+-                  </span>
+-                )}
+-              </div>
+-            </div>
+-
+-            {isLeaderQuotaUnavailable ? (
+-              <div
+-                data-testid="leader-quota-unavailable"
+-                className="rounded-xl bg-[#FCE9EB]/70 dark:bg-rose-950/35 border border-[#F3C5CA] dark:border-rose-800/80 p-5 text-center space-y-2"
+-              >
+-                <Lock className="w-7 h-7 text-[#9B2C37] dark:text-rose-300 mx-auto" />
+-                <div className="font-bold text-sm text-[#9B2C37] dark:text-rose-200">
+-                  Data Kapasitas &amp; Kuota Teknisi Tidak Tersedia
+-                </div>
+-                <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-xl mx-auto">
+-                  {quotaUnavailableReason ||
+-                    'Identitas kontraktor akun Leader belum terikat atau backend menolak akses kapasitas. Hubungi Superadmin untuk memetakan kontraktor akun Anda.'}
+-                </p>
+-              </div>
+-            ) : (
+-              <>
+-                <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                  <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+-                  <span>
+-                    Data kapasitas ditampilkan sesuai kontraktor akun Anda (<strong>{effectiveQuotaContractor}</strong>) dari endpoint kapasitas teknisi. Perubahan batas kuota harian &amp; pengecualian tetap dikelola oleh Superadmin.
+-                  </span>
+-                </div>
+-
+-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+-                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+-                      <span>Limit Maksimal per Teknisi</span>
+-                      <Users2 className="w-3.5 h-3.5" />
+-                    </div>
+-                    <div className="flex items-baseline gap-2">
+-                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+-                        {quotaSettings.defaultMaxDailyQuota}
+-                      </span>
+-                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                        WO / TEKNISI
+-                      </span>
+-                    </div>
+-                  </div>
+-
+-                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+-                      <span>Kapasitas Sektor Hari Ini</span>
+-                      <Gauge className="w-3.5 h-3.5" />
+-                    </div>
+-                    <div className="flex items-baseline gap-2">
+-                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+-                        {totalMaxSlots}
+-                      </span>
+-                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                        SLOT ({technicianSummaries.length} TEKNISI)
+-                      </span>
+-                    </div>
+-                  </div>
+-
+-                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
+-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+-                      <span>Kebijakan Penugasan</span>
+-                      <Lock className="w-3.5 h-3.5" />
+-                    </div>
+-                    <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
+-                      {quotaSettings.enforceStrictLimit ? 'Strict Limit Aktif' : 'Soft Warning'}
+-                    </div>
+-                    <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+-                      Dikelola oleh Superadmin
+-                    </p>
+-                  </div>
+-                </div>
+-
+-                <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+-                  <div className="flex items-center justify-between gap-2 text-[11px]">
+-                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+-                      Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
+-                    </span>
+-                    <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+-                      {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
+-                    </span>
+-                  </div>
+-                  <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
+-                    <div
+-                      className={`h-full rounded-full transition-all ${
+-                        quotaUtilizationPct >= 90
+-                          ? 'bg-[#BA1A1A]'
+-                          : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
+-                      }`}
+-                      style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
+-                    />
+-                  </div>
+-                </div>
+-
+-                <div className="space-y-2">
+-                  <div className="flex items-center justify-between">
+-                    <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
+-                      Rincian Kapasitas Teknisi ({effectiveQuotaContractor})
+-                    </h4>
+-                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
+-                      {technicianSummaries.length} teknisi aktif
+-                    </span>
+-                  </div>
+-
+-                  {technicianSummaries.length === 0 ? (
+-                    <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+-                      Belum ada teknisi aktif pada kontraktor {effectiveQuotaContractor}.
+-                    </div>
+-                  ) : (
+-                    <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
+-                      {technicianSummaries.map(tech => (
+-                        <div
+-                          key={tech.installer.id}
+-                          className="px-3.5 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-wrap items-center justify-between gap-2"
+-                        >
+-                          <div className="min-w-0">
+-                            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+-                              {tech.installer.name}
+-                            </div>
+-                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+-                              {tech.liveStatusLabel} · {tech.liveLocationLabel}
+-                            </div>
+-                          </div>
+-                          <div className="flex items-center gap-2 shrink-0">
+-                            {tech.hasCustomLimit && (
+-                              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] font-bold">
+-                                Custom Limit
+-                              </span>
+-                            )}
+-                            <span className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+-                              {tech.assignedCount} / {tech.maxLimit} WO
+-                            </span>
+-                            <span
+-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+-                                tech.isFull
+-                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+-                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+-                              }`}
+-                            >
+-                              {tech.isFull ? 'PENUH' : `${tech.remainingSlots} Sisa`}
+-                            </span>
+-                          </div>
+-                        </div>
+-                      ))}
+-                    </div>
+-                  )}
+-                </div>
+-              </>
+-            )}
+-          </div>
+-        </div>
+-      )}
+-      {activeTab === 'quota_settings' && isSuperAdminRole && (
+-        <div className={`grid gap-4 text-xs ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
+-          {/* Card 1: Pengaturan Kuota Harian & Limit Teknisi */}
+-          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
+-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+-              <div className="flex items-center gap-3 min-w-0">
+-                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
+-                  <Sliders className="w-5 h-5" />
+-                </div>
+-                <div className="min-w-0">
+-                  <h3
+-                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
+-                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+-                  >
+-                    Pengaturan Kuota Harian &amp; Limit Teknisi
+-                  </h3>
+-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+-                    Kontrol distribusi beban kerja harian {effectiveQuotaContractor} · {displayArea}
+-                  </p>
+-                </div>
+-              </div>
+-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+-                {allQuotaContractors.length > 0 && (
+-                  <select
+-                    aria-label="Pilih Kontraktor untuk Pengaturan Kuota"
+-                    value={effectiveQuotaContractor}
+-                    onChange={e => setSelectedQuotaContractor(e.target.value)}
+-                    className="px-3 py-1.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
+-                  >
+-                    {allQuotaContractors.map(c => (
+-                      <option key={c} value={c}>
+-                        {c}
+-                      </option>
+-                    ))}
+-                  </select>
+-                )}
+-                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
+-                  AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
+-                </span>
+-              </div>
+-            </div>
+-
+-            {/* 2-Column Numeric Limit & Capacity Summary */}
+-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+-                  <span>Limit Maksimal per Teknisi</span>
+-                  <Users2 className="w-3.5 h-3.5" />
+-                </div>
+-                <div className="flex items-center gap-2.5">
+-                  <input
+-                    type="number"
+-                    min={1}
+-                    max={12}
+-                    disabled={!isSuperAdminRole || isSavingQuota}
+-                    value={quotaSettings.defaultMaxDailyQuota}
+-                    onChange={e => saveQuotaSettings({ defaultMaxDailyQuota: Number(e.target.value) })}
+-                    className="tactile-debossed-input w-20 px-3 py-2 bg-white dark:bg-[#1E1238] border border-[#CBD5E1] dark:border-[#4b386b] rounded-xl font-mono font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:border-[var(--theme-primary)] tabular-nums"
+-                  />
+-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                    WO / TEKNISI
+-                  </span>
+-                </div>
+-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+-                  Kapasitas standar per teknisi sebelum status menjadi penuh.
+-                </p>
+-              </div>
+-
+-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+-                  <span>Kapasitas Sektor Hari Ini</span>
+-                  <Gauge className="w-3.5 h-3.5" />
+-                </div>
+-                <div className="flex items-baseline gap-2">
+-                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+-                    {totalMaxSlots}
+-                  </span>
+-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                    SLOT ({technicianSummaries.length} TEKNISI)
+-                  </span>
+-                </div>
+-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+-                  Total kapasitas aktif seluruh installer terdaftar hari ini.
+-                </p>
+-              </div>
+-            </div>
+-
+-            {/* Utilisasi Kapasitas Tim Gauge */}
+-            <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+-              <div className="flex items-center justify-between gap-2 text-[11px]">
+-                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+-                  Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
+-                </span>
+-                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+-                  {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
+-                </span>
+-              </div>
+-              <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
+-                <div
+-                  className={`h-full rounded-full transition-all ${
+-                    quotaUtilizationPct >= 90 ? 'bg-[#BA1A1A]' : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
+-                  }`}
+-                  style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
+-                />
+-              </div>
+-            </div>
+-
+-            {/* Strict Limit Enforcement Card (Crystal Mist Light Mode / Preserved Dark Purple-Maroon Night Mode) */}
+-            <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#480123] border border-[var(--theme-primary-border)] dark:border-[#58149C]/60 text-[var(--theme-text-primary)] dark:text-white p-4 space-y-3 shadow-md">
+-              <div className="flex items-center justify-between gap-3">
+-                <div className="flex items-center gap-2.5 min-w-0">
+-                  <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-white/10 border border-[var(--theme-primary-border)] dark:border-white/15 flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
+-                    <Lock className="w-4 h-4" />
+-                  </div>
+-                  <div className="min-w-0">
+-                    <span className="font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-white block truncate">
+-                      Strict Limit Enforcement
+-                    </span>
+-                    <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/80 block truncate">
+-                      Kunci penugasan otomatis jika teknisi mencapai kuota ({quotaSettings.defaultMaxDailyQuota}/{quotaSettings.defaultMaxDailyQuota})
+-                    </span>
+-                  </div>
+-                </div>
+-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+-                  <input
+-                    type="checkbox"
+-                    disabled={!isSuperAdminRole || isSavingQuota}
+-                    checked={quotaSettings.enforceStrictLimit}
+-                    onChange={e => saveQuotaSettings({ enforceStrictLimit: e.target.checked })}
+-                    className="sr-only peer"
+-                  />
+-                  <div className="w-11 h-6 bg-[#CBD5E1] dark:bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#16A36A]" />
+-                </label>
+-              </div>
+-              <div className="rounded-xl bg-white/80 dark:bg-white/8 border border-[var(--theme-border)] dark:border-white/12 px-3 py-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF] flex items-start gap-2">
+-                <AlertCircle className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+-                <span>
+-                  {quotaSettings.enforceStrictLimit
+-                    ? 'Aktif: Sistem memblokir Assign/Reassign ke teknisi berkuota penuh kecuali diberi pengecualian manual di bawah ini.'
+-                    : 'Nonaktif: Leader masih dapat menugaskan WO melebihi kuota dengan peringatan konfirmasi.'}
+-                </span>
+-              </div>
+-            </div>
+-
+-            {/* Pengecualian & Custom Limit Per Teknisi */}
+-            <div className="space-y-2.5 pt-1">
+-              <div className="flex flex-wrap items-center justify-between gap-2">
+-                <div>
+-                  <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
+-                    Pengecualian &amp; Penyesuaian Kapasitas Teknisi
+-                  </h4>
+-                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+-                    {Object.keys(quotaSettings.customInstallerLimits || {}).length} override kuota khusus tersimpan
+-                  </span>
+-                </div>
+-                <button
+-                  type="button"
+-                  onClick={() => setIsDailyLimitModalOpen(true)}
+-                  className="mj-btn-leader-neutral mj-btn-compact px-3.5 py-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs cursor-pointer shrink-0"
+-                >
+-                  Kelola Custom Limit
+-                </button>
+-              </div>
+-
+-              {Object.keys(quotaSettings.customInstallerLimits || {}).length > 0 && (
+-                <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
+-                  {Object.entries(quotaSettings.customInstallerLimits || {}).slice(0, 4).map(([instName, limitVal]) => (
+-                    <div
+-                      key={instName}
+-                      className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160D29] flex items-center justify-between gap-2"
+-                    >
+-                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">{instName}</span>
+-                      <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold text-[10.5px] shrink-0">
+-                        {limitVal} WO / Hari
+-                      </span>
+-                    </div>
+-                  ))}
+-                </div>
+-              )}
+-            </div>
+-          </div>
+-        </div>
+-      )}
+-
+       {/* ============================================================ */}
+       {/* MODAL 1: BULK / MANUAL ASSIGN WO MODAL                      */}
+       {/* ============================================================ */}
+@@ -4339,22 +3839,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
+         )}
+       </ResponsiveModal>
+ 
+-      {/* ============================================================ */}
+-      {/* MODAL 4: INSTALLER DETAIL 7 TAB MODAL                        */}
+-      {/* ============================================================ */}
+-      <InstallerDetailModal
+-        installer={selectedInstallerForDetail}
+-        isOpen={Boolean(selectedInstallerForDetail)}
+-        onClose={() => setSelectedInstallerForDetail(null)}
+-        contractorTickets={contractorTickets}
+-        onSelectTicket={onSelectTicket}
+-        maxDailyQuota={selectedInstallerForDetail ? getMaxQuotaForInstaller(selectedInstallerForDetail.name) : quotaSettings.defaultMaxDailyQuota}
+-        onQuickAssign={installerName => {
+-          setBulkTargetInstaller(installerName);
+-          setIsBulkAssignModalOpen(true);
+-        }}
+-      />
+-
+       {/* ============================================================ */}
+       {/* MODAL 6: UPLOAD ASSIGN WO MODAL                             */}
+       {/* ============================================================ */}
+diff --git a/src/components/portals/LeaderTechnicianManagementView.tsx b/src/components/portals/LeaderTechnicianManagementView.tsx
+index b11d114..bcde990 100644
+--- a/src/components/portals/LeaderTechnicianManagementView.tsx
++++ b/src/components/portals/LeaderTechnicianManagementView.tsx
+@@ -37,6 +37,7 @@ interface LeaderTechnicianManagementViewProps {
+   todayTickets: Ticket[];
+   allContractorTickets: Ticket[];
+   isLeaderRole: boolean;
++  canRegisterInstaller?: boolean;
+   isRefreshing?: boolean;
+   onRefresh: () => void;
+   onSelectTechnicianDetail: (installer: User) => void;
+@@ -74,6 +75,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
+   todayTickets,
+   allContractorTickets,
+   isLeaderRole,
++  canRegisterInstaller,
+   isRefreshing = false,
+   onRefresh,
+   onSelectTechnicianDetail,
+@@ -81,6 +83,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
+   onSelectTicket,
+   onRegisterInstaller
+ }) => {
++  const canRegister = canRegisterInstaller ?? isLeaderRole;
+   const { isCompactUI } = useResponsiveViewport();
+   const { toast } = useToast();
+ 
+@@ -263,7 +266,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
+ 
+   const handleSubmitAddInstaller = async (e: React.FormEvent) => {
+     e.preventDefault();
+-    if (!isLeaderRole) {
++    if (!canRegister) {
+       toast.error('Akses Ditolak: Hanya Leader Area yang dapat mendaftarkan akun Installer baru.', 'Akses Ditolak');
+       return;
+     }
+@@ -342,7 +345,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
+             <span>Refresh</span>
+           </button>
+ 
+-          {isLeaderRole && (
++          {canRegister && (
+             <button
+               type="button"
+               onClick={() => setShowAddForm(prev => !prev)}
+@@ -356,7 +359,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
+       </div>
+ 
+       {/* COLLAPSIBLE ADD INSTALLER FORM (Leader Scope Only) */}
+-      {showAddForm && isLeaderRole && (
++      {showAddForm && canRegister && (
+         <form
+           onSubmit={handleSubmitAddInstaller}
+           className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-4 sm:p-5 shadow-[0_4px_14px_rgba(var(--theme-text-rgb),0.05)] space-y-4 animate-fadeIn"
+diff --git a/src/components/users/ManagementInstallerView.tsx b/src/components/users/ManagementInstallerView.tsx
+index 6f1738a..9984f2f 100644
+--- a/src/components/users/ManagementInstallerView.tsx
++++ b/src/components/users/ManagementInstallerView.tsx
+@@ -24,19 +24,40 @@ import {
+   BadgeCheck,
+   ToggleRight,
+   RotateCcw,
+-  CalendarCheck2
++  CalendarCheck2,
++  Users2
+ } from 'lucide-react';
+ import { useApp } from '../../context/AppContext';
+ import { useToast } from '../../context/ToastContext';
+ import { useAnimation } from '../../context/AnimationContext';
+ import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+-import { User as UserType } from '../../types';
++import { Ticket, User as UserType } from '../../types';
+ import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
+ import { ResponsiveModal } from '../common/ResponsiveModal';
+ import { RoleBadge } from '../common/Badge';
+ import { DropdownActionItem } from '../common/ActionDropdownMenu';
+ import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+-import { isContractorScopeMatchClient } from '../../services/assignmentClientHelpers';
++import {
++  isContractorScopeMatchClient,
++  isTicketInLeaderScope
++} from '../../services/assignmentClientHelpers';
++import {
++  dedupeTicketsByCanonicalId,
++  hasValidLeaderScope,
++  isScopeTextMatchCanonical,
++  isTicketInLeaderScopeCanonicalClient
++} from '../../services/woLifecycleService';
++import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
++import {
++  buildTechnicianCapacitySummaries,
++  DEFAULT_LEADER_QUOTA_CONFIG,
++  fetchLeaderQuotaConfig,
++  fetchLeaderTechnicianCapacity,
++  normalizeQuotaKeySlug,
++  resolveLeaderQuotaAccess,
++  type LeaderQuotaConfig
++} from '../../services/leaderQuotaService';
++import { supabaseDb } from '../../services/supabaseDb';
+ import {
+   getInstallersList,
+   leaderCreateInstaller,
+@@ -48,6 +69,8 @@ import {
+ import { MAX_PASSWORD_LENGTH, validateStrongPasswordClient } from '../../utils/passwordPolicy';
+ import { SearchableAreaDropdown, SearchableContractorDropdown } from './UserManagementView';
+ import { InstallerAttendanceTab } from './InstallerAttendanceTab';
++import { LeaderTechnicianManagementView } from '../portals/LeaderTechnicianManagementView';
++import { InstallerDetailModal } from '../portals/InstallerDetailModal';
+ 
+ function isUserLocked(user: UserType): boolean {
+   return Boolean(
+@@ -74,13 +97,26 @@ function isAreaInLeaderScope(targetArea?: string | null, leaderArea?: string | n
+   return ta === la || ta.includes(la) || la.includes(ta);
+ }
+ 
+-export const ManagementInstallerView: React.FC = () => {
++export interface ManagementInstallerViewProps {
++  onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
++  onNavigate?: (tab: string) => void;
++}
++
++export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = ({
++  onSelectTicket,
++  onNavigate
++}) => {
+   const {
+     currentUser,
+     users,
++    tickets,
+     contractors,
++    contractorsList,
+     coverageAreas,
++    areasList,
+     todayWIB,
++    refreshActiveTickets,
++    registerInstallerAccount,
+     refreshDatabaseData
+   } = useApp();
+   const { toast } = useToast();
+@@ -91,8 +127,11 @@ export const ManagementInstallerView: React.FC = () => {
+   const isSuperAdmin = currentUser?.role === 'super_admin';
+   const isAuthorized = isLeader || isSuperAdmin;
+ 
+-  const [activeSubTab, setActiveSubTab] = useState<'data' | 'attendance'>('data');
++  const [activeSubTab, setActiveSubTab] = useState<'data' | 'roster' | 'attendance'>('data');
+   const [attendanceSyncNonce, setAttendanceSyncNonce] = useState(0);
++  const [selectedInstallerForDetail, setSelectedInstallerForDetail] = useState<UserType | null>(null);
++  const [rosterQuotaConfig, setRosterQuotaConfig] = useState<LeaderQuotaConfig>(DEFAULT_LEADER_QUOTA_CONFIG);
++  const [isRefreshingRoster, setIsRefreshingRoster] = useState(false);
+ 
+   // Authoritative list fetched from /api/installers, hydrated alongside live AppContext users
+   const [serverInstallers, setServerInstallers] = useState<UserType[] | null>(null);
+@@ -243,6 +282,111 @@ export const ManagementInstallerView: React.FC = () => {
+     return [];
+   }, [users, serverInstallers, isSuperAdmin, isLeader, currentUser?.contractorId, currentUser?.contractor, currentUser?.area]);
+ 
++  // Operational Roster state for "Tim Teknisi" sub-tab (mirrors legacy LeaderPortal installer_mgmt)
++  const rosterDisplayContractor =
++    leaderResolvedContractorName ||
++    (isLeader ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Semua Mitra Kontraktor');
++  const rosterDisplayArea =
++    currentUser?.area || (isLeader ? 'Area Belum Terikat' : areasList?.[0] || 'Semua Area');
++  const isLeaderScopeMissing = isLeader && !hasValidLeaderScope(currentUser);
++
++  const rosterQuotaAccess = useMemo(
++    () => resolveLeaderQuotaAccess(currentUser, isSuperAdmin ? contractorsList?.[0] || '' : leaderResolvedContractorName),
++    [currentUser, isSuperAdmin, contractorsList, leaderResolvedContractorName]
++  );
++
++  useEffect(() => {
++    if (activeSubTab !== 'roster' || !isAuthorized) return;
++    let active = true;
++    const contractorScope = rosterQuotaAccess.contractorScope;
++    if (!rosterQuotaAccess.canFetch) {
++      setRosterQuotaConfig({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
++    } else {
++      const req = isSuperAdmin
++        ? fetchLeaderQuotaConfig(contractorScope)
++        : fetchLeaderTechnicianCapacity();
++      req
++        .then(res => {
++          if (!active) return;
++          if (res.success && res.config) {
++            setRosterQuotaConfig(res.config);
++          }
++        })
++        .catch(() => {});
++    }
++
++    if (!contractorScope) {
++      return () => {
++        active = false;
++      };
++    }
++
++    const targetKey = normalizeQuotaKeySlug(contractorScope);
++    const unsubQuota = supabaseDb.subscribeToChanges({
++      table: 'app_settings',
++      onPayload: (payload: any) => {
++        if (!active || !payload) return;
++        const evtKey = payload?.record?.key ?? payload?.key;
++        const evtVal = payload?.record?.value ?? payload?.value;
++        if (evtKey === targetKey && evtVal && typeof evtVal === 'object') {
++          setRosterQuotaConfig(prev => ({
++            ...prev,
++            ...evtVal,
++            customInstallerLimits: { ...(evtVal.customInstallerLimits || {}) }
++          }));
++        }
++      }
++    });
++
++    return () => {
++      active = false;
++      unsubQuota();
++    };
++  }, [activeSubTab, isAuthorized, isSuperAdmin, rosterQuotaAccess.canFetch, rosterQuotaAccess.contractorScope]);
++
++  const rosterContractorTickets = useMemo(() => {
++    const matchesRosterScope = (t: Ticket): boolean => {
++      if (!t || t.isArchived || t.isDeleted) return false;
++      if (isLeaderScopeMissing) return false;
++      if (isSuperAdmin) return true;
++      return isTicketInLeaderScopeCanonicalClient(t, currentUser) || isTicketInLeaderScope(t, currentUser);
++    };
++    return dedupeTicketsByCanonicalId((tickets || []).filter(matchesRosterScope));
++  }, [tickets, isLeaderScopeMissing, isSuperAdmin, currentUser]);
++
++  const rosterTodayTickets = useMemo(() => {
++    return rosterContractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
++  }, [rosterContractorTickets, todayWIB]);
++
++  const rosterClusterOptions = useMemo(() => {
++    const set = new Set<string>();
++    rosterTodayTickets.forEach(t => {
++      const c = String(t.clusterName || t.area || '').trim();
++      if (c) set.add(c);
++    });
++    return Array.from(set).sort((a, b) => a.localeCompare(b));
++  }, [rosterTodayTickets]);
++
++  const activeRosterInstallers = useMemo(() => {
++    const leaderAreaText = String(currentUser?.area || '').trim();
++    return scopedInstallers.filter(u => {
++      if (u.active === false || u.isArchived || u.isDeleted) return false;
++      if (isLeader && leaderAreaText && u.area && !isScopeTextMatchCanonical(u.area, leaderAreaText)) {
++        return false;
++      }
++      return true;
++    });
++  }, [scopedInstallers, isLeader, currentUser?.area]);
++
++  const rosterTechnicianSummaries = useMemo(() => {
++    return buildTechnicianCapacitySummaries({
++      installers: activeRosterInstallers,
++      todayTickets: rosterTodayTickets,
++      quotaConfig: rosterQuotaConfig,
++      targetDate: todayWIB
++    });
++  }, [activeRosterInstallers, rosterTodayTickets, rosterQuotaConfig, todayWIB]);
++
+   const stats = useMemo(() => {
+     const total = scopedInstallers.length;
+     const lockedCount = scopedInstallers.filter(u => isUserLocked(u)).length;
+@@ -755,15 +899,27 @@ export const ManagementInstallerView: React.FC = () => {
+               onClick={() => {
+                 if (activeSubTab === 'attendance') {
+                   setAttendanceSyncNonce(n => n + 1);
++                } else if (activeSubTab === 'roster') {
++                  setIsRefreshingRoster(true);
++                  void Promise.all([
++                    fetchAuthoritativeInstallers(true),
++                    refreshActiveTickets?.()
++                  ]).finally(() => setIsRefreshingRoster(false));
+                 } else {
+                   void fetchAuthoritativeInstallers();
+                 }
+               }}
+-              disabled={isLoadingList}
++              disabled={isLoadingList || isRefreshingRoster}
+               className="btn-3d-ceramic min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+             >
+-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
+-              <span>{activeSubTab === 'attendance' ? 'Sinkronkan Absensi' : 'Sinkronkan Daftar'}</span>
++              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList || isRefreshingRoster ? 'animate-spin' : ''}`} />
++              <span>
++                {activeSubTab === 'attendance'
++                  ? 'Sinkronkan Absensi'
++                  : activeSubTab === 'roster'
++                  ? 'Sinkronkan Tim'
++                  : 'Sinkronkan Daftar'}
++              </span>
+             </button>
+ 
+             {isLeader && activeSubTab === 'data' && (
+@@ -807,11 +963,11 @@ export const ManagementInstallerView: React.FC = () => {
+             </div>
+           )}
+ 
+-          {/* Segmented Tab Switcher: Data Installer | Absensi Installer */}
++          {/* Segmented Tab Switcher: Data Installer | Tim Teknisi | Absensi Installer */}
+           <div
+             role="tablist"
+             aria-label="Submenu Management Installer"
+-            className="mj-tactile-tab-bar inline-flex p-1 rounded-xl self-start lg:self-auto shrink-0"
++            className="mj-tactile-tab-bar inline-flex flex-wrap p-1 rounded-xl self-start lg:self-auto shrink-0"
+           >
+             <button
+               type="button"
+@@ -827,6 +983,20 @@ export const ManagementInstallerView: React.FC = () => {
+               <Wrench className="w-3.5 h-3.5" />
+               <span>Data Installer</span>
+             </button>
++            <button
++              type="button"
++              role="tab"
++              aria-selected={activeSubTab === 'roster'}
++              onClick={() => setActiveSubTab('roster')}
++              className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
++                activeSubTab === 'roster'
++                  ? 'btn-3d-primary text-white'
++                  : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
++              }`}
++            >
++              <Users2 className="w-3.5 h-3.5" />
++              <span>Tim Teknisi</span>
++            </button>
+             <button
+               type="button"
+               role="tab"
+@@ -854,6 +1024,74 @@ export const ManagementInstallerView: React.FC = () => {
+           leaderAreaName={currentUser?.area || ''}
+           externalSyncNonce={attendanceSyncNonce}
+         />
++      ) : activeSubTab === 'roster' ? (
++        <>
++          <LeaderTechnicianManagementView
++            displayContractor={rosterDisplayContractor}
++            displayArea={rosterDisplayArea}
++            clusterOptions={rosterClusterOptions}
++            technicians={rosterTechnicianSummaries}
++            todayTickets={rosterTodayTickets}
++            allContractorTickets={rosterContractorTickets}
++            isLeaderRole={isAuthorized}
++            canRegisterInstaller={isLeader}
++            isRefreshing={isRefreshingRoster}
++            onRefresh={() => {
++              setIsRefreshingRoster(true);
++              void Promise.all([
++                fetchAuthoritativeInstallers(true),
++                refreshActiveTickets?.()
++              ])
++                .then(() => {
++                  toast.success('Data Tim Teknisi berhasil diperbarui dari database.', 'Data Diperbarui');
++                })
++                .finally(() => setIsRefreshingRoster(false));
++            }}
++            onSelectTechnicianDetail={inst => setSelectedInstallerForDetail(inst)}
++            onAssignWorkOrderToTechnician={inst => {
++              toast.info(
++                `Pilih WO pada antrean Assign WO untuk langsung ditugaskan ke ${inst.name}.`,
++                'Siap Tugaskan WO'
++              );
++              onNavigate?.('wo_assignment');
++            }}
++            onSelectTicket={ticket => onSelectTicket?.(ticket)}
++            onRegisterInstaller={async payload => {
++              if (!isLeader) {
++                return {
++                  success: false,
++                  error: 'Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer baru.'
++                };
++              }
++              const res = await registerInstallerAccount(payload);
++              if (res.success) {
++                await fetchAuthoritativeInstallers(true);
++              }
++              return { success: res.success, error: res.error };
++            }}
++          />
++
++          <InstallerDetailModal
++            installer={selectedInstallerForDetail}
++            isOpen={Boolean(selectedInstallerForDetail)}
++            onClose={() => setSelectedInstallerForDetail(null)}
++            contractorTickets={rosterContractorTickets}
++            onSelectTicket={ticket => onSelectTicket?.(ticket)}
++            maxDailyQuota={
++              selectedInstallerForDetail
++                ? rosterQuotaConfig.customInstallerLimits[selectedInstallerForDetail.name] ||
++                  rosterQuotaConfig.defaultMaxDailyQuota
++                : rosterQuotaConfig.defaultMaxDailyQuota
++            }
++            onQuickAssign={installerName => {
++              toast.info(
++                `Membuka antrean Assign WO untuk penugasan ke ${installerName}.`,
++                'Siap Tugaskan WO'
++              );
++              onNavigate?.('wo_assignment');
++            }}
++          />
++        </>
+       ) : (
+         <>
+       {notice && (
+diff --git a/src/components/workforce/QuotaSettingsView.tsx b/src/components/workforce/QuotaSettingsView.tsx
+new file mode 100644
+index 0000000..370aa85
+--- /dev/null
++++ b/src/components/workforce/QuotaSettingsView.tsx
+@@ -0,0 +1,785 @@
++import React, { useEffect, useMemo, useRef, useState } from 'react';
++import {
++  AlertCircle,
++  AlertTriangle,
++  Building2,
++  CheckCircle2,
++  Gauge,
++  Lock,
++  MapPin,
++  Sliders,
++  Users2
++} from 'lucide-react';
++import { useApp } from '../../context/AppContext';
++import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
++import { Ticket } from '../../types/index.ts';
++import {
++  dedupeTicketsByCanonicalId,
++  getCanonicalWoPrimaryStage,
++  hasValidLeaderScope,
++  isScopeTextMatchCanonical,
++  isTicketInLeaderScopeCanonicalClient
++} from '../../services/woLifecycleService';
++import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
++import {
++  isContractorScopeMatchClient,
++  isTicketInLeaderScope
++} from '../../services/assignmentClientHelpers';
++import {
++  buildTechnicianCapacitySummaries,
++  DEFAULT_LEADER_QUOTA_CONFIG,
++  fetchLeaderQuotaConfig,
++  fetchLeaderTechnicianCapacity,
++  LeaderQuotaConfig,
++  normalizeQuotaKeySlug,
++  resolveLeaderQuotaAccess,
++  saveLeaderQuotaConfig
++} from '../../services/leaderQuotaService';
++import { supabaseDb } from '../../services/supabaseDb';
++import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
++import { DailyLimitSettingsModal } from '../portals/LeaderQuotaModals';
++
++type QuotaSettings = LeaderQuotaConfig;
++
++const DEFAULT_QUOTA_SETTINGS: QuotaSettings = {
++  ...DEFAULT_LEADER_QUOTA_CONFIG
++};
++
++export const QuotaSettingsView: React.FC = () => {
++  const {
++    tickets,
++    currentUser,
++    users,
++    todayWIB,
++    toast,
++    contractorsList,
++    areasList
++  } = useApp();
++  const { isCompactUI } = useResponsiveViewport();
++
++  const isLeaderRole = currentUser.role === 'leader';
++  const isSuperAdminRole = currentUser.role === 'super_admin';
++  const isLeaderScopeMissing = isLeaderRole && !hasValidLeaderScope(currentUser);
++  const leaderContractor = String(currentUser.contractor || '').trim();
++  const leaderArea = currentUser.area || '';
++
++  const allQuotaContractors = useMemo(() => {
++    const set = new Set<string>();
++    (contractorsList || []).forEach(c => {
++      const clean = String(c || '').trim();
++      if (clean) set.add(clean);
++    });
++    (users || []).forEach(u => {
++      const clean = String(u.contractor || '').trim();
++      if (clean) set.add(clean);
++    });
++    if (leaderContractor) set.add(leaderContractor);
++    return Array.from(set).sort((a, b) => a.localeCompare(b));
++  }, [contractorsList, users, leaderContractor]);
++
++  const [selectedQuotaContractor, setSelectedQuotaContractor] = useState<string>(
++    () => (isSuperAdminRole ? leaderContractor || contractorsList?.[0] || '' : leaderContractor)
++  );
++
++  const displayContractor =
++    (isSuperAdminRole && selectedQuotaContractor) ||
++    leaderContractor ||
++    (isLeaderRole ? 'Kontraktor Belum Terikat' : contractorsList?.[0] || 'Belum Terpetakan');
++  const displayArea = leaderArea || (isLeaderRole ? 'Area Belum Terikat' : areasList?.[0] || 'Belum Terpetakan');
++
++  const leaderQuotaAccess = useMemo(
++    () => resolveLeaderQuotaAccess(currentUser, selectedQuotaContractor),
++    [currentUser.role, currentUser.contractor, selectedQuotaContractor]
++  );
++
++  const effectiveQuotaContractor =
++    isSuperAdminRole && selectedQuotaContractor
++      ? selectedQuotaContractor
++      : leaderQuotaAccess.contractorScope;
++
++  const QUOTA_STORAGE_KEY = effectiveQuotaContractor
++    ? `morajaws_leader_quota_${effectiveQuotaContractor.replace(/\s+/g, '_').toLowerCase()}`
++    : '';
++
++  const [quotaSettings, setQuotaSettings] = useState<QuotaSettings>(() => {
++    if (QUOTA_STORAGE_KEY && !leaderQuotaAccess.unavailableReason) {
++      try {
++        const saved = safeLocalStorageGet(QUOTA_STORAGE_KEY);
++        if (saved) return { ...DEFAULT_QUOTA_SETTINGS, ...JSON.parse(saved), contractorName: effectiveQuotaContractor };
++      } catch {}
++    }
++    return { ...DEFAULT_QUOTA_SETTINGS, contractorName: effectiveQuotaContractor };
++  });
++
++  const [quotaUnavailableReason, setQuotaUnavailableReason] = useState<string | null>(
++    () => leaderQuotaAccess.unavailableReason
++  );
++  const isLeaderQuotaUnavailable = isLeaderRole && Boolean(quotaUnavailableReason);
++  const [isSavingQuota, setIsSavingQuota] = useState(false);
++  const [isDailyLimitModalOpen, setIsDailyLimitModalOpen] = useState(false);
++  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
++  const noticeTimerRef = useRef<number | null>(null);
++
++  useEffect(() => {
++    return () => {
++      if (noticeTimerRef.current) {
++        window.clearTimeout(noticeTimerRef.current);
++      }
++    };
++  }, []);
++
++  const triggerNotice = (type: 'success' | 'error' | 'warning', text: string) => {
++    if (noticeTimerRef.current) {
++      window.clearTimeout(noticeTimerRef.current);
++    }
++    setNotice({ type, text });
++    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 4500);
++  };
++
++  // Load persisted quota configuration (Superadmin: /api/leader/quota-config, Leader: read-only /api/leader/technician-capacity)
++  useEffect(() => {
++    let active = true;
++    const contractorScope = effectiveQuotaContractor;
++
++    if (!leaderQuotaAccess.canFetch) {
++      setQuotaSettings({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
++      setQuotaUnavailableReason(leaderQuotaAccess.unavailableReason);
++    } else {
++      setQuotaUnavailableReason(null);
++      const quotaPromise = isSuperAdminRole
++        ? fetchLeaderQuotaConfig(contractorScope)
++        : fetchLeaderTechnicianCapacity();
++
++      quotaPromise
++        .then(res => {
++          if (!active) return;
++          if (res.success && res.config) {
++            setQuotaSettings(res.config);
++            setQuotaUnavailableReason(null);
++            if (QUOTA_STORAGE_KEY) {
++              safeLocalStorageSet(QUOTA_STORAGE_KEY, JSON.stringify(res.config));
++            }
++          } else {
++            setQuotaSettings({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
++            setQuotaUnavailableReason(res.error || 'Kapasitas kuota teknisi tidak tersedia.');
++          }
++        })
++        .catch((err: any) => {
++          if (!active) return;
++          setQuotaSettings({ ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: '' });
++          setQuotaUnavailableReason(err?.message || 'Kapasitas kuota teknisi tidak tersedia.');
++        });
++    }
++
++    if (!contractorScope) {
++      return () => {
++        active = false;
++      };
++    }
++
++    const targetKey = normalizeQuotaKeySlug(contractorScope);
++    const unsubQuota = supabaseDb.subscribeToChanges({
++      table: 'app_settings',
++      onPayload: (payload: any) => {
++        if (!active || !payload) return;
++        const evtKey = payload?.record?.key ?? payload?.key;
++        const evtVal = payload?.record?.value ?? payload?.value;
++        if (evtKey === targetKey && evtVal && typeof evtVal === 'object') {
++          setQuotaSettings(prev => ({
++            ...prev,
++            ...evtVal,
++            customInstallerLimits: { ...(evtVal.customInstallerLimits || {}) }
++          }));
++          setQuotaUnavailableReason(null);
++        }
++      }
++    });
++
++    return () => {
++      active = false;
++      unsubQuota();
++    };
++  }, [
++    isSuperAdminRole,
++    isLeaderRole,
++    effectiveQuotaContractor,
++    QUOTA_STORAGE_KEY,
++    leaderQuotaAccess.canFetch,
++    leaderQuotaAccess.unavailableReason
++  ]);
++
++  const saveQuotaSettings = async (updates: Partial<QuotaSettings>) => {
++    if (!isSuperAdminRole) {
++      toast.error('Akses Ditolak: Hanya Superadmin yang berwenang mengubah batas kuota teknisi.', 'Otoritas Dibatasi');
++      return;
++    }
++    const next: QuotaSettings = {
++      ...quotaSettings,
++      ...updates,
++      contractorName: effectiveQuotaContractor
++    };
++    const prevSnapshot = quotaSettings;
++    setQuotaSettings(next);
++    setIsSavingQuota(true);
++    if (QUOTA_STORAGE_KEY) {
++      safeLocalStorageSet(QUOTA_STORAGE_KEY, JSON.stringify(next));
++    }
++
++    const saveRes = await saveLeaderQuotaConfig(next);
++    setIsSavingQuota(false);
++    if (!saveRes.success) {
++      setQuotaSettings(prevSnapshot);
++      triggerNotice('error', saveRes.error || 'Gagal menyimpan pengaturan kuota ke database.');
++      toast.error(saveRes.error || 'Gagal menyimpan pengaturan kuota ke database.', 'Gagal Menyimpan');
++      return;
++    }
++    if (saveRes.config) {
++      setQuotaSettings(saveRes.config);
++    }
++    triggerNotice('success', 'Pengaturan batas kuota teknisi berhasil disimpan ke database!');
++    toast.success('Pengaturan batas kuota penugasan teknisi berhasil disimpan.', 'Kuota Diperbarui');
++  };
++
++  const matchesQuotaScope = React.useCallback(
++    (t: Ticket): boolean => {
++      if (!t || t.isArchived || t.isDeleted) return false;
++      if (isLeaderScopeMissing) return false;
++      if (currentUser.role === 'super_admin') return true;
++      return isTicketInLeaderScopeCanonicalClient(t, currentUser) || isTicketInLeaderScope(t, currentUser);
++    },
++    [currentUser, isLeaderScopeMissing]
++  );
++
++  const todayContractorTickets = useMemo(() => {
++    const scoped = dedupeTicketsByCanonicalId((tickets || []).filter(matchesQuotaScope));
++    return scoped.filter(t => getTicketAppointmentDate(t) === todayWIB);
++  }, [tickets, matchesQuotaScope, todayWIB]);
++
++  const myInstallers = useMemo(() => {
++    return (users || []).filter(u => {
++      if (String(u.role || '').trim().toLowerCase() !== 'installer' || u.active === false || u.isArchived || u.isDeleted) {
++        return false;
++      }
++      if (currentUser.role === 'super_admin') return true;
++      if (
++        (currentUser.contractorId || leaderContractor) &&
++        !isContractorScopeMatchClient(currentUser.contractorId, leaderContractor, u.contractorId, u.contractor)
++      ) {
++        return false;
++      }
++      if (leaderArea && u.area && !isScopeTextMatchCanonical(u.area, leaderArea)) return false;
++      return true;
++    });
++  }, [users, currentUser.role, currentUser.contractorId, leaderContractor, leaderArea]);
++
++  const assignedTodayCount = useMemo(() => {
++    let assigned = 0;
++    todayContractorTickets.forEach(t => {
++      if (getCanonicalWoPrimaryStage(t) !== 'unassigned') {
++        assigned++;
++      }
++    });
++    return assigned;
++  }, [todayContractorTickets]);
++
++  const technicianSummaries = useMemo(() => {
++    return buildTechnicianCapacitySummaries({
++      installers: myInstallers,
++      todayTickets: todayContractorTickets,
++      quotaConfig: quotaSettings,
++      targetDate: todayWIB
++    });
++  }, [myInstallers, todayContractorTickets, quotaSettings, todayWIB]);
++
++  const totalMaxSlots = useMemo(() => {
++    if (isLeaderQuotaUnavailable || technicianSummaries.length === 0) return 0;
++    return technicianSummaries.reduce((acc, item) => acc + item.maxLimit, 0);
++  }, [isLeaderQuotaUnavailable, technicianSummaries]);
++
++  const quotaUtilizationPct = useMemo<number | null>(() => {
++    if (isLeaderQuotaUnavailable || totalMaxSlots <= 0) return null;
++    return Math.min(100, Math.round((assignedTodayCount / totalMaxSlots) * 1000) / 10);
++  }, [isLeaderQuotaUnavailable, assignedTodayCount, totalMaxSlots]);
++
++  const todayAppointmentDisplay = useMemo(() => {
++    try {
++      const parsed = new Date(`${todayWIB}T00:00:00Z`);
++      if (!Number.isNaN(parsed.getTime())) {
++        return parsed.toLocaleDateString('id-ID', {
++          day: '2-digit',
++          month: 'short',
++          timeZone: 'UTC'
++        });
++      }
++    } catch {}
++    return todayWIB;
++  }, [todayWIB]);
++
++  if (isLeaderScopeMissing) {
++    return (
++      <section
++        data-testid="leader-portal-scope-unavailable"
++        className="rounded-2xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/70 p-6 text-center space-y-3 my-2"
++      >
++        <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-[#9D661F] dark:text-amber-300 flex items-center justify-center mx-auto">
++          <AlertTriangle className="w-5 h-5" />
++        </div>
++        <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
++          Konfigurasi Scope Leader Belum Tersedia
++        </h2>
++        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-amber-100/90 max-w-lg mx-auto leading-relaxed">
++          Akun Leader Anda belum memiliki data Kontraktor yang sah. Sistem menahan tampilan operasional agar tidak mengambil data dari kontraktor yang keliru. Hubungi Super Admin untuk melengkapi profil Kontraktor dan Area Anda.
++        </p>
++      </section>
++    );
++  }
++
++  return (
++    <div className="space-y-4">
++      <div className="space-y-1.5 min-w-0">
++        <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
++          KAPASITAS TEKNISI
++        </div>
++        <h1
++          className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight"
++          style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
++        >
++          {isSuperAdminRole ? 'Manajemen Kuota Harian' : 'Kapasitas Kuota Teknisi'}
++        </h1>
++        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++          <span className="inline-flex items-center gap-1 font-semibold text-[var(--theme-text-primary)] dark:text-white">
++            <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
++            {displayContractor}
++          </span>
++          <span>·</span>
++          <span className="inline-flex items-center gap-1">
++            <MapPin className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
++            {displayArea}
++          </span>
++          <span>·</span>
++          <span className="font-mono tabular-nums">WIB {todayAppointmentDisplay}</span>
++        </div>
++      </div>
++
++      {notice && (
++        <div
++          className={`p-3.5 rounded-xl border flex items-center gap-2.5 text-xs shadow-xs transition-all ${
++            notice.type === 'success'
++              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
++              : notice.type === 'warning'
++              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
++              : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
++          }`}
++        >
++          {notice.type === 'success' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
++          {notice.type === 'warning' && <AlertTriangle className="w-4 h-4 shrink-0" />}
++          {notice.type === 'error' && <AlertCircle className="w-4 h-4 shrink-0" />}
++          <span className="font-medium">{notice.text}</span>
++        </div>
++      )}
++
++      {!isSuperAdminRole && !isLeaderRole && (
++        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-rose-200 dark:border-rose-800 p-6 text-center space-y-2 text-xs">
++          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
++          <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
++            Akses Ditolak: Pengaturan Kuota WO Teknisi
++          </div>
++          <p className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++            Hanya Superadmin yang berwenang mengubah konfigurasi kuota harian teknisi, dan Leader hanya dapat memantau kapasitas kontraktornya.
++          </p>
++        </div>
++      )}
++
++      {!isSuperAdminRole && isLeaderRole && (
++        <div
++          data-testid="leader-quota-readonly-view"
++          className="grid gap-4 text-xs grid-cols-1 lg:grid-cols-12 items-start"
++        >
++          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
++            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
++              <div className="flex items-center gap-3 min-w-0">
++                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
++                  <Gauge className="w-5 h-5" />
++                </div>
++                <div className="min-w-0">
++                  <h3
++                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
++                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
++                  >
++                    Kapasitas &amp; Kuota Harian Teknisi
++                  </h3>
++                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
++                    {isLeaderQuotaUnavailable
++                      ? `Status kapasitas mitra tidak tersedia · ${displayArea}`
++                      : `Pemantauan read-only kapasitas mitra ${effectiveQuotaContractor} · ${displayArea}`}
++                  </p>
++                </div>
++              </div>
++              <div className="flex flex-wrap items-center gap-2 shrink-0">
++                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                  Mode Read-Only
++                </span>
++                {isLeaderQuotaUnavailable ? (
++                  <span
++                    data-testid="leader-quota-unavailable-pill"
++                    className="px-2.5 py-1 rounded-full bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 font-mono text-[10.5px] font-bold text-[#9B2C37] dark:text-rose-300 shrink-0"
++                  >
++                    UNAVAILABLE
++                  </span>
++                ) : (
++                  <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
++                    AKTIF: {assignedTodayCount}/{totalMaxSlots} WO
++                  </span>
++                )}
++              </div>
++            </div>
++
++            {isLeaderQuotaUnavailable ? (
++              <div
++                data-testid="leader-quota-unavailable"
++                className="rounded-xl bg-[#FCE9EB]/70 dark:bg-rose-950/35 border border-[#F3C5CA] dark:border-rose-800/80 p-5 text-center space-y-2"
++              >
++                <Lock className="w-7 h-7 text-[#9B2C37] dark:text-rose-300 mx-auto" />
++                <div className="font-bold text-sm text-[#9B2C37] dark:text-rose-200">
++                  Data Kapasitas &amp; Kuota Teknisi Tidak Tersedia
++                </div>
++                <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-xl mx-auto">
++                  {quotaUnavailableReason ||
++                    'Identitas kontraktor akun Leader belum terikat atau backend menolak akses kapasitas. Hubungi Superadmin untuk memetakan kontraktor akun Anda.'}
++                </p>
++              </div>
++            ) : (
++              <>
++                <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3.5 py-2.5 flex items-start gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                  <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
++                  <span>
++                    Data kapasitas ditampilkan sesuai kontraktor akun Anda (<strong>{effectiveQuotaContractor}</strong>) dari endpoint kapasitas teknisi. Perubahan batas kuota harian &amp; pengecualian tetap dikelola oleh Superadmin.
++                  </span>
++                </div>
++
++                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
++                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
++                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
++                      <span>Limit Maksimal per Teknisi</span>
++                      <Users2 className="w-3.5 h-3.5" />
++                    </div>
++                    <div className="flex items-baseline gap-2">
++                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
++                        {quotaSettings.defaultMaxDailyQuota}
++                      </span>
++                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                        WO / TEKNISI
++                      </span>
++                    </div>
++                  </div>
++
++                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
++                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
++                      <span>Kapasitas Sektor Hari Ini</span>
++                      <Gauge className="w-3.5 h-3.5" />
++                    </div>
++                    <div className="flex items-baseline gap-2">
++                      <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
++                        {totalMaxSlots}
++                      </span>
++                      <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                        SLOT ({technicianSummaries.length} TEKNISI)
++                      </span>
++                    </div>
++                  </div>
++
++                  <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5">
++                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
++                      <span>Kebijakan Penugasan</span>
++                      <Lock className="w-3.5 h-3.5" />
++                    </div>
++                    <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
++                      {quotaSettings.enforceStrictLimit ? 'Strict Limit Aktif' : 'Soft Warning'}
++                    </div>
++                    <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
++                      Dikelola oleh Superadmin
++                    </p>
++                  </div>
++                </div>
++
++                <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
++                  <div className="flex items-center justify-between gap-2 text-[11px]">
++                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
++                      Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
++                    </span>
++                    <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
++                      {assignedTodayCount} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct ?? 0}%)
++                    </span>
++                  </div>
++                  <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
++                    <div
++                      className={`h-full rounded-full transition-all ${
++                        (quotaUtilizationPct ?? 0) >= 90
++                          ? 'bg-[#BA1A1A]'
++                          : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
++                      }`}
++                      style={{ width: `${Math.min(100, quotaUtilizationPct ?? 0)}%` }}
++                    />
++                  </div>
++                </div>
++
++                <div className="space-y-2">
++                  <div className="flex items-center justify-between">
++                    <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
++                      Rincian Kapasitas Teknisi ({effectiveQuotaContractor})
++                    </h4>
++                    <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
++                      {technicianSummaries.length} teknisi aktif
++                    </span>
++                  </div>
++
++                  {technicianSummaries.length === 0 ? (
++                    <div className="p-4 rounded-xl border border-dashed border-[var(--theme-border)] dark:border-[#4B386B] text-center text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
++                      Belum ada teknisi aktif pada kontraktor {effectiveQuotaContractor}.
++                    </div>
++                  ) : (
++                    <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
++                      {technicianSummaries.map(tech => (
++                        <div
++                          key={tech.installer.id}
++                          className="px-3.5 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] flex flex-wrap items-center justify-between gap-2"
++                        >
++                          <div className="min-w-0">
++                            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
++                              {tech.installer.name}
++                            </div>
++                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
++                              {tech.liveStatusLabel} · {tech.liveLocationLabel}
++                            </div>
++                          </div>
++                          <div className="flex items-center gap-2 shrink-0">
++                            {tech.hasCustomLimit && (
++                              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10px] font-bold">
++                                Custom Limit
++                              </span>
++                            )}
++                            <span className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">
++                              {tech.assignedCount} / {tech.maxLimit} WO
++                            </span>
++                            <span
++                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
++                                tech.isFull
++                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
++                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
++                              }`}
++                            >
++                              {tech.isFull ? 'PENUH' : `${tech.remainingSlots} Sisa`}
++                            </span>
++                          </div>
++                        </div>
++                      ))}
++                    </div>
++                  )}
++                </div>
++              </>
++            )}
++          </div>
++        </div>
++      )}
++
++      {isSuperAdminRole && (
++        <div className={`grid gap-4 text-xs ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
++          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
++            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
++              <div className="flex items-center gap-3 min-w-0">
++                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
++                  <Sliders className="w-5 h-5" />
++                </div>
++                <div className="min-w-0">
++                  <h3
++                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
++                    style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
++                  >
++                    Pengaturan Kuota Harian &amp; Limit Teknisi
++                  </h3>
++                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
++                    Kontrol distribusi beban kerja harian {effectiveQuotaContractor} · {displayArea}
++                  </p>
++                </div>
++              </div>
++              <div className="flex flex-wrap items-center gap-2 shrink-0">
++                {allQuotaContractors.length > 0 && (
++                  <select
++                    aria-label="Pilih Kontraktor untuk Pengaturan Kuota"
++                    value={effectiveQuotaContractor}
++                    onChange={e => setSelectedQuotaContractor(e.target.value)}
++                    className="px-3 py-1.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
++                  >
++                    {allQuotaContractors.map(c => (
++                      <option key={c} value={c}>
++                        {c}
++                      </option>
++                    ))}
++                  </select>
++                )}
++                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
++                  AKTIF: {assignedTodayCount}/{totalMaxSlots} WO
++                </span>
++              </div>
++            </div>
++
++            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
++              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
++                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
++                  <span>Limit Maksimal per Teknisi</span>
++                  <Users2 className="w-3.5 h-3.5" />
++                </div>
++                <div className="flex items-center gap-2.5">
++                  <input
++                    type="number"
++                    min={1}
++                    max={12}
++                    disabled={!isSuperAdminRole || isSavingQuota}
++                    value={quotaSettings.defaultMaxDailyQuota}
++                    onChange={e => saveQuotaSettings({ defaultMaxDailyQuota: Number(e.target.value) })}
++                    className="tactile-debossed-input w-20 px-3 py-2 bg-white dark:bg-[#1E1238] border border-[#CBD5E1] dark:border-[#4b386b] rounded-xl font-mono font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:border-[var(--theme-primary)] tabular-nums"
++                  />
++                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                    WO / TEKNISI
++                  </span>
++                </div>
++                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
++                  Kapasitas standar per teknisi sebelum status menjadi penuh.
++                </p>
++              </div>
++
++              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
++                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
++                  <span>Kapasitas Sektor Hari Ini</span>
++                  <Gauge className="w-3.5 h-3.5" />
++                </div>
++                <div className="flex items-baseline gap-2">
++                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
++                    {totalMaxSlots}
++                  </span>
++                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                    SLOT ({technicianSummaries.length} TEKNISI)
++                  </span>
++                </div>
++                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
++                  Total kapasitas aktif seluruh installer terdaftar hari ini.
++                </p>
++              </div>
++            </div>
++
++            <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
++              <div className="flex items-center justify-between gap-2 text-[11px]">
++                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
++                  Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
++                </span>
++                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
++                  {assignedTodayCount} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct ?? 0}%)
++                </span>
++              </div>
++              <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
++                <div
++                  className={`h-full rounded-full transition-all ${
++                    (quotaUtilizationPct ?? 0) >= 90
++                      ? 'bg-[#BA1A1A]'
++                      : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[var(--theme-secondary)] dark:from-[#58149C] dark:to-[#A380FE]'
++                  }`}
++                  style={{ width: `${Math.min(100, quotaUtilizationPct ?? 0)}%` }}
++                />
++              </div>
++            </div>
++
++            <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#480123] border border-[var(--theme-primary-border)] dark:border-[#58149C]/60 text-[var(--theme-text-primary)] dark:text-white p-4 space-y-3 shadow-md">
++              <div className="flex items-center justify-between gap-3">
++                <div className="flex items-center gap-2.5 min-w-0">
++                  <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-white/10 border border-[var(--theme-primary-border)] dark:border-white/15 flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
++                    <Lock className="w-4 h-4" />
++                  </div>
++                  <div className="min-w-0">
++                    <span className="font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-white block truncate">
++                      Strict Limit Enforcement
++                    </span>
++                    <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/80 block truncate">
++                      Kunci penugasan otomatis jika teknisi mencapai kuota ({quotaSettings.defaultMaxDailyQuota}/{quotaSettings.defaultMaxDailyQuota})
++                    </span>
++                  </div>
++                </div>
++                <label className="relative inline-flex items-center cursor-pointer shrink-0">
++                  <input
++                    type="checkbox"
++                    disabled={!isSuperAdminRole || isSavingQuota}
++                    checked={quotaSettings.enforceStrictLimit}
++                    onChange={e => saveQuotaSettings({ enforceStrictLimit: e.target.checked })}
++                    className="sr-only peer"
++                  />
++                  <div className="w-11 h-6 bg-[#CBD5E1] dark:bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#16A36A]" />
++                </label>
++              </div>
++              <div className="rounded-xl bg-white/80 dark:bg-white/8 border border-[var(--theme-border)] dark:border-white/12 px-3 py-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF] flex items-start gap-2">
++                <AlertCircle className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
++                <span>
++                  {quotaSettings.enforceStrictLimit
++                    ? 'Aktif: Sistem memblokir Assign/Reassign ke teknisi berkuota penuh kecuali diberi pengecualian manual di bawah ini.'
++                    : 'Nonaktif: Leader masih dapat menugaskan WO melebihi kuota dengan peringatan konfirmasi.'}
++                </span>
++              </div>
++            </div>
++
++            <div className="space-y-2.5 pt-1">
++              <div className="flex flex-wrap items-center justify-between gap-2">
++                <div>
++                  <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
++                    Pengecualian &amp; Penyesuaian Kapasitas Teknisi
++                  </h4>
++                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
++                    {Object.keys(quotaSettings.customInstallerLimits || {}).length} override kuota khusus tersimpan
++                  </span>
++                </div>
++                <button
++                  type="button"
++                  onClick={() => setIsDailyLimitModalOpen(true)}
++                  className="mj-btn-leader-neutral mj-btn-compact px-3.5 py-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs cursor-pointer shrink-0"
++                >
++                  Kelola Custom Limit
++                </button>
++              </div>
++
++              {Object.keys(quotaSettings.customInstallerLimits || {}).length > 0 && (
++                <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
++                  {Object.entries(quotaSettings.customInstallerLimits || {})
++                    .slice(0, 4)
++                    .map(([instName, limitVal]) => (
++                      <div
++                        key={instName}
++                        className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160D29] flex items-center justify-between gap-2"
++                      >
++                        <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
++                          {instName}
++                        </span>
++                        <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold text-[10.5px] shrink-0">
++                          {limitVal} WO / Hari
++                        </span>
++                      </div>
++                    ))}
++                </div>
++              )}
++            </div>
++          </div>
++        </div>
++      )}
++
++      <DailyLimitSettingsModal
++        isOpen={isSuperAdminRole && isDailyLimitModalOpen}
++        onClose={() => setIsDailyLimitModalOpen(false)}
++        quotaConfig={quotaSettings}
++        technicians={technicianSummaries}
++        contractorName={effectiveQuotaContractor}
++        canManageQuota={isSuperAdminRole}
++        isSaving={isSavingQuota}
++        onSave={async nextConfig => {
++          await saveQuotaSettings(nextConfig);
++          setIsDailyLimitModalOpen(false);
++        }}
++      />
++    </div>
++  );
++};
+diff --git a/src/utils/routeAccessGuard.tsx b/src/utils/routeAccessGuard.tsx
+index b88e1a8..09caee9 100644
+--- a/src/utils/routeAccessGuard.tsx
++++ b/src/utils/routeAccessGuard.tsx
+@@ -1,4 +1,4 @@
+-import React, { useEffect } from 'react';
++import React, { useEffect, useRef } from 'react';
+ import { normalizeRoleIdentifier } from '../constants/roleNavigationLayout.ts';
+ import { canAccessVerificationDesk, type Permission } from '../services/authService.ts';
+ import { resolvePostLoginLandingTab } from './loginLanding.ts';
+@@ -389,13 +389,17 @@ export const RestrictedAccessView: React.FC<RestrictedAccessViewProps> = ({
+   delayMs = 1500,
+   routeId
+ }) => {
++  const onRedirectRef = useRef(onRedirect);
++  onRedirectRef.current = onRedirect;
++  const hasOnRedirect = Boolean(onRedirect);
++
+   useEffect(() => {
+-    if (!onRedirect || delayMs <= 0) return;
++    if (!hasOnRedirect || delayMs <= 0) return;
+     const timer = window.setTimeout(() => {
+-      onRedirect(redirectTarget);
++      onRedirectRef.current?.(redirectTarget);
+     }, delayMs);
+     return () => window.clearTimeout(timer);
+-  }, [redirectTarget, onRedirect, delayMs]);
++  }, [redirectTarget, hasOnRedirect, delayMs]);
+ 
+   return (
+     <div
+diff --git a/tests/leaderPortalSplitQuotaExtract.test.ts b/tests/leaderPortalSplitQuotaExtract.test.ts
+new file mode 100644
+index 0000000..036a9d4
+--- /dev/null
++++ b/tests/leaderPortalSplitQuotaExtract.test.ts
+@@ -0,0 +1,351 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import { register } from 'node:module';
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { AppMainRouteSwitch } from '../src/App';
++import { AppContext } from '../src/context/AppContext';
++import { AnimationProvider } from '../src/context/AnimationContext';
++import { ToastProvider } from '../src/context/ToastContext';
++import { QuotaSettingsView } from '../src/components/workforce/QuotaSettingsView';
++
++const assetLoaderSource = `
++export async function resolve(specifier, context, nextResolve) {
++  if (specifier === 'leaflet') {
++    return { url: 'virtual:leaflet', shortCircuit: true };
++  }
++  return nextResolve(specifier, context);
++}
++export async function load(url, context, nextLoad) {
++  if (url === 'virtual:leaflet') {
++    return {
++      format: 'module',
++      shortCircuit: true,
++      source: 'const noop = () => ({ addTo: () => ({}) }); export default { icon: noop, map: noop, tileLayer: noop, marker: noop };'
++    };
++  }
++  if (/\\.(jpg|jpeg|png|webp|gif|svg|css)(\\?.*)?$/i.test(url)) {
++    return { format: 'module', shortCircuit: true, source: 'export default "";' };
++  }
++  return nextLoad(url, context);
++}
++`;
++register(`data:text/javascript;base64,${Buffer.from(assetLoaderSource).toString('base64')}`);
++
++const ROOT = process.cwd();
++const readSrc = (relPath: string) => fs.readFileSync(path.join(ROOT, relPath), 'utf8');
++
++function createMockAppContextValue(role: 'super_admin' | 'leader' | 'dispatch' | 'installer') {
++  return {
++    currentUser: {
++      id: `usr_${role}_1`,
++      name: `${role} Test`,
++      username: `${role}_test`,
++      role,
++      contractor: role === 'leader' ? 'PT Mitra Test' : undefined,
++      contractorId: role === 'leader' ? 'ctr_1' : undefined,
++      area: role === 'leader' ? 'Jakarta Selatan' : undefined,
++      active: true
++    },
++    tickets: [],
++    users: [
++      {
++        id: 'inst_1',
++        name: 'Teknisi Satu',
++        username: 'teknisi_1',
++        role: 'installer',
++        contractor: 'PT Mitra Test',
++        contractorId: 'ctr_1',
++        area: 'Jakarta Selatan',
++        active: true
++      }
++    ],
++    contractors: [{ id: 'ctr_1', name: 'PT Mitra Test', coverageAreas: ['Jakarta Selatan'] }],
++    contractorsList: ['PT Mitra Test'],
++    coverageAreas: [{ id: 'area_1', name: 'Jakarta Selatan' }],
++    areasList: ['Jakarta Selatan'],
++    todayWIB: '2026-12-14',
++    toast: {
++      success: () => {},
++      error: () => {},
++      warning: () => {},
++      info: () => {}
++    },
++    refreshActiveTickets: async () => {},
++    refreshDatabaseData: async () => {},
++    registerInstallerAccount: async () => ({
++      success: role === 'leader',
++      error: role === 'leader' ? undefined : 'Forbidden'
++    })
++  } as any;
++}
++
++function renderRouteForRole(role: string, activeTab: string, leaderSubTab: 'wo_assignment' | 'reassign_wo' = 'wo_assignment') {
++  let renderedMarker = '';
++  const html = renderToStaticMarkup(
++    React.createElement(
++      ToastProvider,
++      null,
++      React.createElement(AppMainRouteSwitch, {
++        activeTab,
++        currentUser: { role },
++        hasPermission: () => false,
++        navigateTo: () => {},
++        setActiveTab: () => {},
++        leaderSubTab,
++        tickets: [],
++        dataDeletionNavContext: null,
++        myProfileSubTab: 'akun',
++        setMyProfileSubTab: () => {},
++        isMobileView: false,
++        currentSidebarState: 'open',
++        handleOpenTicketDetail: () => {},
++        handleOpenWhatsAppModal: () => {},
++        renderLeaderPortalOverride: ({ activeLeaderTab }) => {
++          renderedMarker = `leader_portal:${activeLeaderTab}`;
++          return React.createElement(
++            'div',
++            { 'data-testid': `leader-portal-${activeLeaderTab}` },
++            `LeaderPortal (${activeLeaderTab})`
++          );
++        },
++        renderQuotaSettingsOverride: () => {
++          renderedMarker = 'quota_settings';
++          return React.createElement(
++            'div',
++            { 'data-testid': 'standalone-quota-settings' },
++            'QuotaSettingsView'
++          );
++        },
++        renderManagementInstallerOverride: () => {
++          renderedMarker = 'installer_mgmt';
++          return React.createElement(
++            'div',
++            { 'data-testid': 'standalone-management-installer' },
++            'ManagementInstallerView'
++          );
++        },
++        renderProgressDashboardOverride: () => {
++          renderedMarker = 'progress_dashboard';
++          return React.createElement(
++            'div',
++            { 'data-testid': 'standalone-progress-dashboard' },
++            'LeaderProgressDashboardView'
++          );
++        },
++        renderContractorRecapOverride: () => {
++          renderedMarker = 'contractor_recap';
++          return React.createElement(
++            'div',
++            { 'data-testid': 'standalone-contractor-recap' },
++            'ContractorAreaRecapView'
++          );
++        }
++      })
++    )
++  );
++  return { html, renderedMarker };
++}
++
++test('Commit 2 QuotaSettingsView preserves identical super_admin write vs leader read-only permissions', () => {
++  const quotaSrc = readSrc('src/components/workforce/QuotaSettingsView.tsx');
++
++  // Role-safe backend calls: Superadmin uses quota-config, Leader uses read-only technician-capacity
++  assert.match(quotaSrc, /resolveLeaderQuotaAccess/);
++  assert.match(quotaSrc, /isSuperAdminRole\s*\?\s*fetchLeaderQuotaConfig\(contractorScope\)\s*:\s*fetchLeaderTechnicianCapacity\(\)/);
++  assert.match(quotaSrc, /saveQuotaSettings[\s\S]*?if\s*\(!isSuperAdminRole\)/);
++  assert.match(quotaSrc, /saveLeaderQuotaConfig\(next\)/);
++  assert.match(quotaSrc, /supabaseDb\.subscribeToChanges/);
++  assert.doesNotMatch(quotaSrc, /fetchLeaderTechnicianCapacity\(\s*currentUser\?\.contractor/);
++
++  // Leader read-only section strictly precedes Superadmin editable section and contains no edit controls
++  const roIdx = quotaSrc.indexOf('data-testid="leader-quota-readonly-view"');
++  const saIdx = quotaSrc.indexOf('{isSuperAdminRole && (');
++  assert.ok(roIdx > 0 && saIdx > roIdx);
++  const roSlice = quotaSrc.slice(roIdx, saIdx);
++  assert.doesNotMatch(roSlice, /<select/);
++  assert.doesNotMatch(roSlice, /<input/);
++  assert.doesNotMatch(roSlice, /saveQuotaSettings/);
++  assert.doesNotMatch(roSlice, /setIsDailyLimitModalOpen/);
++
++  // Superadmin section preserves contractor select, default limit input, strict limit toggle, and DailyLimitSettingsModal
++  const saSlice = quotaSrc.slice(saIdx);
++  assert.match(saSlice, /allQuotaContractors/);
++  assert.match(saSlice, /defaultMaxDailyQuota/);
++  assert.match(saSlice, /enforceStrictLimit/);
++  assert.match(saSlice, /Kelola Custom Limit/);
++  assert.match(saSlice, /<DailyLimitSettingsModal/);
++});
++
++test('Commit 2 SSR QuotaSettingsView render: super_admin sees edit form, leader sees leader-quota-readonly-view, dispatch denied', () => {
++  const renderQuotaForRole = (role: 'super_admin' | 'leader' | 'dispatch') =>
++    renderToStaticMarkup(
++      React.createElement(
++        ToastProvider,
++        null,
++        React.createElement(
++          AppContext.Provider,
++          { value: createMockAppContextValue(role) },
++          React.createElement(QuotaSettingsView)
++        )
++      )
++    );
++
++  // 1. super_admin sees editable quota form and NOT leader-quota-readonly-view
++  const saHtml = renderQuotaForRole('super_admin');
++  assert.ok(saHtml.includes('Manajemen Kuota Harian'));
++  assert.ok(saHtml.includes('Pengaturan Kuota Harian &amp; Limit Teknisi'));
++  assert.ok(saHtml.includes('Strict Limit Enforcement'));
++  assert.ok(saHtml.includes('Kelola Custom Limit'));
++  assert.ok(saHtml.includes('type="number"'));
++  assert.ok(saHtml.includes('type="checkbox"'));
++  assert.equal(saHtml.includes('leader-quota-readonly-view'), false);
++
++  // 2. leader sees leader-quota-readonly-view without edit inputs/selects/buttons
++  const leaderHtml = renderQuotaForRole('leader');
++  assert.ok(leaderHtml.includes('data-testid="leader-quota-readonly-view"'));
++  assert.ok(leaderHtml.includes('Mode Read-Only'));
++  assert.equal(leaderHtml.includes('Kelola Custom Limit'), false);
++  assert.equal(leaderHtml.includes('type="number"'), false);
++  assert.equal(leaderHtml.includes('type="checkbox"'), false);
++  assert.equal(leaderHtml.includes('<select'), false);
++
++  // 3. dispatch is denied
++  const dispatchHtml = renderQuotaForRole('dispatch');
++  assert.ok(dispatchHtml.includes('Akses Ditolak: Pengaturan Kuota WO Teknisi'));
++  assert.equal(dispatchHtml.includes('leader-quota-readonly-view'), false);
++  assert.equal(dispatchHtml.includes('Kelola Custom Limit'), false);
++  assert.equal(dispatchHtml.includes('type="number"'), false);
++});
++
++test('Commit 2 LeaderPortal removes duplicate sub-tabs while keeping Assign WO & Reassign WO intact', () => {
++  const leaderSrc = readSrc('src/components/portals/LeaderPortal.tsx');
++
++  // LeaderPortalTab strictly narrowed to operational assignment tabs
++  assert.match(leaderSrc, /export type LeaderPortalTab = 'wo_assignment' \| 'reassign_wo';/);
++
++  // Duplicate sub-views removed from LeaderPortal
++  assert.doesNotMatch(leaderSrc, /StitchLeaderCommandHub/);
++  assert.doesNotMatch(leaderSrc, /LeaderProgressDashboardView/);
++  assert.doesNotMatch(leaderSrc, /ContractorAreaRecapView/);
++  assert.doesNotMatch(leaderSrc, /LeaderTechnicianManagementView/);
++  assert.doesNotMatch(leaderSrc, /data-testid="leader-quota-readonly-view"/);
++
++  // Operational tabs + live quota bar + DailyLimitSettingsModal for super_admin remain intact
++  assert.match(leaderSrc, /id:\s*'wo_assignment'/);
++  assert.match(leaderSrc, /id:\s*'reassign_wo'/);
++  assert.match(leaderSrc, /<LeaderAssignMatrixPanel/);
++  assert.match(leaderSrc, /<LeaderQuotaSidebar/);
++  assert.match(leaderSrc, /<LeaderReassignView/);
++  assert.match(leaderSrc, /<DailyLimitSettingsModal/);
++  assert.match(leaderSrc, /onNavigate\?\.\('installer_mgmt'\)/);
++  assert.match(leaderSrc, /onNavigate\('progress_dashboard'\)/);
++});
++
++test('Commit 2 ManagementInstallerView integrates Tim Teknisi sub-tab and hides registration UI for super_admin while preserving leader registration', async () => {
++  const { ManagementInstallerView } = await import('../src/components/users/ManagementInstallerView');
++  const { LeaderTechnicianManagementView } = await import('../src/components/portals/LeaderTechnicianManagementView');
++  const mgmtSrc = readSrc('src/components/users/ManagementInstallerView.tsx');
++
++  assert.match(mgmtSrc, /useState<'data' \| 'roster' \| 'attendance'>\('data'\)/);
++  assert.match(mgmtSrc, /Data Installer/);
++  assert.match(mgmtSrc, /Absensi Installer/);
++  assert.match(mgmtSrc, /Tim Teknisi/);
++  assert.match(mgmtSrc, /<LeaderTechnicianManagementView[\s\S]*?canRegisterInstaller=\{isLeader\}/);
++  assert.match(mgmtSrc, /<InstallerDetailModal/);
++  assert.match(mgmtSrc, /resolveLeaderQuotaAccess/);
++  assert.match(mgmtSrc, /fetchLeaderQuotaConfig/);
++  assert.match(mgmtSrc, /fetchLeaderTechnicianCapacity\(\)/);
++  assert.match(mgmtSrc, /registerInstallerAccount/);
++  assert.match(mgmtSrc, /onNavigate\?\.\('wo_assignment'\)/);
++
++  // SSR render of ManagementInstallerView: super_admin does NOT see "+ Daftarkan Installer"; leader DOES
++  const renderMgmt = (role: 'super_admin' | 'leader') =>
++    renderToStaticMarkup(
++      React.createElement(
++        ToastProvider,
++        null,
++        React.createElement(
++          AnimationProvider,
++          null,
++          React.createElement(
++            AppContext.Provider,
++            { value: createMockAppContextValue(role) },
++            React.createElement(ManagementInstallerView)
++          )
++        )
++      )
++    );
++
++  const saMgmtHtml = renderMgmt('super_admin');
++  assert.equal(saMgmtHtml.includes('Daftarkan Installer'), false);
++  assert.ok(saMgmtHtml.includes('SUPERADMIN GOVERNANCE VIEW'));
++
++  const leaderMgmtHtml = renderMgmt('leader');
++  assert.ok(leaderMgmtHtml.includes('Daftarkan Installer'));
++  assert.ok(leaderMgmtHtml.includes('LEADER FIELD AUTHORITY'));
++
++  // SSR render of Tim Teknisi (LeaderTechnicianManagementView) with ManagementInstallerView's props:
++  // super_admin passes canRegisterInstaller=false -> "+ Tambah Teknisi" is hidden; leader passes true -> visible
++  const renderRoster = (canRegisterInstaller: boolean) =>
++    renderToStaticMarkup(
++      React.createElement(
++        ToastProvider,
++        null,
++        React.createElement(LeaderTechnicianManagementView, {
++          displayContractor: 'PT Mitra Test',
++          displayArea: 'Jakarta Selatan',
++          clusterOptions: [],
++          technicians: [],
++          todayTickets: [],
++          allContractorTickets: [],
++          isLeaderRole: true,
++          canRegisterInstaller,
++          onRefresh: () => {},
++          onSelectTechnicianDetail: () => {},
++          onAssignWorkOrderToTechnician: () => {},
++          onSelectTicket: () => {},
++          onRegisterInstaller: async () => ({ success: canRegisterInstaller })
++        })
++      )
++    );
++
++  assert.equal(renderRoster(false).includes('+ Tambah Teknisi'), false);
++  assert.ok(renderRoster(true).includes('+ Tambah Teknisi'));
++});
++
++test('Commit 2 SSR AppMainRouteSwitch preserves all legacy route aliases and role permissions', () => {
++  const appSrc = readSrc('src/App.tsx');
++  assert.match(appSrc, /case 'quota_settings':[\s\S]*?return <QuotaSettingsView \/>/);
++  assert.match(appSrc, /case 'installer_mgmt':[\s\S]*?<ManagementInstallerView/);
++
++  // quota_settings renders standalone QuotaSettingsView for super_admin & leader, denies dispatch
++  const saQuota = renderRouteForRole('super_admin', 'quota_settings');
++  assert.equal(saQuota.renderedMarker, 'quota_settings');
++  const leaderQuota = renderRouteForRole('leader', 'quota_settings');
++  assert.equal(leaderQuota.renderedMarker, 'quota_settings');
++  const dispatchQuota = renderRouteForRole('dispatch', 'quota_settings');
++  assert.equal(dispatchQuota.renderedMarker, '');
++  assert.match(dispatchQuota.html, /Akses Ditolak: Pengaturan Kuota WO Teknisi/);
++
++  // Legacy leader_portal alias + canonical wo_assignment & reassign_wo routes render LeaderPortal
++  const leaderPortalAssign = renderRouteForRole('leader', 'leader_portal', 'wo_assignment');
++  assert.equal(leaderPortalAssign.renderedMarker, 'leader_portal:wo_assignment');
++  const leaderPortalReassign = renderRouteForRole('leader', 'leader_portal', 'reassign_wo');
++  assert.equal(leaderPortalReassign.renderedMarker, 'leader_portal:reassign_wo');
++  const woAssign = renderRouteForRole('leader', 'wo_assignment');
++  assert.equal(woAssign.renderedMarker, 'leader_portal:wo_assignment');
++  const reassignWo = renderRouteForRole('leader', 'reassign_wo');
++  assert.equal(reassignWo.renderedMarker, 'leader_portal:reassign_wo');
++
++  // Split targets remain accessible at their canonical routes + legacy recap aliases
++  assert.equal(renderRouteForRole('leader', 'installer_mgmt').renderedMarker, 'installer_mgmt');
++  assert.equal(renderRouteForRole('super_admin', 'installer_mgmt').renderedMarker, 'installer_mgmt');
++  assert.equal(renderRouteForRole('leader', 'progress_dashboard').renderedMarker, 'progress_dashboard');
++  assert.equal(renderRouteForRole('leader', 'contractor_recap').renderedMarker, 'contractor_recap');
++  assert.equal(renderRouteForRole('leader', 'rekap_laporan').renderedMarker, 'contractor_recap');
++  assert.equal(renderRouteForRole('super_admin', 'report_installer').renderedMarker, 'contractor_recap');
++  assert.equal(renderRouteForRole('leader', 'report_installer').renderedMarker, '');
++});
+diff --git a/tests/routeAccessGuardHash.test.ts b/tests/routeAccessGuardHash.test.ts
+index 8a1e8a0..cc29172 100644
+--- a/tests/routeAccessGuardHash.test.ts
++++ b/tests/routeAccessGuardHash.test.ts
+@@ -12,6 +12,8 @@ import {
+   INSTALLER_ALLOWED_LANDING_TABS,
+   resolveSessionTabOnMount
+ } from '../src/utils/loginLanding.ts';
++import { AccessDeniedRedirectView, AppMainRouteSwitch } from '../src/App.tsx';
++import { ToastProvider } from '../src/context/ToastContext.tsx';
+ import type { Permission } from '../src/services/authService.ts';
+ 
+ const ROOT = process.cwd();
+@@ -185,3 +187,325 @@ test('App.tsx enforces evaluateRouteAccess on all 6 target routes and routes all
+     'App.tsx must not use raw setActiveTab for guard redirects so forbidden URL hashes are replaced'
+   );
+ });
++
++test('SSR AppMainRouteSwitch render: dispatch at #wo_assignment renders Akses Dibatasi and never LeaderPortal', () => {
++  const dispatchTab = resolveSessionTabOnMount({
++    isLoggedIn: true,
++    role: 'dispatch',
++    hash: '#wo_assignment',
++    savedTab: 'dashboard',
++    installerAllowedTabs: INSTALLER_ALLOWED_LANDING_TABS
++  });
++  assert.equal(dispatchTab, 'wo_assignment');
++
++  let leaderPortalRenderCount = 0;
++  const dispatchHtml = renderToStaticMarkup(
++    React.createElement(AppMainRouteSwitch, {
++      activeTab: dispatchTab,
++      currentUser: { role: 'dispatch' },
++      hasPermission: allPerms,
++      navigateTo: () => {},
++      setActiveTab: () => {},
++      leaderSubTab: 'wo_assignment',
++      tickets: [],
++      dataDeletionNavContext: null,
++      myProfileSubTab: 'akun',
++      setMyProfileSubTab: () => {},
++      isMobileView: false,
++      currentSidebarState: 'expanded',
++      handleOpenTicketDetail: () => {},
++      handleOpenWhatsAppModal: () => {},
++      renderLeaderPortalOverride: () => {
++        leaderPortalRenderCount += 1;
++        return React.createElement('div', { 'data-testid': 'leader-portal-sentinel' }, 'LEADER_PORTAL_RENDERED');
++      }
++    })
++  );
++
++  assert.equal(leaderPortalRenderCount, 0, 'LeaderPortal must NOT render when dispatch opens #wo_assignment');
++  assert.ok(dispatchHtml.includes('data-testid="route-access-restricted"'));
++  assert.ok(dispatchHtml.includes('data-route="wo_assignment"'));
++  assert.ok(dispatchHtml.includes('Akses Dibatasi'));
++  assert.equal(dispatchHtml.includes('LEADER_PORTAL_RENDERED'), false);
++
++  // Positive control: leader opening #wo_assignment renders LeaderPortal instead of Akses Dibatasi
++  let positiveRenderCount = 0;
++  const leaderHtml = renderToStaticMarkup(
++    React.createElement(AppMainRouteSwitch, {
++      activeTab: 'wo_assignment',
++      currentUser: { role: 'leader' },
++      hasPermission: noPerms,
++      navigateTo: () => {},
++      setActiveTab: () => {},
++      leaderSubTab: 'wo_assignment',
++      tickets: [],
++      dataDeletionNavContext: null,
++      myProfileSubTab: 'akun',
++      setMyProfileSubTab: () => {},
++      isMobileView: false,
++      currentSidebarState: 'expanded',
++      handleOpenTicketDetail: () => {},
++      handleOpenWhatsAppModal: () => {},
++      renderLeaderPortalOverride: ({ activeLeaderTab }) => {
++        positiveRenderCount += 1;
++        return React.createElement(
++          'div',
++          { 'data-testid': 'leader-portal-sentinel', 'data-leader-tab': activeLeaderTab },
++          'LEADER_PORTAL_RENDERED'
++        );
++      }
++    })
++  );
++
++  assert.equal(positiveRenderCount, 1);
++  assert.ok(leaderHtml.includes('LEADER_PORTAL_RENDERED'));
++  assert.ok(leaderHtml.includes('data-leader-tab="wo_assignment"'));
++  assert.equal(leaderHtml.includes('Akses Dibatasi'), false);
++});
++
++test('Auto-redirect timer in RestrictedAccessView & AccessDeniedRedirectView does not reset when parent re-renders with new inline callbacks', () => {
++  const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
++  assert.ok(internals && 'H' in internals, 'React hook dispatcher slot expected');
++
++  function runComponentWithRerenders(renderFn: (cb: (target: string) => void) => void) {
++    const refs: Array<{ current: any }> = [];
++    const effects: Array<{ deps: any[] | undefined; cleanup: (() => void) | void; fn: () => (() => void) | void }> = [];
++    let hookCursor = 0;
++
++    const prevH = internals.H;
++    const prevWindow = (globalThis as any).window;
++    let nextTimerId = 1;
++    const activeTimers = new Map<number, { fn: () => void; delay: number }>();
++    let setTimeoutCount = 0;
++    let clearTimeoutCount = 0;
++
++    (globalThis as any).window = {
++      setTimeout: (fn: () => void, delay: number) => {
++        setTimeoutCount += 1;
++        const id = nextTimerId++;
++        activeTimers.set(id, { fn, delay });
++        return id;
++      },
++      clearTimeout: (id: number) => {
++        clearTimeoutCount += 1;
++        activeTimers.delete(id);
++      }
++    };
++
++    const dispatcher = {
++      useRef: (init: any) => {
++        const idx = hookCursor++;
++        if (!refs[idx]) refs[idx] = { current: init };
++        return refs[idx];
++      },
++      useEffect: (fn: () => (() => void) | void, deps?: any[]) => {
++        const idx = hookCursor++;
++        const prev = effects[idx];
++        const depsChanged =
++          !prev ||
++          !deps ||
++          !prev.deps ||
++          deps.length !== prev.deps.length ||
++          deps.some((d, i) => !Object.is(d, prev.deps![i]));
++        if (depsChanged) {
++          if (prev?.cleanup) prev.cleanup();
++          effects[idx] = { deps, fn, cleanup: undefined };
++        }
++      }
++    };
++
++    try {
++      internals.H = dispatcher;
++
++      // Render 1 (mount)
++      hookCursor = 0;
++      const calls1: string[] = [];
++      renderFn(target => calls1.push(`cb1:${target}`));
++      effects.forEach(e => {
++        if (!e.cleanup && e.fn) e.cleanup = e.fn();
++      });
++      assert.equal(setTimeoutCount, 1);
++      assert.equal(clearTimeoutCount, 0);
++
++      // Render 2 & 3 (parent re-renders passing brand-new inline onRedirect functions)
++      const callsLatest: string[] = [];
++      hookCursor = 0;
++      renderFn(target => callsLatest.push(`cb2:${target}`));
++      hookCursor = 0;
++      renderFn(target => callsLatest.push(`cb3:${target}`));
++
++      // Timer MUST NOT be cleared or re-scheduled across parent re-renders
++      assert.equal(setTimeoutCount, 1, 'setTimeout must not re-run when only onRedirect identity changes');
++      assert.equal(clearTimeoutCount, 0, 'clearTimeout must not reset active timer on parent re-render');
++      assert.equal(activeTimers.size, 1);
++
++      // Simulate timer firing -> must invoke the LATEST callback (cb3)
++      const firstTimer = Array.from(activeTimers.values())[0];
++      firstTimer.fn();
++      assert.deepEqual(calls1, []);
++      assert.deepEqual(callsLatest, ['cb3:dashboard']);
++
++      // Unmount cleanup clears timer
++      effects.forEach(e => {
++        if (typeof e.cleanup === 'function') e.cleanup();
++      });
++      assert.equal(clearTimeoutCount, 1);
++    } finally {
++      internals.H = prevH;
++      if (prevWindow === undefined) delete (globalThis as any).window;
++      else (globalThis as any).window = prevWindow;
++    }
++  }
++
++  runComponentWithRerenders(cb =>
++    RestrictedAccessView({
++      routeId: 'wo_assignment',
++      title: 'Akses Dibatasi',
++      description: 'Ditolak',
++      redirectTarget: 'dashboard',
++      onRedirect: cb,
++      delayMs: 1500
++    })
++  );
++
++  runComponentWithRerenders(cb =>
++    AccessDeniedRedirectView({
++      title: 'Akses Ditolak',
++      description: 'Ditolak',
++      redirectTarget: 'dashboard',
++      onRedirect: cb,
++      delayMs: 1200
++    })
++  );
++});
++
++test('All 7 legacy routes resolve via #hash and render expected view or guard per role (super_admin, leader, dispatch, installer)', () => {
++  const legacyRoutes = [
++    'leader_portal',
++    'wo_assignment',
++    'reassign_wo',
++    'dashboard',
++    'progress_dashboard',
++    'installer_mgmt',
++    'contractor_recap'
++  ] as const;
++
++  const expectedAllowedByRole: Record<'super_admin' | 'leader' | 'dispatch' | 'installer', Record<(typeof legacyRoutes)[number], boolean>> = {
++    super_admin: {
++      leader_portal: true,
++      wo_assignment: true,
++      reassign_wo: true,
++      dashboard: true,
++      progress_dashboard: true,
++      installer_mgmt: true,
++      contractor_recap: true
++    },
++    leader: {
++      leader_portal: true,
++      wo_assignment: true,
++      reassign_wo: true,
++      dashboard: true,
++      progress_dashboard: true,
++      installer_mgmt: true,
++      contractor_recap: true
++    },
++    dispatch: {
++      leader_portal: false,
++      wo_assignment: false,
++      reassign_wo: false,
++      dashboard: true,
++      progress_dashboard: true,
++      installer_mgmt: false,
++      contractor_recap: true
++    },
++    installer: {
++      leader_portal: false,
++      wo_assignment: false,
++      reassign_wo: false,
++      dashboard: false,
++      progress_dashboard: false,
++      installer_mgmt: false,
++      contractor_recap: false
++    }
++  };
++
++  for (const role of ['super_admin', 'leader', 'dispatch', 'installer'] as const) {
++    for (const route of legacyRoutes) {
++      const mountedTab = resolveSessionTabOnMount({
++        isLoggedIn: true,
++        role,
++        hash: `#${route}`,
++        savedTab: role === 'installer' ? 'installer_dashboard' : 'dashboard',
++        installerAllowedTabs: INSTALLER_ALLOWED_LANDING_TABS
++      });
++
++      if (role === 'installer') {
++        assert.equal(mountedTab, 'installer_dashboard', `installer hash #${route} must isolate to installer_dashboard`);
++        if (route !== 'dashboard') {
++          assert.equal(evaluateRouteAccess(route, role, allPerms).allowed, false);
++        }
++        continue;
++      }
++
++      assert.equal(mountedTab, route, `${role} opening #${route} must resolve activeTab to ${route}`);
++
++      let renderedTarget = '';
++      const html = renderToStaticMarkup(
++        React.createElement(
++          ToastProvider,
++          null,
++          React.createElement(AppMainRouteSwitch, {
++            activeTab: mountedTab,
++            currentUser: { role },
++            hasPermission: noPerms,
++            navigateTo: () => {},
++            setActiveTab: () => {},
++            leaderSubTab: 'wo_assignment',
++            tickets: [],
++            dataDeletionNavContext: null,
++            myProfileSubTab: 'akun',
++            setMyProfileSubTab: () => {},
++            isMobileView: false,
++            currentSidebarState: 'expanded',
++            handleOpenTicketDetail: () => {},
++            handleOpenWhatsAppModal: () => {},
++            renderDashboardOverride: () => {
++              renderedTarget = 'dashboard';
++              return React.createElement('div', null, 'DASHBOARD_OK');
++            },
++            renderLeaderPortalOverride: ({ activeLeaderTab }) => {
++              renderedTarget = `leader:${activeLeaderTab}`;
++              return React.createElement('div', null, `LEADER_OK:${activeLeaderTab}`);
++            },
++            renderProgressDashboardOverride: () => {
++              renderedTarget = 'progress_dashboard';
++              return React.createElement('div', null, 'PROGRESS_OK');
++            },
++            renderManagementInstallerOverride: () => {
++              renderedTarget = 'installer_mgmt';
++              return React.createElement('div', null, 'INSTALLER_MGMT_OK');
++            },
++            renderContractorRecapOverride: () => {
++              renderedTarget = 'contractor_recap';
++              return React.createElement('div', null, 'RECAP_OK');
++            }
++          })
++        )
++      );
++
++      const shouldAllow = expectedAllowedByRole[role][route];
++      if (shouldAllow) {
++        assert.notEqual(renderedTarget, '', `${role} on #${route} must render component`);
++        assert.equal(html.includes('Akses Dibatasi'), false, `${role} on #${route} must not be blocked`);
++        assert.equal(html.includes('Akses Ditolak'), false, `${role} on #${route} must not be denied`);
++      } else {
++        assert.equal(renderedTarget, '', `${role} on #${route} must NOT render protected component`);
++        assert.ok(
++          html.includes('Akses Dibatasi') || html.includes('Akses Ditolak'),
++          `${role} on #${route} must render access guard`
++        );
++      }
++    }
++  }
++});
++
+diff --git a/tests/task05aStage1RoleNavigationLayout.test.ts b/tests/task05aStage1RoleNavigationLayout.test.ts
+index ef8a73d..d73022a 100644
+--- a/tests/task05aStage1RoleNavigationLayout.test.ts
++++ b/tests/task05aStage1RoleNavigationLayout.test.ts
+@@ -278,11 +278,11 @@ test('Stage 1 Installer isolation, explicit visibility overrides, and quota read
+   assert.match(appSrc, /currentUser\.role === 'dispatch' && hasPermission\('delete_wo_data'\)/);
+ 
+   // Verify Leader quota_settings view is strictly read-only without contractor dropdown or edit triggers
+-  const leaderPortalSrc = readSrc('src/components/portals/LeaderPortal.tsx');
+-  const readOnlyStart = leaderPortalSrc.indexOf('data-testid="leader-quota-readonly-view"');
+-  const superAdminStart = leaderPortalSrc.indexOf("{activeTab === 'quota_settings' && isSuperAdminRole && (");
++  const quotaSettingsSrc = readSrc('src/components/workforce/QuotaSettingsView.tsx');
++  const readOnlyStart = quotaSettingsSrc.indexOf('data-testid="leader-quota-readonly-view"');
++  const superAdminStart = quotaSettingsSrc.indexOf('{isSuperAdminRole && (');
+   assert.ok(readOnlyStart > 0 && superAdminStart > readOnlyStart);
+-  const readOnlyBlock = leaderPortalSrc.slice(readOnlyStart, superAdminStart);
++  const readOnlyBlock = quotaSettingsSrc.slice(readOnlyStart, superAdminStart);
+   assert.doesNotMatch(readOnlyBlock, /<select/);
+   assert.doesNotMatch(readOnlyBlock, /<input/);
+   assert.doesNotMatch(readOnlyBlock, /saveQuotaSettings/);
+diff --git a/tests/uiAccessRefinementAudit.test.ts b/tests/uiAccessRefinementAudit.test.ts
+index 41fa399..103d341 100644
+--- a/tests/uiAccessRefinementAudit.test.ts
++++ b/tests/uiAccessRefinementAudit.test.ts
+@@ -409,10 +409,10 @@ test('Frontend RBAC & Navigation: quota_settings allows super_admin management a
+     /currentUser\?\.role !== 'super_admin' &&[\s\S]*?currentUser\?\.role !== 'leader' &&[\s\S]*?targetTab === 'quota_settings'/
+   );
+ 
+-  const leaderPortalSrc = readWorkspaceFile('src/components/portals/LeaderPortal.tsx');
+-  assert.match(leaderPortalSrc, /fetchLeaderTechnicianCapacity/);
+-  assert.match(leaderPortalSrc, /data-testid="leader-quota-readonly-view"/);
+-  assert.match(leaderPortalSrc, /isSuperAdminRole && selectedQuotaContractor/);
++  const quotaSettingsSrc = readWorkspaceFile('src/components/workforce/QuotaSettingsView.tsx');
++  assert.match(quotaSettingsSrc, /fetchLeaderTechnicianCapacity/);
++  assert.match(quotaSettingsSrc, /data-testid="leader-quota-readonly-view"/);
++  assert.match(quotaSettingsSrc, /isSuperAdminRole && selectedQuotaContractor/);
+ });
+ 
+ test('UI Audit #1: Ticket MyRepublic provides Daily Approval Monitoring & WO Assigned tabs with responsive mobile card expandability', () => {

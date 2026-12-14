@@ -278,11 +278,11 @@ test('Stage 1 Installer isolation, explicit visibility overrides, and quota read
   assert.match(appSrc, /currentUser\.role === 'dispatch' && hasPermission\('delete_wo_data'\)/);
 
   // Verify Leader quota_settings view is strictly read-only without contractor dropdown or edit triggers
-  const leaderPortalSrc = readSrc('src/components/portals/LeaderPortal.tsx');
-  const readOnlyStart = leaderPortalSrc.indexOf('data-testid="leader-quota-readonly-view"');
-  const superAdminStart = leaderPortalSrc.indexOf("{activeTab === 'quota_settings' && isSuperAdminRole && (");
+  const quotaSettingsSrc = readSrc('src/components/workforce/QuotaSettingsView.tsx');
+  const readOnlyStart = quotaSettingsSrc.indexOf('data-testid="leader-quota-readonly-view"');
+  const superAdminStart = quotaSettingsSrc.indexOf('{isSuperAdminRole && (');
   assert.ok(readOnlyStart > 0 && superAdminStart > readOnlyStart);
-  const readOnlyBlock = leaderPortalSrc.slice(readOnlyStart, superAdminStart);
+  const readOnlyBlock = quotaSettingsSrc.slice(readOnlyStart, superAdminStart);
   assert.doesNotMatch(readOnlyBlock, /<select/);
   assert.doesNotMatch(readOnlyBlock, /<input/);
   assert.doesNotMatch(readOnlyBlock, /saveQuotaSettings/);

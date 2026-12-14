@@ -37,7 +37,7 @@ import { ThemeBrandBackground } from './components/common/MoraRepublicBrandVisua
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
-import { canAccessVerificationDesk } from './services/authService';
+import { canAccessVerificationDesk, type Permission } from './services/authService';
 import {
   evaluateRouteAccess,
   GuardedHubRoute,
@@ -164,6 +164,10 @@ const ManagementInstallerView = lazyWithChunkRetry(
   () => import('./components/users/ManagementInstallerView').then(m => ({ default: m.ManagementInstallerView })),
   'ManagementInstallerView'
 );
+const QuotaSettingsView = lazyWithChunkRetry(
+  () => import('./components/workforce/QuotaSettingsView').then(m => ({ default: m.QuotaSettingsView })),
+  'QuotaSettingsView'
+);
 const StaffAttendanceMonitoringView = lazyWithChunkRetry(
   () =>
     import('./components/attendance/StaffAttendanceMonitoringView').then(m => ({
@@ -191,19 +195,23 @@ interface AccessDeniedRedirectViewProps {
   delayMs?: number;
 }
 
-const AccessDeniedRedirectView: React.FC<AccessDeniedRedirectViewProps> = ({
+export const AccessDeniedRedirectView: React.FC<AccessDeniedRedirectViewProps> = ({
   title,
   description,
   redirectTarget,
   onRedirect,
   delayMs = 1200
 }) => {
+  const onRedirectRef = useRef(onRedirect);
+  onRedirectRef.current = onRedirect;
+
   useEffect(() => {
+    if (delayMs <= 0) return;
     const timer = window.setTimeout(() => {
-      onRedirect(redirectTarget);
+      onRedirectRef.current(redirectTarget);
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [redirectTarget, onRedirect, delayMs]);
+  }, [redirectTarget, delayMs]);
 
   return (
     <div className="p-8 text-center bg-white dark:bg-[#1E1238] rounded-2xl border-2 border-rose-300 dark:border-[#BA1A1A]/60 shadow-md max-w-lg mx-auto my-12 space-y-3">
@@ -236,6 +244,725 @@ const WO_NAVIGATION_ROUTES = new Set([
   'history_progress',
   'monitoring_maps'
 ]);
+
+const getRoleSafeDefaultTab = (role?: string): string => {
+  return resolvePostLoginLandingTab(role);
+};
+
+export interface AppMainRouteSwitchProps {
+  activeTab: string;
+  currentUser: { role: string };
+  hasPermission: (permission: Permission) => boolean;
+  navigateTo: (tab: string) => void;
+  setActiveTab: (tab: string) => void;
+  leaderSubTab: LeaderTabType;
+  tickets: Ticket[];
+  dataDeletionNavContext: DeletionNavContext | null;
+  myProfileSubTab: MyProfileSubTab;
+  setMyProfileSubTab: (tab: MyProfileSubTab) => void;
+  isMobileView: boolean;
+  currentSidebarState: string;
+  liveChatInitialTicketId?: string;
+  lastNonChatTab?: string;
+  handleOpenTicketDetail: (
+    ticket: Ticket,
+    defaultTab?: 'overview' | 'report' | 'chat' | 'history'
+  ) => void;
+  handleOpenWhatsAppModal: (ticket: Ticket) => void;
+  renderLeaderPortalOverride?: (props: {
+    activeLeaderTab: 'wo_assignment' | 'reassign_wo' | LeaderTabType;
+  }) => React.ReactNode;
+  renderDashboardOverride?: () => React.ReactNode;
+  renderQuotaSettingsOverride?: () => React.ReactNode;
+  renderManagementInstallerOverride?: () => React.ReactNode;
+  renderProgressDashboardOverride?: () => React.ReactNode;
+  renderContractorRecapOverride?: () => React.ReactNode;
+}
+
+export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
+  activeTab,
+  currentUser,
+  hasPermission,
+  navigateTo,
+  setActiveTab,
+  leaderSubTab,
+  tickets,
+  dataDeletionNavContext,
+  myProfileSubTab,
+  setMyProfileSubTab,
+  isMobileView,
+  currentSidebarState,
+  liveChatInitialTicketId,
+  lastNonChatTab = 'dashboard',
+  handleOpenTicketDetail,
+  handleOpenWhatsAppModal,
+  renderLeaderPortalOverride,
+  renderDashboardOverride,
+  renderQuotaSettingsOverride,
+  renderManagementInstallerOverride,
+  renderProgressDashboardOverride,
+  renderContractorRecapOverride
+}) => {
+  switch (activeTab) {
+    // Dispatch Management
+    case 'dashboard':
+      if (renderDashboardOverride) {
+        return <>{renderDashboardOverride()}</>;
+      }
+      return (
+        <DashboardOverview
+          onNavigate={tab => navigateTo(tab)}
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
+      );
+    case 'verification_desk': {
+      const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
+      if (!canAccessVerification) {
+        return (
+          <RestrictedAccessView
+            routeId="verification_desk"
+            title="Akses Dibatasi: Verifikasi"
+            description={`Modul Verifikasi QC hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <DispatchVerificationDesk
+          onNavigate={tab => navigateTo(tab)}
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
+      );
+    }
+    case 'monitoring_maps': {
+      const canAccessMonitoringMaps =
+        currentUser.role === 'super_admin' ||
+        currentUser.role === 'dispatch' ||
+        currentUser.role === 'leader';
+      if (!canAccessMonitoringMaps) {
+        return (
+          <AccessDeniedRedirectView
+            title="Akses Ditolak: Monitoring Maps GIS"
+            description={`Modul Monitoring Maps hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <MonitoringMapsView
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onNavigate={tab => navigateTo(tab)}
+        />
+      );
+    }
+    case 'tickets':
+    case 'wo_management': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Tiket WO'}
+            description={
+              decision.restrictedDescription ||
+              `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <TicketsTable
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onNavigate={tab => navigateTo(tab)}
+        />
+      );
+    }
+    case 'overdue_wo': {
+      const canAccessOverdue =
+        currentUser.role === 'super_admin' ||
+        currentUser.role === 'dispatch' ||
+        currentUser.role === 'leader';
+      if (!canAccessOverdue) {
+        const redirectTarget = getRoleSafeDefaultTab(currentUser.role);
+        return (
+          <AccessDeniedRedirectView
+            title="Akses Ditolak: Overdue WO"
+            description={`Menu Overdue WO hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+            redirectTarget={redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <OverdueWorkOrdersView
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onNavigate={tab => navigateTo(tab)}
+        />
+      );
+    }
+    case 'form_sameday': {
+      const decision = evaluateRouteAccess('form_sameday', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="form_sameday"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Form Sameday'}
+            description={decision.restrictedDescription || 'Form Sameday Express eksklusif untuk peran Dispatch Ops.'}
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <FormSamedayView />;
+    }
+    case 'report_data_wo': {
+      const decision = evaluateRouteAccess('report_data_wo', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Report WO'}
+            description={
+              decision.restrictedDescription ||
+              `Menu Report WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <ReportDataWOView />;
+    }
+    case 'history_progress': {
+      const decision = evaluateRouteAccess('history_progress', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Riwayat Progress WO'}
+            description={
+              decision.restrictedDescription ||
+              `Menu Riwayat Progress WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <HistoryProgressReportView
+          onSelectTicket={tid => {
+            const found = tickets.find(t => t.id === tid);
+            if (found) handleOpenTicketDetail(found, 'history');
+          }}
+        />
+      );
+    }
+    case 'login_logs': {
+      const decision = evaluateRouteAccess('login_logs', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="login_logs"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Login Log'}
+            description={
+              decision.restrictedDescription ||
+              `Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <LoginLogView />;
+    }
+    case 'setting_droplist':
+      return (
+        <GuardedHubRoute
+          route={activeTab}
+          role={currentUser.role}
+          hasPermission={hasPermission}
+          onRedirect={tab => navigateTo(tab)}
+          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+        />
+      );
+
+    // Leader & Contractor Basecamp (WO CONTRACTOR)
+    case 'leader_portal': {
+      const decision = evaluateRouteAccess('leader_portal', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+            description={
+              decision.restrictedDescription ||
+              `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      const nextLeaderTab: 'wo_assignment' | 'reassign_wo' =
+        leaderSubTab === 'reassign_wo' ? 'reassign_wo' : 'wo_assignment';
+      if (renderLeaderPortalOverride) {
+        return <>{renderLeaderPortalOverride({ activeLeaderTab: nextLeaderTab })}</>;
+      }
+      return (
+        <LeaderPortal
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onNavigate={tab => navigateTo(tab)}
+          activeLeaderTab={nextLeaderTab}
+          onLeaderTabChange={tab => navigateTo(tab)}
+        />
+      );
+    }
+    case 'wo_assignment': {
+      const decision = evaluateRouteAccess('wo_assignment', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+            description={
+              decision.restrictedDescription ||
+              `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      if (renderLeaderPortalOverride) {
+        return <>{renderLeaderPortalOverride({ activeLeaderTab: 'wo_assignment' })}</>;
+      }
+      return (
+        <LeaderPortal
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onNavigate={tab => navigateTo(tab)}
+          activeLeaderTab="wo_assignment"
+          onLeaderTabChange={tab => navigateTo(tab)}
+        />
+      );
+    }
+    case 'reassign_wo': {
+      const decision = evaluateRouteAccess('reassign_wo', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+            description={
+              decision.restrictedDescription ||
+              `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      if (renderLeaderPortalOverride) {
+        return <>{renderLeaderPortalOverride({ activeLeaderTab: 'reassign_wo' })}</>;
+      }
+      return (
+        <LeaderPortal
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onNavigate={tab => navigateTo(tab)}
+          activeLeaderTab="reassign_wo"
+          onLeaderTabChange={tab => navigateTo(tab)}
+        />
+      );
+    }
+    case 'progress_dashboard': {
+      const decision = evaluateRouteAccess('progress_dashboard', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Dashboard Progress WO'}
+            description={
+              decision.restrictedDescription ||
+              `Dashboard Progress WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      if (renderProgressDashboardOverride) {
+        return <>{renderProgressDashboardOverride()}</>;
+      }
+      return (
+        <LeaderProgressDashboardView
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
+      );
+    }
+    case 'installer_mgmt':
+      if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
+        return (
+          <AccessDeniedRedirectView
+            title="Akses Ditolak: Management Installer"
+            description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      if (renderManagementInstallerOverride) {
+        return <>{renderManagementInstallerOverride()}</>;
+      }
+      return (
+        <ManagementInstallerView
+          onSelectTicket={handleOpenTicketDetail}
+          onNavigate={tab => navigateTo(tab)}
+        />
+      );
+    case 'quota_settings':
+      if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
+        return (
+          <AccessDeniedRedirectView
+            title="Akses Ditolak: Pengaturan Kuota WO Teknisi"
+            description={`Kapasitas dan Pengaturan Kuota Harian WO Teknisi hanya tersedia untuk Superadmin dan Leader Area. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      if (renderQuotaSettingsOverride) {
+        return <>{renderQuotaSettingsOverride()}</>;
+      }
+      return <QuotaSettingsView />;
+    case 'contractor_recap':
+    case 'rekap_laporan':
+    case 'report_installer': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Rekap Laporan'}
+            description={
+              decision.restrictedDescription ||
+              `Halaman ini tidak tersedia untuk peran ${currentUser.role}.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      if (renderContractorRecapOverride) {
+        return <>{renderContractorRecapOverride()}</>;
+      }
+      return <ContractorAreaRecapView />;
+    }
+    case 'location_basecamp':
+    case 'contractors': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Kontraktor & Basecamp'}
+            description={
+              decision.restrictedDescription ||
+              `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <LocationBasecampView />;
+    }
+    case 'sla_monitoring': {
+      const canAccessSla =
+        currentUser.role === 'super_admin' ||
+        currentUser.role === 'dispatch' ||
+        currentUser.role === 'leader';
+      if (!canAccessSla) {
+        const redirectTarget = getRoleSafeDefaultTab(currentUser.role);
+        return (
+          <AccessDeniedRedirectView
+            title="Akses Ditolak: Monitoring SLA Kontraktor & Vendor"
+            description={`Modul Monitoring SLA Kontraktor & Vendor hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+            redirectTarget={redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <SlaTelemetryDashboardView
+          onSelectTicket={handleOpenTicketDetail}
+          onNavigate={tab => navigateTo(tab)}
+        />
+      );
+    }
+
+    // Technician Portal (TASK INSTALLER) - Protected (Bagian 3: Only Superadmin and Installer)
+    case 'installer_portal':
+    case 'installer_tasks': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Portal Installer'}
+            description={
+              decision.restrictedDescription ||
+              `Modul Installer hanya tersedia untuk Super Admin dan Installer.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+
+      return (
+        <InstallerPortal
+          initialFilter={activeTab === 'installer_tasks' ? 'tugas_baru' : 'all'}
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
+      );
+    }
+
+    // Contact & Messaging
+    case 'contact_centre':
+    case 'live_chat':
+      return (
+        <ContactCentreView
+          initialTicketId={liveChatInitialTicketId}
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+          onExitLiveChat={
+            isMobileView || currentSidebarState === 'closed'
+              ? () => navigateTo(lastNonChatTab || 'dashboard')
+              : undefined
+          }
+        />
+      );
+
+    // Data Operations & Sync (Superadmin Exclusive)
+    case 'management_data_portal': {
+      const decision = evaluateRouteAccess('management_data_portal', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="management_data_portal"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Khusus Super Admin'}
+            description={
+              decision.restrictedDescription ||
+              `Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return (
+        <ManagementDataPortal
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
+      );
+    }
+    case 'data_sync':
+    case 'database_sync':
+    case 'sheets_sync':
+    case 'offline_sync':
+      return (
+        <GuardedHubRoute
+          route={activeTab}
+          role={currentUser.role}
+          hasPermission={hasPermission}
+          onRedirect={tab => navigateTo(tab)}
+          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+        />
+      );
+    case 'database_management':
+    case 'data_deletion': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Database Application'}
+            description={
+              decision.restrictedDescription ||
+              'Akses Database Application tidak tersedia untuk peran Anda.'
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      const resolvedSubmenu =
+        activeTab === 'data_deletion'
+          ? 'data_deletion'
+          : currentUser.role === 'super_admin'
+          ? dataDeletionNavContext
+            ? 'data_deletion'
+            : 'overview'
+          : 'data_deletion';
+      return (
+        <DatabaseManagementView
+          initialSubmenu={resolvedSubmenu}
+          initialDeletionContext={dataDeletionNavContext}
+        />
+      );
+    }
+    case 'import':
+    case 'import_excel': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: Import WO'}
+            description={
+              decision.restrictedDescription ||
+              'Otoritas modul Import WO di antarmuka dibatasi khusus untuk Super Admin.'
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <TextToTableImporter onImportSuccess={() => setActiveTab('tickets')} />;
+    }
+
+    // System, Roles, Users & Config (Consolidated into SETUP TERPUSAT MORAJAWS)
+    case 'users':
+    case 'management_role':
+    case 'settings':
+    case 'ui_builder':
+      return (
+        <GuardedHubRoute
+          route={activeTab}
+          role={currentUser.role}
+          hasPermission={hasPermission}
+          onRedirect={tab => navigateTo(tab)}
+          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+        />
+      );
+    case 'audit_logs': {
+      const decision = evaluateRouteAccess('audit_logs', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="audit_logs"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Audit Log'}
+            description={
+              decision.restrictedDescription ||
+              'Audit Log dilindungi khusus Super Admin di layar dan API backend.'
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <AuditLogViewer />;
+    }
+    case 'my_profile':
+      return (
+        <MyProfileView
+          initialSubTab={myProfileSubTab}
+          onSubTabChange={setMyProfileSubTab}
+        />
+      );
+    case 'staff_leave_schedule': {
+      const canAccessStaffLeave =
+        currentUser.role === 'super_admin' ||
+        currentUser.role === 'dispatch' ||
+        currentUser.role === 'leader';
+      if (!canAccessStaffLeave) {
+        return (
+          <AccessDeniedRedirectView
+            title="Akses Ditolak: Jadwal & Cuti Staf"
+            description={`Modul Pengelolaan Jadwal & Cuti Staf hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap.`}
+            redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
+            onRedirect={tab => navigateTo(tab)}
+            delayMs={1200}
+          />
+        );
+      }
+      return (
+        <StaffLeaveScheduleView
+          onOpenMyProfileLeave={() => {
+            setMyProfileSubTab('cuti_izin');
+            navigateTo('my_profile');
+          }}
+        />
+      );
+    }
+    case 'staff_attendance': {
+      const decision = evaluateRouteAccess('staff_attendance', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="staff_attendance"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Monitoring Absensi Staf'}
+            description={
+              decision.restrictedDescription ||
+              `Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
+      return <StaffAttendanceMonitoringView />;
+    }
+    case 'templates':
+    case 'system_health':
+    case 'workflows':
+    case 'setup':
+    case 'nav_config':
+    case 'sound_settings':
+    case 'email_notifications':
+    case 'droplist_management':
+    case 'setting_droplist_status':
+    case 'setting_droplist_reason':
+    case 'setting_droplist_rootcause':
+      return (
+        <GuardedHubRoute
+          route={activeTab}
+          role={currentUser.role}
+          hasPermission={hasPermission}
+          onRedirect={tab => navigateTo(tab)}
+          renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
+          renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
+        />
+      );
+
+    default:
+      return (
+        <DashboardOverview
+          onNavigate={tab => navigateTo(tab)}
+          onSelectTicket={handleOpenTicketDetail}
+          onOpenWhatsApp={handleOpenWhatsAppModal}
+        />
+      );
+  }
+};
 
 const MainLayout: React.FC = () => {
   const {
@@ -503,10 +1230,6 @@ const MainLayout: React.FC = () => {
     ],
     []
   );
-
-  const getRoleSafeDefaultTab = (role?: string): string => {
-    return resolvePostLoginLandingTab(role);
-  };
 
   // Initial active tab resolution: preserves URL hash > localStorage on refresh while logged in, else 1A landing
   const getInitialActiveTab = (): string => {
@@ -1213,642 +1936,26 @@ const MainLayout: React.FC = () => {
       }
     }
 
-    switch (activeTab) {
-      // Dispatch Management
-      case 'dashboard':
-        return (
-          <DashboardOverview
-            onNavigate={tab => navigateTo(tab)}
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-          />
-        );
-      case 'verification_desk': {
-        const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
-        if (!canAccessVerification) {
-          return (
-            <RestrictedAccessView
-              routeId="verification_desk"
-              title="Akses Dibatasi: Verifikasi"
-              description={`Modul Verifikasi QC hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <DispatchVerificationDesk
-            onNavigate={tab => navigateTo(tab)}
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-          />
-        );
-      }
-      case 'monitoring_maps': {
-        const canAccessMonitoringMaps =
-          currentUser.role === 'super_admin' ||
-          currentUser.role === 'dispatch' ||
-          currentUser.role === 'leader';
-        if (!canAccessMonitoringMaps) {
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Monitoring Maps GIS"
-              description={`Modul Monitoring Maps hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <MonitoringMapsView
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-          />
-        );
-      }
-      case 'tickets':
-      case 'wo_management': {
-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Tiket WO'}
-              description={
-                decision.restrictedDescription ||
-                `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <TicketsTable
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-          />
-        );
-      }
-      case 'overdue_wo': {
-        const canAccessOverdue =
-          currentUser.role === 'super_admin' ||
-          currentUser.role === 'dispatch' ||
-          currentUser.role === 'leader';
-        if (!canAccessOverdue) {
-          const redirectTarget = isInstaller ? 'installer_dashboard' : 'dashboard';
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Overdue WO"
-              description={`Menu Overdue WO hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <OverdueWorkOrdersView
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-          />
-        );
-      }
-      case 'form_sameday': {
-        const decision = evaluateRouteAccess('form_sameday', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId="form_sameday"
-              title={decision.restrictedTitle || 'Akses Dibatasi: Form Sameday'}
-              description={decision.restrictedDescription || 'Form Sameday Express eksklusif untuk peran Dispatch Ops.'}
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <FormSamedayView />;
-      }
-      case 'report_data_wo': {
-        const decision = evaluateRouteAccess('report_data_wo', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Report WO'}
-              description={
-                decision.restrictedDescription ||
-                `Menu Report WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <ReportDataWOView />;
-      }
-      case 'history_progress': {
-        const decision = evaluateRouteAccess('history_progress', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Riwayat Progress WO'}
-              description={
-                decision.restrictedDescription ||
-                `Menu Riwayat Progress WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <HistoryProgressReportView
-            onSelectTicket={tid => {
-              const found = tickets.find(t => t.id === tid);
-              if (found) handleOpenTicketDetail(found, 'history');
-            }}
-          />
-        );
-      }
-      case 'login_logs': {
-        const decision = evaluateRouteAccess('login_logs', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId="login_logs"
-              title={decision.restrictedTitle || 'Akses Dibatasi: Login Log'}
-              description={
-                decision.restrictedDescription ||
-                `Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <LoginLogView />;
-      }
-      case 'setting_droplist':
-        return (
-          <GuardedHubRoute
-            route={activeTab}
-            role={currentUser.role}
-            hasPermission={hasPermission}
-            onRedirect={tab => navigateTo(tab)}
-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
-          />
-        );
-
-      // Leader & Contractor Basecamp (WO CONTRACTOR)
-      case 'leader_portal': {
-        const decision = evaluateRouteAccess('leader_portal', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
-              description={
-                decision.restrictedDescription ||
-                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <LeaderPortal
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-            activeLeaderTab={leaderSubTab === 'monitoring_maps' ? 'wo_assignment' : leaderSubTab}
-            onLeaderTabChange={tab => navigateTo(tab)}
-          />
-        );
-      }
-      case 'wo_assignment': {
-        const decision = evaluateRouteAccess('wo_assignment', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
-              description={
-                decision.restrictedDescription ||
-                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <LeaderPortal
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-            activeLeaderTab="wo_assignment"
-            onLeaderTabChange={tab => navigateTo(tab)}
-          />
-        );
-      }
-      case 'reassign_wo': {
-        const decision = evaluateRouteAccess('reassign_wo', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
-              description={
-                decision.restrictedDescription ||
-                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <LeaderPortal
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-            activeLeaderTab="reassign_wo"
-            onLeaderTabChange={tab => navigateTo(tab)}
-          />
-        );
-      }
-      case 'progress_dashboard': {
-        const decision = evaluateRouteAccess('progress_dashboard', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Dashboard Progress WO'}
-              description={
-                decision.restrictedDescription ||
-                `Dashboard Progress WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <LeaderProgressDashboardView
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-          />
-        );
-      }
-      case 'installer_mgmt':
-        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Management Installer"
-              description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <ManagementInstallerView />;
-      case 'quota_settings':
-        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Pengaturan Kuota WO Teknisi"
-              description={`Kapasitas dan Pengaturan Kuota Harian WO Teknisi hanya tersedia untuk Superadmin dan Leader Area. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <LeaderPortal
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-            activeLeaderTab="quota_settings"
-            onLeaderTabChange={tab => navigateTo(tab)}
-          />
-        );
-      case 'contractor_recap':
-      case 'rekap_laporan':
-      case 'report_installer': {
-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Rekap Laporan'}
-              description={
-                decision.restrictedDescription ||
-                `Halaman ini tidak tersedia untuk peran ${currentUser.role}.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <ContractorAreaRecapView />;
-      }
-      case 'location_basecamp':
-      case 'contractors': {
-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Kontraktor & Basecamp'}
-              description={
-                decision.restrictedDescription ||
-                `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <LocationBasecampView />;
-      }
-      case 'sla_monitoring': {
-        const canAccessSla =
-          currentUser.role === 'super_admin' ||
-          currentUser.role === 'dispatch' ||
-          currentUser.role === 'leader';
-        if (!canAccessSla) {
-          const redirectTarget = isInstaller ? 'installer_dashboard' : 'dashboard';
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Monitoring SLA Kontraktor & Vendor"
-              description={`Modul Monitoring SLA Kontraktor & Vendor hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <SlaTelemetryDashboardView
-            onSelectTicket={handleOpenTicketDetail}
-            onNavigate={tab => navigateTo(tab)}
-          />
-        );
-      }
-
-      // Technician Portal (TASK INSTALLER) - Protected (Bagian 3: Only Superadmin and Installer)
-      case 'installer_portal':
-      case 'installer_tasks': {
-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Installer'}
-              description={
-                decision.restrictedDescription ||
-                `Modul Installer hanya tersedia untuk Super Admin dan Installer.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-
-        return (
-          <InstallerPortal
-            initialFilter={activeTab === 'installer_tasks' ? 'tugas_baru' : 'all'}
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-          />
-        );
-      }
-
-      // Contact & Messaging
-      case 'contact_centre':
-      case 'live_chat':
-        return (
-          <ContactCentreView
-            initialTicketId={liveChatInitialTicketId}
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onExitLiveChat={
-              isMobileView || currentSidebarState === 'closed'
-                ? () => navigateTo(lastNonChatTabRef.current || 'dashboard')
-                : undefined
-            }
-          />
-        );
-
-      // Data Operations & Sync (Superadmin Exclusive)
-      case 'management_data_portal': {
-        const decision = evaluateRouteAccess('management_data_portal', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId="management_data_portal"
-              title={decision.restrictedTitle || 'Akses Dibatasi: Khusus Super Admin'}
-              description={
-                decision.restrictedDescription ||
-                `Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return (
-          <ManagementDataPortal
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-          />
-        );
-      }
-      case 'data_sync':
-      case 'database_sync':
-      case 'sheets_sync':
-      case 'offline_sync':
-        return (
-          <GuardedHubRoute
-            route={activeTab}
-            role={currentUser.role}
-            hasPermission={hasPermission}
-            onRedirect={tab => navigateTo(tab)}
-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
-          />
-        );
-      case 'database_management':
-      case 'data_deletion': {
-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Database Application'}
-              description={
-                decision.restrictedDescription ||
-                'Akses Database Application tidak tersedia untuk peran Anda.'
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        const resolvedSubmenu =
-          activeTab === 'data_deletion'
-            ? 'data_deletion'
-            : currentUser.role === 'super_admin'
-            ? dataDeletionNavContext
-              ? 'data_deletion'
-              : 'overview'
-            : 'data_deletion';
-        return (
-          <DatabaseManagementView
-            initialSubmenu={resolvedSubmenu}
-            initialDeletionContext={dataDeletionNavContext}
-          />
-        );
-      }
-      case 'import':
-      case 'import_excel': {
-        const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId={decision.route}
-              title={decision.restrictedTitle || 'Akses Dibatasi: Import WO'}
-              description={
-                decision.restrictedDescription ||
-                'Otoritas modul Import WO di antarmuka dibatasi khusus untuk Super Admin.'
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <TextToTableImporter onImportSuccess={() => setActiveTab('tickets')} />;
-      }
-
-      // System, Roles, Users & Config (Consolidated into SETUP TERPUSAT MORAJAWS)
-      case 'users':
-      case 'management_role':
-      case 'settings':
-      case 'ui_builder':
-        return (
-          <GuardedHubRoute
-            route={activeTab}
-            role={currentUser.role}
-            hasPermission={hasPermission}
-            onRedirect={tab => navigateTo(tab)}
-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
-          />
-        );
-      case 'audit_logs': {
-        const decision = evaluateRouteAccess('audit_logs', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId="audit_logs"
-              title={decision.restrictedTitle || 'Akses Dibatasi: Audit Log'}
-              description={
-                decision.restrictedDescription ||
-                'Audit Log dilindungi khusus Super Admin di layar dan API backend.'
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <AuditLogViewer />;
-      }
-      case 'my_profile':
-        return (
-          <MyProfileView
-            initialSubTab={myProfileSubTab}
-            onSubTabChange={setMyProfileSubTab}
-          />
-        );
-      case 'staff_leave_schedule': {
-        const canAccessStaffLeave =
-          currentUser.role === 'super_admin' ||
-          currentUser.role === 'dispatch' ||
-          currentUser.role === 'leader';
-        if (!canAccessStaffLeave) {
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Jadwal & Cuti Staf"
-              description={`Modul Pengelolaan Jadwal & Cuti Staf hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap.`}
-              redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={tab => navigateTo(tab)}
-              delayMs={1200}
-            />
-          );
-        }
-        return (
-          <StaffLeaveScheduleView
-            onOpenMyProfileLeave={() => {
-              setMyProfileSubTab('cuti_izin');
-              navigateTo('my_profile');
-            }}
-          />
-        );
-      }
-      case 'staff_attendance': {
-        const decision = evaluateRouteAccess('staff_attendance', currentUser.role, hasPermission);
-        if (!decision.allowed) {
-          return (
-            <RestrictedAccessView
-              routeId="staff_attendance"
-              title={decision.restrictedTitle || 'Akses Dibatasi: Monitoring Absensi Staf'}
-              description={
-                decision.restrictedDescription ||
-                `Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
-              }
-              redirectTarget={decision.redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <StaffAttendanceMonitoringView />;
-      }
-      case 'templates':
-      case 'system_health':
-      case 'workflows':
-      case 'setup':
-      case 'nav_config':
-      case 'sound_settings':
-      case 'email_notifications':
-      case 'droplist_management':
-      case 'setting_droplist_status':
-      case 'setting_droplist_reason':
-      case 'setting_droplist_rootcause':
-        return (
-          <GuardedHubRoute
-            route={activeTab}
-            role={currentUser.role}
-            hasPermission={hasPermission}
-            onRedirect={tab => navigateTo(tab)}
-            renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
-            renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
-          />
-        );
-
-      default:
-        return (
-          <DashboardOverview
-            onNavigate={tab => navigateTo(tab)}
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-          />
-        );
-    }
+    return (
+      <AppMainRouteSwitch
+        activeTab={activeTab}
+        currentUser={currentUser}
+        hasPermission={hasPermission}
+        navigateTo={navigateTo}
+        setActiveTab={setActiveTab}
+        leaderSubTab={leaderSubTab}
+        tickets={tickets}
+        dataDeletionNavContext={dataDeletionNavContext}
+        myProfileSubTab={myProfileSubTab}
+        setMyProfileSubTab={setMyProfileSubTab}
+        isMobileView={isMobileView}
+        currentSidebarState={currentSidebarState}
+        liveChatInitialTicketId={liveChatInitialTicketId}
+        lastNonChatTab={lastNonChatTabRef.current}
+        handleOpenTicketDetail={handleOpenTicketDetail}
+        handleOpenWhatsAppModal={handleOpenWhatsAppModal}
+      />
+    );
   };
 
   return (

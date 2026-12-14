@@ -409,10 +409,10 @@ test('Frontend RBAC & Navigation: quota_settings allows super_admin management a
     /currentUser\?\.role !== 'super_admin' &&[\s\S]*?currentUser\?\.role !== 'leader' &&[\s\S]*?targetTab === 'quota_settings'/
   );
 
-  const leaderPortalSrc = readWorkspaceFile('src/components/portals/LeaderPortal.tsx');
-  assert.match(leaderPortalSrc, /fetchLeaderTechnicianCapacity/);
-  assert.match(leaderPortalSrc, /data-testid="leader-quota-readonly-view"/);
-  assert.match(leaderPortalSrc, /isSuperAdminRole && selectedQuotaContractor/);
+  const quotaSettingsSrc = readWorkspaceFile('src/components/workforce/QuotaSettingsView.tsx');
+  assert.match(quotaSettingsSrc, /fetchLeaderTechnicianCapacity/);
+  assert.match(quotaSettingsSrc, /data-testid="leader-quota-readonly-view"/);
+  assert.match(quotaSettingsSrc, /isSuperAdminRole && selectedQuotaContractor/);
 });
 
 test('UI Audit #1: Ticket MyRepublic provides Daily Approval Monitoring & WO Assigned tabs with responsive mobile card expandability', () => {

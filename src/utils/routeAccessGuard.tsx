@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { normalizeRoleIdentifier } from '../constants/roleNavigationLayout.ts';
 import { canAccessVerificationDesk, type Permission } from '../services/authService.ts';
 import { resolvePostLoginLandingTab } from './loginLanding.ts';
@@ -389,13 +389,17 @@ export const RestrictedAccessView: React.FC<RestrictedAccessViewProps> = ({
   delayMs = 1500,
   routeId
 }) => {
+  const onRedirectRef = useRef(onRedirect);
+  onRedirectRef.current = onRedirect;
+  const hasOnRedirect = Boolean(onRedirect);
+
   useEffect(() => {
-    if (!onRedirect || delayMs <= 0) return;
+    if (!hasOnRedirect || delayMs <= 0) return;
     const timer = window.setTimeout(() => {
-      onRedirect(redirectTarget);
+      onRedirectRef.current?.(redirectTarget);
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [redirectTarget, onRedirect, delayMs]);
+  }, [redirectTarget, hasOnRedirect, delayMs]);
 
   return (
     <div

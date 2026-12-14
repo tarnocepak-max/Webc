@@ -20,6 +20,7 @@
 | **DEC-06** | **`report_installer` & `management_data_portal`** | `report_installer` = **alias ke `contractor_recap`**, tanpa halaman baru. `management_data_portal` (*Audit Kualitas Data & Backup*) ditampilkan di **Data Management** khusus `super_admin` memakai izin yang sudah ada. | `report_installer` diarahkan ke `ContractorAreaRecapView`; `management_data_portal` diaktifkan kembali pada grup Data Management khusus `super_admin`. |
 | **DEC-07** | **Orphan navigation & penempatan menu** | Navigasi orphan (`NavigationContext`, `defaultNavigationConfig`, `navigationService`, `NavigationManagementView`, endpoint `navigation_config`) dibersihkan pada **tahap terakhir dengan commit terpisah** setelah dibuktikan **0 import aktif via `grep`**. `import` ditempatkan di **Work Order Management**. `monitoring_maps` di **Workforce & Contractor**. | Commit khusus terakhir disiapkan pada Tahap 4. `import` dan `monitoring_maps` ditempatkan sesuai arahan. |
 | **DEC-08** | **CRITICAL Guard Fix (`App.tsx`)** | Dua temuan CRITICAL *bypass guard* di `App.tsx` wajib menjadi **commit keamanan terpisah di AWAL Tahap 3**. Gunakan `evaluateRouteAccess` dan aturan `menuAccessRules` yang sudah ada; **JANGAN membuat aturan akses baru**. Sertakan test akses langsung via hash URL untuk `dispatch` dan `leader`. | Menjadi **Commit 1 Tahap 3** sebelum refactor layout atau pemecahan `LeaderPortal`. |
+| **DEC-09** | **Backend `PUT/PATCH /api/installers/:id` (`super_admin`)** | Backend `PUT/PATCH /api/installers/:id` (`server.ts:19789-20043`) masih mengizinkan `super_admin`. UI `ManagementInstallerView` dibuat *read-only* saja untuk sekarang; pengetatan backend = keputusan terpisah (**jangan ubah API**). | Tercatat di `docs/nav/KNOWN_ISSUES.md` (KI-02). API tidak diubah. |
 
 ---
 
@@ -200,13 +201,13 @@ Seluruh route lama dijamin tetap bekerja melalui resolusi di `App.tsx`, `routeAc
 | `data_sync` | `data_sync` | Data Management | **Canonical** (khusus `super_admin`) | `#data_sync` aktif. |
 | `management_data_portal` | `management_data_portal` | Data Management *(DEC-06)* | **Canonical** (khusus `super_admin`) | Kembali tampil di Sidebar Data Management khusus `super_admin`; `#management_data_portal` aktif. |
 | `settings` | `setup` (tab `app_config`) | System Administration | **Hub Sub-Tab Alias** (`evaluateRouteAccess`) | Khusus `super_admin`. `Sidebar.tsx:55` menyorot `setup`. |
-| `nav_config`, `ui_builder`, `workflows`, `sound_settings`, `droplist_management`, `setting_droplist`, `setting_droplist_*`, `templates`, `email_notifications`, `users`, `management_role`, `system_health` | `setup` (tab internal sesuai `SETUP_ROUTE_RULES`) | System Administration | **Hub Sub-Tab Alias** (`GuardedHubRoute`) | Menerapkan aturan akses per-tab di `routeAccessGuard.tsx:52-142`; `Sidebar` menyorot `setup`. |
+| `nav_config`, `ui_builder`, `workflows`, `sound_settings`, `droplist_management`, `setting_droplist`, `setting_droplist_status`, `setting_droplist_reason`, `setting_droplist_rootcause`, `templates`, `email_notifications`, `users`, `management_role`, `system_health` | `setup` (tab internal sesuai `SETUP_ROUTE_RULES`) | System Administration | **Hub Sub-Tab Alias** (`GuardedHubRoute`) | Menerapkan aturan akses per-tab di `routeAccessGuard.tsx:52-142`; `Sidebar` menyorot `setup`. |
 | `setup` | `setup` (`app_config` u/ `super_admin`; `workflows` u/ `dispatch`) | System Administration | **Canonical** | `#setup` aktif. |
 | `audit_logs`, `login_logs` | `audit_logs`, `login_logs` | System Administration | **Canonical** (khusus `super_admin`) | `#audit_logs` / `#login_logs` aktif. |
-| `installer_portal` | `installer_portal` (semua tugas) / `installer_tasks` (filter `tugas_baru`) | Installer Isolated | **Canonical / Sub-view** (`InstallerPortal`) | Hanya `installer` & `super_admin` (untuk preview). |
-| `installer_dashboard`, `installer_whatsapp`, `installer_chat` | `installer_dashboard`, `installer_whatsapp`, `installer_chat` | Installer Isolated | **Canonical** | Bottom nav Installer menyorot tab aktif. |
+| `installer_portal`, `installer_tasks` | `installer_portal` (semua tugas) / `installer_tasks` (filter `tugas_baru`) | Installer Isolated | **Canonical / Sub-view** (`InstallerPortal`) | Hanya `installer` & `super_admin` (untuk preview). |
+| `installer_dashboard`, `installer_whatsapp`, `whatsapp`, `installer_chat` | `installer_dashboard`, `installer_whatsapp`, `installer_chat` | Installer Isolated | **Canonical / Alias (`whatsapp` → `installer_whatsapp`)** | Bottom nav Installer menyorot tab aktif. |
 | `my_profile` | `my_profile` | User Menu | **Canonical** | `#my_profile` aktif untuk semua role terautentikasi. |
-| `schedule`, `schedule_calendar` | *(Dihapus)* → Redirect ke `getRoleSafeHomeTab(role)` | — | **Hard Block + Auto-Redirect** (`routeAccessGuard.tsx:322`) | Menampilkan `RestrictedAccessView` lalu redirect aman ke `dashboard` / `installer_dashboard`. |
+| `schedule`, `schedule_calendar` | *(Dihapus)* → Redirect ke `getRoleSafeHomeTab(role)` | — | **Hard Block + Auto-Redirect** (`App.tsx:695,744`, `routeAccessGuard.tsx:322`) | Menampilkan `RestrictedAccessView` lalu redirect aman ke `dashboard` / `installer_dashboard`. |
 
 ---
 
@@ -379,23 +380,21 @@ Karena setiap tahap dan sub-perubahan terpisah menjadi commit atomik + file patc
 
 ---
 
-## 7. Poin yang Membutuhkan Persetujuan PO Sebelum Memulai Tahap 3
+## 7. Keputusan PO Terverifikasi & Disetujui (Pra-Tahap 3)
 
-Mohon konfirmasi PO untuk 5 poin detail implementasi berikut sebelum kode Tahap 3 ditulis:
-
-1. **`[BUTUH PERSETUJUAN PO]` Akses Role pada Alias `report_installer` → `contractor_recap`:**  
-   Saat ini `src/utils/routeAccessGuard.tsx:230` membatasi `report_installer` hanya untuk `super_admin`, sedangkan `contractor_recap` terbuka untuk `super_admin`, `dispatch`, dan `leader`. Karena PO memutuskan `report_installer` menjadi **alias ke `contractor_recap`** tanpa halaman baru, apakah `#report_installer` juga diizinkan mengikuti aturan akses `contractor_recap` (`super_admin`, `dispatch`, `leader`), atau tetap dibatasi khusus `super_admin`? *(Rekomendasi desain: ikuti `contractor_recap` agar perilaku alias 100% konsisten).*
-2. **`[BUTUH PERSETUJUAN PO]` Route `#history_progress` untuk Role `leader`:**  
-   Di `ROLE_NAVIGATION_LAYOUTS` & `DEFAULT_SUBMENU_ITEMS`, `history_progress` hanya ada di `super_admin` & `dispatch` (`leader` melihat riwayat tiket lewat modal `TicketDetailModal` tab `'history'`). Saat Commit 1 memasang `evaluateRouteAccess` pada `case 'history_progress'` memakai aturan `menuAccessRules` yang sudah ada, apakah dikonfirmasi bahwa route langsung `#history_progress` memang diblokir untuk `leader` (hanya `super_admin` & `dispatch`)? *(Rekomendasi desain: YA, sesuai `ROLE_NAVIGATION_LAYOUTS` yang sudah ada).*
-3. **`[BUTUH PERSETUJUAN PO]` Posisi `wo_assignment` & `reassign_wo` untuk `super_admin` vs `leader`:**  
-   Untuk `leader`, `wo_assignment` saat ini dipin di **Main Menu** (atas) dan `reassign_wo` di dalam grup `Tim & kuota` (Workforce). Untuk `super_admin`, keduanya direncanakan masuk ke grup **Work Order Management** (bersama `import`) agar Main Menu `super_admin` tidak melebihi 5 item (`Dashboard`, `Tiket WO`, `LiveChat`, `Overdue WO`, `Verifikasi`). Apakah pembagian posisi `wo_assignment` & `reassign_wo` ini disetujui?
-4. **`[BUTUH PERSETUJUAN PO]` Deduplikasi Sub-Tab Internal `history_progress` di `ReportDataWOView` & Tab `verification` di `OpsCommandHero`:**  
-   - `ReportDataWOView.tsx:62` saat ini menyisipkan tab internal `history_progress` yang merender ulang `<HistoryProgressReportView />` padahal `history_progress` menjadi menu tersendiri di grup **Reports & Analytics**.  
-   - `OpsCommandHero.tsx` di `DashboardOverview` masih memiliki tab internal `verification` selain menu utama `verification_desk`.  
-   Apakah kedua shortcut duplikat ini di Tahap 3 cukup diarahkan sebagai tautan navigasi ke menu kanoniknya (`navigateTo('history_progress')` & `navigateTo('verification_desk')`), atau tetap dipertahankan sebagai *embedded preview*? *(Rekomendasi desain: ubah menjadi tombol navigasi cepat ke menu kanonik atau pertahankan hingga Tahap 3 Commit 3 jika diperlukan operasional cepat).*
-5. **`[BUTUH PERSETUJUAN PO]` Pembaruan Snapshot `tests/fase1NavigationRestructure.test.ts` & `tests/sidebarBaselineSnapshot.test.ts` (Subtest 1 & 2):**  
-   Perubahan pengelompokan 7 grup (`Reports & Analytics`, `management_data_portal`, penghapusan `form_sameday` dari `super_admin`, dll.) akan mengubah output `resolveSidebarMenuWorkspace`. Apakah disetujui memperbarui `PHASE1_MENU_SNAPSHOT` / test ekspektasi di Commit 3 agar mencerminkan struktur konsolidasi baru (tetap mempertahankan Subtest 3 — 166 hex tidak disentuh)?
+1. **`[DISETUJUI DENGAN VERIFIKASI SERVER]` Akses Role pada Alias `report_installer` → `contractor_recap`:**  
+   - **Verifikasi Endpoint Server:** `ContractorAreaRecapView.tsx` membaca dataset `tickets` dari `AppContext` (`/api/work-orders/progressive`, `/api/work-orders`, `/api/supabase/work-orders`). Seluruh endpoint tersebut memanggil `scopeTicketsForUser(tickets, req.user!, todayWIB)` (`server.ts:3851-3857`, `21839`, `21890`, `22005`, `17124`) → `checkOperationalTicketAccess` (`server.ts:3739`) → `checkTicketAccess` (`server.ts:3681-3705`), yang membatasi `leader` secara *fail-closed* berdasarkan `doesContractorScopeMatch` + `doesAreaScopeMatch` (`shared/woKpiEngine.ts:675-680`), serta DB pushdown `server/supabaseAdapter.ts:2033-2038`.  
+   - Karena data Leader terverifikasi terbatas sesuai `contractor + area` miliknya, `report_installer` disetujui sebagai alias ke `contractor_recap` (`super_admin`, `dispatch`, `leader`) pada Commit 3.
+2. **`[DISETUJUI]` Route `#history_progress` untuk Role `leader`:**  
+   Tetap khusus `super_admin` & `dispatch`. Leader memakai tab riwayat di detail tiket (`TicketDetailModal`). Guard ditambahkan di Commit 1.
+3. **`[DISETUJUI]` Posisi `wo_assignment` & `reassign_wo` untuk `super_admin` vs `leader`:**  
+   `wo_assignment` tetap Main Menu untuk `leader`; untuk `super_admin` masuk grup **Work Order Management**. Penambahan `'super_admin'` pada `wo_assignment` & `reassign_wo` di `defaultConfig.ts` disetujui pada Commit 3 (satu-satunya perubahan permission yang disetujui; permission lain tidak diubah).
+4. **`[DISETUJUI]` Tab Internal di `ReportDataWOView` & `OpsCommandHero`:**  
+   **DIPERTAHANKAN embedded**; ditambahkan tautan cepat ke menu kanonik (`history_progress` & `verification_desk`), **jangan dihapus**.
+5. **`[DISETUJUI]` Pembaruan Snapshot `PHASE1_MENU_SNAPSHOT` / `tests/fase1NavigationRestructure.test.ts`:**  
+   Disetujui hanya untuk ekspektasi struktur menu baru di Commit 3. Subtest Fase 3C (166 hex di `sidebarBaselineSnapshot.test.ts`) tidak disentuh.
 
 ---
 
-**Status Tahap 2:** Selesai (Dokumen Desain & `KNOWN_ISSUES.md` + `tahap-2.patch`). Menunggu persetujuan PO sebelum memulai **Tahap 3 — Commit 1 (Security Guard Fix)**.
+**Status Tahap 2:** DISETUJUI. Memulai **Tahap 3 — Commit 1 (Security Guard Fix)**.
+

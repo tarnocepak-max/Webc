@@ -1232,7 +1232,7 @@ const MainLayout: React.FC = () => {
               title="Akses Dibatasi: Verifikasi"
               description={`Modul Verifikasi QC hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
               redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1255,7 +1255,7 @@ const MainLayout: React.FC = () => {
               title="Akses Ditolak: Monitoring Maps GIS"
               description={`Modul Monitoring Maps hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
               redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1280,7 +1280,7 @@ const MainLayout: React.FC = () => {
                 `Menu Tiket WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1304,7 +1304,7 @@ const MainLayout: React.FC = () => {
               title="Akses Ditolak: Overdue WO"
               description={`Menu Overdue WO hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
               redirectTarget={redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1325,15 +1325,46 @@ const MainLayout: React.FC = () => {
               title={decision.restrictedTitle || 'Akses Dibatasi: Form Sameday'}
               description={decision.restrictedDescription || 'Form Sameday Express eksklusif untuk peran Dispatch Ops.'}
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
         return <FormSamedayView />;
       }
-      case 'report_data_wo':
+      case 'report_data_wo': {
+        const decision = evaluateRouteAccess('report_data_wo', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Report WO'}
+              description={
+                decision.restrictedDescription ||
+                `Menu Report WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
         return <ReportDataWOView />;
-      case 'history_progress':
+      }
+      case 'history_progress': {
+        const decision = evaluateRouteAccess('history_progress', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Riwayat Progress WO'}
+              description={
+                decision.restrictedDescription ||
+                `Menu Riwayat Progress WO hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
         return (
           <HistoryProgressReportView
             onSelectTicket={tid => {
@@ -1342,6 +1373,7 @@ const MainLayout: React.FC = () => {
             }}
           />
         );
+      }
       case 'login_logs': {
         const decision = evaluateRouteAccess('login_logs', currentUser.role, hasPermission);
         if (!decision.allowed) {
@@ -1354,7 +1386,7 @@ const MainLayout: React.FC = () => {
                 `Log aktivitas login dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1366,14 +1398,29 @@ const MainLayout: React.FC = () => {
             route={activeTab}
             role={currentUser.role}
             hasPermission={hasPermission}
-            onRedirect={setActiveTab}
+            onRedirect={tab => navigateTo(tab)}
             renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
             renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
           />
         );
 
       // Leader & Contractor Basecamp (WO CONTRACTOR)
-      case 'leader_portal':
+      case 'leader_portal': {
+        const decision = evaluateRouteAccess('leader_portal', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+              description={
+                decision.restrictedDescription ||
+                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
         return (
           <LeaderPortal
             onSelectTicket={handleOpenTicketDetail}
@@ -1383,7 +1430,23 @@ const MainLayout: React.FC = () => {
             onLeaderTabChange={tab => navigateTo(tab)}
           />
         );
-      case 'wo_assignment':
+      }
+      case 'wo_assignment': {
+        const decision = evaluateRouteAccess('wo_assignment', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+              description={
+                decision.restrictedDescription ||
+                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
         return (
           <LeaderPortal
             onSelectTicket={handleOpenTicketDetail}
@@ -1393,7 +1456,23 @@ const MainLayout: React.FC = () => {
             onLeaderTabChange={tab => navigateTo(tab)}
           />
         );
-      case 'reassign_wo':
+      }
+      case 'reassign_wo': {
+        const decision = evaluateRouteAccess('reassign_wo', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Portal Leader'}
+              description={
+                decision.restrictedDescription ||
+                `Modul Leader Area (${decision.route}) hanya tersedia untuk Super Admin dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
         return (
           <LeaderPortal
             onSelectTicket={handleOpenTicketDetail}
@@ -1403,13 +1482,30 @@ const MainLayout: React.FC = () => {
             onLeaderTabChange={tab => navigateTo(tab)}
           />
         );
-      case 'progress_dashboard':
+      }
+      case 'progress_dashboard': {
+        const decision = evaluateRouteAccess('progress_dashboard', currentUser.role, hasPermission);
+        if (!decision.allowed) {
+          return (
+            <RestrictedAccessView
+              routeId={decision.route}
+              title={decision.restrictedTitle || 'Akses Dibatasi: Dashboard Progress WO'}
+              description={
+                decision.restrictedDescription ||
+                `Dashboard Progress WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Role Anda (${currentUser.role}) tidak memiliki izin.`
+              }
+              redirectTarget={decision.redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
         return (
           <LeaderProgressDashboardView
             onSelectTicket={handleOpenTicketDetail}
             onOpenWhatsApp={handleOpenWhatsAppModal}
           />
         );
+      }
       case 'installer_mgmt':
         if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
           return (
@@ -1456,7 +1552,7 @@ const MainLayout: React.FC = () => {
                 `Halaman ini tidak tersedia untuk peran ${currentUser.role}.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1475,7 +1571,7 @@ const MainLayout: React.FC = () => {
                 `Modul Kontraktor & Basecamp hanya tersedia untuk Super Admin, Dispatch, dan Leader.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1493,7 +1589,7 @@ const MainLayout: React.FC = () => {
               title="Akses Ditolak: Monitoring SLA Kontraktor & Vendor"
               description={`Modul Monitoring SLA Kontraktor & Vendor hanya tersedia untuk Super Admin, Dispatch, dan Leader/Korlap. Role Anda (${currentUser.role}) tidak memiliki izin.`}
               redirectTarget={redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1519,7 +1615,7 @@ const MainLayout: React.FC = () => {
                 `Modul Installer hanya tersedia untuk Super Admin dan Installer.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1562,7 +1658,7 @@ const MainLayout: React.FC = () => {
                 `Portal Pengelolaan Data dilindungi dan hanya dapat diakses oleh Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1582,7 +1678,7 @@ const MainLayout: React.FC = () => {
             route={activeTab}
             role={currentUser.role}
             hasPermission={hasPermission}
-            onRedirect={setActiveTab}
+            onRedirect={tab => navigateTo(tab)}
             renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
             renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
           />
@@ -1600,7 +1696,7 @@ const MainLayout: React.FC = () => {
                 'Akses Database Application tidak tersedia untuk peran Anda.'
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1632,7 +1728,7 @@ const MainLayout: React.FC = () => {
                 'Otoritas modul Import WO di antarmuka dibatasi khusus untuk Super Admin.'
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1649,7 +1745,7 @@ const MainLayout: React.FC = () => {
             route={activeTab}
             role={currentUser.role}
             hasPermission={hasPermission}
-            onRedirect={setActiveTab}
+            onRedirect={tab => navigateTo(tab)}
             renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
             renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
           />
@@ -1666,7 +1762,7 @@ const MainLayout: React.FC = () => {
                 'Audit Log dilindungi khusus Super Admin di layar dan API backend.'
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1716,7 +1812,7 @@ const MainLayout: React.FC = () => {
                 `Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`
               }
               redirectTarget={decision.redirectTarget}
-              onRedirect={setActiveTab}
+              onRedirect={tab => navigateTo(tab)}
             />
           );
         }
@@ -1738,7 +1834,7 @@ const MainLayout: React.FC = () => {
             route={activeTab}
             role={currentUser.role}
             hasPermission={hasPermission}
-            onRedirect={setActiveTab}
+            onRedirect={tab => navigateTo(tab)}
             renderSetupHub={tab => <SetupHubView initialTab={tab} onNavigateTab={next => setActiveTab(next)} />}
             renderDataSyncHub={tab => <DataSyncHubView initialTab={tab} />}
           />

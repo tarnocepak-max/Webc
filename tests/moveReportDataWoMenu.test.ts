@@ -110,7 +110,7 @@ test('App routing, iconRegistry, and UIConfigContext preserve report_data_wo rou
   const iconRegistrySrc = readSrc('src/components/layout/sidebar/iconRegistry.ts');
   const uiConfigSrc = readSrc('src/context/UIConfigContext.tsx');
 
-  assert.match(appSrc, /case\s+['"]report_data_wo['"]\s*:\s*return\s+<ReportDataWOView\s*\/>/);
+  assert.match(appSrc, /case\s+['"]report_data_wo['"]\s*:[\s\S]*?return\s+<ReportDataWOView\s*\/>/);
   assert.match(iconRegistrySrc, /report_data_wo\s*:\s*FileBarChart2/);
   assert.match(uiConfigSrc, /report_data_wo/);
 });

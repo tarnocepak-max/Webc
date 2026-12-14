@@ -263,6 +263,42 @@ export function evaluateRouteAccess(
     }
   }
 
+  if (cleanRoute === 'report_data_wo') {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Report WO',
+        restrictedDescription: `Menu Report WO hanya tersedia untuk Super Admin dan Dispatch. Peran Anda (${normRole}) tidak memiliki izin.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'history_progress') {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Riwayat Progress WO',
+        restrictedDescription: `Menu Riwayat Progress WO hanya tersedia untuk Super Admin dan Dispatch. Peran Anda (${normRole}) tidak memiliki izin.`,
+        redirectTarget
+      };
+    }
+  }
+
+  if (cleanRoute === 'progress_dashboard') {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Dashboard Progress WO',
+        restrictedDescription: `Dashboard Progress WO hanya tersedia untuk Super Admin, Dispatch, dan Leader. Peran Anda (${normRole}) tidak memiliki izin.`,
+        redirectTarget
+      };
+    }
+  }
+
   if (cleanRoute === 'location_basecamp' || cleanRoute === 'contractors') {
     if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
       return {

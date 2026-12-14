@@ -26,3 +26,16 @@
   - Mode Night Mode wajib dipertahankan sesuai desain saat ini.
   - Selama regresi test Tahap 3–4, kegagalan hanya pada subtest 3 (`166 !== 0`) di `tests/sidebarBaselineSnapshot.test.ts` dicatat sebagai *expected known baseline failure*, sedangkan subtest 1 & 2 (atau test snapshot navigasi terbaru) wajib **PASS**.
   - Perbaikan 166 kelas hex pada `navIconPalette.ts` ditangani pada tiket/PR terpisah khusus token tema UI setelah konsolidasi navigasi selesai.
+
+---
+
+## KI-02: Backend `PUT/PATCH /api/installers/:id` Masih Mengizinkan `super_admin`
+
+- **Lokasi Server:** `server.ts:19789-20043` (`handleUpdateInstallerRoute` pada `PUT /api/installers/:id` & `PATCH /api/installers/:id`)
+- **Perilaku Saat Ini:**
+  - `POST /api/installers` (`server.ts:19550-19569`) sudah menolak `super_admin` (`403 INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN`).
+  - Namun `PUT/PATCH /api/installers/:id` (`server.ts:19793`) masih mengizinkan `actor.role === 'leader' || actor.role === 'super_admin'`.
+- **Keputusan PO & Kebijakan Eksekusi (DEC-05 / Tahap 3):**
+  - **UI dibuat *read-only* saja untuk sekarang** (`ManagementInstallerView` bagi `super_admin` hanya menampilkan roster & absensi tanpa aksi mutasi di Commit 3).
+  - **Pengetatan API backend (`PUT/PATCH /api/installers/:id`) adalah keputusan terpisah** — **JANGAN ubah API backend** dalam pekerjaan konsolidasi navigasi ini.
+

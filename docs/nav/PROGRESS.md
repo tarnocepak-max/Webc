@@ -1,7 +1,7 @@
 # MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
 
 **Terakhir Diperbarui:** 2026-12-14  
-**Status Saat Ini:** Tahap 3 — Commit 3 **SELESAI** (struktur 7 grup + alias + update snapshot + RO `installer_mgmt` + fix highlight & search). **BERHENTI setelah Commit 3; menunggu review PO sebelum Tahap 4.**
+**Status Saat Ini:** Verifikasi bersyarat Commit 3 (`1–7`) + **Tahap 4A (`docs/nav/04A_WO_DESIGN.md`) SELESAI**. **STOP — menunggu persetujuan PO atas poin keputusan di `docs/nav/04A_WO_DESIGN.md` sebelum memulai Commit 4B.**
 
 ---
 
@@ -13,23 +13,28 @@
 | **Tahap 2** | Desain 7 Grup Domain, Matriks 4 Role × Menu & Pemetaan Alias | **SELESAI** | `docs/nav/02_DESIGN.md`, `docs/nav/patches/tahap-2.patch` |
 | **Tahap 3 — Commit 1** | Security Guard Fix (`evaluateRouteAccess` untuk `leader_portal`, `wo_assignment`, `reassign_wo`, `report_data_wo`, `history_progress`, `progress_dashboard` + `navigateTo` redirect) | **SELESAI** | `docs/nav/patches/tahap-3-commit-1.patch` |
 | **Tahap 3 — Commit 2** | Ekstraksi `QuotaSettingsView.tsx`, hapus sub-tab duplikat `LeaderPortal.tsx`, integrasi `Tim Teknisi` di `ManagementInstallerView.tsx`, + 7 poin verifikasi/perbaikan bersyarat | **SELESAI** | `docs/nav/patches/tahap-3-commit-2.patch` (inkremental di atas Commit 1) |
-| **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, fix highlight/search `Sidebar.tsx` & `Header.tsx`, update snapshot | **SELESAI (Menunggu Review PO — STOP)** | `docs/nav/patches/tahap-3-commit-3.patch` (inkremental di atas Commit 2) |
-| **Tahap 3 — Commit 4 / Tahap 4** | Hapus modul navigasi orphan (`NavigationContext`, `defaultNavigationConfig`, `navigationService`, `NavigationManagementView`) & Work Order Management Terpadu | **BELUM DIMULAI** | *Menunggu instruksi/persetujuan PO setelah review Commit 3* |
+| **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, fix highlight/search `Sidebar.tsx` & `Header.tsx`, update snapshot | **SELESAI** | `docs/nav/patches/tahap-3-commit-3.patch` (inkremental di atas Commit 2) |
+| **Tahap 3 — Commit 3b** | Test render SSR `dispatch` read-only/hidden pada `SetupHubView` (`droplists`, `workflows`, `sound`, `whatsapp`) sesuai `DEC-04` + pencatatan `DEC-10` (`staff_attendance`) & `KI-03` (`backgroundOperations.test.ts:324`) | **SELESAI** | `tests/dispatchSetupHubReadOnly.test.ts`, `docs/nav/patches/tahap-3-commit-3b-dispatch-setuphub-test.patch` |
+| **Tahap 4A** | Audit & Desain WO Management Terpadu (tanpa perubahan kode runtime) — **STOP menunggu persetujuan PO** | **SELESAI (Menunggu Persetujuan PO — STOP)** | `docs/nav/04A_WO_DESIGN.md` |
+| **Tahap 4B–4E** | Unifikasi predikat klasifikasi, shared dual-dimension filter + filter Leader, tab explorer WO & rekonsiliasi count, serta hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *Menunggu persetujuan PO atas `docs/nav/04A_WO_DESIGN.md` sebelum Commit 4B* |
 
 ---
 
 ## 2. Rekap Keputusan (PO Binding Decisions)
 
-### Keputusan Baseline (`DEC-01` s.d. `DEC-09` dari `docs/nav/02_DESIGN.md`)
+### Keputusan Baseline (`DEC-01` s.d. `DEC-10` dari `docs/nav/02_DESIGN.md`)
 - **DEC-01:** Kegagalan baseline subtest Fase 3C (`tests/sidebarBaselineSnapshot.test.ts:369`, 166 kelas `dark:*-[#hex]` pada `navIconPalette.ts`) dicatat sebagai *known issue* di `docs/nav/KNOWN_ISSUES.md` (**JANGAN diperbaiki** pada pekerjaan konsolidasi navigasi).
 - **DEC-02:** Pelacakan tanpa `.git` lokal menggunakan daftar file berubah dan patch berurutan (`docs/nav/patches/tahap-*.patch`) per tahap/commit.
 - **DEC-03:** `LeaderPortal` dipecah; `quota_settings` menjadi komponen mandiri `QuotaSettingsView.tsx`; seluruh 7 route lama (`leader_portal`, `wo_assignment`, `reassign_wo`, `dashboard`, `progress_dashboard`, `installer_mgmt`, `contractor_recap`) tetap terbuka via alias/route.
-- **DEC-04:** RBAC `dispatch` mengikuti backend `requireSuperAdmin`; tidak membuka endpoint backend baru.
+- **DEC-04:** RBAC `dispatch` mengikuti backend `requireSuperAdmin`; tidak membuka endpoint backend baru. Diverifikasi via SSR test terpisah (`tests/dispatchSetupHubReadOnly.test.ts`).
 - **DEC-05:** `installer_mgmt` untuk `super_admin` dijadikan **read-only (roster & absensi)** (registrasi dikunci pada Commit 2; row actions edit/toggle/reset & modal edit/reset dinonaktifkan untuk `super_admin` pada Commit 3); `form_sameday` eksklusif `dispatch` (Commit 3).
 - **DEC-06:** `report_installer` diarahkan sebagai alias ke `contractor_recap` (`['super_admin', 'dispatch', 'leader']`); `management_data_portal` di-resurface khusus `super_admin` (Commit 3).
-- **DEC-07:** Orphan navigation dihapus pada Commit 4 terakhir; `import` di Work Order Management, `monitoring_maps` di Workforce & Contractor (Commit 3).
+- **DEC-07:** Orphan navigation dihapus pada commit terakhir (Commit 4E) setelah `grep` 0 import aktif; `import` di Work Order Management, `monitoring_maps` di Workforce & Contractor (Commit 3).
 - **DEC-08:** Security Guard Fix diselesaikan lebih dahulu pada Commit 1 memakai `evaluateRouteAccess` dan aturan `menuAccessRules` yang sudah ada.
 - **DEC-09:** Endpoint backend `PUT/PATCH /api/installers/:id` di `server.ts` tidak diubah pada konsolidasi navigasi ini (`KI-02`).
+- **DEC-10:** Pemindahan `staff_attendance` (*Absensi & Monitoring Staf*) dari `system_admin` ke `contractor_field_ops` (*Workforce & Contractor*) karena merupakan fungsi pemantauan kehadiran/shift staf operasional lapangan (sejajar dengan `staff_leave_schedule` & `installer_mgmt`), sementara RBAC & guard tetap eksklusif `super_admin` (`menuAccessRules.ts:286`, `routeAccessGuard.tsx:230`).
+
+*(Catatan `KNOWN_ISSUES.md` terbaru: `KI-03` mencatat kegagalan baseline `tests/backgroundOperations.test.ts:324` yang terbukti gagal identik 5 pass / 1 fail pada kondisi sebelum Patch 1–3.)*
 
 ### Perbaikan & Keputusan Teknis Tambahan Saat Verifikasi Bersyarat Commit 2
 1. **Ekstraksi `AppMainRouteSwitch` (`src/App.tsx:282-965`):** Dipindahkan apa adanya dari `MainLayout.renderContent()` (`55` `case` branch + `default`, total `App.tsx` = `64` branch / `59` route ID unik + `2` blok redirect `schedule`/`schedule_calendar` = `61` route ID) dengan props opsional `*Override` khusus unit/SSR test agar routing bisa diuji tanpa me-mount konteks penuh `MainLayout`. Dikonfirmasi `MainLayout` (`src/App.tsx:1940-1957`) tidak pernah mengisi satu pun prop `*Override` di produksi.
@@ -110,3 +115,15 @@
 | `tests/commit3NavigationConsolidation.test.ts` | **BARU** | Verifikasi menyeluruh 61 route ID × 4 role, rule permission, zero `*Override` di `MainLayout`, SSR highlight + alias + 16 SetupHub tabs, & search alias. |
 | `docs/nav/PROGRESS.md` | **DIUBAH** | Pencatatan status Commit 3, gap, daftar file, & gate STOP. |
 | `docs/nav/patches/tahap-3-commit-3.patch` | **BARU** | Patch inkremental Commit 3 terverifikasi berurutan (`1 → 2 → 3`). |
+
+---
+
+## 5. Verifikasi Bersyarat Commit 3 (Commit 3b) & Tahap 4A (Audit WO)
+
+- **Commit 3b (`docs/nav/patches/tahap-3-commit-3b-dispatch-setuphub-test.patch`):**
+  - `tests/dispatchSetupHubReadOnly.test.ts` (**BARU**, 3 subtest SSR + route guard): memverifikasi tab `droplists`, `workflows`, `sound`, dan `whatsapp` pada `SetupHubView` untuk role `dispatch` berjalan read-only/lokal tanpa membuka API backend (`DEC-04`), serta memblokir/menyembunyikan tab khusus `super_admin`.
+  - `docs/nav/KNOWN_ISSUES.md` (**DIUBAH**): mencatat `KI-03` (`tests/backgroundOperations.test.ts:324` gagal identik `5 pass, 1 fail` pada kondisi baseline sebelum Patch 1–3).
+  - `docs/nav/02_DESIGN.md` (**DIUBAH**): mencatat `DEC-10` (justifikasi pemindahan `staff_attendance` dari `system_admin` ke `contractor_field_ops`).
+- **Tahap 4A (`docs/nav/04A_WO_DESIGN.md`):**
+  - Pemetaan 6 komponen WO + `LeaderPortal`/`LeaderReassignView`, audit fungsi klasifikasi & pembuktian rumus ganda, rancangan Saved Views 2-dimensi terpisah pada satu dataset kanonik, inventaris filter kurang (termasuk filter `Leader` yang hilang UI-nya di `OverdueWorkOrdersView`), checklist fitur lama, rencana Commit `4B`–`4E` + test rekonsiliasi, dan 5 keputusan PO.
+  - **Status Eksekusi:** ZERO perubahan kode aplikasi (`src/`, `server.ts`, `shared/`). **STOP — menunggu persetujuan PO sebelum Commit 4B.**

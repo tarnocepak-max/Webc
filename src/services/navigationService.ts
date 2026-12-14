@@ -18,7 +18,6 @@ const NAV_SETTING_KEY = 'navigation_config';
 const REMOVED_NAV_MENU_IDS = new Set([
   'schedule',
   'schedule_calendar',
-  'management_data_portal',
   'users',
   'management_role',
   'settings',
@@ -96,7 +95,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     return valid.length > 0 ? Array.from(new Set(valid)) : undefined;
   };
 
-  const submenuPromotionFromStandalone = new Set(['import', 'contractor_recap', 'database_management', 'setup']);
+  const submenuPromotionFromStandalone = new Set(['import', 'contractor_recap', 'database_management', 'management_data_portal', 'setup']);
   const promotedSubmenuItems: any[] = [];
   const legacySyncVisibleFlags: boolean[] = [];
 
@@ -207,26 +206,30 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     const rawCatId = s.categoryId || s.parentCategoryId || 'system_admin';
     const isReportDataWoLegacyCat =
       cleanSubId === 'report_data_wo' &&
-      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
+      (!rawCatId || rawCatId === 'work_order_ops' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
     const isImportLegacyCat =
       cleanSubId === 'import' &&
       (!rawCatId || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan' || rawCatId === 'Mandiri');
     const isRecapLegacyCat =
-      cleanSubId === 'contractor_recap' &&
-      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
+      (cleanSubId === 'contractor_recap' || cleanSubId === 'progress_dashboard' || cleanSubId === 'sla_monitoring' || cleanSubId === 'history_progress') &&
+      (!rawCatId || rawCatId === 'contractor_field_ops' || rawCatId === 'work_order_ops' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
+    const isWoAssignLegacyCat =
+      (cleanSubId === 'wo_assignment' || cleanSubId === 'reassign_wo') &&
+      (!rawCatId || rawCatId === 'contractor_field_ops' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
     const isDatabaseLegacyCat =
-      cleanSubId === 'database_management' &&
+      (cleanSubId === 'database_management' || cleanSubId === 'management_data_portal') &&
       (!rawCatId || rawCatId === 'system_admin' || rawCatId === 'app_setting' || rawCatId === 'administration');
 
-    const resolvedCategoryId = isReportDataWoLegacyCat || isImportLegacyCat
-      ? 'work_order_ops'
-      : isRecapLegacyCat
-      ? 'contractor_field_ops'
-      : isDatabaseLegacyCat
-      ? 'database_integrity'
-      : rawCatId;
-    const resolvedOrder = isReportDataWoLegacyCat && s.order === 1
-      ? 3
+    const resolvedCategoryId =
+      isImportLegacyCat || isWoAssignLegacyCat
+        ? 'work_order_ops'
+        : isReportDataWoLegacyCat || isRecapLegacyCat
+        ? 'reports_analytics'
+        : isDatabaseLegacyCat
+        ? 'database_integrity'
+        : rawCatId;
+    const resolvedOrder = isReportDataWoLegacyCat && s.order === 3
+      ? 1
       : typeof s.order === 'number'
       ? s.order
       : idx + 1;
@@ -249,6 +252,9 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     const isSetupHubMenu = cleanSubId === 'setup';
     const isImportMenu = cleanSubId === 'import';
     const isDataSyncMenu = cleanSubId === 'data_sync';
+    const isManagementDataMenu = cleanSubId === 'management_data_portal';
+    const isWoAssignMenu = cleanSubId === 'wo_assignment' || cleanSubId === 'reassign_wo';
+    const isHistoryProgressMenu = cleanSubId === 'history_progress';
     submenuItems.push({
       id: cleanSubId,
       name: isInstallerMgmt
@@ -262,23 +268,27 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? s.icon || 'Calendar'
         : isDataSyncMenu
         ? s.icon || 'RefreshCw'
+        : isManagementDataMenu
+        ? s.icon || 'Shield'
         : s.icon || 'FileSpreadsheet',
-      categoryId: isStaffAttendance || isSetupHubMenu
+      categoryId: isSetupHubMenu
         ? 'system_admin'
-        : isStaffLeaveSchedule
+        : isStaffAttendance || isStaffLeaveSchedule
         ? 'contractor_field_ops'
-        : isImportMenu
+        : isImportMenu || isWoAssignMenu
         ? 'work_order_ops'
-        : isDataSyncMenu
+        : isHistoryProgressMenu || isReportDataWoLegacyCat || isRecapLegacyCat
+        ? 'reports_analytics'
+        : isDataSyncMenu || isManagementDataMenu
         ? 'database_integrity'
         : finalSubCatId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
-      roles: isInstallerMgmt
+      roles: isInstallerMgmt || isWoAssignMenu
         ? ['super_admin', 'leader']
-        : isStaffAttendance || isImportMenu || isDataSyncMenu
+        : isStaffAttendance || isImportMenu || isDataSyncMenu || isManagementDataMenu
         ? ['super_admin']
-        : isSetupHubMenu
+        : isSetupHubMenu || isHistoryProgressMenu
         ? ['super_admin', 'dispatch']
         : isStaffLeaveSchedule
         ? ['super_admin', 'dispatch', 'leader']
@@ -311,6 +321,40 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     seenSubmenuIds.add('data_sync');
   }
 
+  if (!seenSubmenuIds.has('management_data_portal')) {
+    const mgmtDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'management_data_portal');
+    submenuItems.push({
+      id: 'management_data_portal',
+      name: mgmtDefault?.name || 'Audit Kualitas Data & Backup',
+      icon: mgmtDefault?.icon || 'Shield',
+      categoryId: 'database_integrity',
+      order: typeof mgmtDefault?.order === 'number' ? mgmtDefault.order : 3,
+      visible: mgmtDefault?.visible !== undefined ? Boolean(mgmtDefault.visible) : true,
+      roles: ['super_admin'],
+      badgeKey: mgmtDefault?.badgeKey,
+      badgeColor: normalizeBadgeTone(mgmtDefault?.badgeColor),
+      highlight: Boolean((mgmtDefault as any)?.highlight)
+    });
+    seenSubmenuIds.add('management_data_portal');
+  }
+
+  if (!seenSubmenuIds.has('history_progress')) {
+    const histDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'history_progress');
+    submenuItems.push({
+      id: 'history_progress',
+      name: histDefault?.name || 'Riwayat Progress WO',
+      icon: histDefault?.icon || 'Clock',
+      categoryId: 'reports_analytics',
+      order: typeof histDefault?.order === 'number' ? histDefault.order : 3,
+      visible: histDefault?.visible !== undefined ? Boolean(histDefault.visible) : true,
+      roles: ['super_admin', 'dispatch'],
+      badgeKey: histDefault?.badgeKey,
+      badgeColor: normalizeBadgeTone(histDefault?.badgeColor),
+      highlight: Boolean((histDefault as any)?.highlight)
+    });
+    seenSubmenuIds.add('history_progress');
+  }
+
   if (!seenSubmenuIds.has('installer_mgmt')) {
     const installerDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'installer_mgmt');
     if (installerDefault) {
@@ -319,7 +363,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         name: 'Management Installer',
         icon: installerDefault.icon || 'UserPlus',
         categoryId: installerDefault.categoryId || 'contractor_field_ops',
-        order: typeof installerDefault.order === 'number' ? installerDefault.order : 5,
+        order: typeof installerDefault.order === 'number' ? installerDefault.order : 3,
         visible: installerDefault.visible !== undefined ? Boolean(installerDefault.visible) : true,
         roles: ['super_admin', 'leader'],
         badgeKey: installerDefault.badgeKey,
@@ -337,7 +381,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       name: leaveDefault?.name || 'Cuti & Jadwal Staf',
       icon: leaveDefault?.icon || 'Calendar',
       categoryId: 'contractor_field_ops',
-      order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 6,
+      order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 5,
       visible: leaveDefault?.visible !== undefined ? Boolean(leaveDefault.visible) : true,
       roles: ['super_admin', 'dispatch', 'leader'],
       badgeKey: leaveDefault?.badgeKey,
@@ -354,8 +398,8 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         id: attendanceDefault.id,
         name: attendanceDefault.name || attendanceDefault.id,
         icon: attendanceDefault.icon || 'UserCheck',
-        categoryId: 'system_admin',
-        order: typeof attendanceDefault.order === 'number' ? attendanceDefault.order : 8,
+        categoryId: 'contractor_field_ops',
+        order: typeof attendanceDefault.order === 'number' ? attendanceDefault.order : 6,
         visible: attendanceDefault.visible !== undefined ? Boolean(attendanceDefault.visible) : true,
         roles: ['super_admin'],
         badgeKey: attendanceDefault.badgeKey,

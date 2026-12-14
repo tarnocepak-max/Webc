@@ -11,35 +11,35 @@ import { canRoleNavigateToTab } from '../src/components/notification/useNotifica
 const ROOT = process.cwd();
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under work_order_ops with expected order and roles', () => {
+test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under reports_analytics with expected order and roles', () => {
   const matches = DEFAULT_NAVIGATION_CONFIG.submenuItems.filter(item => item.id === 'report_data_wo');
   assert.equal(matches.length, 1);
-  assert.equal(matches[0].categoryId, 'work_order_ops');
-  assert.equal(matches[0].order, 3);
+  assert.equal(matches[0].categoryId, 'reports_analytics');
+  assert.equal(matches[0].order, 1);
   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
   assert.equal(
     DEFAULT_NAVIGATION_CONFIG.submenuItems.some(
-      item => item.id === 'report_data_wo' && item.categoryId === 'reports_analytics'
+      item => item.id === 'report_data_wo' && item.categoryId === 'work_order_ops'
     ),
     false
   );
 });
 
-test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under work_order_ops with expected order and roles', () => {
+test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under reports_analytics with expected order and roles', () => {
   const matches = DEFAULT_SUBMENU_ITEMS.filter(item => item.id === 'report_data_wo');
   assert.equal(matches.length, 1);
-  assert.equal(matches[0].categoryId, 'work_order_ops');
-  assert.equal(matches[0].order, 3);
+  assert.equal(matches[0].categoryId, 'reports_analytics');
+  assert.equal(matches[0].order, 1);
   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
   assert.equal(
     DEFAULT_SUBMENU_ITEMS.some(
-      item => item.id === 'report_data_wo' && item.categoryId === 'reports_analytics'
+      item => item.id === 'report_data_wo' && item.categoryId === 'work_order_ops'
     ),
     false
   );
 });
 
-test('normalizeNavigationConfig migrates legacy report_data_wo from reports_analytics to work_order_ops', () => {
+test('normalizeNavigationConfig migrates legacy report_data_wo from work_order_ops to reports_analytics', () => {
   const normalized = normalizeNavigationConfig({
     categories: DEFAULT_NAVIGATION_CONFIG.categories,
     standaloneMenus: DEFAULT_NAVIGATION_CONFIG.standaloneMenus,
@@ -50,8 +50,8 @@ test('normalizeNavigationConfig migrates legacy report_data_wo from reports_anal
       {
         id: 'report_data_wo',
         name: 'Report Data WO',
-        categoryId: 'reports_analytics',
-        order: 1,
+        categoryId: 'work_order_ops',
+        order: 3,
         visible: true,
         roles: ['super_admin', 'dispatch']
       }
@@ -60,42 +60,46 @@ test('normalizeNavigationConfig migrates legacy report_data_wo from reports_anal
 
   const reportItem = normalized.submenuItems.find(item => item.id === 'report_data_wo');
   assert.ok(reportItem);
-  assert.equal(reportItem.categoryId, 'work_order_ops');
-  assert.equal(reportItem.order, 3);
+  assert.equal(reportItem.categoryId, 'reports_analytics');
+  assert.equal(reportItem.order, 1);
 });
 
-test('buildFloatingSidebarWorkspace moves persisted report_data_wo into work_order_ops and omits empty reports_analytics', () => {
+test('buildFloatingSidebarWorkspace keeps report_data_wo inside reports_analytics alongside analytics items', () => {
   const workspace = buildFloatingSidebarWorkspace(
     [{ id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true }],
     [
       {
         id: 'work_order_ops',
-        name: 'Work Order Operations',
+        name: 'Operasi Work Order',
         order: 1,
         isActive: true,
         mode: 'accordion',
         submenus: [
-          { id: 'verification_desk', label: 'Verification Desk', order: 1, visible: true },
-          { id: 'import', label: 'Import Data WO', order: 2, visible: true },
-          { id: 'form_sameday', label: 'Form WO Sameday', order: 3, visible: true }
+          { id: 'wo_assignment', label: 'Assign WO', order: 1, visible: true },
+          { id: 'import', label: 'Import WO', order: 3, visible: true }
         ]
       },
       {
         id: 'reports_analytics',
-        name: 'Reports & Analytics',
-        order: 2,
+        name: 'Laporan & analitik',
+        order: 3,
         isActive: true,
         mode: 'accordion',
-        submenus: [{ id: 'report_data_wo', label: 'Report Data WO', order: 1, visible: true }]
+        submenus: [
+          { id: 'report_data_wo', label: 'Report WO', order: 1, visible: true },
+          { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', order: 2, visible: true }
+        ]
       }
     ]
   );
 
-  assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
-  const woOps = workspace.workspaceCategories.find(c => c.id === 'work_order_ops');
-  assert.ok(woOps);
-  const reportMatches = woOps.submenus.filter(s => s.id === 'report_data_wo');
-  assert.equal(reportMatches.length, 1);
+  const reports = workspace.workspaceCategories.find(c => c.id === 'reports_analytics');
+  assert.ok(reports);
+  assert.equal(reports.submenus.filter(s => s.id === 'report_data_wo').length, 1);
+  assert.equal(
+    workspace.workspaceCategories.find(c => c.id === 'work_order_ops')?.submenus.some(s => s.id === 'report_data_wo'),
+    false
+  );
 });
 
 test('RBAC allows super_admin and dispatch for report_data_wo and denies leader and installer', () => {

@@ -499,11 +499,29 @@ export const DEFAULT_INSTALLER_STANDALONE_MENUS: StandaloneMenuItem[] = [
 export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   // 1. Work Order Operations
   {
+    id: 'wo_assignment',
+    label: 'Assign WO',
+    icon: 'UserCheck',
+    categoryId: 'work_order_ops',
+    order: 1,
+    visible: true,
+    roles: ['super_admin', 'leader']
+  },
+  {
+    id: 'reassign_wo',
+    label: 'Reassign WO',
+    icon: 'ArrowRightLeft',
+    categoryId: 'work_order_ops',
+    order: 2,
+    visible: true,
+    roles: ['super_admin', 'leader']
+  },
+  {
     id: 'import',
     label: 'Import WO',
     icon: 'FileSpreadsheet',
     categoryId: 'work_order_ops',
-    order: 1,
+    order: 3,
     visible: true,
     roles: ['super_admin']
   },
@@ -512,72 +530,18 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Form Sameday',
     icon: 'Zap',
     categoryId: 'work_order_ops',
-    order: 2,
+    order: 4,
     visible: true,
     roles: ['dispatch']
   },
-  {
-    id: 'report_data_wo',
-    label: 'Report WO',
-    icon: 'FileSpreadsheet',
-    categoryId: 'work_order_ops',
-    order: 3,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
 
-  // 2. Contractor & Field Operations
-  {
-    id: 'leader_portal',
-    label: 'Dashboard Leader',
-    icon: 'Users2',
-    categoryId: 'contractor_field_ops',
-    order: 1,
-    visible: true,
-    roles: ['super_admin', 'leader']
-  },
-  {
-    id: 'wo_assignment',
-    label: 'Assign WO',
-    icon: 'UserCheck',
-    categoryId: 'contractor_field_ops',
-    order: 2,
-    visible: true,
-    roles: ['leader']
-  },
-  {
-    id: 'reassign_wo',
-    label: 'Reassign WO',
-    icon: 'ArrowRightLeft',
-    categoryId: 'contractor_field_ops',
-    order: 3,
-    visible: true,
-    roles: ['leader']
-  },
-  {
-    id: 'progress_dashboard',
-    label: 'Dashboard Progress WO',
-    icon: 'BarChart3',
-    categoryId: 'contractor_field_ops',
-    order: 4,
-    visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
-  },
-  {
-    id: 'contractor_recap',
-    label: 'Rekap Total WO per Kontraktor',
-    icon: 'FileText',
-    categoryId: 'contractor_field_ops',
-    order: 5,
-    visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
-  },
+  // 2. Contractor & Field Operations (Workforce & Contractor)
   {
     id: 'location_basecamp',
     label: 'Kontraktor & Basecamp',
     icon: 'Building2',
     categoryId: 'contractor_field_ops',
-    order: 6,
+    order: 1,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
@@ -586,57 +550,93 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Monitoring Maps',
     icon: 'Map',
     categoryId: 'contractor_field_ops',
-    order: 7,
+    order: 2,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
-  },
-  {
-    id: 'sla_monitoring',
-    label: 'Monitoring SLA Kontraktor & Vendor',
-    icon: 'Activity',
-    categoryId: 'contractor_field_ops',
-    order: 8,
-    visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
-  },
-  {
-    id: 'quota_settings',
-    label: 'Pengaturan Kuota',
-    icon: 'SlidersHorizontal',
-    categoryId: 'contractor_field_ops',
-    order: 9,
-    visible: true,
-    roles: ['super_admin', 'leader']
   },
   {
     id: 'installer_mgmt',
     label: 'Management Installer',
     icon: 'UserPlus',
     categoryId: 'contractor_field_ops',
-    order: 10,
+    order: 3,
     visible: true,
     roles: ['super_admin', 'leader']
   },
   {
-    id: 'report_installer',
-    label: 'Report Installer',
-    icon: 'FileText',
+    id: 'quota_settings',
+    label: 'Pengaturan Kuota',
+    icon: 'SlidersHorizontal',
     categoryId: 'contractor_field_ops',
-    order: 11,
+    order: 4,
     visible: true,
-    roles: ['super_admin']
+    roles: ['super_admin', 'leader']
   },
   {
     id: 'staff_leave_schedule',
     label: 'Cuti & Jadwal Staf',
     icon: 'Calendar',
     categoryId: 'contractor_field_ops',
-    order: 12,
+    order: 5,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
   },
+  {
+    id: 'staff_attendance',
+    label: 'Absensi & Monitoring Staf',
+    icon: 'UserCheck',
+    categoryId: 'contractor_field_ops',
+    order: 6,
+    visible: true,
+    roles: ['super_admin']
+  },
 
-  // 3. Reports & Analytics (reserved for future analytics items)
+  // 3. Reports & Analytics
+  {
+    id: 'report_data_wo',
+    label: 'Report WO',
+    icon: 'FileBarChart2',
+    categoryId: 'reports_analytics',
+    order: 1,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+  {
+    id: 'contractor_recap',
+    label: 'Rekap Total WO per Kontraktor',
+    icon: 'FileText',
+    categoryId: 'reports_analytics',
+    order: 2,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
+  {
+    id: 'history_progress',
+    label: 'Riwayat Progress WO',
+    icon: 'Clock',
+    categoryId: 'reports_analytics',
+    order: 3,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
+  {
+    id: 'sla_monitoring',
+    label: 'Monitoring SLA Kontraktor & Vendor',
+    icon: 'Activity',
+    categoryId: 'reports_analytics',
+    order: 4,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
+  {
+    id: 'progress_dashboard',
+    label: 'Dashboard Progress WO',
+    icon: 'BarChart3',
+    categoryId: 'reports_analytics',
+    order: 5,
+    visible: true,
+    roles: ['super_admin', 'dispatch', 'leader']
+  },
 
   // 4. Database & Data Integrity
   {
@@ -654,6 +654,15 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     icon: 'RefreshCw',
     categoryId: 'database_integrity',
     order: 2,
+    visible: true,
+    roles: ['super_admin']
+  },
+  {
+    id: 'management_data_portal',
+    label: 'Audit Kualitas Data & Backup',
+    icon: 'Shield',
+    categoryId: 'database_integrity',
+    order: 3,
     visible: true,
     roles: ['super_admin']
   },
@@ -684,15 +693,6 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     icon: 'KeyRound',
     categoryId: 'system_admin',
     order: 3,
-    visible: true,
-    roles: ['super_admin']
-  },
-  {
-    id: 'staff_attendance',
-    label: 'Absensi & Monitoring Staf',
-    icon: 'UserCheck',
-    categoryId: 'system_admin',
-    order: 4,
     visible: true,
     roles: ['super_admin']
   }

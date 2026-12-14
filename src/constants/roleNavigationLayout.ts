@@ -106,7 +106,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'ClipboardList',
         colorKey: 'wo_ops',
         order: 1,
-        menuIds: ['import', 'form_sameday', 'report_data_wo']
+        menuIds: ['wo_assignment', 'reassign_wo', 'import']
       },
       {
         id: 'contractor_field_ops',
@@ -115,16 +115,12 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         colorKey: 'contractor',
         order: 2,
         menuIds: [
-          'leader_portal',
-          'progress_dashboard',
-          'contractor_recap',
           'location_basecamp',
           'monitoring_maps',
-          'sla_monitoring',
-          'quota_settings',
           'installer_mgmt',
-          'report_installer',
-          'staff_leave_schedule'
+          'quota_settings',
+          'staff_leave_schedule',
+          'staff_attendance'
         ]
       },
       {
@@ -133,7 +129,13 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'BarChart3',
         colorKey: 'reports',
         order: 3,
-        menuIds: ['history_progress']
+        menuIds: [
+          'report_data_wo',
+          'contractor_recap',
+          'history_progress',
+          'sla_monitoring',
+          'progress_dashboard'
+        ]
       },
       {
         id: 'database_integrity',
@@ -141,7 +143,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Database',
         colorKey: 'database',
         order: 4,
-        menuIds: ['database_management', 'data_sync']
+        menuIds: ['database_management', 'data_sync', 'management_data_portal']
       },
       {
         id: 'system_admin',
@@ -149,7 +151,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'Sliders',
         colorKey: 'admin',
         order: 5,
-        menuIds: ['setup', 'audit_logs', 'login_logs', 'staff_attendance']
+        menuIds: ['setup', 'audit_logs', 'login_logs']
       }
     ]
   },
@@ -172,7 +174,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'ClipboardList',
         colorKey: 'wo_ops',
         order: 1,
-        menuIds: ['import', 'form_sameday', 'report_data_wo']
+        menuIds: ['form_sameday']
       },
       {
         id: 'contractor_field_ops',
@@ -181,11 +183,8 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         colorKey: 'contractor',
         order: 2,
         menuIds: [
-          'progress_dashboard',
-          'contractor_recap',
           'location_basecamp',
           'monitoring_maps',
-          'sla_monitoring',
           'staff_leave_schedule'
         ]
       },
@@ -195,7 +194,13 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
         icon: 'BarChart3',
         colorKey: 'reports',
         order: 3,
-        menuIds: ['history_progress']
+        menuIds: [
+          'report_data_wo',
+          'contractor_recap',
+          'history_progress',
+          'sla_monitoring',
+          'progress_dashboard'
+        ]
       },
       {
         id: 'database_integrity',
@@ -295,6 +300,11 @@ function resolveGroupDisplayName(
 }
 
 const LEGACY_SYNC_SUBMENU_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
+const LEADER_CANONICAL_SOURCE_CATS = new Set([
+  'work_order_ops',
+  'contractor_field_ops',
+  'reports_analytics'
+]);
 const LEADER_TEAM_QUOTA_IDS = new Set([
   'reassign_wo',
   'installer_mgmt',
@@ -307,7 +317,7 @@ const LEADER_TEAM_QUOTA_IDS = new Set([
  * - Preserves all existing visibility & permission exclusions (never adds forbidden items).
  * - Orders main menus, groups, and submenus according to the role's default layout.
  * - For leader: promotes canonical Assign WO (`wo_assignment`, merged with duplicate `leader_portal`)
- *   into Main Navigation and splits canonical `contractor_field_ops` into `Tim & kuota` and
+ *   into Main Navigation and groups canonical Leader submenus into `Tim & kuota` and
  *   `Pantauan lapangan`, without moving items from custom admin categories.
  * - Attaches group name, icon, and colorKey metadata cleanly without mutating persisted DB configs.
  * - Hides empty groups.
@@ -394,6 +404,8 @@ export function applyRoleNavigationLayout<
   };
 
   const workspaceCategories: Array<RoleWorkspaceCategory<TCategory>> = [];
+  const leaderCanonicalSubmenus: SidebarMenuBase[] = [];
+  const leaderSeenSubIds = new Set<string>();
 
   for (const cat of workspace.workspaceCategories || []) {
     if (!cat || cat.isActive === false) continue;
@@ -421,82 +433,89 @@ export function applyRoleNavigationLayout<
       }
     }
 
-    // Leader-only canonical contractor_field_ops restructuring (custom categories remain untouched)
-    if (normalizedRole === 'leader' && cat.id === 'contractor_field_ops') {
-      const hasWoAssignment =
-        validSubmenus.some(sub => sub.id === 'wo_assignment') ||
-        mainMenuSeen.has('wo_assignment');
-      const teamQuotaSubs: SidebarMenuBase[] = [];
-      const fieldMonitoringSubs: SidebarMenuBase[] = [];
-
+    // Leader-only canonical restructuring across work_order_ops, contractor_field_ops, reports_analytics
+    // (custom admin categories remain untouched)
+    if (normalizedRole === 'leader' && LEADER_CANONICAL_SOURCE_CATS.has(cat.id)) {
       for (const sub of validSubmenus) {
-        if (sub.id === 'wo_assignment') {
-          if (!mainMenuSeen.has('wo_assignment')) {
-            mainMenuSeen.add('wo_assignment');
-            mainMenus.push({
-              ...(sub as unknown as TStandalone),
-              id: 'wo_assignment',
-              label: sub.label || 'Assign WO',
-              icon: sub.icon || 'UserCheck'
-            });
-          }
-          continue;
-        }
-        if (sub.id === 'leader_portal') {
-          // Audit confirmed: wo_assignment and leader_portal open identical Assign WO screen for leader.
-          // Merge into wo_assignment when available; promote leader_portal only if wo_assignment was absent.
-          if (!hasWoAssignment && !mainMenuSeen.has('leader_portal')) {
-            mainMenuSeen.add('leader_portal');
-            mainMenus.push(sub as unknown as TStandalone);
-          }
-          continue;
-        }
-        if (LEADER_TEAM_QUOTA_IDS.has(sub.id)) {
-          teamQuotaSubs.push(sub);
-        } else {
-          fieldMonitoringSubs.push(sub);
+        if (!leaderSeenSubIds.has(sub.id)) {
+          leaderSeenSubIds.add(sub.id);
+          leaderCanonicalSubmenus.push(sub);
         }
       }
-
-      const teamQuotaCfg = roleGroupMap.get('leader_team_quota');
-      const fieldMonCfg = roleGroupMap.get('leader_field_monitoring');
-
-      if (teamQuotaSubs.length > 0 && teamQuotaCfg) {
-        pushWorkspaceCategory(
-          workspaceCategories,
-          {
-            id: teamQuotaCfg.id,
-            name: teamQuotaCfg.name,
-            icon: teamQuotaCfg.icon,
-            order: teamQuotaCfg.order,
-            isActive: true,
-            mode: 'accordion',
-            submenus: teamQuotaSubs
-          },
-          teamQuotaSubs
-        );
-      }
-
-      if (fieldMonitoringSubs.length > 0 && fieldMonCfg) {
-        pushWorkspaceCategory(
-          workspaceCategories,
-          {
-            id: fieldMonCfg.id,
-            name: fieldMonCfg.name,
-            icon: fieldMonCfg.icon,
-            order: fieldMonCfg.order,
-            isActive: true,
-            mode: 'accordion',
-            submenus: fieldMonitoringSubs
-          },
-          fieldMonitoringSubs
-        );
-      }
-
       continue;
     }
 
     pushWorkspaceCategory(workspaceCategories, cat, validSubmenus);
+  }
+
+  if (normalizedRole === 'leader' && leaderCanonicalSubmenus.length > 0) {
+    const hasWoAssignment =
+      leaderCanonicalSubmenus.some(sub => sub.id === 'wo_assignment') ||
+      mainMenuSeen.has('wo_assignment');
+    const teamQuotaSubs: SidebarMenuBase[] = [];
+    const fieldMonitoringSubs: SidebarMenuBase[] = [];
+
+    for (const sub of leaderCanonicalSubmenus) {
+      if (sub.id === 'wo_assignment') {
+        if (!mainMenuSeen.has('wo_assignment')) {
+          mainMenuSeen.add('wo_assignment');
+          mainMenus.push({
+            ...(sub as unknown as TStandalone),
+            id: 'wo_assignment',
+            label: sub.label || 'Assign WO',
+            icon: sub.icon || 'UserCheck'
+          });
+        }
+        continue;
+      }
+      if (sub.id === 'leader_portal') {
+        if (!hasWoAssignment && !mainMenuSeen.has('leader_portal')) {
+          mainMenuSeen.add('leader_portal');
+          mainMenus.push(sub as unknown as TStandalone);
+        }
+        continue;
+      }
+      if (LEADER_TEAM_QUOTA_IDS.has(sub.id)) {
+        teamQuotaSubs.push(sub);
+      } else {
+        fieldMonitoringSubs.push(sub);
+      }
+    }
+
+    const teamQuotaCfg = roleGroupMap.get('leader_team_quota');
+    const fieldMonCfg = roleGroupMap.get('leader_field_monitoring');
+
+    if (teamQuotaSubs.length > 0 && teamQuotaCfg) {
+      pushWorkspaceCategory(
+        workspaceCategories,
+        {
+          id: teamQuotaCfg.id,
+          name: teamQuotaCfg.name,
+          icon: teamQuotaCfg.icon,
+          order: teamQuotaCfg.order,
+          isActive: true,
+          mode: 'accordion',
+          submenus: teamQuotaSubs
+        },
+        teamQuotaSubs
+      );
+    }
+
+    if (fieldMonitoringSubs.length > 0 && fieldMonCfg) {
+      pushWorkspaceCategory(
+        workspaceCategories,
+        {
+          id: fieldMonCfg.id,
+          name: fieldMonCfg.name,
+          icon: fieldMonCfg.icon,
+          order: fieldMonCfg.order,
+          isActive: true,
+          mode: 'accordion',
+          submenus: fieldMonitoringSubs
+        },
+        fieldMonitoringSubs
+      );
+    }
   }
 
   mainMenus.sort((a, b) => {

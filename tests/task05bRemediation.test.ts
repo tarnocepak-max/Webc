@@ -1005,7 +1005,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   );
   assert.equal(
     saWs.workspaceCategories.some(c => c.id === 'reports_analytics'),
-    false
+    true
   );
   assert.equal(
     saWs.workspaceCategories.some(c => c.submenus.some(s => s.id === 'login_logs')),
@@ -1014,7 +1014,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   const saSingleDoc: NavigationConfigDoc = {
     ...docWithCustom,
     submenuItems: docWithCustom.submenuItems.map(s =>
-      s.id === 'data_sync' ? { ...s, visible: false } : s
+      s.id === 'data_sync' || s.id === 'management_data_portal' ? { ...s, visible: false } : s
     )
   };
   const saSingleWs = runProductionSidebarWorkspace(saSingleDoc, 'super_admin');
@@ -1162,7 +1162,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   assert.ok(execCat);
   assert.equal(execCat.submenus.some(s => s.id === 'contractor_recap'), true);
   assert.equal(
-    movedWs.workspaceCategories.find(c => c.id === 'contractor_field_ops')?.submenus.some(s => s.id === 'contractor_recap'),
+    movedWs.workspaceCategories.find(c => c.id === 'reports_analytics')?.submenus.some(s => s.id === 'contractor_recap'),
     false
   );
 
@@ -1179,8 +1179,8 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
           mode: 'accordion',
           submenus: [
             { id: 'custom_extra_wo', label: 'Extra WO', order: 1, visible: true },
-            { id: 'report_data_wo', label: 'Report Data WO', order: 2, visible: true },
-            { id: 'import', label: 'Import Data WO', order: 3, visible: true }
+            { id: 'import', label: 'Import Data WO', order: 2, visible: true },
+            { id: 'wo_assignment', label: 'Assign WO', order: 3, visible: true }
           ]
         }
       ]
@@ -1189,7 +1189,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
   );
   assert.deepEqual(
     layoutMixed.workspaceCategories[0].submenus.map(s => s.id),
-    ['import', 'report_data_wo', 'custom_extra_wo']
+    ['wo_assignment', 'import', 'custom_extra_wo']
   );
 
   // 7. Route, landing page & RBAC gate stability

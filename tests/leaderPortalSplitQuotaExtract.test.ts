@@ -281,6 +281,10 @@ test('Commit 2 ManagementInstallerView integrates Tim Teknisi sub-tab and hides 
 
   const saMgmtHtml = renderMgmt('super_admin');
   assert.equal(saMgmtHtml.includes('Daftarkan Installer'), false);
+  assert.equal(saMgmtHtml.includes('Edit Data Installer'), false);
+  assert.equal(saMgmtHtml.includes('Nonaktifkan Akun'), false);
+  assert.equal(saMgmtHtml.includes('Reset Password &amp; Token 1x'), false);
+  assert.ok(saMgmtHtml.includes('Mode lihat-saja (Read-Only)'));
   assert.ok(saMgmtHtml.includes('SUPERADMIN GOVERNANCE VIEW'));
 
   const leaderMgmtHtml = renderMgmt('leader');
@@ -347,5 +351,6 @@ test('Commit 2 SSR AppMainRouteSwitch preserves all legacy route aliases and rol
   assert.equal(renderRouteForRole('leader', 'contractor_recap').renderedMarker, 'contractor_recap');
   assert.equal(renderRouteForRole('leader', 'rekap_laporan').renderedMarker, 'contractor_recap');
   assert.equal(renderRouteForRole('super_admin', 'report_installer').renderedMarker, 'contractor_recap');
-  assert.equal(renderRouteForRole('leader', 'report_installer').renderedMarker, '');
+  assert.equal(renderRouteForRole('dispatch', 'report_installer').renderedMarker, 'contractor_recap');
+  assert.equal(renderRouteForRole('leader', 'report_installer').renderedMarker, 'contractor_recap');
 });

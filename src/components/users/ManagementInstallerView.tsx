@@ -622,8 +622,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
     }
   };
 
-  // Edit Modal handlers
+  // Edit Modal handlers (Leader-exclusive in Management Installer; Superadmin is read-only per DEC-05)
   const handleOpenEdit = (installer: UserType) => {
+    if (!isLeader) return;
     setEditingInstaller(installer);
     setEditName(installer.name || '');
     setEditUsername(installer.username || '');
@@ -637,7 +638,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
 
   const handleSaveEditInstaller = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingInstaller || editInFlightRef.current || isUpdating) return;
+    if (!isLeader || !editingInstaller || editInFlightRef.current || isUpdating) return;
     setEditError(null);
 
     const cleanName = editName.trim().replace(/\s+/g, ' ');
@@ -710,8 +711,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
     }
   };
 
-  // Status Toggle handler
+  // Status Toggle handler (Leader-exclusive in Management Installer; Superadmin manages accounts in SetupHub Users)
   const handleToggleStatus = async (installer: UserType) => {
+    if (!isLeader) return;
     if (statusInFlightRef.current.has(installer.id) || updatingStatusIds.has(installer.id)) return;
     const locked = isUserLocked(installer);
     const nextActive = locked ? true : !installer.active;
@@ -889,7 +891,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
               {isLeader
                 ? `Daftarkan dan kelola akun teknisi Installer dalam cakupan kontraktor ${leaderResolvedContractorName || '-'} dan area operasional ${currentUser?.area || '-'}.`
-                : 'Pemantauan, pembaruan data, kontrol status aktif, serta reset password dan pemulihan akses seluruh akun Installer terdaftar. Pendaftaran Installer baru dilakukan oleh Leader Area.'}
+                : 'Mode lihat-saja (Read-Only): pantau daftar teknisi, tim operasional, dan absensi Installer lintas kontraktor. Registrasi dilakukan oleh Leader Area dan perubahan akun melalui Pusat pengaturan.'}
             </p>
           </div>
 
@@ -958,7 +960,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
             <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
               <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
               <span>
-                Mode Tata Kelola Superadmin: Registrasi Installer baru dikhususkan bagi <strong>Leader Area</strong> sesuai cakupan kontraktornya. Superadmin berwenang atas pembaruan data, kontrol status, dan reset akses akun Installer.
+                Mode Tata Kelola Superadmin (Read-Only): Pemantauan roster dan absensi seluruh akun Installer lintas kontraktor. Registrasi oleh <strong>Leader Area</strong>; perubahan/reset akun via <strong>Administrasi sistem → Pusat pengaturan (Users)</strong>.
               </span>
             </div>
           )}
@@ -1375,7 +1377,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
               )
             }
           ] as ResponsiveColumn<UserType>[]}
-          getRowActions={u => {
+          getRowActions={isLeader ? (u => {
             const locked = isUserLocked(u);
             const busyStatus = updatingStatusIds.has(u.id);
             const actions: DropdownActionItem[] = [
@@ -1393,16 +1395,8 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
                 onClick: () => void handleToggleStatus(u)
               }
             ];
-            if (isSuperAdmin) {
-              actions.push({
-                id: 'reset_password',
-                label: 'Reset Password & Token 1x',
-                icon: <KeyRound className="w-3.5 h-3.5" />,
-                onClick: () => handleOpenResetModal(u)
-              });
-            }
             return actions;
-          }}
+          }) : undefined}
         />
       </div>
         </>
@@ -1767,9 +1761,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
         )}
       </ResponsiveModal>
 
-      {/* MODAL 3: EDIT INSTALLER (LEADER IN-SCOPE & SUPERADMIN) */}
+      {/* MODAL 3: EDIT INSTALLER (LEADER IN-SCOPE; SUPERADMIN READ-ONLY IN THIS VIEW) */}
       <ResponsiveModal
-        isOpen={Boolean(editingInstaller)}
+        isOpen={Boolean(editingInstaller) && isLeader}
         onClose={() => {
           if (!isUpdating) setEditingInstaller(null);
         }}
@@ -1915,9 +1909,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
         )}
       </ResponsiveModal>
 
-      {/* MODAL 4: SUPERADMIN-EXCLUSIVE PASSWORD RESET & RECOVERY */}
+      {/* MODAL 4: PASSWORD RESET & RECOVERY DISABLED IN RO GOVERNANCE VIEW (MANAGED VIA SETUPHUB USERS) */}
       <ResponsiveModal
-        isOpen={Boolean(resetModalUser) && isSuperAdmin}
+        isOpen={false}
         onClose={() => {
           if (!isResetting && !issuingToken) setResetModalUser(null);
         }}

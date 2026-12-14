@@ -27,7 +27,6 @@ const CANONICAL_CATEGORY_IDS = new Set(DEFAULT_CANONICAL_CATEGORIES.map(c => c.i
 const REMOVED_MENU_IDS = new Set([
   'schedule',
   'schedule_calendar',
-  'management_data_portal',
   'reason_report',
   'rootcause',
   'setting_droplist_reason',
@@ -93,6 +92,8 @@ const LEGACY_ID_TO_CANONICAL_ID: Readonly<Record<string, string>> = {
   wo_management: 'tickets',
   import_excel: 'import',
   rekap_laporan: 'contractor_recap',
+  report_installer: 'contractor_recap',
+  leader_portal: 'wo_assignment',
   data_deletion: 'database_management'
 };
 
@@ -121,13 +122,18 @@ export const FASE_1D_MENU_LABELS: Readonly<Record<string, string>> = {
   verification_desk: 'Verifikasi',
   import: 'Import WO',
   import_excel: 'Import WO',
+  wo_assignment: 'Assign WO',
+  leader_portal: 'Assign WO',
   report_data_wo: 'Report WO',
+  history_progress: 'Riwayat Progress WO',
   setup: 'Pusat pengaturan',
   contractor_recap: 'Rekap Total WO per Kontraktor',
   rekap_laporan: 'Rekap Total WO per Kontraktor',
+  report_installer: 'Rekap Total WO per Kontraktor',
   database_management: 'Database Application',
   data_deletion: 'Database Application',
   data_sync: 'Sinkronisasi data',
+  management_data_portal: 'Audit Kualitas Data & Backup',
   droplist_management: 'Kategori Report',
   setting_droplist: 'Kategori Report'
 };
@@ -143,11 +149,15 @@ const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
     'verifikasi'
   ]),
   import: new Set(['import', 'import_excel', 'import data wo', 'import excel', 'import wo']),
+  wo_assignment: new Set(['wo_assignment', 'leader_portal', 'dashboard leader', 'assign wo']),
   report_data_wo: new Set(['report_data_wo', 'report data wo', 'report wo']),
+  history_progress: new Set(['history_progress', 'history progress', 'riwayat progress wo']),
   setup: new Set(['setup', 'app setting', 'pusat pengaturan']),
   contractor_recap: new Set([
     'contractor_recap',
     'rekap_laporan',
+    'report_installer',
+    'report installer',
     'rekap laporan',
     'rekap total wo',
     'rekap total wo per kontraktor'
@@ -168,6 +178,11 @@ const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
     'offline sync engine',
     'google sheets sync',
     'sinkronisasi data'
+  ]),
+  management_data_portal: new Set([
+    'management_data_portal',
+    'management data portal',
+    'audit kualitas data & backup'
   ]),
   droplist_management: new Set([
     'droplist_management',
@@ -270,7 +285,7 @@ const DEFAULT_CATEGORY_BY_ID = new Map<string, NavCategoryConfig>(
   DEFAULT_CANONICAL_CATEGORIES.map(cat => [cat.id, cat])
 );
 
-const WORK_ORDER_OPS_IDS = new Set(['import', 'form_sameday', 'report_data_wo']);
+const WORK_ORDER_OPS_IDS = new Set(['wo_assignment', 'reassign_wo', 'import', 'form_sameday']);
 const LEGACY_DATA_SYNC_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
 
 export function isRemovedScheduleMenu(id?: string, label?: string): boolean {
@@ -531,10 +546,23 @@ export function sanitizeSubmenuItems(
         };
       }
       if (item.id === 'wo_assignment') {
+        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
         return {
           ...item,
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
-          roles: ['leader']
+          label: migrateLegacyMenuLabel('wo_assignment', item.label),
+          icon: item.icon || 'UserCheck',
+          categoryId: shouldMigrateCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
+          order: shouldMigrateCat ? 1 : item.order,
+          roles: ['super_admin', 'leader']
+        };
+      }
+      if (item.id === 'reassign_wo') {
+        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
+        return {
+          ...item,
+          categoryId: shouldMigrateCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
+          order: shouldMigrateCat ? 2 : item.order,
+          roles: ['super_admin', 'leader']
         };
       }
       if (item.id === 'sound_settings') {
@@ -552,16 +580,50 @@ export function sanitizeSubmenuItems(
           roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
         };
       }
+      if (item.id === 'contractor_recap') {
+        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
+        return {
+          ...item,
+          label: migrateLegacyMenuLabel('contractor_recap', item.label),
+          icon: item.icon || 'FileText',
+          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
+          order: shouldMigrateCat ? 2 : item.order,
+          roles: ['super_admin', 'dispatch', 'leader']
+        };
+      }
+      if (item.id === 'progress_dashboard') {
+        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
+        return {
+          ...item,
+          label: item.label?.trim() || 'Dashboard Progress WO',
+          icon: item.icon || 'BarChart3',
+          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
+          order: shouldMigrateCat ? 5 : item.order,
+          roles: ['super_admin', 'dispatch', 'leader']
+        };
+      }
       if (item.id === 'sla_monitoring') {
-        const targetCat =
-          item.categoryId === 'contractor_field_ops'
-            ? 'contractor_field_ops'
-            : resolvedCanonicalCategory || 'contractor_field_ops';
+        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
         return {
           ...item,
           label: 'Monitoring SLA Kontraktor & Vendor',
-          categoryId: targetCat,
+          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
+          order: shouldMigrateCat ? 4 : item.order,
           roles: ['super_admin', 'dispatch', 'leader']
+        };
+      }
+      if (item.id === 'history_progress') {
+        const shouldMigrateCat =
+          hasLegacyOrMissingCategory ||
+          rawCatLower === 'contractor_field_ops' ||
+          rawCatLower === 'work_order_ops';
+        return {
+          ...item,
+          label: migrateLegacyMenuLabel('history_progress', item.label),
+          icon: item.icon || 'Clock',
+          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
+          order: shouldMigrateCat ? 3 : item.order,
+          roles: ['super_admin', 'dispatch']
         };
       }
       if (item.id === 'installer_mgmt') {
@@ -573,15 +635,6 @@ export function sanitizeSubmenuItems(
           roles: ['super_admin', 'leader']
         };
       }
-      if (item.id === 'report_installer') {
-        return {
-          ...item,
-          label: item.label?.trim() || 'Report Installer',
-          icon: item.icon || 'FileText',
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
-          roles: ['super_admin']
-        };
-      }
       if (item.id === 'data_sync') {
         return {
           ...item,
@@ -591,12 +644,22 @@ export function sanitizeSubmenuItems(
           roles: ['super_admin']
         };
       }
+      if (item.id === 'management_data_portal') {
+        return {
+          ...item,
+          label: migrateLegacyMenuLabel('management_data_portal', item.label),
+          icon: item.icon || 'Shield',
+          categoryId: hasLegacyOrMissingCategory ? 'database_integrity' : resolvedCanonicalCategory || 'database_integrity',
+          roles: ['super_admin']
+        };
+      }
       if (item.id === 'staff_attendance') {
+        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'system_admin';
         return {
           ...item,
           label: item.label?.trim() || 'Absensi & Monitoring Staf',
           icon: item.icon || 'UserCheck',
-          categoryId: hasLegacyOrMissingCategory ? 'system_admin' : resolvedCanonicalCategory || 'system_admin',
+          categoryId: shouldMigrateCat ? 'contractor_field_ops' : resolvedCanonicalCategory || 'contractor_field_ops',
           roles: ['super_admin']
         };
       }
@@ -612,15 +675,17 @@ export function sanitizeSubmenuItems(
       if (item.id === 'report_data_wo') {
         const isLegacyReportCat =
           !rawCatLower ||
-          rawCatLower === 'reports_analytics' ||
+          rawCatLower === 'work_order_ops' ||
           rawCatLower === 'menu_tambahan' ||
           rawCatLower === 'cat_tambahan' ||
-          rawCatLower === 'laporan';
+          rawCatLower === 'laporan' ||
+          hasLegacyOrMissingCategory;
         return {
           ...item,
           label: migrateLegacyMenuLabel('report_data_wo', item.label),
-          categoryId: isLegacyReportCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
-          order: isLegacyReportCat ? 3 : item.order,
+          icon: item.icon || 'FileBarChart2',
+          categoryId: isLegacyReportCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
+          order: isLegacyReportCat ? 1 : item.order,
           roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
         };
       }
@@ -644,6 +709,20 @@ export function sanitizeSubmenuItems(
   const usesWorkspaceCategories = cleaned.some(i => CANONICAL_CATEGORY_IDS.has(i.categoryId));
   const defaultContractorCat = usesWorkspaceCategories ? 'contractor_field_ops' : 'contractor_area';
 
+  if (!seen.has('wo_assignment')) {
+    seen.add('wo_assignment');
+    const defAssign = DEFAULT_SUBMENU_BY_ID.get('wo_assignment');
+    cleaned.push({
+      id: 'wo_assignment',
+      label: defAssign?.label || 'Assign WO',
+      icon: defAssign?.icon || 'UserCheck',
+      categoryId: 'work_order_ops',
+      order: defAssign?.order ?? 1,
+      visible: true,
+      roles: ['super_admin', 'leader']
+    });
+  }
+
   if (!seen.has('report_data_wo')) {
     const defaultReport = DEFAULT_SUBMENU_BY_ID.get('report_data_wo');
     if (defaultReport) {
@@ -652,25 +731,41 @@ export function sanitizeSubmenuItems(
     }
   }
 
+  if (!seen.has('history_progress')) {
+    seen.add('history_progress');
+    const defaultHistory = DEFAULT_SUBMENU_BY_ID.get('history_progress');
+    cleaned.push({
+      id: 'history_progress',
+      label: defaultHistory?.label || 'Riwayat Progress WO',
+      icon: defaultHistory?.icon || 'Clock',
+      categoryId: 'reports_analytics',
+      order: defaultHistory?.order ?? 3,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
+    });
+  }
+
   if (!seen.has('reassign_wo')) {
+    seen.add('reassign_wo');
     cleaned.push({
       id: 'reassign_wo',
       label: 'Reassign WO',
       icon: 'ArrowRightLeft',
-      categoryId: defaultContractorCat,
-      order: 3,
+      categoryId: 'work_order_ops',
+      order: 2,
       visible: true,
-      roles: ['leader']
+      roles: ['super_admin', 'leader']
     });
   }
 
   if (!seen.has('sla_monitoring')) {
+    seen.add('sla_monitoring');
     cleaned.push({
       id: 'sla_monitoring',
       label: 'Monitoring SLA Kontraktor & Vendor',
       icon: 'Activity',
-      categoryId: defaultContractorCat,
-      order: 8,
+      categoryId: 'reports_analytics',
+      order: 4,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     });
@@ -684,7 +779,7 @@ export function sanitizeSubmenuItems(
       label: 'Management Installer',
       icon: defaultInstallerMgmt?.icon || 'UserPlus',
       categoryId: defaultContractorCat,
-      order: defaultInstallerMgmt?.order ?? 10,
+      order: defaultInstallerMgmt?.order ?? 3,
       visible: true,
       roles: ['super_admin', 'leader']
     });
@@ -697,8 +792,8 @@ export function sanitizeSubmenuItems(
       id: 'staff_attendance',
       label: defaultAttendance?.label || 'Absensi & Monitoring Staf',
       icon: defaultAttendance?.icon || 'UserCheck',
-      categoryId: 'system_admin',
-      order: defaultAttendance?.order ?? 9,
+      categoryId: defaultContractorCat,
+      order: defaultAttendance?.order ?? 6,
       visible: true,
       roles: ['super_admin']
     });
@@ -712,7 +807,7 @@ export function sanitizeSubmenuItems(
       label: defaultLeave?.label || 'Cuti & Jadwal Staf',
       icon: defaultLeave?.icon || 'Calendar',
       categoryId: defaultContractorCat,
-      order: defaultLeave?.order ?? 12,
+      order: defaultLeave?.order ?? 5,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     });
@@ -726,7 +821,7 @@ export function sanitizeSubmenuItems(
       label: defaultQuota?.label || 'Pengaturan Kuota',
       icon: defaultQuota?.icon || 'SlidersHorizontal',
       categoryId: defaultContractorCat,
-      order: defaultQuota?.order ?? 9,
+      order: defaultQuota?.order ?? 4,
       visible: true,
       roles: ['super_admin', 'leader']
     });
@@ -746,6 +841,20 @@ export function sanitizeSubmenuItems(
       categoryId: 'database_integrity',
       order: defaultDataSync?.order ?? 2,
       visible: shouldBeVisible,
+      roles: ['super_admin']
+    });
+  }
+
+  if (!seen.has('management_data_portal')) {
+    seen.add('management_data_portal');
+    const defaultMgmtData = DEFAULT_SUBMENU_BY_ID.get('management_data_portal');
+    cleaned.push({
+      id: 'management_data_portal',
+      label: defaultMgmtData?.label || 'Audit Kualitas Data & Backup',
+      icon: defaultMgmtData?.icon || 'Shield',
+      categoryId: 'database_integrity',
+      order: defaultMgmtData?.order ?? 3,
+      visible: defaultMgmtData?.visible ?? true,
       roles: ['super_admin']
     });
   }
@@ -827,7 +936,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
     if (!menu || !menu.id) continue;
     const rawLowerId = String(menu.id).trim().toLowerCase();
     const id = resolveLegacyCanonicalMenuId(rawLowerId);
-    if (isRemovedScheduleMenu(id, menu.label) || id === 'management_data_portal') {
+    if (isRemovedScheduleMenu(id, menu.label)) {
       continue;
     }
     if (LEGACY_DATA_SYNC_IDS.has(id)) {

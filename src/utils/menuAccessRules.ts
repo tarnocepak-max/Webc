@@ -134,26 +134,35 @@ export function resolveMenuDisplayLabel(
  */
 export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
   dashboard: ['dashboard monitoring', 'dashboard leader', 'home', 'beranda'],
-  tickets: ['ticket myrepublic', 'work order', 'wo', 'tiket wo'],
-  contact_centre: ['contact centre', 'live chat', 'livechat', 'chat', 'pesan'],
+  tickets: ['ticket myrepublic', 'work order', 'wo', 'wo_management', 'wo management', 'tiket wo'],
+  contact_centre: ['contact centre', 'live chat', 'livechat', 'live_chat', 'chat', 'pesan'],
   overdue_wo: ['overdue wo', 'terlambat', 'telat', 'jatuh tempo', 'overdue'],
   verification_desk: ['antrean verifikasi', 'verifikasi qc', 'qc desk', 'verification desk', 'verifikasi'],
-  import: ['import data wo', 'import excel', 'import wo', 'impor'],
+  import: ['import data wo', 'import excel', 'import_excel', 'import wo', 'impor'],
   form_sameday: ['form sameday', 'form sameday express', 'express', 'sameday'],
   report_data_wo: ['report data wo', 'laporan wo', 'report wo'],
-  wo_assignment: ['leader portal', 'assign wo', 'penugasan wo', 'bagi tugas'],
+  wo_assignment: ['leader portal', 'leader_portal', 'dashboard leader', 'assign wo', 'penugasan wo', 'bagi tugas'],
   reassign_wo: ['reassign wo', 'pindah tugas', 'alihkan wo'],
   progress_dashboard: ['dashboard progress wo', 'progres wo', 'kemajuan wo'],
-  contractor_recap: ['rekap total wo per kontraktor', 'rekap laporan', 'rekap kontraktor'],
-  location_basecamp: ['kontraktor & basecamp', 'basecamp', 'lokasi kontraktor', 'mitra'],
+  contractor_recap: [
+    'rekap total wo per kontraktor',
+    'rekap laporan',
+    'rekap_laporan',
+    'rekap kontraktor',
+    'report installer',
+    'report_installer'
+  ],
+  history_progress: ['riwayat progress wo', 'history progress', 'history_progress', 'riwayat progres'],
+  location_basecamp: ['kontraktor & basecamp', 'basecamp', 'contractors', 'lokasi kontraktor', 'mitra'],
   monitoring_maps: ['monitoring maps', 'peta lapangan', 'peta', 'lokasi teknisi', 'gps'],
   sla_monitoring: ['monitoring sla kontraktor & vendor', 'sla', 'kepatuhan sla'],
   quota_settings: ['pengaturan kuota', 'kuota harian', 'quota'],
   installer_mgmt: ['management installer', 'teknisi', 'pendaftaran teknisi', 'daftar installer'],
-  report_installer: ['report installer', 'laporan teknisi', 'kinerja teknisi'],
+  report_installer: ['report installer', 'rekap total wo per kontraktor', 'contractor recap', 'laporan teknisi', 'kinerja teknisi'],
   staff_leave_schedule: ['cuti & jadwal staf', 'cuti', 'jadwal libur', 'izin staf'],
-  database_management: ['database application', 'data deletion', 'hapus data', 'cadangan database'],
-  data_sync: ['sinkronisasi data', 'database sync', 'offline sync', 'google sheets sync', 'sinkronisasi'],
+  database_management: ['database application', 'data deletion', 'data_deletion', 'hapus data', 'cadangan database'],
+  data_sync: ['sinkronisasi data', 'database sync', 'database_sync', 'offline sync', 'offline_sync', 'google sheets sync', 'sheets_sync', 'sinkronisasi'],
+  management_data_portal: ['audit kualitas data & backup', 'management data portal', 'management_data_portal', 'backup data', 'kualitas data'],
   audit_logs: ['audit log & history', 'audit trail', 'riwayat aktivitas', 'log audit'],
   login_logs: ['login log', 'riwayat sesi login', 'sesi masuk'],
   staff_attendance: ['absensi & monitoring staf', 'absensi', 'kehadiran staf'],
@@ -161,13 +170,19 @@ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
     'app setting',
     'pusat pengaturan',
     'pengaturan',
+    'pengaturan umum',
+    'settings',
     'administrasi sistem',
     'setting',
     'droplist',
+    'setting_droplist',
+    'setting droplist',
     'kategori report',
     'workflows',
     'workflow automation',
     'sound',
+    'sound_settings',
+    'notifikasi & audio',
     'notifikasi',
     'navigasi',
     'nav config',
@@ -242,7 +257,7 @@ export function canAccessSidebarMenuId(
     return false;
   }
 
-  if (cleanId === 'tickets') {
+  if (cleanId === 'tickets' || cleanId === 'wo_management') {
     return normRole === 'super_admin' || normRole === 'dispatch';
   }
   if (cleanId === 'verification_desk') {
@@ -254,6 +269,19 @@ export function canAccessSidebarMenuId(
   if (cleanId === 'quota_settings') {
     return normRole === 'super_admin' || normRole === 'leader';
   }
+  if (cleanId === 'wo_assignment' || cleanId === 'reassign_wo' || cleanId === 'leader_portal') {
+    return normRole === 'super_admin' || normRole === 'leader';
+  }
+  if (cleanId === 'report_data_wo' || cleanId === 'history_progress') {
+    return normRole === 'super_admin' || normRole === 'dispatch';
+  }
+  if (
+    cleanId === 'contractor_recap' ||
+    cleanId === 'rekap_laporan' ||
+    cleanId === 'report_installer'
+  ) {
+    return normRole === 'super_admin' || normRole === 'dispatch' || normRole === 'leader';
+  }
   if (
     cleanId === 'staff_attendance' ||
     cleanId === 'login_logs' ||
@@ -261,7 +289,7 @@ export function canAccessSidebarMenuId(
     cleanId === 'database_sync' ||
     cleanId === 'offline_sync' ||
     cleanId === 'sheets_sync' ||
-    cleanId === 'report_installer' ||
+    cleanId === 'management_data_portal' ||
     cleanId === 'audit_logs' ||
     cleanId === 'import' ||
     cleanId === 'import_excel'
@@ -356,7 +384,7 @@ export function resolveSidebarMenuWorkspace(
       if (!item || item.visible === false) return false;
       const itemId = String(item.id || '').trim().toLowerCase();
       if (!itemId) return false;
-      if (isRemovedScheduleMenu(itemId, item.label) || itemId === 'management_data_portal') {
+      if (isRemovedScheduleMenu(itemId, item.label)) {
         return false;
       }
       if (SETUP_HUB_ONLY_MENU_IDS.has(itemId)) {
@@ -419,8 +447,7 @@ export function resolveSidebarMenuWorkspace(
           if (!subId) return false;
           if (
             isRemovedScheduleMenu(subId, sub.label) ||
-            subId === 'verification_desk' ||
-            subId === 'management_data_portal'
+            subId === 'verification_desk'
           ) {
             return false;
           }
@@ -430,15 +457,13 @@ export function resolveSidebarMenuWorkspace(
           if (
             userRole === 'dispatch' &&
             (subCatId === 'installer' ||
-              subId === 'report_installer' ||
               subId === 'installer_mgmt')
           ) {
             return false;
           }
           if (
             userRole === 'leader' &&
-            (subId === 'report_installer' ||
-              subId === 'offline_sync' ||
+            (subId === 'offline_sync' ||
               subId === 'setup' ||
               (subId !== 'quota_settings' && subId.includes('setting')))
           ) {

@@ -463,7 +463,7 @@ test('3B.6: First workspace group opens automatically on login / role switch acr
 
   for (const [role, expectedFirstGroupId, expectedClosedGroupId] of [
     ['super_admin', 'work_order_ops', 'system_admin'],
-    ['dispatch', 'work_order_ops', 'contractor_field_ops'],
+    ['dispatch', 'contractor_field_ops', 'reports_analytics'],
     ['leader', 'leader_team_quota', 'leader_field_monitoring']
   ] as const) {
     const perms = new Set<string>(DEFAULT_ROLE_PERMISSIONS[role] || []);

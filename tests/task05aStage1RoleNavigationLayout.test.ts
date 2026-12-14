@@ -77,10 +77,9 @@ test('Stage 1 Superadmin layout: groups with >=2 items use accordion, 1-item gro
     ['dashboard', 'tickets', 'contact_centre', 'overdue_wo', 'verification_desk']
   );
 
-  // Empty reports_analytics is hidden
-  assert.equal(res.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
-
-  // Default non-empty groups all have >= 2 items -> accordion
+  // Commit 3: 5 non-empty workspace groups including populated reports_analytics -> all accordion
+  assert.equal(res.workspaceCategories.some(c => c.id === 'reports_analytics'), true);
+  assert.equal(res.workspaceCategories.find(c => c.id === 'reports_analytics')?.displayMode, 'accordion');
   assert.equal(res.standaloneWorkspaceItems.length, 0);
   assert.ok(res.workspaceCategories.every(c => c.displayMode === 'accordion' && c.mode === 'accordion'));
 
@@ -135,17 +134,21 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
   assert.equal(allDefaultIds.includes('quota_settings'), false);
   assert.equal(allDefaultIds.includes('database_management'), false);
   assert.equal(defaultDispatch.workspaceCategories.some(c => c.id === 'database_integrity'), false);
-  assert.equal(defaultDispatch.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
+  assert.equal(defaultDispatch.workspaceCategories.some(c => c.id === 'reports_analytics'), true);
   assert.deepEqual(
     defaultDispatch.workspaceCategories.map(c => c.id),
-    ['work_order_ops', 'contractor_field_ops', 'system_admin']
+    ['work_order_ops', 'contractor_field_ops', 'reports_analytics', 'system_admin']
   );
   assert.equal(
     defaultDispatch.workspaceCategories.find(c => c.id === 'work_order_ops')?.displayMode,
-    'accordion'
+    'standalone'
   );
   assert.equal(
     defaultDispatch.workspaceCategories.find(c => c.id === 'contractor_field_ops')?.displayMode,
+    'accordion'
+  );
+  assert.equal(
+    defaultDispatch.workspaceCategories.find(c => c.id === 'reports_analytics')?.displayMode,
     'accordion'
   );
   assert.equal(
@@ -154,7 +157,7 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
   );
   assert.deepEqual(
     defaultDispatch.standaloneWorkspaceItems.map(i => i.item.id),
-    ['setup']
+    ['form_sameday', 'setup']
   );
 
   // 2) Dispatch with delete_wo_data granted -> database_integrity has 1 menu -> becomes standalone!
@@ -171,7 +174,7 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
   );
   assert.deepEqual(
     dispatchWithDeletePerm.standaloneWorkspaceItems.map(i => i.item.id),
-    ['database_management', 'setup']
+    ['form_sameday', 'database_management', 'setup']
   );
 });
 
@@ -218,7 +221,7 @@ test('Stage 1 Leader layout: puts Assign WO in mainMenus (merged with leader_por
   const singleLeaderDoc: NavigationConfigDoc = {
     ...legacySavedDoc,
     submenuItems: legacySavedDoc.submenuItems.map(s =>
-      s.categoryId === 'contractor_field_ops'
+      s.categoryId === 'work_order_ops' || s.categoryId === 'contractor_field_ops' || s.categoryId === 'reports_analytics'
         ? { ...s, visible: s.id === 'wo_assignment' || s.id === 'reassign_wo' }
         : s
     )

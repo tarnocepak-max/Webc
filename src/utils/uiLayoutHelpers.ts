@@ -232,29 +232,30 @@ export type WorkspaceAccordionId = (typeof WORKSPACE_ACCORDION_DEFS)[number]['id
 
 const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   // 1. Work Order Operations
+  leader_portal: 'work_order_ops',
+  wo_assignment: 'work_order_ops',
+  reassign_wo: 'work_order_ops',
   import: 'work_order_ops',
   import_excel: 'work_order_ops',
   form_sameday: 'work_order_ops',
-  report_data_wo: 'work_order_ops',
 
-  // 2. Contractor & Field Operations
-  leader_portal: 'contractor_field_ops',
-  wo_assignment: 'contractor_field_ops',
-  reassign_wo: 'contractor_field_ops',
-  progress_dashboard: 'contractor_field_ops',
-  contractor_recap: 'contractor_field_ops',
-  rekap_laporan: 'contractor_field_ops',
+  // 2. Contractor & Field Operations (Workforce & Contractor)
   location_basecamp: 'contractor_field_ops',
   contractors: 'contractor_field_ops',
   monitoring_maps: 'contractor_field_ops',
-  sla_monitoring: 'contractor_field_ops',
-  quota_settings: 'contractor_field_ops',
   installer_mgmt: 'contractor_field_ops',
-  report_installer: 'contractor_field_ops',
+  quota_settings: 'contractor_field_ops',
   staff_leave_schedule: 'contractor_field_ops',
+  staff_attendance: 'contractor_field_ops',
 
   // 3. Reports & Analytics
+  report_data_wo: 'reports_analytics',
+  contractor_recap: 'reports_analytics',
+  rekap_laporan: 'reports_analytics',
+  report_installer: 'reports_analytics',
   history_progress: 'reports_analytics',
+  sla_monitoring: 'reports_analytics',
+  progress_dashboard: 'reports_analytics',
 
   // 4. Database & Data Integrity
   database_management: 'database_integrity',
@@ -263,6 +264,7 @@ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   database_sync: 'database_integrity',
   offline_sync: 'database_integrity',
   sheets_sync: 'database_integrity',
+  management_data_portal: 'database_integrity',
 
   // 5. System Administration
   users: 'system_admin',
@@ -438,11 +440,7 @@ export function buildFloatingSidebarWorkspace<
       }
 
       if (isCanonical) {
-        const targetBucketId =
-          sub.id === 'report_data_wo' && cat.id === 'reports_analytics'
-            ? 'work_order_ops'
-            : cat.id;
-        pushSubmenuToBucket(targetBucketId, sub);
+        pushSubmenuToBucket(cat.id, sub);
       } else if (isLegacy) {
         const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[sub.id] || 'system_admin';
         pushSubmenuToBucket(mappedWorkspaceCat, sub);

@@ -207,6 +207,10 @@ test('Fase 1E preserves baseline access, applies 1D labels, consolidates system_
   for (const id of saBase) {
     if (id === 'database_sync' || id === 'offline_sync' || id === 'sheets_sync') {
       assert.ok(saPhase1E.includes('data_sync'));
+    } else if (id === 'leader_portal') {
+      assert.ok(saPhase1E.includes('wo_assignment'), 'leader_portal consolidated into wo_assignment');
+    } else if (id === 'report_installer') {
+      assert.ok(saPhase1E.includes('contractor_recap'), 'report_installer aliased to contractor_recap');
     } else if (SETUP_HUB_ONLY_MENU_IDS.has(id)) {
       assert.ok(saPhase1E.includes('setup'), `Hub-only item ${id} consolidated under setup`);
       assert.equal(saPhase1E.includes(id), false, `Hub-only item ${id} must be removed from sidebar`);
@@ -215,15 +219,17 @@ test('Fase 1E preserves baseline access, applies 1D labels, consolidates system_
     }
   }
   assert.equal(ROLE_NAVIGATION_LAYOUTS.super_admin.groupRule, 'accordion_min_2');
-  for (const separateId of ['setup', 'audit_logs', 'login_logs', 'staff_attendance']) {
+  for (const separateId of ['setup', 'audit_logs', 'login_logs', 'staff_attendance', 'management_data_portal', 'history_progress']) {
     assert.ok(saPhase1E.includes(separateId), `super_admin must keep separate item ${separateId}`);
   }
   assert.equal(saPhase1E.includes('templates'), false, 'Fase 1F removes templates from super_admin sidebar');
   assert.equal(
-    PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.some(g => g.items.length === 0 || g.id === 'reports_analytics'),
+    PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.some(g => g.items.length === 0),
     false,
-    'Empty groups (including reports_analytics) must never be created'
+    'Empty groups must never be created'
   );
+  const saReports = PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.find(g => g.id === 'reports_analytics');
+  assert.ok(saReports && saReports.items.length === 5, 'Commit 3 populates reports_analytics with 5 analytic items');
 
   // 2. Dispatch: 1D labels + consolidated Pusat pengaturan; hub-only items (including templates) absent
   const dispIds = flattenIds(PHASE1_MENU_SNAPSHOT.dispatch);
@@ -418,8 +424,8 @@ test('Fase 1E SSR <Sidebar /> renders canonical 1D labels, role isolation, Leade
     {
       name: 'default dispatch',
       perms: dispatchBasePerms,
-      expectPresent: ['Tiket WO', 'Verifikasi', 'Report WO', 'Pusat pengaturan', 'data-group-id="system_admin" data-nav-mode="standalone"'],
-      expectAbsent: ['Database Application', 'Audit Log', 'Import WO', 'Management User', 'Login Log', 'WhatsApp Templates']
+      expectPresent: ['Tiket WO', 'Verifikasi', 'Report WO', 'Riwayat Progress WO', 'Pusat pengaturan', 'data-group-id="work_order_ops" data-nav-mode="standalone"', 'data-group-id="system_admin" data-nav-mode="standalone"'],
+      expectAbsent: ['Database Application', 'Audit Log', 'Import WO', 'Management User', 'Login Log', 'WhatsApp Templates', 'Assign WO', 'Reassign WO', 'Audit Kualitas Data']
     },
     {
       name: 'dispatch + delete_wo_data',
@@ -630,6 +636,7 @@ test('Fase 1E 1D label migration, search aliases, SetupHub Kategori Report, and 
   assert.equal(normalizedDoc.standaloneMenus.find(m => m.id === 'verification_desk')?.label, 'Verifikasi');
   assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'import')?.label, 'Import WO');
   assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'report_data_wo')?.label, 'Report WO');
+  assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'report_data_wo')?.categoryId, 'reports_analytics');
   assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'setup')?.label, 'Pusat pengaturan');
   assert.equal(normalizedDoc.submenuItems.some(s => s.id === 'droplist_management'), false);
   assert.equal(normalizedDoc.submenuItems.some(s => s.id === 'ui_builder'), false);

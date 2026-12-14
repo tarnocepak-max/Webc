@@ -37,22 +37,48 @@ interface SidebarProps {
   initialSearchQuery?: string;
 }
 
+const SETUP_HUB_ACTIVE_ROUTES = new Set([
+  'setup',
+  'settings',
+  'templates',
+  'users',
+  'management_role',
+  'ui_builder',
+  'workflows',
+  'nav_config',
+  'sound_settings',
+  'email_notifications',
+  'droplist_management',
+  'setting_droplist',
+  'setting_droplist_status',
+  'setting_droplist_reason',
+  'setting_droplist_rootcause',
+  'system_health'
+]);
+
 const isMainMenuActive = (itemId: string, activeTab: string): boolean =>
   activeTab === itemId ||
   (itemId === 'tickets' && (activeTab === 'tickets' || activeTab === 'wo_management')) ||
+  (itemId === 'contact_centre' && (activeTab === 'contact_centre' || activeTab === 'live_chat')) ||
   (itemId === 'wo_assignment' && (activeTab === 'wo_assignment' || activeTab === 'leader_portal')) ||
   (itemId === 'installer_portal' && (activeTab === 'installer_portal' || activeTab === 'installer_dashboard'));
 
 const isSubmenuActive = (subId: string, activeTab: string): boolean =>
   activeTab === subId ||
+  (subId === 'wo_assignment' && (activeTab === 'wo_assignment' || activeTab === 'leader_portal')) ||
+  (subId === 'import' && (activeTab === 'import' || activeTab === 'import_excel')) ||
+  (subId === 'location_basecamp' && (activeTab === 'location_basecamp' || activeTab === 'contractors')) ||
   (subId === 'database_management' && activeTab === 'data_deletion') ||
   (subId === 'data_sync' &&
     (activeTab === 'data_sync' ||
       activeTab === 'database_sync' ||
       activeTab === 'offline_sync' ||
       activeTab === 'sheets_sync')) ||
-  (subId === 'contractor_recap' && activeTab === 'rekap_laporan') ||
-  (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings' || activeTab === 'templates'));
+  (subId === 'contractor_recap' &&
+    (activeTab === 'contractor_recap' ||
+      activeTab === 'rekap_laporan' ||
+      activeTab === 'report_installer')) ||
+  (subId === 'setup' && SETUP_HUB_ACTIVE_ROUTES.has(activeTab));
 
 const SIDEBAR_ROLE_DISPLAY_LABELS: Record<string, string> = {
   super_admin: 'Super Admin',

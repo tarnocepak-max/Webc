@@ -107,11 +107,31 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
   submenuItems: [
     // 1. Work Order Operations
     {
+      id: 'wo_assignment',
+      name: 'Assign WO',
+      icon: 'UserCheck',
+      categoryId: 'work_order_ops',
+      order: 1,
+      visible: true,
+      roles: ['super_admin', 'leader'],
+      badgeKey: 'unassignedTickets',
+      badgeColor: 'amber'
+    },
+    {
+      id: 'reassign_wo',
+      name: 'Reassign WO',
+      icon: 'ArrowRightLeft',
+      categoryId: 'work_order_ops',
+      order: 2,
+      visible: true,
+      roles: ['super_admin', 'leader']
+    },
+    {
       id: 'import',
       name: 'Import WO',
       icon: 'FileSpreadsheet',
       categoryId: 'work_order_ops',
-      order: 1,
+      order: 3,
       visible: true,
       roles: ['super_admin']
     },
@@ -120,40 +140,20 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Form Sameday',
       icon: 'Zap',
       categoryId: 'work_order_ops',
-      order: 2,
+      order: 4,
       visible: true,
       roles: ['dispatch'],
       badgeKey: 'express',
       badgeColor: 'amber'
     },
-    {
-      id: 'report_data_wo',
-      name: 'Report WO',
-      icon: 'BarChart3',
-      categoryId: 'work_order_ops',
-      order: 3,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
 
     // 2. Contractor & Field Operations
-    {
-      id: 'leader_portal',
-      name: 'Dashboard Leader',
-      icon: 'Users2',
-      categoryId: 'contractor_field_ops',
-      order: 1,
-      visible: true,
-      roles: ['super_admin', 'leader'],
-      badgeKey: 'unassignedTickets',
-      badgeColor: 'amber'
-    },
     {
       id: 'location_basecamp',
       name: 'Kontraktor & Basecamp',
       icon: 'Building2',
       categoryId: 'contractor_field_ops',
-      order: 2,
+      order: 1,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     },
@@ -162,16 +162,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Monitoring Maps',
       icon: 'Map',
       categoryId: 'contractor_field_ops',
-      order: 3,
-      visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
-    },
-    {
-      id: 'sla_monitoring',
-      name: 'Monitoring SLA Kontraktor & Vendor',
-      icon: 'Activity',
-      categoryId: 'contractor_field_ops',
-      order: 4,
+      order: 2,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     },
@@ -180,7 +171,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Management Installer',
       icon: 'UserPlus',
       categoryId: 'contractor_field_ops',
-      order: 5,
+      order: 3,
       visible: true,
       roles: ['super_admin', 'leader']
     },
@@ -189,7 +180,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Pengaturan Kuota',
       icon: 'SlidersHorizontal',
       categoryId: 'contractor_field_ops',
-      order: 6,
+      order: 4,
       visible: true,
       roles: ['super_admin', 'leader']
     },
@@ -198,12 +189,66 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Cuti & Jadwal Staf',
       icon: 'Calendar',
       categoryId: 'contractor_field_ops',
-      order: 7,
+      order: 5,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     },
+    {
+      id: 'staff_attendance',
+      name: 'Absensi & Monitoring Staf',
+      icon: 'UserCheck',
+      categoryId: 'contractor_field_ops',
+      order: 6,
+      visible: true,
+      roles: ['super_admin']
+    },
 
-    // 3. Reports & Analytics (reserved for future analytics items)
+    // 3. Reports & Analytics
+    {
+      id: 'report_data_wo',
+      name: 'Report WO',
+      icon: 'FileBarChart2',
+      categoryId: 'reports_analytics',
+      order: 1,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
+    },
+    {
+      id: 'contractor_recap',
+      name: 'Rekap Total WO per Kontraktor',
+      icon: 'FileText',
+      categoryId: 'reports_analytics',
+      order: 2,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
+    },
+    {
+      id: 'history_progress',
+      name: 'Riwayat Progress WO',
+      icon: 'Clock',
+      categoryId: 'reports_analytics',
+      order: 3,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
+    },
+    {
+      id: 'sla_monitoring',
+      name: 'Monitoring SLA Kontraktor & Vendor',
+      icon: 'Activity',
+      categoryId: 'reports_analytics',
+      order: 4,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
+    },
+    {
+      id: 'progress_dashboard',
+      name: 'Dashboard Progress WO',
+      icon: 'BarChart3',
+      categoryId: 'reports_analytics',
+      order: 5,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
+    },
 
     // 4. Database & Data Integrity
     {
@@ -225,6 +270,15 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin'],
       badgeKey: 'live',
       badgeColor: 'purple'
+    },
+    {
+      id: 'management_data_portal',
+      name: 'Audit Kualitas Data & Backup',
+      icon: 'Shield',
+      categoryId: 'database_integrity',
+      order: 3,
+      visible: true,
+      roles: ['super_admin']
     },
 
     // 5. System Administration
@@ -253,15 +307,6 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       icon: 'KeyRound',
       categoryId: 'system_admin',
       order: 3,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'staff_attendance',
-      name: 'Absensi & Monitoring Staf',
-      icon: 'UserCheck',
-      categoryId: 'system_admin',
-      order: 4,
       visible: true,
       roles: ['super_admin']
     }

@@ -39,9 +39,10 @@ test('Default navigation configurations do not contain schedule menu entries and
   assert.deepEqual(
     woOpsConfigItems.map(i => [i.id, i.order]),
     [
-      ['import', 1],
-      ['form_sameday', 2],
-      ['report_data_wo', 3]
+      ['wo_assignment', 1],
+      ['reassign_wo', 2],
+      ['import', 3],
+      ['form_sameday', 4]
     ]
   );
 
@@ -51,9 +52,10 @@ test('Default navigation configurations do not contain schedule menu entries and
   assert.deepEqual(
     woOpsDefaultSubmenus.map(i => [i.id, i.order]),
     [
-      ['import', 1],
-      ['form_sameday', 2],
-      ['report_data_wo', 3]
+      ['wo_assignment', 1],
+      ['reassign_wo', 2],
+      ['import', 3],
+      ['form_sameday', 4]
     ]
   );
   assert.equal(DEFAULT_STANDALONE_MENUS.some(m => m.id === 'verification_desk'), true);

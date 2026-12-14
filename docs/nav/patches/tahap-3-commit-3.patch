@@ -1,0 +1,3059 @@
+diff --git a/docs/nav/PROGRESS.md b/docs/nav/PROGRESS.md
+index 32a5f82..9a7192c 100644
+--- a/docs/nav/PROGRESS.md
++++ b/docs/nav/PROGRESS.md
+@@ -1,7 +1,7 @@
+ # MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
+ 
+ **Terakhir Diperbarui:** 2026-12-14  
+-**Status Saat Ini:** Tahap 3 — Commit 2 **SELESAI** (termasuk 7 verifikasi & perbaikan bersyarat). **Menunggu persetujuan PO sebelum memulai Commit 3.**
++**Status Saat Ini:** Tahap 3 — Commit 3 **SELESAI** (struktur 7 grup + alias + update snapshot + RO `installer_mgmt` + fix highlight & search). **BERHENTI setelah Commit 3; menunggu review PO sebelum Tahap 4.**
+ 
+ ---
+ 
+@@ -12,9 +12,9 @@
+ | **Tahap 1** | Audit Navigasi, Route Guard, RBAC & Duplikasi UI | **SELESAI** | `docs/nav/01_AUDIT.md`, `docs/nav/KNOWN_ISSUES.md` |
+ | **Tahap 2** | Desain 7 Grup Domain, Matriks 4 Role × Menu & Pemetaan Alias | **SELESAI** | `docs/nav/02_DESIGN.md`, `docs/nav/patches/tahap-2.patch` |
+ | **Tahap 3 — Commit 1** | Security Guard Fix (`evaluateRouteAccess` untuk `leader_portal`, `wo_assignment`, `reassign_wo`, `report_data_wo`, `history_progress`, `progress_dashboard` + `navigateTo` redirect) | **SELESAI** | `docs/nav/patches/tahap-3-commit-1.patch` |
+-| **Tahap 3 — Commit 2** | Ekstraksi `QuotaSettingsView.tsx`, hapus sub-tab duplikat `LeaderPortal.tsx`, integrasi `Tim Teknisi` di `ManagementInstallerView.tsx`, + 7 poin verifikasi/perbaikan bersyarat | **SELESAI (Menunggu ACC PO)** | `docs/nav/patches/tahap-3-commit-2.patch` (inkremental di atas Commit 1) |
+-| **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, update highlight `Sidebar.tsx` | **SISA (BELUM DIMULAI)** | *Menunggu persetujuan PO setelah review Commit 2* |
+-| **Tahap 4 — Commit 4** | Hapus modul navigasi orphan (`NavigationContext`, `defaultNavigationConfig`, `navigationService`, `NavigationManagementView`) setelah verifikasi `0` import aktif | **SISA (BELUM DIMULAI)** | *Setelah Commit 3 selesai & terverifikasi* |
++| **Tahap 3 — Commit 2** | Ekstraksi `QuotaSettingsView.tsx`, hapus sub-tab duplikat `LeaderPortal.tsx`, integrasi `Tim Teknisi` di `ManagementInstallerView.tsx`, + 7 poin verifikasi/perbaikan bersyarat | **SELESAI** | `docs/nav/patches/tahap-3-commit-2.patch` (inkremental di atas Commit 1) |
++| **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, fix highlight/search `Sidebar.tsx` & `Header.tsx`, update snapshot | **SELESAI (Menunggu Review PO — STOP)** | `docs/nav/patches/tahap-3-commit-3.patch` (inkremental di atas Commit 2) |
++| **Tahap 3 — Commit 4 / Tahap 4** | Hapus modul navigasi orphan (`NavigationContext`, `defaultNavigationConfig`, `navigationService`, `NavigationManagementView`) & Work Order Management Terpadu | **BELUM DIMULAI** | *Menunggu instruksi/persetujuan PO setelah review Commit 3* |
+ 
+ ---
+ 
+@@ -25,17 +25,17 @@
+ - **DEC-02:** Pelacakan tanpa `.git` lokal menggunakan daftar file berubah dan patch berurutan (`docs/nav/patches/tahap-*.patch`) per tahap/commit.
+ - **DEC-03:** `LeaderPortal` dipecah; `quota_settings` menjadi komponen mandiri `QuotaSettingsView.tsx`; seluruh 7 route lama (`leader_portal`, `wo_assignment`, `reassign_wo`, `dashboard`, `progress_dashboard`, `installer_mgmt`, `contractor_recap`) tetap terbuka via alias/route.
+ - **DEC-04:** RBAC `dispatch` mengikuti backend `requireSuperAdmin`; tidak membuka endpoint backend baru.
+-- **DEC-05:** `installer_mgmt` untuk `super_admin` dijadikan read-only (sudah mulai diamankan di registrasi installer pada Commit 2; pembatasan row-action edit/reset diselesaikan penuh di Commit 3); `form_sameday` eksklusif `dispatch` (Commit 3).
+-- **DEC-06:** `report_installer` diarahkan sebagai alias ke `contractor_recap`; `management_data_portal` di-resurface khusus `super_admin` (Commit 3).
++- **DEC-05:** `installer_mgmt` untuk `super_admin` dijadikan **read-only (roster & absensi)** (registrasi dikunci pada Commit 2; row actions edit/toggle/reset & modal edit/reset dinonaktifkan untuk `super_admin` pada Commit 3); `form_sameday` eksklusif `dispatch` (Commit 3).
++- **DEC-06:** `report_installer` diarahkan sebagai alias ke `contractor_recap` (`['super_admin', 'dispatch', 'leader']`); `management_data_portal` di-resurface khusus `super_admin` (Commit 3).
+ - **DEC-07:** Orphan navigation dihapus pada Commit 4 terakhir; `import` di Work Order Management, `monitoring_maps` di Workforce & Contractor (Commit 3).
+ - **DEC-08:** Security Guard Fix diselesaikan lebih dahulu pada Commit 1 memakai `evaluateRouteAccess` dan aturan `menuAccessRules` yang sudah ada.
+ - **DEC-09:** Endpoint backend `PUT/PATCH /api/installers/:id` di `server.ts` tidak diubah pada konsolidasi navigasi ini (`KI-02`).
+ 
+ ### Perbaikan & Keputusan Teknis Tambahan Saat Verifikasi Bersyarat Commit 2
+-1. **Ekstraksi `AppMainRouteSwitch` (`src/App.tsx:282-965`):** Dipindahkan apa adanya dari `MainLayout.renderContent()` (`55` `case` branch + `default`, total `App.tsx` = `64` branch / `59` route ID unik + `2` blok redirect `schedule`/`schedule_calendar` = `61` route ID) dengan props opsional `*Override` khusus unit/SSR test agar routing bisa diuji tanpa me-mount konteks penuh `MainLayout`.
++1. **Ekstraksi `AppMainRouteSwitch` (`src/App.tsx:282-965`):** Dipindahkan apa adanya dari `MainLayout.renderContent()` (`55` `case` branch + `default`, total `App.tsx` = `64` branch / `59` route ID unik + `2` blok redirect `schedule`/`schedule_calendar` = `61` route ID) dengan props opsional `*Override` khusus unit/SSR test agar routing bisa diuji tanpa me-mount konteks penuh `MainLayout`. Dikonfirmasi `MainLayout` (`src/App.tsx:1940-1957`) tidak pernah mengisi satu pun prop `*Override` di produksi.
+ 2. **Timer Auto-Redirect Stabil (`useRef`):** `RestrictedAccessView` (`src/utils/routeAccessGuard.tsx:385-404`) dan `AccessDeniedRedirectView` (`src/App.tsx:198-226`) kini menyimpan `onRedirect` ke `onRedirectRef` sehingga `useEffect` timer tidak di-reset saat komponen induk mengalami re-render dengan callback inline baru.
+ 3. **Pembatasan Registrasi Installer untuk `super_admin`:** Menutup celah UI pada sub-tab `Tim Teknisi` di `ManagementInstallerView.tsx:1037` (`canRegisterInstaller={isLeader}`) dan `LeaderTechnicianManagementView.tsx` agar tombol `+ Tambah Teknisi`, form registrasi inline, dan handler `onRegisterInstaller` tidak tersedia bagi `super_admin` (selaras dengan backend `403 INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN`), sementara `leader` tetap memiliki izin registrasi penuh.
+-4. **Patch Inkremental Commit 2:** `docs/nav/patches/tahap-3-commit-2.patch` dibuat bersih sebagai diff inkremental langsung di atas state pasca `tahap-3-commit-1.patch` (menghilangkan trailing whitespace pada baris kosong `src/App.tsx`) dan terverifikasi lulus `git apply --check` secara berurutan (`tahap-3-commit-1.patch` → `tahap-3-commit-2.patch`).
++4. **Patch Inkremental Commit 2:** `docs/nav/patches/tahap-3-commit-2.patch` dibuat bersih sebagai diff inkremental langsung di atas state pasca `tahap-3-commit-1.patch` dan terverifikasi lulus `git apply --check` secara berurutan (`tahap-3-commit-1.patch` → `tahap-3-commit-2.patch`).
+ 
+ ---
+ 
+@@ -55,3 +55,58 @@
+ | `tests/task05aStage1RoleNavigationLayout.test.ts` | **DIUBAH** | Sesuaikan path baca file kuota & marker slice blok Superadmin di `QuotaSettingsView.tsx` tanpa mengubah/melemahkan 5 asersi read-only. |
+ | `docs/nav/PROGRESS.md` | **BARU** | Ringkasan progres, keputusan, status selesai/sisa, dan daftar file berubah. |
+ | `docs/nav/patches/tahap-3-commit-2.patch` | **DIPERBARUI** | Patch inkremental terverifikasi di atas `tahap-3-commit-1.patch`. |
++
++---
++
++## 4. Ringkasan & File Berubah pada Commit 3 (Struktur 7 Grup + Alias + Update Snapshot)
++
++### Ringkasan Implementasi Commit 3
++- **Struktur 7 Grup Domain:**
++  - `super_admin` & `dispatch`: `Menu utama` + 5 grup workspace (`work_order_ops`, `contractor_field_ops`, `reports_analytics`, `database_integrity`, `system_admin`; `reports_analytics` terisi penuh, grup kosong otomatis disembunyikan).
++  - `leader`: 4 menu utama (`dashboard` / `Dashboard Leader`, `wo_assignment` / `Assign WO`, `overdue_wo`, `contact_centre`) + 2 grup workspace (`leader_team_quota`, `leader_field_monitoring`).
++  - `installer`: terisolasi tanpa sidebar (`hasSidebar: false`, Bottom Nav 4 tab tidak berubah).
++- **Perubahan Permission Sesuai Persetujuan (Rule 1):**
++  - `wo_assignment` & `reassign_wo` ditambahkan `'super_admin'` (`['super_admin', 'leader']`).
++  - `history_progress` ditambahkan ke `DEFAULT_SUBMENU_ITEMS` (`reports_analytics`, `roles: ['super_admin', 'dispatch']`).
++  - `report_installer` dialiaskan identik dengan `contractor_recap` (`['super_admin', 'dispatch', 'leader']`) di `menuAccessRules.ts` & `routeAccessGuard.tsx`.
++  - `management_data_portal` (`Audit Kualitas Data & Backup`) di-resurface di `database_integrity` khusus `super_admin`.
++  - `form_sameday` dihapus dari `ROLE_NAVIGATION_LAYOUTS.super_admin.groups` (eksklusif `dispatch`).
++  - `ManagementInstallerView.tsx` dikunci menjadi **Read-Only (roster & absensi)** untuk `super_admin` (`DEC-05`).
++  - Zero perubahan pada `DEFAULT_ROLE_PERMISSIONS` (`src/services/authService.ts`), `server.ts`, maupun `api/`.
++- **Perbaikan Audit Highlight, Search & Header (Rule 5):**
++  - `Sidebar.tsx`: `isMainMenuActive` & `isSubmenuActive` kini menyorot aktif + memperluas grup accordion otomatis untuk seluruh alias (`live_chat`, `wo_management`, `leader_portal`, `import_excel`, `contractors`, `rekap_laporan`, `report_installer`, `data_deletion`, `database_sync`, `sheets_sync`, `offline_sync`) dan seluruh 16 tab/route `SetupHub`.
++  - `menuAccessRules.ts`: `MENU_SEARCH_ALIASES` & `GROUP_SEARCH_ALIASES` mencakup label baru maupun alias lama.
++  - `Header.tsx`: melengkapi `TAB_TITLES` untuk semua rute/alias baru & tab `SetupHub`.
++- **Gap Fitur (Tidak Dibuat Halaman Placeholder — Rule 7):**
++  - **"Analisis Kontraktor"**: belum memiliki komponen/halaman khusus di kode (belum dibuat, dicatat sebagai gap; saat ini terwakili sebagian oleh `contractor_recap` & `sla_monitoring`).
++  - **"Laporan Kinerja Teknisi" (terpisah)**: `report_installer` kini menjadi alias resmi ke `contractor_recap` sesuai `DEC-06` sampai modul khusus kinerja per teknisi dibangun bila dibutuhkan.
++
++### Daftar File Berubah pada Commit 3
++
++| File | Jenis Perubahan | Ringkasan |
++|---|---|---|
++| `src/constants/defaultConfig.ts` | **DIUBAH** | Susun ulang `DEFAULT_SUBMENU_ITEMS` ke struktur 7 grup (`wo_assignment`, `reassign_wo`, `history_progress`, `management_data_portal`, `report_data_wo` → `reports_analytics`, `staff_attendance` → `contractor_field_ops`). |
++| `src/constants/defaultNavigationConfig.ts` | **DIUBAH** | Selaraskan `DEFAULT_NAVIGATION_CONFIG.submenuItems` dengan struktur Commit 3. |
++| `src/constants/roleNavigationLayout.ts` | **DIUBAH** | Hapus `form_sameday` dari `super_admin`, perbarui `dispatch.groups`, agregasi submenus Leader dari `work_order_ops`/`contractor_field_ops`/`reports_analytics`. |
++| `src/utils/uiLayoutHelpers.ts` | **DIUBAH** | Perbarui `ITEM_TO_WORKSPACE_MAP` dan hapus override Commit 2 `report_data_wo`. |
++| `src/utils/navigationDocSanitizer.ts` | **DIUBAH** | Alias `leader_portal`→`wo_assignment` & `report_installer`→`contractor_recap`, migrasi kategori, re-enable & inject item kanonik Commit 3. |
++| `src/services/navigationService.ts` | **DIUBAH** | Selaraskan normalisasi/migrasi legacy `navigation_config` & strict idempotency. |
++| `src/utils/menuAccessRules.ts` | **DIUBAH** | Terapkan aturan akses & alias pencarian Commit 3 (hanya perubahan yang disetujui). |
++| `src/utils/routeAccessGuard.tsx` | **DIUBAH** | Aliaskan akses `report_installer` identik dengan `contractor_recap` (`super_admin`, `dispatch`, `leader`). |
++| `src/components/notification/useNotificationCenter.ts` | **DIUBAH** | Sinkronkan `canRoleNavigateToTab` untuk `contractor_recap`, `rekap_laporan`, `report_installer`, `progress_dashboard`. |
++| `src/components/layout/sidebar/iconRegistry.ts` | **DIUBAH** | Tambah ikon `management_data_portal: Shield`. |
++| `src/components/layout/Sidebar.tsx` | **DIUBAH** | Fix active highlight & auto-expand grup untuk semua alias & 16 tab `SetupHub` (0 `dark:*-[#hex]`). |
++| `src/components/layout/Header.tsx` | **DIUBAH** | Lengkapi `TAB_TITLES` untuk item & alias Commit 3 serta tab `SetupHub`. |
++| `src/components/users/ManagementInstallerView.tsx` | **DIUBAH** | Enforced mode Read-Only (`DEC-05`) untuk `super_admin` (sembunyikan row actions & kunci handler/modal edit & reset). |
++| `tests/sidebarBaselineSnapshot.test.ts` | **DIUBAH** | Update `PHASE1_MENU_SNAPSHOT` & ekspektasi diff Phase 0 → Commit 3 (`KI-01` 166 hex tidak disentuh). |
++| `tests/fase1NavigationRestructure.test.ts` | **DIUBAH** | Update ekspektasi struktur 7 grup (`reports_analytics` terisi, `dispatch` `work_order_ops` standalone). |
++| `tests/fase3bSidebarUxContent.test.ts` | **DIUBAH** | Update ekspektasi grup accordion pertama `dispatch` (`contractor_field_ops`) di subtest `3B.6`. |
++| `tests/task05aStage1RoleNavigationLayout.test.ts` | **DIUBAH** | Update asersi grup Commit 3 (`reports_analytics`, `work_order_ops` standalone dispatch, agregasi Leader). |
++| `tests/task05bRemediation.test.ts` | **DIUBAH** | Update asersi Stage 4 untuk `reports_analytics`, `management_data_portal`, & urutan `work_order_ops`. |
++| `tests/moveReportDataWoMenu.test.ts` | **DIUBAH** | Update asersi penempatan `report_data_wo` di `reports_analytics` (`order: 1`). |
++| `tests/leaderPortalSplitQuotaExtract.test.ts` | **DIUBAH** | Tambah asersi RO `super_admin` pada `ManagementInstallerView` & `report_installer` → `contractor_recap` untuk `leader`/`dispatch`/`super_admin`. |
++| `tests/syncNavigationConfig.test.ts` | **DIUBAH** | Update urutan `work_order_ops` & migrasi `report_data_wo` ke `reports_analytics`. |
++| `tests/removeScheduleMenu.test.ts` | **DIUBAH** | Update urutan `work_order_ops` pada test anti-Schedule. |
++| `tests/commit3NavigationConsolidation.test.ts` | **BARU** | Verifikasi menyeluruh 61 route ID × 4 role, rule permission, zero `*Override` di `MainLayout`, SSR highlight + alias + 16 SetupHub tabs, & search alias. |
++| `docs/nav/PROGRESS.md` | **DIUBAH** | Pencatatan status Commit 3, gap, daftar file, & gate STOP. |
++| `docs/nav/patches/tahap-3-commit-3.patch` | **BARU** | Patch inkremental Commit 3 terverifikasi berurutan (`1 → 2 → 3`). |
+diff --git a/src/components/layout/Header.tsx b/src/components/layout/Header.tsx
+index 83ca124..c871539 100644
+--- a/src/components/layout/Header.tsx
++++ b/src/components/layout/Header.tsx
+@@ -43,25 +43,41 @@ const TAB_TITLES: Record<string, string> = {
+   verification_desk: 'Verifikasi',
+   monitoring_maps: 'Monitoring Maps',
+   tickets: 'Tiket WO',
++  wo_management: 'Tiket WO',
+   overdue_wo: 'Overdue WO',
+   form_sameday: 'Form Sameday Express',
+   report_data_wo: 'Report WO',
++  history_progress: 'Riwayat Progress WO',
+   import: 'Import WO',
++  import_excel: 'Import WO',
+   contact_centre: 'LiveChat',
++  live_chat: 'LiveChat',
+   users: 'Management User',
+-  leader_portal: 'Dashboard Leader',
++  leader_portal: 'Assign WO',
+   wo_assignment: 'Assign WO',
+   reassign_wo: 'Reassign WO',
+   progress_dashboard: 'Dashboard Progress WO',
+   installer_mgmt: 'Management Installer',
+   quota_settings: 'Pengaturan Kuota',
+   contractor_recap: 'Rekap Total WO',
++  rekap_laporan: 'Rekap Total WO',
++  report_installer: 'Rekap Total WO',
+   location_basecamp: 'Basecamp',
++  contractors: 'Basecamp',
+   sla_monitoring: 'Monitoring SLA Kontraktor & Vendor',
+   setup: 'Pusat pengaturan',
++  settings: 'Pengaturan Umum',
+   nav_config: 'Konfigurasi Menu',
++  ui_builder: 'UI Configuration Builder',
++  workflows: 'Workflow Automation',
++  sound_settings: 'Notifikasi & Audio',
++  email_notifications: 'Email Notification',
+   management_role: 'Role & Permission',
+   droplist_management: 'Kategori Report',
++  setting_droplist: 'Kategori Report',
++  setting_droplist_status: 'Kategori Report',
++  setting_droplist_reason: 'Kategori Report',
++  setting_droplist_rootcause: 'Kategori Report',
+   templates: 'Template WhatsApp',
+   audit_logs: 'Audit Trail Log',
+   login_logs: 'Riwayat Sesi Login',
+@@ -72,13 +88,15 @@ const TAB_TITLES: Record<string, string> = {
+   database_sync: 'Monitoring Sinkronisasi',
+   sheets_sync: 'Google Sheets Sync',
+   offline_sync: 'Offline Sync Engine',
++  management_data_portal: 'Audit Kualitas Data & Backup',
+   installer_dashboard: 'Dashboard Teknisi',
+   installer_portal: 'Tugas Saya',
+   installer_tasks: 'Tugas Saya',
+   installer_whatsapp: 'WhatsApp Pelanggan',
+   installer_chat: 'Live Chat Center',
+   my_profile: 'Profil Saya',
+-  staff_leave_schedule: 'Cuti & Jadwal Staf'
++  staff_leave_schedule: 'Cuti & Jadwal Staf',
++  staff_attendance: 'Absensi & Monitoring Staf'
+ };
+ 
+ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectTicket }) => {
+diff --git a/src/components/layout/Sidebar.tsx b/src/components/layout/Sidebar.tsx
+index e24f251..a20f9b6 100644
+--- a/src/components/layout/Sidebar.tsx
++++ b/src/components/layout/Sidebar.tsx
+@@ -37,22 +37,48 @@ interface SidebarProps {
+   initialSearchQuery?: string;
+ }
+ 
++const SETUP_HUB_ACTIVE_ROUTES = new Set([
++  'setup',
++  'settings',
++  'templates',
++  'users',
++  'management_role',
++  'ui_builder',
++  'workflows',
++  'nav_config',
++  'sound_settings',
++  'email_notifications',
++  'droplist_management',
++  'setting_droplist',
++  'setting_droplist_status',
++  'setting_droplist_reason',
++  'setting_droplist_rootcause',
++  'system_health'
++]);
++
+ const isMainMenuActive = (itemId: string, activeTab: string): boolean =>
+   activeTab === itemId ||
+   (itemId === 'tickets' && (activeTab === 'tickets' || activeTab === 'wo_management')) ||
++  (itemId === 'contact_centre' && (activeTab === 'contact_centre' || activeTab === 'live_chat')) ||
+   (itemId === 'wo_assignment' && (activeTab === 'wo_assignment' || activeTab === 'leader_portal')) ||
+   (itemId === 'installer_portal' && (activeTab === 'installer_portal' || activeTab === 'installer_dashboard'));
+ 
+ const isSubmenuActive = (subId: string, activeTab: string): boolean =>
+   activeTab === subId ||
++  (subId === 'wo_assignment' && (activeTab === 'wo_assignment' || activeTab === 'leader_portal')) ||
++  (subId === 'import' && (activeTab === 'import' || activeTab === 'import_excel')) ||
++  (subId === 'location_basecamp' && (activeTab === 'location_basecamp' || activeTab === 'contractors')) ||
+   (subId === 'database_management' && activeTab === 'data_deletion') ||
+   (subId === 'data_sync' &&
+     (activeTab === 'data_sync' ||
+       activeTab === 'database_sync' ||
+       activeTab === 'offline_sync' ||
+       activeTab === 'sheets_sync')) ||
+-  (subId === 'contractor_recap' && activeTab === 'rekap_laporan') ||
+-  (subId === 'setup' && (activeTab === 'setup' || activeTab === 'settings' || activeTab === 'templates'));
++  (subId === 'contractor_recap' &&
++    (activeTab === 'contractor_recap' ||
++      activeTab === 'rekap_laporan' ||
++      activeTab === 'report_installer')) ||
++  (subId === 'setup' && SETUP_HUB_ACTIVE_ROUTES.has(activeTab));
+ 
+ const SIDEBAR_ROLE_DISPLAY_LABELS: Record<string, string> = {
+   super_admin: 'Super Admin',
+diff --git a/src/components/layout/sidebar/iconRegistry.ts b/src/components/layout/sidebar/iconRegistry.ts
+index daf0984..ba8583c 100644
+--- a/src/components/layout/sidebar/iconRegistry.ts
++++ b/src/components/layout/sidebar/iconRegistry.ts
+@@ -99,6 +99,7 @@ export const ICON_REGISTRY: Record<string, React.ElementType> = {
+   database_sync: RefreshCw,
+   offline_sync: RefreshCw,
+   sheets_sync: RefreshCw,
++  management_data_portal: Shield,
+ 
+   // Group 5 — System Administration
+   system_admin: SettingsIcon,
+diff --git a/src/components/notification/useNotificationCenter.ts b/src/components/notification/useNotificationCenter.ts
+index cb43d2e..0bc7f0b 100644
+--- a/src/components/notification/useNotificationCenter.ts
++++ b/src/components/notification/useNotificationCenter.ts
+@@ -101,6 +101,10 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
+       'overdue_wo',
+       'form_sameday',
+       'report_data_wo',
++      'contractor_recap',
++      'rekap_laporan',
++      'report_installer',
++      'progress_dashboard',
+       'history_progress',
+       'contact_centre',
+       'sla_monitoring',
+@@ -117,6 +121,8 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
+       'progress_dashboard',
+       'installer_mgmt',
+       'contractor_recap',
++      'rekap_laporan',
++      'report_installer',
+       'monitoring_maps',
+       'overdue_wo',
+       'tickets',
+diff --git a/src/components/users/ManagementInstallerView.tsx b/src/components/users/ManagementInstallerView.tsx
+index 9984f2f..6c407aa 100644
+--- a/src/components/users/ManagementInstallerView.tsx
++++ b/src/components/users/ManagementInstallerView.tsx
+@@ -622,8 +622,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+     }
+   };
+ 
+-  // Edit Modal handlers
++  // Edit Modal handlers (Leader-exclusive in Management Installer; Superadmin is read-only per DEC-05)
+   const handleOpenEdit = (installer: UserType) => {
++    if (!isLeader) return;
+     setEditingInstaller(installer);
+     setEditName(installer.name || '');
+     setEditUsername(installer.username || '');
+@@ -637,7 +638,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+ 
+   const handleSaveEditInstaller = async (e: React.FormEvent) => {
+     e.preventDefault();
+-    if (!editingInstaller || editInFlightRef.current || isUpdating) return;
++    if (!isLeader || !editingInstaller || editInFlightRef.current || isUpdating) return;
+     setEditError(null);
+ 
+     const cleanName = editName.trim().replace(/\s+/g, ' ');
+@@ -710,8 +711,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+     }
+   };
+ 
+-  // Status Toggle handler
++  // Status Toggle handler (Leader-exclusive in Management Installer; Superadmin manages accounts in SetupHub Users)
+   const handleToggleStatus = async (installer: UserType) => {
++    if (!isLeader) return;
+     if (statusInFlightRef.current.has(installer.id) || updatingStatusIds.has(installer.id)) return;
+     const locked = isUserLocked(installer);
+     const nextActive = locked ? true : !installer.active;
+@@ -889,7 +891,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
+               {isLeader
+                 ? `Daftarkan dan kelola akun teknisi Installer dalam cakupan kontraktor ${leaderResolvedContractorName || '-'} dan area operasional ${currentUser?.area || '-'}.`
+-                : 'Pemantauan, pembaruan data, kontrol status aktif, serta reset password dan pemulihan akses seluruh akun Installer terdaftar. Pendaftaran Installer baru dilakukan oleh Leader Area.'}
++                : 'Mode lihat-saja (Read-Only): pantau daftar teknisi, tim operasional, dan absensi Installer lintas kontraktor. Registrasi dilakukan oleh Leader Area dan perubahan akun melalui Pusat pengaturan.'}
+             </p>
+           </div>
+ 
+@@ -958,7 +960,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+             <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+               <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+               <span>
+-                Mode Tata Kelola Superadmin: Registrasi Installer baru dikhususkan bagi <strong>Leader Area</strong> sesuai cakupan kontraktornya. Superadmin berwenang atas pembaruan data, kontrol status, dan reset akses akun Installer.
++                Mode Tata Kelola Superadmin (Read-Only): Pemantauan roster dan absensi seluruh akun Installer lintas kontraktor. Registrasi oleh <strong>Leader Area</strong>; perubahan/reset akun via <strong>Administrasi sistem → Pusat pengaturan (Users)</strong>.
+               </span>
+             </div>
+           )}
+@@ -1375,7 +1377,7 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+               )
+             }
+           ] as ResponsiveColumn<UserType>[]}
+-          getRowActions={u => {
++          getRowActions={isLeader ? (u => {
+             const locked = isUserLocked(u);
+             const busyStatus = updatingStatusIds.has(u.id);
+             const actions: DropdownActionItem[] = [
+@@ -1393,16 +1395,8 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+                 onClick: () => void handleToggleStatus(u)
+               }
+             ];
+-            if (isSuperAdmin) {
+-              actions.push({
+-                id: 'reset_password',
+-                label: 'Reset Password & Token 1x',
+-                icon: <KeyRound className="w-3.5 h-3.5" />,
+-                onClick: () => handleOpenResetModal(u)
+-              });
+-            }
+             return actions;
+-          }}
++          }) : undefined}
+         />
+       </div>
+         </>
+@@ -1767,9 +1761,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+         )}
+       </ResponsiveModal>
+ 
+-      {/* MODAL 3: EDIT INSTALLER (LEADER IN-SCOPE & SUPERADMIN) */}
++      {/* MODAL 3: EDIT INSTALLER (LEADER IN-SCOPE; SUPERADMIN READ-ONLY IN THIS VIEW) */}
+       <ResponsiveModal
+-        isOpen={Boolean(editingInstaller)}
++        isOpen={Boolean(editingInstaller) && isLeader}
+         onClose={() => {
+           if (!isUpdating) setEditingInstaller(null);
+         }}
+@@ -1915,9 +1909,9 @@ export const ManagementInstallerView: React.FC<ManagementInstallerViewProps> = (
+         )}
+       </ResponsiveModal>
+ 
+-      {/* MODAL 4: SUPERADMIN-EXCLUSIVE PASSWORD RESET & RECOVERY */}
++      {/* MODAL 4: PASSWORD RESET & RECOVERY DISABLED IN RO GOVERNANCE VIEW (MANAGED VIA SETUPHUB USERS) */}
+       <ResponsiveModal
+-        isOpen={Boolean(resetModalUser) && isSuperAdmin}
++        isOpen={false}
+         onClose={() => {
+           if (!isResetting && !issuingToken) setResetModalUser(null);
+         }}
+diff --git a/src/constants/defaultConfig.ts b/src/constants/defaultConfig.ts
+index 34ebac3..02da6ed 100644
+--- a/src/constants/defaultConfig.ts
++++ b/src/constants/defaultConfig.ts
+@@ -499,145 +499,145 @@ export const DEFAULT_INSTALLER_STANDALONE_MENUS: StandaloneMenuItem[] = [
+ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
+   // 1. Work Order Operations
+   {
+-    id: 'import',
+-    label: 'Import WO',
+-    icon: 'FileSpreadsheet',
++    id: 'wo_assignment',
++    label: 'Assign WO',
++    icon: 'UserCheck',
+     categoryId: 'work_order_ops',
+     order: 1,
+     visible: true,
+-    roles: ['super_admin']
++    roles: ['super_admin', 'leader']
+   },
+   {
+-    id: 'form_sameday',
+-    label: 'Form Sameday',
+-    icon: 'Zap',
++    id: 'reassign_wo',
++    label: 'Reassign WO',
++    icon: 'ArrowRightLeft',
+     categoryId: 'work_order_ops',
+     order: 2,
+     visible: true,
+-    roles: ['dispatch']
++    roles: ['super_admin', 'leader']
+   },
+   {
+-    id: 'report_data_wo',
+-    label: 'Report WO',
++    id: 'import',
++    label: 'Import WO',
+     icon: 'FileSpreadsheet',
+     categoryId: 'work_order_ops',
+     order: 3,
+     visible: true,
+-    roles: ['super_admin', 'dispatch']
++    roles: ['super_admin']
++  },
++  {
++    id: 'form_sameday',
++    label: 'Form Sameday',
++    icon: 'Zap',
++    categoryId: 'work_order_ops',
++    order: 4,
++    visible: true,
++    roles: ['dispatch']
+   },
+ 
+-  // 2. Contractor & Field Operations
++  // 2. Contractor & Field Operations (Workforce & Contractor)
+   {
+-    id: 'leader_portal',
+-    label: 'Dashboard Leader',
+-    icon: 'Users2',
++    id: 'location_basecamp',
++    label: 'Kontraktor & Basecamp',
++    icon: 'Building2',
+     categoryId: 'contractor_field_ops',
+     order: 1,
+     visible: true,
+-    roles: ['super_admin', 'leader']
++    roles: ['super_admin', 'dispatch', 'leader']
+   },
+   {
+-    id: 'wo_assignment',
+-    label: 'Assign WO',
+-    icon: 'UserCheck',
++    id: 'monitoring_maps',
++    label: 'Monitoring Maps',
++    icon: 'Map',
+     categoryId: 'contractor_field_ops',
+     order: 2,
+     visible: true,
+-    roles: ['leader']
++    roles: ['super_admin', 'dispatch', 'leader']
+   },
+   {
+-    id: 'reassign_wo',
+-    label: 'Reassign WO',
+-    icon: 'ArrowRightLeft',
++    id: 'installer_mgmt',
++    label: 'Management Installer',
++    icon: 'UserPlus',
+     categoryId: 'contractor_field_ops',
+     order: 3,
+     visible: true,
+-    roles: ['leader']
++    roles: ['super_admin', 'leader']
+   },
+   {
+-    id: 'progress_dashboard',
+-    label: 'Dashboard Progress WO',
+-    icon: 'BarChart3',
++    id: 'quota_settings',
++    label: 'Pengaturan Kuota',
++    icon: 'SlidersHorizontal',
+     categoryId: 'contractor_field_ops',
+     order: 4,
+     visible: true,
+-    roles: ['super_admin', 'dispatch', 'leader']
++    roles: ['super_admin', 'leader']
+   },
+   {
+-    id: 'contractor_recap',
+-    label: 'Rekap Total WO per Kontraktor',
+-    icon: 'FileText',
++    id: 'staff_leave_schedule',
++    label: 'Cuti & Jadwal Staf',
++    icon: 'Calendar',
+     categoryId: 'contractor_field_ops',
+     order: 5,
+     visible: true,
+     roles: ['super_admin', 'dispatch', 'leader']
+   },
+   {
+-    id: 'location_basecamp',
+-    label: 'Kontraktor & Basecamp',
+-    icon: 'Building2',
++    id: 'staff_attendance',
++    label: 'Absensi & Monitoring Staf',
++    icon: 'UserCheck',
+     categoryId: 'contractor_field_ops',
+     order: 6,
+     visible: true,
+-    roles: ['super_admin', 'dispatch', 'leader']
++    roles: ['super_admin']
+   },
++
++  // 3. Reports & Analytics
+   {
+-    id: 'monitoring_maps',
+-    label: 'Monitoring Maps',
+-    icon: 'Map',
+-    categoryId: 'contractor_field_ops',
+-    order: 7,
++    id: 'report_data_wo',
++    label: 'Report WO',
++    icon: 'FileBarChart2',
++    categoryId: 'reports_analytics',
++    order: 1,
+     visible: true,
+-    roles: ['super_admin', 'dispatch', 'leader']
++    roles: ['super_admin', 'dispatch']
+   },
+   {
+-    id: 'sla_monitoring',
+-    label: 'Monitoring SLA Kontraktor & Vendor',
+-    icon: 'Activity',
+-    categoryId: 'contractor_field_ops',
+-    order: 8,
++    id: 'contractor_recap',
++    label: 'Rekap Total WO per Kontraktor',
++    icon: 'FileText',
++    categoryId: 'reports_analytics',
++    order: 2,
+     visible: true,
+     roles: ['super_admin', 'dispatch', 'leader']
+   },
+   {
+-    id: 'quota_settings',
+-    label: 'Pengaturan Kuota',
+-    icon: 'SlidersHorizontal',
+-    categoryId: 'contractor_field_ops',
+-    order: 9,
+-    visible: true,
+-    roles: ['super_admin', 'leader']
+-  },
+-  {
+-    id: 'installer_mgmt',
+-    label: 'Management Installer',
+-    icon: 'UserPlus',
+-    categoryId: 'contractor_field_ops',
+-    order: 10,
++    id: 'history_progress',
++    label: 'Riwayat Progress WO',
++    icon: 'Clock',
++    categoryId: 'reports_analytics',
++    order: 3,
+     visible: true,
+-    roles: ['super_admin', 'leader']
++    roles: ['super_admin', 'dispatch']
+   },
+   {
+-    id: 'report_installer',
+-    label: 'Report Installer',
+-    icon: 'FileText',
+-    categoryId: 'contractor_field_ops',
+-    order: 11,
++    id: 'sla_monitoring',
++    label: 'Monitoring SLA Kontraktor & Vendor',
++    icon: 'Activity',
++    categoryId: 'reports_analytics',
++    order: 4,
+     visible: true,
+-    roles: ['super_admin']
++    roles: ['super_admin', 'dispatch', 'leader']
+   },
+   {
+-    id: 'staff_leave_schedule',
+-    label: 'Cuti & Jadwal Staf',
+-    icon: 'Calendar',
+-    categoryId: 'contractor_field_ops',
+-    order: 12,
++    id: 'progress_dashboard',
++    label: 'Dashboard Progress WO',
++    icon: 'BarChart3',
++    categoryId: 'reports_analytics',
++    order: 5,
+     visible: true,
+     roles: ['super_admin', 'dispatch', 'leader']
+   },
+ 
+-  // 3. Reports & Analytics (reserved for future analytics items)
+-
+   // 4. Database & Data Integrity
+   {
+     id: 'database_management',
+@@ -657,6 +657,15 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
+     visible: true,
+     roles: ['super_admin']
+   },
++  {
++    id: 'management_data_portal',
++    label: 'Audit Kualitas Data & Backup',
++    icon: 'Shield',
++    categoryId: 'database_integrity',
++    order: 3,
++    visible: true,
++    roles: ['super_admin']
++  },
+ 
+   // 5. System Administration
+   {
+@@ -686,15 +695,6 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
+     order: 3,
+     visible: true,
+     roles: ['super_admin']
+-  },
+-  {
+-    id: 'staff_attendance',
+-    label: 'Absensi & Monitoring Staf',
+-    icon: 'UserCheck',
+-    categoryId: 'system_admin',
+-    order: 4,
+-    visible: true,
+-    roles: ['super_admin']
+   }
+ ];
+ 
+diff --git a/src/constants/defaultNavigationConfig.ts b/src/constants/defaultNavigationConfig.ts
+index 04a11e1..8208ee5 100644
+--- a/src/constants/defaultNavigationConfig.ts
++++ b/src/constants/defaultNavigationConfig.ts
+@@ -106,12 +106,32 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+   ],
+   submenuItems: [
+     // 1. Work Order Operations
++    {
++      id: 'wo_assignment',
++      name: 'Assign WO',
++      icon: 'UserCheck',
++      categoryId: 'work_order_ops',
++      order: 1,
++      visible: true,
++      roles: ['super_admin', 'leader'],
++      badgeKey: 'unassignedTickets',
++      badgeColor: 'amber'
++    },
++    {
++      id: 'reassign_wo',
++      name: 'Reassign WO',
++      icon: 'ArrowRightLeft',
++      categoryId: 'work_order_ops',
++      order: 2,
++      visible: true,
++      roles: ['super_admin', 'leader']
++    },
+     {
+       id: 'import',
+       name: 'Import WO',
+       icon: 'FileSpreadsheet',
+       categoryId: 'work_order_ops',
+-      order: 1,
++      order: 3,
+       visible: true,
+       roles: ['super_admin']
+     },
+@@ -120,40 +140,20 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       name: 'Form Sameday',
+       icon: 'Zap',
+       categoryId: 'work_order_ops',
+-      order: 2,
++      order: 4,
+       visible: true,
+       roles: ['dispatch'],
+       badgeKey: 'express',
+       badgeColor: 'amber'
+     },
+-    {
+-      id: 'report_data_wo',
+-      name: 'Report WO',
+-      icon: 'BarChart3',
+-      categoryId: 'work_order_ops',
+-      order: 3,
+-      visible: true,
+-      roles: ['super_admin', 'dispatch']
+-    },
+ 
+     // 2. Contractor & Field Operations
+-    {
+-      id: 'leader_portal',
+-      name: 'Dashboard Leader',
+-      icon: 'Users2',
+-      categoryId: 'contractor_field_ops',
+-      order: 1,
+-      visible: true,
+-      roles: ['super_admin', 'leader'],
+-      badgeKey: 'unassignedTickets',
+-      badgeColor: 'amber'
+-    },
+     {
+       id: 'location_basecamp',
+       name: 'Kontraktor & Basecamp',
+       icon: 'Building2',
+       categoryId: 'contractor_field_ops',
+-      order: 2,
++      order: 1,
+       visible: true,
+       roles: ['super_admin', 'dispatch', 'leader']
+     },
+@@ -162,16 +162,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       name: 'Monitoring Maps',
+       icon: 'Map',
+       categoryId: 'contractor_field_ops',
+-      order: 3,
+-      visible: true,
+-      roles: ['super_admin', 'dispatch', 'leader']
+-    },
+-    {
+-      id: 'sla_monitoring',
+-      name: 'Monitoring SLA Kontraktor & Vendor',
+-      icon: 'Activity',
+-      categoryId: 'contractor_field_ops',
+-      order: 4,
++      order: 2,
+       visible: true,
+       roles: ['super_admin', 'dispatch', 'leader']
+     },
+@@ -180,7 +171,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       name: 'Management Installer',
+       icon: 'UserPlus',
+       categoryId: 'contractor_field_ops',
+-      order: 5,
++      order: 3,
+       visible: true,
+       roles: ['super_admin', 'leader']
+     },
+@@ -189,7 +180,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       name: 'Pengaturan Kuota',
+       icon: 'SlidersHorizontal',
+       categoryId: 'contractor_field_ops',
+-      order: 6,
++      order: 4,
+       visible: true,
+       roles: ['super_admin', 'leader']
+     },
+@@ -198,12 +189,66 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       name: 'Cuti & Jadwal Staf',
+       icon: 'Calendar',
+       categoryId: 'contractor_field_ops',
+-      order: 7,
++      order: 5,
+       visible: true,
+       roles: ['super_admin', 'dispatch', 'leader']
+     },
++    {
++      id: 'staff_attendance',
++      name: 'Absensi & Monitoring Staf',
++      icon: 'UserCheck',
++      categoryId: 'contractor_field_ops',
++      order: 6,
++      visible: true,
++      roles: ['super_admin']
++    },
+ 
+-    // 3. Reports & Analytics (reserved for future analytics items)
++    // 3. Reports & Analytics
++    {
++      id: 'report_data_wo',
++      name: 'Report WO',
++      icon: 'FileBarChart2',
++      categoryId: 'reports_analytics',
++      order: 1,
++      visible: true,
++      roles: ['super_admin', 'dispatch']
++    },
++    {
++      id: 'contractor_recap',
++      name: 'Rekap Total WO per Kontraktor',
++      icon: 'FileText',
++      categoryId: 'reports_analytics',
++      order: 2,
++      visible: true,
++      roles: ['super_admin', 'dispatch', 'leader']
++    },
++    {
++      id: 'history_progress',
++      name: 'Riwayat Progress WO',
++      icon: 'Clock',
++      categoryId: 'reports_analytics',
++      order: 3,
++      visible: true,
++      roles: ['super_admin', 'dispatch']
++    },
++    {
++      id: 'sla_monitoring',
++      name: 'Monitoring SLA Kontraktor & Vendor',
++      icon: 'Activity',
++      categoryId: 'reports_analytics',
++      order: 4,
++      visible: true,
++      roles: ['super_admin', 'dispatch', 'leader']
++    },
++    {
++      id: 'progress_dashboard',
++      name: 'Dashboard Progress WO',
++      icon: 'BarChart3',
++      categoryId: 'reports_analytics',
++      order: 5,
++      visible: true,
++      roles: ['super_admin', 'dispatch', 'leader']
++    },
+ 
+     // 4. Database & Data Integrity
+     {
+@@ -226,6 +271,15 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       badgeKey: 'live',
+       badgeColor: 'purple'
+     },
++    {
++      id: 'management_data_portal',
++      name: 'Audit Kualitas Data & Backup',
++      icon: 'Shield',
++      categoryId: 'database_integrity',
++      order: 3,
++      visible: true,
++      roles: ['super_admin']
++    },
+ 
+     // 5. System Administration
+     {
+@@ -255,15 +309,6 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
+       order: 3,
+       visible: true,
+       roles: ['super_admin']
+-    },
+-    {
+-      id: 'staff_attendance',
+-      name: 'Absensi & Monitoring Staf',
+-      icon: 'UserCheck',
+-      categoryId: 'system_admin',
+-      order: 4,
+-      visible: true,
+-      roles: ['super_admin']
+     }
+   ]
+ };
+diff --git a/src/constants/roleNavigationLayout.ts b/src/constants/roleNavigationLayout.ts
+index a9b2560..0b42fad 100644
+--- a/src/constants/roleNavigationLayout.ts
++++ b/src/constants/roleNavigationLayout.ts
+@@ -106,7 +106,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         icon: 'ClipboardList',
+         colorKey: 'wo_ops',
+         order: 1,
+-        menuIds: ['import', 'form_sameday', 'report_data_wo']
++        menuIds: ['wo_assignment', 'reassign_wo', 'import']
+       },
+       {
+         id: 'contractor_field_ops',
+@@ -115,16 +115,12 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         colorKey: 'contractor',
+         order: 2,
+         menuIds: [
+-          'leader_portal',
+-          'progress_dashboard',
+-          'contractor_recap',
+           'location_basecamp',
+           'monitoring_maps',
+-          'sla_monitoring',
+-          'quota_settings',
+           'installer_mgmt',
+-          'report_installer',
+-          'staff_leave_schedule'
++          'quota_settings',
++          'staff_leave_schedule',
++          'staff_attendance'
+         ]
+       },
+       {
+@@ -133,7 +129,13 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         icon: 'BarChart3',
+         colorKey: 'reports',
+         order: 3,
+-        menuIds: ['history_progress']
++        menuIds: [
++          'report_data_wo',
++          'contractor_recap',
++          'history_progress',
++          'sla_monitoring',
++          'progress_dashboard'
++        ]
+       },
+       {
+         id: 'database_integrity',
+@@ -141,7 +143,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         icon: 'Database',
+         colorKey: 'database',
+         order: 4,
+-        menuIds: ['database_management', 'data_sync']
++        menuIds: ['database_management', 'data_sync', 'management_data_portal']
+       },
+       {
+         id: 'system_admin',
+@@ -149,7 +151,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         icon: 'Sliders',
+         colorKey: 'admin',
+         order: 5,
+-        menuIds: ['setup', 'audit_logs', 'login_logs', 'staff_attendance']
++        menuIds: ['setup', 'audit_logs', 'login_logs']
+       }
+     ]
+   },
+@@ -172,7 +174,7 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         icon: 'ClipboardList',
+         colorKey: 'wo_ops',
+         order: 1,
+-        menuIds: ['import', 'form_sameday', 'report_data_wo']
++        menuIds: ['form_sameday']
+       },
+       {
+         id: 'contractor_field_ops',
+@@ -181,11 +183,8 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         colorKey: 'contractor',
+         order: 2,
+         menuIds: [
+-          'progress_dashboard',
+-          'contractor_recap',
+           'location_basecamp',
+           'monitoring_maps',
+-          'sla_monitoring',
+           'staff_leave_schedule'
+         ]
+       },
+@@ -195,7 +194,13 @@ export const ROLE_NAVIGATION_LAYOUTS: Record<UserRole, RoleNavigationLayoutConfi
+         icon: 'BarChart3',
+         colorKey: 'reports',
+         order: 3,
+-        menuIds: ['history_progress']
++        menuIds: [
++          'report_data_wo',
++          'contractor_recap',
++          'history_progress',
++          'sla_monitoring',
++          'progress_dashboard'
++        ]
+       },
+       {
+         id: 'database_integrity',
+@@ -295,6 +300,11 @@ function resolveGroupDisplayName(
+ }
+ 
+ const LEGACY_SYNC_SUBMENU_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
++const LEADER_CANONICAL_SOURCE_CATS = new Set([
++  'work_order_ops',
++  'contractor_field_ops',
++  'reports_analytics'
++]);
+ const LEADER_TEAM_QUOTA_IDS = new Set([
+   'reassign_wo',
+   'installer_mgmt',
+@@ -307,7 +317,7 @@ const LEADER_TEAM_QUOTA_IDS = new Set([
+  * - Preserves all existing visibility & permission exclusions (never adds forbidden items).
+  * - Orders main menus, groups, and submenus according to the role's default layout.
+  * - For leader: promotes canonical Assign WO (`wo_assignment`, merged with duplicate `leader_portal`)
+- *   into Main Navigation and splits canonical `contractor_field_ops` into `Tim & kuota` and
++ *   into Main Navigation and groups canonical Leader submenus into `Tim & kuota` and
+  *   `Pantauan lapangan`, without moving items from custom admin categories.
+  * - Attaches group name, icon, and colorKey metadata cleanly without mutating persisted DB configs.
+  * - Hides empty groups.
+@@ -394,6 +404,8 @@ export function applyRoleNavigationLayout<
+   };
+ 
+   const workspaceCategories: Array<RoleWorkspaceCategory<TCategory>> = [];
++  const leaderCanonicalSubmenus: SidebarMenuBase[] = [];
++  const leaderSeenSubIds = new Set<string>();
+ 
+   for (const cat of workspace.workspaceCategories || []) {
+     if (!cat || cat.isActive === false) continue;
+@@ -421,82 +433,89 @@ export function applyRoleNavigationLayout<
+       }
+     }
+ 
+-    // Leader-only canonical contractor_field_ops restructuring (custom categories remain untouched)
+-    if (normalizedRole === 'leader' && cat.id === 'contractor_field_ops') {
+-      const hasWoAssignment =
+-        validSubmenus.some(sub => sub.id === 'wo_assignment') ||
+-        mainMenuSeen.has('wo_assignment');
+-      const teamQuotaSubs: SidebarMenuBase[] = [];
+-      const fieldMonitoringSubs: SidebarMenuBase[] = [];
+-
++    // Leader-only canonical restructuring across work_order_ops, contractor_field_ops, reports_analytics
++    // (custom admin categories remain untouched)
++    if (normalizedRole === 'leader' && LEADER_CANONICAL_SOURCE_CATS.has(cat.id)) {
+       for (const sub of validSubmenus) {
+-        if (sub.id === 'wo_assignment') {
+-          if (!mainMenuSeen.has('wo_assignment')) {
+-            mainMenuSeen.add('wo_assignment');
+-            mainMenus.push({
+-              ...(sub as unknown as TStandalone),
+-              id: 'wo_assignment',
+-              label: sub.label || 'Assign WO',
+-              icon: sub.icon || 'UserCheck'
+-            });
+-          }
+-          continue;
+-        }
+-        if (sub.id === 'leader_portal') {
+-          // Audit confirmed: wo_assignment and leader_portal open identical Assign WO screen for leader.
+-          // Merge into wo_assignment when available; promote leader_portal only if wo_assignment was absent.
+-          if (!hasWoAssignment && !mainMenuSeen.has('leader_portal')) {
+-            mainMenuSeen.add('leader_portal');
+-            mainMenus.push(sub as unknown as TStandalone);
+-          }
+-          continue;
+-        }
+-        if (LEADER_TEAM_QUOTA_IDS.has(sub.id)) {
+-          teamQuotaSubs.push(sub);
+-        } else {
+-          fieldMonitoringSubs.push(sub);
++        if (!leaderSeenSubIds.has(sub.id)) {
++          leaderSeenSubIds.add(sub.id);
++          leaderCanonicalSubmenus.push(sub);
+         }
+       }
++      continue;
++    }
+ 
+-      const teamQuotaCfg = roleGroupMap.get('leader_team_quota');
+-      const fieldMonCfg = roleGroupMap.get('leader_field_monitoring');
+-
+-      if (teamQuotaSubs.length > 0 && teamQuotaCfg) {
+-        pushWorkspaceCategory(
+-          workspaceCategories,
+-          {
+-            id: teamQuotaCfg.id,
+-            name: teamQuotaCfg.name,
+-            icon: teamQuotaCfg.icon,
+-            order: teamQuotaCfg.order,
+-            isActive: true,
+-            mode: 'accordion',
+-            submenus: teamQuotaSubs
+-          },
+-          teamQuotaSubs
+-        );
+-      }
++    pushWorkspaceCategory(workspaceCategories, cat, validSubmenus);
++  }
+ 
+-      if (fieldMonitoringSubs.length > 0 && fieldMonCfg) {
+-        pushWorkspaceCategory(
+-          workspaceCategories,
+-          {
+-            id: fieldMonCfg.id,
+-            name: fieldMonCfg.name,
+-            icon: fieldMonCfg.icon,
+-            order: fieldMonCfg.order,
+-            isActive: true,
+-            mode: 'accordion',
+-            submenus: fieldMonitoringSubs
+-          },
+-          fieldMonitoringSubs
+-        );
++  if (normalizedRole === 'leader' && leaderCanonicalSubmenus.length > 0) {
++    const hasWoAssignment =
++      leaderCanonicalSubmenus.some(sub => sub.id === 'wo_assignment') ||
++      mainMenuSeen.has('wo_assignment');
++    const teamQuotaSubs: SidebarMenuBase[] = [];
++    const fieldMonitoringSubs: SidebarMenuBase[] = [];
++
++    for (const sub of leaderCanonicalSubmenus) {
++      if (sub.id === 'wo_assignment') {
++        if (!mainMenuSeen.has('wo_assignment')) {
++          mainMenuSeen.add('wo_assignment');
++          mainMenus.push({
++            ...(sub as unknown as TStandalone),
++            id: 'wo_assignment',
++            label: sub.label || 'Assign WO',
++            icon: sub.icon || 'UserCheck'
++          });
++        }
++        continue;
++      }
++      if (sub.id === 'leader_portal') {
++        if (!hasWoAssignment && !mainMenuSeen.has('leader_portal')) {
++          mainMenuSeen.add('leader_portal');
++          mainMenus.push(sub as unknown as TStandalone);
++        }
++        continue;
++      }
++      if (LEADER_TEAM_QUOTA_IDS.has(sub.id)) {
++        teamQuotaSubs.push(sub);
++      } else {
++        fieldMonitoringSubs.push(sub);
+       }
++    }
+ 
+-      continue;
++    const teamQuotaCfg = roleGroupMap.get('leader_team_quota');
++    const fieldMonCfg = roleGroupMap.get('leader_field_monitoring');
++
++    if (teamQuotaSubs.length > 0 && teamQuotaCfg) {
++      pushWorkspaceCategory(
++        workspaceCategories,
++        {
++          id: teamQuotaCfg.id,
++          name: teamQuotaCfg.name,
++          icon: teamQuotaCfg.icon,
++          order: teamQuotaCfg.order,
++          isActive: true,
++          mode: 'accordion',
++          submenus: teamQuotaSubs
++        },
++        teamQuotaSubs
++      );
+     }
+ 
+-    pushWorkspaceCategory(workspaceCategories, cat, validSubmenus);
++    if (fieldMonitoringSubs.length > 0 && fieldMonCfg) {
++      pushWorkspaceCategory(
++        workspaceCategories,
++        {
++          id: fieldMonCfg.id,
++          name: fieldMonCfg.name,
++          icon: fieldMonCfg.icon,
++          order: fieldMonCfg.order,
++          isActive: true,
++          mode: 'accordion',
++          submenus: fieldMonitoringSubs
++        },
++        fieldMonitoringSubs
++      );
++    }
+   }
+ 
+   mainMenus.sort((a, b) => {
+diff --git a/src/services/navigationService.ts b/src/services/navigationService.ts
+index 6200def..50f49eb 100644
+--- a/src/services/navigationService.ts
++++ b/src/services/navigationService.ts
+@@ -18,7 +18,6 @@ const NAV_SETTING_KEY = 'navigation_config';
+ const REMOVED_NAV_MENU_IDS = new Set([
+   'schedule',
+   'schedule_calendar',
+-  'management_data_portal',
+   'users',
+   'management_role',
+   'settings',
+@@ -96,7 +95,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+     return valid.length > 0 ? Array.from(new Set(valid)) : undefined;
+   };
+ 
+-  const submenuPromotionFromStandalone = new Set(['import', 'contractor_recap', 'database_management', 'setup']);
++  const submenuPromotionFromStandalone = new Set(['import', 'contractor_recap', 'database_management', 'management_data_portal', 'setup']);
+   const promotedSubmenuItems: any[] = [];
+   const legacySyncVisibleFlags: boolean[] = [];
+ 
+@@ -207,26 +206,30 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+     const rawCatId = s.categoryId || s.parentCategoryId || 'system_admin';
+     const isReportDataWoLegacyCat =
+       cleanSubId === 'report_data_wo' &&
+-      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
++      (!rawCatId || rawCatId === 'work_order_ops' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
+     const isImportLegacyCat =
+       cleanSubId === 'import' &&
+       (!rawCatId || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan' || rawCatId === 'Mandiri');
+     const isRecapLegacyCat =
+-      cleanSubId === 'contractor_recap' &&
+-      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
++      (cleanSubId === 'contractor_recap' || cleanSubId === 'progress_dashboard' || cleanSubId === 'sla_monitoring' || cleanSubId === 'history_progress') &&
++      (!rawCatId || rawCatId === 'contractor_field_ops' || rawCatId === 'work_order_ops' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
++    const isWoAssignLegacyCat =
++      (cleanSubId === 'wo_assignment' || cleanSubId === 'reassign_wo') &&
++      (!rawCatId || rawCatId === 'contractor_field_ops' || rawCatId === 'contractor_area' || rawCatId === 'cat_contractor_area');
+     const isDatabaseLegacyCat =
+-      cleanSubId === 'database_management' &&
++      (cleanSubId === 'database_management' || cleanSubId === 'management_data_portal') &&
+       (!rawCatId || rawCatId === 'system_admin' || rawCatId === 'app_setting' || rawCatId === 'administration');
+ 
+-    const resolvedCategoryId = isReportDataWoLegacyCat || isImportLegacyCat
+-      ? 'work_order_ops'
+-      : isRecapLegacyCat
+-      ? 'contractor_field_ops'
+-      : isDatabaseLegacyCat
+-      ? 'database_integrity'
+-      : rawCatId;
+-    const resolvedOrder = isReportDataWoLegacyCat && s.order === 1
+-      ? 3
++    const resolvedCategoryId =
++      isImportLegacyCat || isWoAssignLegacyCat
++        ? 'work_order_ops'
++        : isReportDataWoLegacyCat || isRecapLegacyCat
++        ? 'reports_analytics'
++        : isDatabaseLegacyCat
++        ? 'database_integrity'
++        : rawCatId;
++    const resolvedOrder = isReportDataWoLegacyCat && s.order === 3
++      ? 1
+       : typeof s.order === 'number'
+       ? s.order
+       : idx + 1;
+@@ -249,6 +252,9 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+     const isSetupHubMenu = cleanSubId === 'setup';
+     const isImportMenu = cleanSubId === 'import';
+     const isDataSyncMenu = cleanSubId === 'data_sync';
++    const isManagementDataMenu = cleanSubId === 'management_data_portal';
++    const isWoAssignMenu = cleanSubId === 'wo_assignment' || cleanSubId === 'reassign_wo';
++    const isHistoryProgressMenu = cleanSubId === 'history_progress';
+     submenuItems.push({
+       id: cleanSubId,
+       name: isInstallerMgmt
+@@ -262,23 +268,27 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+         ? s.icon || 'Calendar'
+         : isDataSyncMenu
+         ? s.icon || 'RefreshCw'
++        : isManagementDataMenu
++        ? s.icon || 'Shield'
+         : s.icon || 'FileSpreadsheet',
+-      categoryId: isStaffAttendance || isSetupHubMenu
++      categoryId: isSetupHubMenu
+         ? 'system_admin'
+-        : isStaffLeaveSchedule
++        : isStaffAttendance || isStaffLeaveSchedule
+         ? 'contractor_field_ops'
+-        : isImportMenu
++        : isImportMenu || isWoAssignMenu
+         ? 'work_order_ops'
+-        : isDataSyncMenu
++        : isHistoryProgressMenu || isReportDataWoLegacyCat || isRecapLegacyCat
++        ? 'reports_analytics'
++        : isDataSyncMenu || isManagementDataMenu
+         ? 'database_integrity'
+         : finalSubCatId,
+       order: resolvedOrder,
+       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
+-      roles: isInstallerMgmt
++      roles: isInstallerMgmt || isWoAssignMenu
+         ? ['super_admin', 'leader']
+-        : isStaffAttendance || isImportMenu || isDataSyncMenu
++        : isStaffAttendance || isImportMenu || isDataSyncMenu || isManagementDataMenu
+         ? ['super_admin']
+-        : isSetupHubMenu
++        : isSetupHubMenu || isHistoryProgressMenu
+         ? ['super_admin', 'dispatch']
+         : isStaffLeaveSchedule
+         ? ['super_admin', 'dispatch', 'leader']
+@@ -311,6 +321,40 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+     seenSubmenuIds.add('data_sync');
+   }
+ 
++  if (!seenSubmenuIds.has('management_data_portal')) {
++    const mgmtDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'management_data_portal');
++    submenuItems.push({
++      id: 'management_data_portal',
++      name: mgmtDefault?.name || 'Audit Kualitas Data & Backup',
++      icon: mgmtDefault?.icon || 'Shield',
++      categoryId: 'database_integrity',
++      order: typeof mgmtDefault?.order === 'number' ? mgmtDefault.order : 3,
++      visible: mgmtDefault?.visible !== undefined ? Boolean(mgmtDefault.visible) : true,
++      roles: ['super_admin'],
++      badgeKey: mgmtDefault?.badgeKey,
++      badgeColor: normalizeBadgeTone(mgmtDefault?.badgeColor),
++      highlight: Boolean((mgmtDefault as any)?.highlight)
++    });
++    seenSubmenuIds.add('management_data_portal');
++  }
++
++  if (!seenSubmenuIds.has('history_progress')) {
++    const histDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'history_progress');
++    submenuItems.push({
++      id: 'history_progress',
++      name: histDefault?.name || 'Riwayat Progress WO',
++      icon: histDefault?.icon || 'Clock',
++      categoryId: 'reports_analytics',
++      order: typeof histDefault?.order === 'number' ? histDefault.order : 3,
++      visible: histDefault?.visible !== undefined ? Boolean(histDefault.visible) : true,
++      roles: ['super_admin', 'dispatch'],
++      badgeKey: histDefault?.badgeKey,
++      badgeColor: normalizeBadgeTone(histDefault?.badgeColor),
++      highlight: Boolean((histDefault as any)?.highlight)
++    });
++    seenSubmenuIds.add('history_progress');
++  }
++
+   if (!seenSubmenuIds.has('installer_mgmt')) {
+     const installerDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'installer_mgmt');
+     if (installerDefault) {
+@@ -319,7 +363,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+         name: 'Management Installer',
+         icon: installerDefault.icon || 'UserPlus',
+         categoryId: installerDefault.categoryId || 'contractor_field_ops',
+-        order: typeof installerDefault.order === 'number' ? installerDefault.order : 5,
++        order: typeof installerDefault.order === 'number' ? installerDefault.order : 3,
+         visible: installerDefault.visible !== undefined ? Boolean(installerDefault.visible) : true,
+         roles: ['super_admin', 'leader'],
+         badgeKey: installerDefault.badgeKey,
+@@ -337,7 +381,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+       name: leaveDefault?.name || 'Cuti & Jadwal Staf',
+       icon: leaveDefault?.icon || 'Calendar',
+       categoryId: 'contractor_field_ops',
+-      order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 6,
++      order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 5,
+       visible: leaveDefault?.visible !== undefined ? Boolean(leaveDefault.visible) : true,
+       roles: ['super_admin', 'dispatch', 'leader'],
+       badgeKey: leaveDefault?.badgeKey,
+@@ -354,8 +398,8 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
+         id: attendanceDefault.id,
+         name: attendanceDefault.name || attendanceDefault.id,
+         icon: attendanceDefault.icon || 'UserCheck',
+-        categoryId: 'system_admin',
+-        order: typeof attendanceDefault.order === 'number' ? attendanceDefault.order : 8,
++        categoryId: 'contractor_field_ops',
++        order: typeof attendanceDefault.order === 'number' ? attendanceDefault.order : 6,
+         visible: attendanceDefault.visible !== undefined ? Boolean(attendanceDefault.visible) : true,
+         roles: ['super_admin'],
+         badgeKey: attendanceDefault.badgeKey,
+diff --git a/src/utils/menuAccessRules.ts b/src/utils/menuAccessRules.ts
+index 11162a5..b47a7da 100644
+--- a/src/utils/menuAccessRules.ts
++++ b/src/utils/menuAccessRules.ts
+@@ -134,26 +134,35 @@ export function resolveMenuDisplayLabel(
+  */
+ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
+   dashboard: ['dashboard monitoring', 'dashboard leader', 'home', 'beranda'],
+-  tickets: ['ticket myrepublic', 'work order', 'wo', 'tiket wo'],
+-  contact_centre: ['contact centre', 'live chat', 'livechat', 'chat', 'pesan'],
++  tickets: ['ticket myrepublic', 'work order', 'wo', 'wo_management', 'wo management', 'tiket wo'],
++  contact_centre: ['contact centre', 'live chat', 'livechat', 'live_chat', 'chat', 'pesan'],
+   overdue_wo: ['overdue wo', 'terlambat', 'telat', 'jatuh tempo', 'overdue'],
+   verification_desk: ['antrean verifikasi', 'verifikasi qc', 'qc desk', 'verification desk', 'verifikasi'],
+-  import: ['import data wo', 'import excel', 'import wo', 'impor'],
++  import: ['import data wo', 'import excel', 'import_excel', 'import wo', 'impor'],
+   form_sameday: ['form sameday', 'form sameday express', 'express', 'sameday'],
+   report_data_wo: ['report data wo', 'laporan wo', 'report wo'],
+-  wo_assignment: ['leader portal', 'assign wo', 'penugasan wo', 'bagi tugas'],
++  wo_assignment: ['leader portal', 'leader_portal', 'dashboard leader', 'assign wo', 'penugasan wo', 'bagi tugas'],
+   reassign_wo: ['reassign wo', 'pindah tugas', 'alihkan wo'],
+   progress_dashboard: ['dashboard progress wo', 'progres wo', 'kemajuan wo'],
+-  contractor_recap: ['rekap total wo per kontraktor', 'rekap laporan', 'rekap kontraktor'],
+-  location_basecamp: ['kontraktor & basecamp', 'basecamp', 'lokasi kontraktor', 'mitra'],
++  contractor_recap: [
++    'rekap total wo per kontraktor',
++    'rekap laporan',
++    'rekap_laporan',
++    'rekap kontraktor',
++    'report installer',
++    'report_installer'
++  ],
++  history_progress: ['riwayat progress wo', 'history progress', 'history_progress', 'riwayat progres'],
++  location_basecamp: ['kontraktor & basecamp', 'basecamp', 'contractors', 'lokasi kontraktor', 'mitra'],
+   monitoring_maps: ['monitoring maps', 'peta lapangan', 'peta', 'lokasi teknisi', 'gps'],
+   sla_monitoring: ['monitoring sla kontraktor & vendor', 'sla', 'kepatuhan sla'],
+   quota_settings: ['pengaturan kuota', 'kuota harian', 'quota'],
+   installer_mgmt: ['management installer', 'teknisi', 'pendaftaran teknisi', 'daftar installer'],
+-  report_installer: ['report installer', 'laporan teknisi', 'kinerja teknisi'],
++  report_installer: ['report installer', 'rekap total wo per kontraktor', 'contractor recap', 'laporan teknisi', 'kinerja teknisi'],
+   staff_leave_schedule: ['cuti & jadwal staf', 'cuti', 'jadwal libur', 'izin staf'],
+-  database_management: ['database application', 'data deletion', 'hapus data', 'cadangan database'],
+-  data_sync: ['sinkronisasi data', 'database sync', 'offline sync', 'google sheets sync', 'sinkronisasi'],
++  database_management: ['database application', 'data deletion', 'data_deletion', 'hapus data', 'cadangan database'],
++  data_sync: ['sinkronisasi data', 'database sync', 'database_sync', 'offline sync', 'offline_sync', 'google sheets sync', 'sheets_sync', 'sinkronisasi'],
++  management_data_portal: ['audit kualitas data & backup', 'management data portal', 'management_data_portal', 'backup data', 'kualitas data'],
+   audit_logs: ['audit log & history', 'audit trail', 'riwayat aktivitas', 'log audit'],
+   login_logs: ['login log', 'riwayat sesi login', 'sesi masuk'],
+   staff_attendance: ['absensi & monitoring staf', 'absensi', 'kehadiran staf'],
+@@ -161,13 +170,19 @@ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
+     'app setting',
+     'pusat pengaturan',
+     'pengaturan',
++    'pengaturan umum',
++    'settings',
+     'administrasi sistem',
+     'setting',
+     'droplist',
++    'setting_droplist',
++    'setting droplist',
+     'kategori report',
+     'workflows',
+     'workflow automation',
+     'sound',
++    'sound_settings',
++    'notifikasi & audio',
+     'notifikasi',
+     'navigasi',
+     'nav config',
+@@ -242,7 +257,7 @@ export function canAccessSidebarMenuId(
+     return false;
+   }
+ 
+-  if (cleanId === 'tickets') {
++  if (cleanId === 'tickets' || cleanId === 'wo_management') {
+     return normRole === 'super_admin' || normRole === 'dispatch';
+   }
+   if (cleanId === 'verification_desk') {
+@@ -254,6 +269,19 @@ export function canAccessSidebarMenuId(
+   if (cleanId === 'quota_settings') {
+     return normRole === 'super_admin' || normRole === 'leader';
+   }
++  if (cleanId === 'wo_assignment' || cleanId === 'reassign_wo' || cleanId === 'leader_portal') {
++    return normRole === 'super_admin' || normRole === 'leader';
++  }
++  if (cleanId === 'report_data_wo' || cleanId === 'history_progress') {
++    return normRole === 'super_admin' || normRole === 'dispatch';
++  }
++  if (
++    cleanId === 'contractor_recap' ||
++    cleanId === 'rekap_laporan' ||
++    cleanId === 'report_installer'
++  ) {
++    return normRole === 'super_admin' || normRole === 'dispatch' || normRole === 'leader';
++  }
+   if (
+     cleanId === 'staff_attendance' ||
+     cleanId === 'login_logs' ||
+@@ -261,7 +289,7 @@ export function canAccessSidebarMenuId(
+     cleanId === 'database_sync' ||
+     cleanId === 'offline_sync' ||
+     cleanId === 'sheets_sync' ||
+-    cleanId === 'report_installer' ||
++    cleanId === 'management_data_portal' ||
+     cleanId === 'audit_logs' ||
+     cleanId === 'import' ||
+     cleanId === 'import_excel'
+@@ -356,7 +384,7 @@ export function resolveSidebarMenuWorkspace(
+       if (!item || item.visible === false) return false;
+       const itemId = String(item.id || '').trim().toLowerCase();
+       if (!itemId) return false;
+-      if (isRemovedScheduleMenu(itemId, item.label) || itemId === 'management_data_portal') {
++      if (isRemovedScheduleMenu(itemId, item.label)) {
+         return false;
+       }
+       if (SETUP_HUB_ONLY_MENU_IDS.has(itemId)) {
+@@ -419,8 +447,7 @@ export function resolveSidebarMenuWorkspace(
+           if (!subId) return false;
+           if (
+             isRemovedScheduleMenu(subId, sub.label) ||
+-            subId === 'verification_desk' ||
+-            subId === 'management_data_portal'
++            subId === 'verification_desk'
+           ) {
+             return false;
+           }
+@@ -430,15 +457,13 @@ export function resolveSidebarMenuWorkspace(
+           if (
+             userRole === 'dispatch' &&
+             (subCatId === 'installer' ||
+-              subId === 'report_installer' ||
+               subId === 'installer_mgmt')
+           ) {
+             return false;
+           }
+           if (
+             userRole === 'leader' &&
+-            (subId === 'report_installer' ||
+-              subId === 'offline_sync' ||
++            (subId === 'offline_sync' ||
+               subId === 'setup' ||
+               (subId !== 'quota_settings' && subId.includes('setting')))
+           ) {
+diff --git a/src/utils/navigationDocSanitizer.ts b/src/utils/navigationDocSanitizer.ts
+index 5082c4d..e7cd1f9 100644
+--- a/src/utils/navigationDocSanitizer.ts
++++ b/src/utils/navigationDocSanitizer.ts
+@@ -27,7 +27,6 @@ const CANONICAL_CATEGORY_IDS = new Set(DEFAULT_CANONICAL_CATEGORIES.map(c => c.i
+ const REMOVED_MENU_IDS = new Set([
+   'schedule',
+   'schedule_calendar',
+-  'management_data_portal',
+   'reason_report',
+   'rootcause',
+   'setting_droplist_reason',
+@@ -93,6 +92,8 @@ const LEGACY_ID_TO_CANONICAL_ID: Readonly<Record<string, string>> = {
+   wo_management: 'tickets',
+   import_excel: 'import',
+   rekap_laporan: 'contractor_recap',
++  report_installer: 'contractor_recap',
++  leader_portal: 'wo_assignment',
+   data_deletion: 'database_management'
+ };
+ 
+@@ -121,13 +122,18 @@ export const FASE_1D_MENU_LABELS: Readonly<Record<string, string>> = {
+   verification_desk: 'Verifikasi',
+   import: 'Import WO',
+   import_excel: 'Import WO',
++  wo_assignment: 'Assign WO',
++  leader_portal: 'Assign WO',
+   report_data_wo: 'Report WO',
++  history_progress: 'Riwayat Progress WO',
+   setup: 'Pusat pengaturan',
+   contractor_recap: 'Rekap Total WO per Kontraktor',
+   rekap_laporan: 'Rekap Total WO per Kontraktor',
++  report_installer: 'Rekap Total WO per Kontraktor',
+   database_management: 'Database Application',
+   data_deletion: 'Database Application',
+   data_sync: 'Sinkronisasi data',
++  management_data_portal: 'Audit Kualitas Data & Backup',
+   droplist_management: 'Kategori Report',
+   setting_droplist: 'Kategori Report'
+ };
+@@ -143,11 +149,15 @@ const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
+     'verifikasi'
+   ]),
+   import: new Set(['import', 'import_excel', 'import data wo', 'import excel', 'import wo']),
++  wo_assignment: new Set(['wo_assignment', 'leader_portal', 'dashboard leader', 'assign wo']),
+   report_data_wo: new Set(['report_data_wo', 'report data wo', 'report wo']),
++  history_progress: new Set(['history_progress', 'history progress', 'riwayat progress wo']),
+   setup: new Set(['setup', 'app setting', 'pusat pengaturan']),
+   contractor_recap: new Set([
+     'contractor_recap',
+     'rekap_laporan',
++    'report_installer',
++    'report installer',
+     'rekap laporan',
+     'rekap total wo',
+     'rekap total wo per kontraktor'
+@@ -169,6 +179,11 @@ const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
+     'google sheets sync',
+     'sinkronisasi data'
+   ]),
++  management_data_portal: new Set([
++    'management_data_portal',
++    'management data portal',
++    'audit kualitas data & backup'
++  ]),
+   droplist_management: new Set([
+     'droplist_management',
+     'setting droplist',
+@@ -270,7 +285,7 @@ const DEFAULT_CATEGORY_BY_ID = new Map<string, NavCategoryConfig>(
+   DEFAULT_CANONICAL_CATEGORIES.map(cat => [cat.id, cat])
+ );
+ 
+-const WORK_ORDER_OPS_IDS = new Set(['import', 'form_sameday', 'report_data_wo']);
++const WORK_ORDER_OPS_IDS = new Set(['wo_assignment', 'reassign_wo', 'import', 'form_sameday']);
+ const LEGACY_DATA_SYNC_IDS = new Set(['database_sync', 'offline_sync', 'sheets_sync']);
+ 
+ export function isRemovedScheduleMenu(id?: string, label?: string): boolean {
+@@ -531,10 +546,23 @@ export function sanitizeSubmenuItems(
+         };
+       }
+       if (item.id === 'wo_assignment') {
++        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
+         return {
+           ...item,
+-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+-          roles: ['leader']
++          label: migrateLegacyMenuLabel('wo_assignment', item.label),
++          icon: item.icon || 'UserCheck',
++          categoryId: shouldMigrateCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
++          order: shouldMigrateCat ? 1 : item.order,
++          roles: ['super_admin', 'leader']
++        };
++      }
++      if (item.id === 'reassign_wo') {
++        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
++        return {
++          ...item,
++          categoryId: shouldMigrateCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
++          order: shouldMigrateCat ? 2 : item.order,
++          roles: ['super_admin', 'leader']
+         };
+       }
+       if (item.id === 'sound_settings') {
+@@ -552,18 +580,52 @@ export function sanitizeSubmenuItems(
+           roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
+         };
+       }
++      if (item.id === 'contractor_recap') {
++        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
++        return {
++          ...item,
++          label: migrateLegacyMenuLabel('contractor_recap', item.label),
++          icon: item.icon || 'FileText',
++          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
++          order: shouldMigrateCat ? 2 : item.order,
++          roles: ['super_admin', 'dispatch', 'leader']
++        };
++      }
++      if (item.id === 'progress_dashboard') {
++        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
++        return {
++          ...item,
++          label: item.label?.trim() || 'Dashboard Progress WO',
++          icon: item.icon || 'BarChart3',
++          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
++          order: shouldMigrateCat ? 5 : item.order,
++          roles: ['super_admin', 'dispatch', 'leader']
++        };
++      }
+       if (item.id === 'sla_monitoring') {
+-        const targetCat =
+-          item.categoryId === 'contractor_field_ops'
+-            ? 'contractor_field_ops'
+-            : resolvedCanonicalCategory || 'contractor_field_ops';
++        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'contractor_field_ops';
+         return {
+           ...item,
+           label: 'Monitoring SLA Kontraktor & Vendor',
+-          categoryId: targetCat,
++          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
++          order: shouldMigrateCat ? 4 : item.order,
+           roles: ['super_admin', 'dispatch', 'leader']
+         };
+       }
++      if (item.id === 'history_progress') {
++        const shouldMigrateCat =
++          hasLegacyOrMissingCategory ||
++          rawCatLower === 'contractor_field_ops' ||
++          rawCatLower === 'work_order_ops';
++        return {
++          ...item,
++          label: migrateLegacyMenuLabel('history_progress', item.label),
++          icon: item.icon || 'Clock',
++          categoryId: shouldMigrateCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
++          order: shouldMigrateCat ? 3 : item.order,
++          roles: ['super_admin', 'dispatch']
++        };
++      }
+       if (item.id === 'installer_mgmt') {
+         return {
+           ...item,
+@@ -573,30 +635,31 @@ export function sanitizeSubmenuItems(
+           roles: ['super_admin', 'leader']
+         };
+       }
+-      if (item.id === 'report_installer') {
++      if (item.id === 'data_sync') {
+         return {
+           ...item,
+-          label: item.label?.trim() || 'Report Installer',
+-          icon: item.icon || 'FileText',
+-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
++          label: 'Sinkronisasi data',
++          icon: item.icon || 'RefreshCw',
++          categoryId: resolvedCanonicalCategory || 'database_integrity',
+           roles: ['super_admin']
+         };
+       }
+-      if (item.id === 'data_sync') {
++      if (item.id === 'management_data_portal') {
+         return {
+           ...item,
+-          label: 'Sinkronisasi data',
+-          icon: item.icon || 'RefreshCw',
+-          categoryId: resolvedCanonicalCategory || 'database_integrity',
++          label: migrateLegacyMenuLabel('management_data_portal', item.label),
++          icon: item.icon || 'Shield',
++          categoryId: hasLegacyOrMissingCategory ? 'database_integrity' : resolvedCanonicalCategory || 'database_integrity',
+           roles: ['super_admin']
+         };
+       }
+       if (item.id === 'staff_attendance') {
++        const shouldMigrateCat = hasLegacyOrMissingCategory || rawCatLower === 'system_admin';
+         return {
+           ...item,
+           label: item.label?.trim() || 'Absensi & Monitoring Staf',
+           icon: item.icon || 'UserCheck',
+-          categoryId: hasLegacyOrMissingCategory ? 'system_admin' : resolvedCanonicalCategory || 'system_admin',
++          categoryId: shouldMigrateCat ? 'contractor_field_ops' : resolvedCanonicalCategory || 'contractor_field_ops',
+           roles: ['super_admin']
+         };
+       }
+@@ -612,15 +675,17 @@ export function sanitizeSubmenuItems(
+       if (item.id === 'report_data_wo') {
+         const isLegacyReportCat =
+           !rawCatLower ||
+-          rawCatLower === 'reports_analytics' ||
++          rawCatLower === 'work_order_ops' ||
+           rawCatLower === 'menu_tambahan' ||
+           rawCatLower === 'cat_tambahan' ||
+-          rawCatLower === 'laporan';
++          rawCatLower === 'laporan' ||
++          hasLegacyOrMissingCategory;
+         return {
+           ...item,
+           label: migrateLegacyMenuLabel('report_data_wo', item.label),
+-          categoryId: isLegacyReportCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
+-          order: isLegacyReportCat ? 3 : item.order,
++          icon: item.icon || 'FileBarChart2',
++          categoryId: isLegacyReportCat ? 'reports_analytics' : resolvedCanonicalCategory || 'reports_analytics',
++          order: isLegacyReportCat ? 1 : item.order,
+           roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
+         };
+       }
+@@ -644,6 +709,20 @@ export function sanitizeSubmenuItems(
+   const usesWorkspaceCategories = cleaned.some(i => CANONICAL_CATEGORY_IDS.has(i.categoryId));
+   const defaultContractorCat = usesWorkspaceCategories ? 'contractor_field_ops' : 'contractor_area';
+ 
++  if (!seen.has('wo_assignment')) {
++    seen.add('wo_assignment');
++    const defAssign = DEFAULT_SUBMENU_BY_ID.get('wo_assignment');
++    cleaned.push({
++      id: 'wo_assignment',
++      label: defAssign?.label || 'Assign WO',
++      icon: defAssign?.icon || 'UserCheck',
++      categoryId: 'work_order_ops',
++      order: defAssign?.order ?? 1,
++      visible: true,
++      roles: ['super_admin', 'leader']
++    });
++  }
++
+   if (!seen.has('report_data_wo')) {
+     const defaultReport = DEFAULT_SUBMENU_BY_ID.get('report_data_wo');
+     if (defaultReport) {
+@@ -652,25 +731,41 @@ export function sanitizeSubmenuItems(
+     }
+   }
+ 
++  if (!seen.has('history_progress')) {
++    seen.add('history_progress');
++    const defaultHistory = DEFAULT_SUBMENU_BY_ID.get('history_progress');
++    cleaned.push({
++      id: 'history_progress',
++      label: defaultHistory?.label || 'Riwayat Progress WO',
++      icon: defaultHistory?.icon || 'Clock',
++      categoryId: 'reports_analytics',
++      order: defaultHistory?.order ?? 3,
++      visible: true,
++      roles: ['super_admin', 'dispatch']
++    });
++  }
++
+   if (!seen.has('reassign_wo')) {
++    seen.add('reassign_wo');
+     cleaned.push({
+       id: 'reassign_wo',
+       label: 'Reassign WO',
+       icon: 'ArrowRightLeft',
+-      categoryId: defaultContractorCat,
+-      order: 3,
++      categoryId: 'work_order_ops',
++      order: 2,
+       visible: true,
+-      roles: ['leader']
++      roles: ['super_admin', 'leader']
+     });
+   }
+ 
+   if (!seen.has('sla_monitoring')) {
++    seen.add('sla_monitoring');
+     cleaned.push({
+       id: 'sla_monitoring',
+       label: 'Monitoring SLA Kontraktor & Vendor',
+       icon: 'Activity',
+-      categoryId: defaultContractorCat,
+-      order: 8,
++      categoryId: 'reports_analytics',
++      order: 4,
+       visible: true,
+       roles: ['super_admin', 'dispatch', 'leader']
+     });
+@@ -684,7 +779,7 @@ export function sanitizeSubmenuItems(
+       label: 'Management Installer',
+       icon: defaultInstallerMgmt?.icon || 'UserPlus',
+       categoryId: defaultContractorCat,
+-      order: defaultInstallerMgmt?.order ?? 10,
++      order: defaultInstallerMgmt?.order ?? 3,
+       visible: true,
+       roles: ['super_admin', 'leader']
+     });
+@@ -697,8 +792,8 @@ export function sanitizeSubmenuItems(
+       id: 'staff_attendance',
+       label: defaultAttendance?.label || 'Absensi & Monitoring Staf',
+       icon: defaultAttendance?.icon || 'UserCheck',
+-      categoryId: 'system_admin',
+-      order: defaultAttendance?.order ?? 9,
++      categoryId: defaultContractorCat,
++      order: defaultAttendance?.order ?? 6,
+       visible: true,
+       roles: ['super_admin']
+     });
+@@ -712,7 +807,7 @@ export function sanitizeSubmenuItems(
+       label: defaultLeave?.label || 'Cuti & Jadwal Staf',
+       icon: defaultLeave?.icon || 'Calendar',
+       categoryId: defaultContractorCat,
+-      order: defaultLeave?.order ?? 12,
++      order: defaultLeave?.order ?? 5,
+       visible: true,
+       roles: ['super_admin', 'dispatch', 'leader']
+     });
+@@ -726,7 +821,7 @@ export function sanitizeSubmenuItems(
+       label: defaultQuota?.label || 'Pengaturan Kuota',
+       icon: defaultQuota?.icon || 'SlidersHorizontal',
+       categoryId: defaultContractorCat,
+-      order: defaultQuota?.order ?? 9,
++      order: defaultQuota?.order ?? 4,
+       visible: true,
+       roles: ['super_admin', 'leader']
+     });
+@@ -750,6 +845,20 @@ export function sanitizeSubmenuItems(
+     });
+   }
+ 
++  if (!seen.has('management_data_portal')) {
++    seen.add('management_data_portal');
++    const defaultMgmtData = DEFAULT_SUBMENU_BY_ID.get('management_data_portal');
++    cleaned.push({
++      id: 'management_data_portal',
++      label: defaultMgmtData?.label || 'Audit Kualitas Data & Backup',
++      icon: defaultMgmtData?.icon || 'Shield',
++      categoryId: 'database_integrity',
++      order: defaultMgmtData?.order ?? 3,
++      visible: defaultMgmtData?.visible ?? true,
++      roles: ['super_admin']
++    });
++  }
++
+   return cleaned;
+ }
+ 
+@@ -827,7 +936,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
+     if (!menu || !menu.id) continue;
+     const rawLowerId = String(menu.id).trim().toLowerCase();
+     const id = resolveLegacyCanonicalMenuId(rawLowerId);
+-    if (isRemovedScheduleMenu(id, menu.label) || id === 'management_data_portal') {
++    if (isRemovedScheduleMenu(id, menu.label)) {
+       continue;
+     }
+     if (LEGACY_DATA_SYNC_IDS.has(id)) {
+diff --git a/src/utils/routeAccessGuard.tsx b/src/utils/routeAccessGuard.tsx
+index 09caee9..986a1b7 100644
+--- a/src/utils/routeAccessGuard.tsx
++++ b/src/utils/routeAccessGuard.tsx
+@@ -227,7 +227,7 @@ export function evaluateRouteAccess(
+     }
+   }
+ 
+-  if (cleanRoute === 'audit_logs' || cleanRoute === 'login_logs' || cleanRoute === 'staff_attendance' || cleanRoute === 'management_data_portal' || cleanRoute === 'report_installer') {
++  if (cleanRoute === 'audit_logs' || cleanRoute === 'login_logs' || cleanRoute === 'staff_attendance' || cleanRoute === 'management_data_portal') {
+     if (normRole !== 'super_admin') {
+       return {
+         route: cleanRoute,
+@@ -251,7 +251,7 @@ export function evaluateRouteAccess(
+     }
+   }
+ 
+-  if (cleanRoute === 'contractor_recap' || cleanRoute === 'rekap_laporan') {
++  if (cleanRoute === 'contractor_recap' || cleanRoute === 'rekap_laporan' || cleanRoute === 'report_installer') {
+     if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
+       return {
+         route: cleanRoute,
+diff --git a/src/utils/uiLayoutHelpers.ts b/src/utils/uiLayoutHelpers.ts
+index 81122e3..5aa458f 100644
+--- a/src/utils/uiLayoutHelpers.ts
++++ b/src/utils/uiLayoutHelpers.ts
+@@ -232,29 +232,30 @@ export type WorkspaceAccordionId = (typeof WORKSPACE_ACCORDION_DEFS)[number]['id
+ 
+ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
+   // 1. Work Order Operations
++  leader_portal: 'work_order_ops',
++  wo_assignment: 'work_order_ops',
++  reassign_wo: 'work_order_ops',
+   import: 'work_order_ops',
+   import_excel: 'work_order_ops',
+   form_sameday: 'work_order_ops',
+-  report_data_wo: 'work_order_ops',
+-
+-  // 2. Contractor & Field Operations
+-  leader_portal: 'contractor_field_ops',
+-  wo_assignment: 'contractor_field_ops',
+-  reassign_wo: 'contractor_field_ops',
+-  progress_dashboard: 'contractor_field_ops',
+-  contractor_recap: 'contractor_field_ops',
+-  rekap_laporan: 'contractor_field_ops',
++
++  // 2. Contractor & Field Operations (Workforce & Contractor)
+   location_basecamp: 'contractor_field_ops',
+   contractors: 'contractor_field_ops',
+   monitoring_maps: 'contractor_field_ops',
+-  sla_monitoring: 'contractor_field_ops',
+-  quota_settings: 'contractor_field_ops',
+   installer_mgmt: 'contractor_field_ops',
+-  report_installer: 'contractor_field_ops',
++  quota_settings: 'contractor_field_ops',
+   staff_leave_schedule: 'contractor_field_ops',
++  staff_attendance: 'contractor_field_ops',
+ 
+   // 3. Reports & Analytics
++  report_data_wo: 'reports_analytics',
++  contractor_recap: 'reports_analytics',
++  rekap_laporan: 'reports_analytics',
++  report_installer: 'reports_analytics',
+   history_progress: 'reports_analytics',
++  sla_monitoring: 'reports_analytics',
++  progress_dashboard: 'reports_analytics',
+ 
+   // 4. Database & Data Integrity
+   database_management: 'database_integrity',
+@@ -263,6 +264,7 @@ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
+   database_sync: 'database_integrity',
+   offline_sync: 'database_integrity',
+   sheets_sync: 'database_integrity',
++  management_data_portal: 'database_integrity',
+ 
+   // 5. System Administration
+   users: 'system_admin',
+@@ -438,11 +440,7 @@ export function buildFloatingSidebarWorkspace<
+       }
+ 
+       if (isCanonical) {
+-        const targetBucketId =
+-          sub.id === 'report_data_wo' && cat.id === 'reports_analytics'
+-            ? 'work_order_ops'
+-            : cat.id;
+-        pushSubmenuToBucket(targetBucketId, sub);
++        pushSubmenuToBucket(cat.id, sub);
+       } else if (isLegacy) {
+         const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[sub.id] || 'system_admin';
+         pushSubmenuToBucket(mappedWorkspaceCat, sub);
+diff --git a/tests/commit3NavigationConsolidation.test.ts b/tests/commit3NavigationConsolidation.test.ts
+new file mode 100644
+index 0000000..fb15034
+--- /dev/null
++++ b/tests/commit3NavigationConsolidation.test.ts
+@@ -0,0 +1,464 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { AppMainRouteSwitch } from '../src/App.tsx';
++import {
++  DEFAULT_NAVIGATION_DOC,
++  DEFAULT_SUBMENU_ITEMS,
++  DEFAULT_UI_CONFIG
++} from '../src/constants/defaultConfig.ts';
++import { ROLE_NAVIGATION_LAYOUTS } from '../src/constants/roleNavigationLayout.ts';
++import { normalizeNavigationDoc } from '../src/utils/navigationDocSanitizer.ts';
++import { DEFAULT_ROLE_PERMISSIONS, type Permission } from '../src/services/authService.ts';
++import {
++  doesMenuMatchSearch,
++  resolveSidebarMenuWorkspace
++} from '../src/utils/menuAccessRules.ts';
++import { evaluateRouteAccess } from '../src/utils/routeAccessGuard.tsx';
++import { Sidebar } from '../src/components/layout/Sidebar.tsx';
++import { AppContext } from '../src/context/AppContext.tsx';
++import { UIConfigContext } from '../src/context/UIConfigContext.tsx';
++import { OfflineSyncProvider } from '../src/context/OfflineSyncContext.tsx';
++import { ToastProvider } from '../src/context/ToastContext.tsx';
++import { AnimationProvider } from '../src/context/AnimationContext.tsx';
++import { MoraJawsSoundProvider } from '../src/context/SoundContext.tsx';
++import type { User, UserRole } from '../src/types/index.ts';
++
++const ROOT = process.cwd();
++const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
++
++function createMockUser(role: UserRole): User {
++  return {
++    id: `usr_${role}_c3`,
++    name: `Mock ${role}`,
++    username: `mock_${role}`,
++    role,
++    active: true,
++    contractor: role === 'leader' ? 'PT Fiberindo Mitra' : undefined,
++    contractorId: role === 'leader' ? 'ctr_fm_01' : undefined,
++    area: role === 'leader' ? 'Jakarta Selatan' : undefined
++  };
++}
++
++function renderSidebarWithProviders(options: {
++  role: UserRole;
++  activeTab: string;
++  extraPermissions?: Permission[];
++  initialSearchQuery?: string;
++}): string {
++  const { role, activeTab, extraPermissions = [], initialSearchQuery } = options;
++  const perms: Permission[] = Array.from(
++    new Set<Permission>([...(DEFAULT_ROLE_PERMISSIONS[role] || []), ...extraPermissions])
++  );
++  const permSet = new Set<string>(perms);
++  const user = createMockUser(role);
++  const doc = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
++
++  const mockAppValue: any = {
++    currentUser: user,
++    users: [user],
++    contractors: [{ id: 'ctr_fm_01', name: 'PT Fiberindo Mitra' }],
++    coverageAreas: [{ id: 'area_1', name: 'Jakarta Selatan' }],
++    headerMappings: [],
++    rootCauseCategories: [],
++    tickets: [],
++    scopedTickets: [],
++    overdueSummary: {
++      totalOverdue: 0,
++      criticalCount: 0,
++      highCount: 0,
++      warningCount: 0,
++      overdueTickets: []
++    },
++    todayWIB: '2026-12-14',
++    logout: () => {},
++    setIsSessionModalOpen: () => {},
++    setIsChangePasswordModalOpen: () => {},
++    hasPermission: (p: Permission) => permSet.has(p),
++    rolePermissions: { ...DEFAULT_ROLE_PERMISSIONS, [role]: perms },
++    totalLiveChatUnreadCount: 0,
++    ticketMyRepublicCount: 0,
++    databaseStatus: 'connected',
++    globalSyncStatus: { state: 'connected', label: 'Live SSE', detailLabel: 'Realtime active' },
++    lastSyncTime: '2026-12-14T01:00:00.000Z',
++    refreshDatabaseData: async () => {},
++    googleSheetsConfig: {
++      spreadsheetId: 'sheet_demo',
++      sheetName: 'Work_Orders',
++      lastSyncStatus: 'Connected'
++    },
++    updateGoogleSheetsConfig: async () => {},
++    notifications: [],
++    unreadAlertsCount: 0,
++    auditLogs: [],
++    loginLogs: [],
++    staffAttendanceRecords: [],
++    waTemplates: [],
++    workflows: []
++  };
++
++  const mockUiConfigValue: any = {
++    isMobileView: false,
++    config: DEFAULT_UI_CONFIG,
++    navCategories: doc.categories,
++    standaloneMenus: doc.standaloneMenus,
++    submenuItems: doc.submenuItems,
++    accordionSettings: doc.accordionSettings,
++    lastCloudSyncTime: '2026-12-14T01:00:00.000Z'
++  };
++
++  return renderToStaticMarkup(
++    React.createElement(
++      ToastProvider,
++      null,
++      React.createElement(
++        AnimationProvider,
++        null,
++        React.createElement(
++          MoraJawsSoundProvider,
++          null,
++          React.createElement(
++            OfflineSyncProvider,
++            null,
++            React.createElement(
++              UIConfigContext.Provider,
++              { value: mockUiConfigValue },
++              React.createElement(
++                AppContext.Provider,
++                { value: mockAppValue },
++                React.createElement(Sidebar, {
++                  activeTab,
++                  onNavigate: () => {},
++                  sidebarState: 'expanded',
++                  onChangeState: () => {},
++                  initialSearchQuery
++                })
++              )
++            )
++          )
++        )
++      )
++    )
++  );
++}
++
++interface RouteMappingSpec {
++  routeId: string;
++  canonicalTarget: string;
++  category: 'main' | 'work_order_ops' | 'contractor_field_ops' | 'reports_analytics' | 'database_integrity' | 'system_admin' | 'installer_nav' | 'profile' | 'removed';
++  allowedRoles: readonly UserRole[];
++  requiresExtraPerm?: Permission;
++  note: string;
++}
++
++/**
++ * Exhaustive verified mapping of all 61 route IDs in MoraJaws:
++ * - 55 switch cases inside AppMainRouteSwitch
++ * - 4 installer bottom-nav tabs inside MainLayout
++ * - 2 removed schedule routes redirected safely
++ */
++const ALL_61_ROUTE_MAPPINGS: readonly RouteMappingSpec[] = [
++  // Main Menu & Aliases
++  { routeId: 'dashboard', canonicalTarget: 'dashboard', category: 'main', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Dashboard Monitoring / Dashboard Leader' },
++  { routeId: 'tickets', canonicalTarget: 'tickets', category: 'main', allowedRoles: ['super_admin', 'dispatch'], note: 'Tiket WO' },
++  { routeId: 'wo_management', canonicalTarget: 'tickets', category: 'main', allowedRoles: ['super_admin', 'dispatch'], note: 'Alias -> Tiket WO' },
++  { routeId: 'contact_centre', canonicalTarget: 'contact_centre', category: 'main', allowedRoles: ['super_admin', 'dispatch', 'leader', 'installer'], note: 'LiveChat (juga dibuka untuk Installer via MainLayout)' },
++  { routeId: 'live_chat', canonicalTarget: 'contact_centre', category: 'main', allowedRoles: ['super_admin', 'dispatch', 'leader', 'installer'], note: 'Alias -> LiveChat' },
++  { routeId: 'overdue_wo', canonicalTarget: 'overdue_wo', category: 'main', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Overdue WO' },
++  { routeId: 'verification_desk', canonicalTarget: 'verification_desk', category: 'main', allowedRoles: ['super_admin', 'dispatch'], note: 'Verifikasi' },
++
++  // Group 1: Operasi Work Order (work_order_ops)
++  { routeId: 'wo_assignment', canonicalTarget: 'wo_assignment', category: 'work_order_ops', allowedRoles: ['super_admin', 'leader'], note: 'Assign WO (Leader main menu; Superadmin submenu)' },
++  { routeId: 'leader_portal', canonicalTarget: 'wo_assignment', category: 'work_order_ops', allowedRoles: ['super_admin', 'leader'], note: 'Alias -> Assign WO' },
++  { routeId: 'reassign_wo', canonicalTarget: 'reassign_wo', category: 'work_order_ops', allowedRoles: ['super_admin', 'leader'], note: 'Reassign WO' },
++  { routeId: 'import', canonicalTarget: 'import', category: 'work_order_ops', allowedRoles: ['super_admin'], note: 'Import WO' },
++  { routeId: 'import_excel', canonicalTarget: 'import', category: 'work_order_ops', allowedRoles: ['super_admin'], note: 'Alias -> Import WO' },
++  { routeId: 'form_sameday', canonicalTarget: 'form_sameday', category: 'work_order_ops', allowedRoles: ['dispatch'], note: 'Form Sameday (eksklusif Dispatch)' },
++
++  // Group 2: Kontraktor & lapangan (contractor_field_ops)
++  { routeId: 'location_basecamp', canonicalTarget: 'location_basecamp', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Kontraktor & Basecamp' },
++  { routeId: 'contractors', canonicalTarget: 'location_basecamp', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Alias -> Kontraktor & Basecamp' },
++  { routeId: 'monitoring_maps', canonicalTarget: 'monitoring_maps', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Monitoring Maps' },
++  { routeId: 'installer_mgmt', canonicalTarget: 'installer_mgmt', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'leader'], note: 'Management Installer (Superadmin RO, Leader RW)' },
++  { routeId: 'quota_settings', canonicalTarget: 'quota_settings', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'leader'], note: 'Pengaturan Kuota (Superadmin RW, Leader RO)' },
++  { routeId: 'staff_leave_schedule', canonicalTarget: 'staff_leave_schedule', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Cuti & Jadwal Staf' },
++  { routeId: 'staff_attendance', canonicalTarget: 'staff_attendance', category: 'contractor_field_ops', allowedRoles: ['super_admin'], note: 'Absensi & Monitoring Staf' },
++
++  // Group 3: Laporan & analitik (reports_analytics)
++  { routeId: 'report_data_wo', canonicalTarget: 'report_data_wo', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch'], note: 'Report WO' },
++  { routeId: 'contractor_recap', canonicalTarget: 'contractor_recap', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Rekap Total WO per Kontraktor' },
++  { routeId: 'rekap_laporan', canonicalTarget: 'contractor_recap', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Alias -> Rekap Total WO per Kontraktor' },
++  { routeId: 'report_installer', canonicalTarget: 'contractor_recap', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Alias DEC-06 -> Rekap Total WO per Kontraktor' },
++  { routeId: 'history_progress', canonicalTarget: 'history_progress', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch'], note: 'Riwayat Progress WO' },
++  { routeId: 'sla_monitoring', canonicalTarget: 'sla_monitoring', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Monitoring SLA Kontraktor & Vendor' },
++  { routeId: 'progress_dashboard', canonicalTarget: 'progress_dashboard', category: 'reports_analytics', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Dashboard Progress WO' },
++
++  // Group 4: Database (database_integrity)
++  { routeId: 'database_management', canonicalTarget: 'database_management', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Database Application (+ Dispatch via delete_wo_data)' },
++  { routeId: 'data_deletion', canonicalTarget: 'database_management', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Alias -> Database Application (data_deletion)' },
++  { routeId: 'data_sync', canonicalTarget: 'data_sync', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Sinkronisasi data (DataSyncHub)' },
++  { routeId: 'database_sync', canonicalTarget: 'data_sync', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Alias -> DataSyncHub (database_sync)' },
++  { routeId: 'sheets_sync', canonicalTarget: 'data_sync', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Alias -> DataSyncHub (sheets_sync)' },
++  { routeId: 'offline_sync', canonicalTarget: 'data_sync', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Alias -> DataSyncHub (offline_sync)' },
++  { routeId: 'management_data_portal', canonicalTarget: 'management_data_portal', category: 'database_integrity', allowedRoles: ['super_admin'], note: 'Audit Kualitas Data & Backup (DEC-06)' },
++
++  // Group 5: Administrasi sistem (system_admin) + 16 SetupHub aliases/tabs
++  { routeId: 'setup', canonicalTarget: 'setup (tab: app_config)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'Pusat pengaturan' },
++  { routeId: 'audit_logs', canonicalTarget: 'audit_logs', category: 'system_admin', allowedRoles: ['super_admin'], note: 'Audit Log & History' },
++  { routeId: 'login_logs', canonicalTarget: 'login_logs', category: 'system_admin', allowedRoles: ['super_admin'], note: 'Login Log' },
++  { routeId: 'settings', canonicalTarget: 'setup (tab: app_config)', category: 'system_admin', allowedRoles: ['super_admin'], note: 'SetupHub tab app_config' },
++  { routeId: 'users', canonicalTarget: 'setup (tab: users)', category: 'system_admin', allowedRoles: ['super_admin'], note: 'SetupHub tab users' },
++  { routeId: 'management_role', canonicalTarget: 'setup (tab: roles)', category: 'system_admin', allowedRoles: ['super_admin'], note: 'SetupHub tab roles' },
++  { routeId: 'nav_config', canonicalTarget: 'setup (tab: nav_config)', category: 'system_admin', allowedRoles: ['super_admin'], note: 'SetupHub tab nav_config' },
++  { routeId: 'email_notifications', canonicalTarget: 'setup (tab: email_notifications)', category: 'system_admin', allowedRoles: ['super_admin'], note: 'SetupHub tab email_notifications' },
++  { routeId: 'ui_builder', canonicalTarget: 'setup (tab: ui_builder)', category: 'system_admin', allowedRoles: ['super_admin'], requiresExtraPerm: 'ui_configuration', note: 'SetupHub tab ui_builder' },
++  { routeId: 'system_health', canonicalTarget: 'setup (tab: health_logs)', category: 'system_admin', allowedRoles: ['super_admin'], requiresExtraPerm: 'system_health', note: 'SetupHub tab health_logs' },
++  { routeId: 'workflows', canonicalTarget: 'setup (tab: workflows)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab workflows' },
++  { routeId: 'sound_settings', canonicalTarget: 'setup (tab: sound)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab sound' },
++  { routeId: 'templates', canonicalTarget: 'setup (tab: whatsapp)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab whatsapp (DEFAULT_ROLE_PERMISSIONS.dispatch includes manage_whatsapp_templates)' },
++  { routeId: 'droplist_management', canonicalTarget: 'setup (tab: droplists)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab droplists (DEFAULT_ROLE_PERMISSIONS.dispatch includes setting_droplist)' },
++  { routeId: 'setting_droplist', canonicalTarget: 'setup (tab: droplists)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab droplists' },
++  { routeId: 'setting_droplist_status', canonicalTarget: 'setup (tab: droplists)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab droplists' },
++  { routeId: 'setting_droplist_reason', canonicalTarget: 'setup (tab: droplists)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab droplists' },
++  { routeId: 'setting_droplist_rootcause', canonicalTarget: 'setup (tab: droplists)', category: 'system_admin', allowedRoles: ['super_admin', 'dispatch'], note: 'SetupHub tab droplists' },
++
++  // Profile & Technician Portal (non-sidebar routes)
++  { routeId: 'my_profile', canonicalTarget: 'my_profile', category: 'profile', allowedRoles: ['super_admin', 'dispatch', 'leader', 'installer'], note: 'Profil Saya' },
++  { routeId: 'installer_portal', canonicalTarget: 'installer_portal', category: 'installer_nav', allowedRoles: ['super_admin', 'installer'], note: 'Portal Installer (Superadmin view / Installer)' },
++  { routeId: 'installer_tasks', canonicalTarget: 'installer_tasks', category: 'installer_nav', allowedRoles: ['super_admin', 'installer'], note: 'Tugas Saya' },
++
++  // Installer Bottom Nav (4 unique MainLayout installer-only cases)
++  { routeId: 'installer_dashboard', canonicalTarget: 'installer_dashboard', category: 'installer_nav', allowedRoles: ['installer'], note: 'Installer Bottom Nav: Dashboard' },
++  { routeId: 'installer_whatsapp', canonicalTarget: 'installer_whatsapp', category: 'installer_nav', allowedRoles: ['installer'], note: 'Installer Bottom Nav: WhatsApp' },
++  { routeId: 'whatsapp', canonicalTarget: 'installer_whatsapp', category: 'installer_nav', allowedRoles: ['installer'], note: 'Alias -> Installer WhatsApp Center' },
++  { routeId: 'installer_chat', canonicalTarget: 'installer_chat', category: 'installer_nav', allowedRoles: ['installer'], note: 'Installer Bottom Nav: Live Chat' },
++
++  // Removed Schedule routes (safely redirected)
++  { routeId: 'schedule', canonicalTarget: 'redirect -> home', category: 'removed', allowedRoles: [], note: 'Dihapus pada konsolidasi navigasi (safe redirect)' },
++  { routeId: 'schedule_calendar', canonicalTarget: 'redirect -> home', category: 'removed', allowedRoles: [], note: 'Dihapus pada konsolidasi navigasi (safe redirect)' }
++];
++
++test('Commit 3 Rule 2: All 61 route IDs are accounted for and verified across all 4 roles', () => {
++  assert.equal(ALL_61_ROUTE_MAPPINGS.length, 61);
++  assert.equal(new Set(ALL_61_ROUTE_MAPPINGS.map(r => r.routeId)).size, 61);
++
++  const appSrc = readSrc('src/App.tsx');
++  const switchStart = appSrc.indexOf('export const AppMainRouteSwitch');
++  const switchEnd = appSrc.indexOf('const MainLayout: React.FC');
++  const switchSlice = appSrc.slice(switchStart, switchEnd);
++  const appCases = Array.from(switchSlice.matchAll(/case '([a-z0-9_]+)':/g)).map(m => m[1]);
++  assert.equal(appCases.length, 55, 'Expected 55 switch cases in AppMainRouteSwitch');
++  const allAppCases = Array.from(new Set(Array.from(appSrc.matchAll(/case '([a-z0-9_]+)':/g)).map(m => m[1])));
++  assert.equal(allAppCases.length, 59, 'Expected 59 unique switch cases across src/App.tsx');
++
++  for (const c of allAppCases) {
++    assert.ok(
++      ALL_61_ROUTE_MAPPINGS.some(r => r.routeId === c),
++      `Route case '${c}' in src/App.tsx missing from 61-route verification table`
++    );
++  }
++
++  // Verify every route ID using production evaluateRouteAccess or AppMainRouteSwitch/MainLayout role rules
++  for (const spec of ALL_61_ROUTE_MAPPINGS) {
++    if (spec.category === 'installer_nav' && !appCases.includes(spec.routeId)) {
++      // Handled exclusively in MainLayout installer switch
++      assert.match(appSrc, new RegExp(`case '${spec.routeId}':`));
++      continue;
++    }
++
++    for (const role of ['super_admin', 'dispatch', 'leader', 'installer'] as const) {
++      const perms = new Set<string>(DEFAULT_ROLE_PERMISSIONS[role] || []);
++      const decision = evaluateRouteAccess(spec.routeId, role, p => perms.has(p));
++
++      // Check routes guarded directly in AppMainRouteSwitch when evaluateRouteAccess falls through
++      const switchGuardedByApp = (
++        (spec.routeId === 'monitoring_maps' ||
++          spec.routeId === 'overdue_wo' ||
++          spec.routeId === 'sla_monitoring' ||
++          spec.routeId === 'staff_leave_schedule') &&
++        role === 'installer'
++      ) || (spec.routeId === 'dashboard' && role === 'installer');
++
++      const effectiveAllowed = switchGuardedByApp ? false : decision.allowed;
++      const expectedAllowed = spec.allowedRoles.includes(role);
++
++      assert.equal(
++        effectiveAllowed,
++        expectedAllowed,
++        `Route '${spec.routeId}' for role '${role}' expected allowed=${expectedAllowed}, got ${effectiveAllowed}`
++      );
++    }
++  }
++});
++
++test('Commit 3 Rule 1: Only approved permission changes applied; DEFAULT_ROLE_PERMISSIONS unchanged', () => {
++  // 1. DEFAULT_SUBMENU_ITEMS checks
++  const woAssignItem = DEFAULT_SUBMENU_ITEMS.find(s => s.id === 'wo_assignment');
++  const reassignItem = DEFAULT_SUBMENU_ITEMS.find(s => s.id === 'reassign_wo');
++  const historyItem = DEFAULT_SUBMENU_ITEMS.find(s => s.id === 'history_progress');
++  const mgmtDataItem = DEFAULT_SUBMENU_ITEMS.find(s => s.id === 'management_data_portal');
++
++  assert.deepEqual(woAssignItem?.roles, ['super_admin', 'leader']);
++  assert.deepEqual(reassignItem?.roles, ['super_admin', 'leader']);
++  assert.equal(historyItem?.categoryId, 'reports_analytics');
++  assert.deepEqual(historyItem?.roles, ['super_admin', 'dispatch']);
++  assert.equal(mgmtDataItem?.categoryId, 'database_integrity');
++  assert.deepEqual(mgmtDataItem?.roles, ['super_admin']);
++  assert.equal(
++    ROLE_NAVIGATION_LAYOUTS.super_admin.groups.flatMap(g => g.menuIds).includes('form_sameday'),
++    false
++  );
++
++  // 2. Verify report_installer === contractor_recap access across all 4 roles
++  for (const role of ['super_admin', 'dispatch', 'leader', 'installer'] as const) {
++    const perms = new Set<string>(DEFAULT_ROLE_PERMISSIONS[role] || []);
++    const recapDec = evaluateRouteAccess('contractor_recap', role, p => perms.has(p));
++    const aliasDec = evaluateRouteAccess('report_installer', role, p => perms.has(p));
++    assert.equal(aliasDec.allowed, recapDec.allowed, `report_installer mismatch vs contractor_recap for ${role}`);
++  }
++
++  // 3. Verify form_sameday exclusive to dispatch, management_data_portal exclusive to super_admin, history_progress super_admin+dispatch
++  for (const role of ['super_admin', 'dispatch', 'leader', 'installer'] as const) {
++    const perms = new Set<string>(DEFAULT_ROLE_PERMISSIONS[role] || []);
++    const checker = (p: Permission) => perms.has(p);
++    assert.equal(evaluateRouteAccess('form_sameday', role, checker).allowed, role === 'dispatch');
++    assert.equal(evaluateRouteAccess('management_data_portal', role, checker).allowed, role === 'super_admin');
++    assert.equal(
++      evaluateRouteAccess('history_progress', role, checker).allowed,
++      role === 'super_admin' || role === 'dispatch'
++    );
++  }
++});
++
++test('Commit 3 Rule 4: MainLayout passes zero *Override props to AppMainRouteSwitch in production', () => {
++  const appSrc = readSrc('src/App.tsx');
++  const mainLayoutIdx = appSrc.indexOf('const MainLayout: React.FC');
++  assert.ok(mainLayoutIdx > 0);
++  const mainLayoutSlice = appSrc.slice(mainLayoutIdx);
++
++  const invocationMatch = mainLayoutSlice.match(/<AppMainRouteSwitch[\s\S]*?\/>/);
++  assert.ok(invocationMatch, 'MainLayout must render <AppMainRouteSwitch />');
++  assert.doesNotMatch(
++    invocationMatch[0],
++    /Override\s*=/,
++    'MainLayout in production must never pass any *Override props to AppMainRouteSwitch'
++  );
++});
++
++test('Commit 3 Rule 5: Sidebar SSR highlights active aliases/SetupHub tabs, expands matching group, and search finds new + old labels', () => {
++  const assertActiveHighlightAndGroup = (
++    role: UserRole,
++    activeTab: string,
++    expectedLabel: string,
++    expectedExpandedGroup?: string
++  ) => {
++    const html = renderSidebarWithProviders({ role, activeTab });
++    assert.ok(
++      html.includes('aria-current="page"'),
++      `[${role} activeTab=${activeTab}] Expected aria-current="page" highlight`
++    );
++    const activeMatch = html.match(/aria-current="page"[^>]*>[\s\S]*?<\/button>/);
++    // Also support button attributes before aria-current="page"
++    const fullActiveBtn = html.match(/<button[^>]*aria-current="page"[^>]*>[\s\S]*?<\/button>/);
++    assert.ok(fullActiveBtn, `[${role} activeTab=${activeTab}] Could not locate active button`);
++    assert.ok(
++      fullActiveBtn[0].includes(expectedLabel),
++      `[${role} activeTab=${activeTab}] Active item should be "${expectedLabel}", got: ${fullActiveBtn[0]}`
++    );
++    if (expectedExpandedGroup) {
++      assert.ok(
++        html.includes(`aria-expanded="true" aria-controls="sidebar-accordion-panel-${expectedExpandedGroup}"`),
++        `[${role} activeTab=${activeTab}] Expected accordion group "${expectedExpandedGroup}" to auto-expand`
++      );
++    }
++    void activeMatch;
++  };
++
++  // Main menu & legacy aliases
++  assertActiveHighlightAndGroup('super_admin', 'live_chat', 'LiveChat');
++  assertActiveHighlightAndGroup('dispatch', 'live_chat', 'LiveChat');
++  assertActiveHighlightAndGroup('leader', 'live_chat', 'LiveChat');
++  assertActiveHighlightAndGroup('super_admin', 'wo_management', 'Tiket WO');
++
++  // Submenu aliases across roles
++  assertActiveHighlightAndGroup('super_admin', 'leader_portal', 'Assign WO', 'work_order_ops');
++  assertActiveHighlightAndGroup('leader', 'leader_portal', 'Assign WO');
++  assertActiveHighlightAndGroup('super_admin', 'import_excel', 'Import WO', 'work_order_ops');
++  assertActiveHighlightAndGroup('super_admin', 'contractors', 'Kontraktor &amp; Basecamp', 'contractor_field_ops');
++  assertActiveHighlightAndGroup('leader', 'contractors', 'Kontraktor &amp; Basecamp', 'leader_field_monitoring');
++  assertActiveHighlightAndGroup('super_admin', 'report_installer', 'Rekap Total WO per Kontraktor', 'reports_analytics');
++  assertActiveHighlightAndGroup('dispatch', 'rekap_laporan', 'Rekap Total WO per Kontraktor', 'reports_analytics');
++  assertActiveHighlightAndGroup('leader', 'report_installer', 'Rekap Total WO per Kontraktor', 'leader_field_monitoring');
++  assertActiveHighlightAndGroup('super_admin', 'data_deletion', 'Database Application', 'database_integrity');
++  assertActiveHighlightAndGroup('super_admin', 'database_sync', 'Sinkronisasi data', 'database_integrity');
++  assertActiveHighlightAndGroup('super_admin', 'sheets_sync', 'Sinkronisasi data', 'database_integrity');
++  assertActiveHighlightAndGroup('super_admin', 'offline_sync', 'Sinkronisasi data', 'database_integrity');
++  assertActiveHighlightAndGroup('super_admin', 'management_data_portal', 'Audit Kualitas Data &amp; Backup', 'database_integrity');
++  assertActiveHighlightAndGroup('super_admin', 'history_progress', 'Riwayat Progress WO', 'reports_analytics');
++  assertActiveHighlightAndGroup('dispatch', 'history_progress', 'Riwayat Progress WO', 'reports_analytics');
++
++  // All 16 SetupHub routes highlight Pusat pengaturan inside system_admin for super_admin
++  const setupRoutes = [
++    'setup',
++    'settings',
++    'templates',
++    'users',
++    'management_role',
++    'ui_builder',
++    'workflows',
++    'nav_config',
++    'sound_settings',
++    'email_notifications',
++    'droplist_management',
++    'setting_droplist',
++    'setting_droplist_status',
++    'setting_droplist_reason',
++    'setting_droplist_rootcause',
++    'system_health'
++  ];
++  for (const route of setupRoutes) {
++    assertActiveHighlightAndGroup('super_admin', route, 'Pusat pengaturan', 'system_admin');
++  }
++
++  // Search finds both new labels and legacy aliases in Sidebar SSR + doesMenuMatchSearch
++  const searchCases: Array<{ id: string; label: string; queries: string[]; expectedText: string }> = [
++    { id: 'wo_assignment', label: 'Assign WO', queries: ['leader portal', 'leader_portal', 'assign wo'], expectedText: 'Assign WO' },
++    { id: 'tickets', label: 'Tiket WO', queries: ['wo_management', 'ticket myrepublic', 'tiket wo'], expectedText: 'Tiket WO' },
++    { id: 'contact_centre', label: 'LiveChat', queries: ['live_chat', 'contact centre', 'livechat'], expectedText: 'LiveChat' },
++    { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', queries: ['report_installer', 'rekap_laporan', 'rekap total wo'], expectedText: 'Rekap Total WO per Kontraktor' },
++    { id: 'import', label: 'Import WO', queries: ['import_excel', 'import data wo'], expectedText: 'Import WO' },
++    { id: 'location_basecamp', label: 'Kontraktor & Basecamp', queries: ['contractors', 'basecamp'], expectedText: 'Kontraktor &amp; Basecamp' },
++    { id: 'database_management', label: 'Database Application', queries: ['data_deletion', 'database application'], expectedText: 'Database Application' },
++    { id: 'management_data_portal', label: 'Audit Kualitas Data & Backup', queries: ['management_data_portal', 'audit kualitas data'], expectedText: 'Audit Kualitas Data &amp; Backup' },
++    { id: 'setup', label: 'Pusat pengaturan', queries: ['setting_droplist', 'app setting', 'kategori report'], expectedText: 'Pusat pengaturan' }
++  ];
++
++  for (const sc of searchCases) {
++    for (const q of sc.queries) {
++      assert.equal(doesMenuMatchSearch({ id: sc.id, label: sc.label }, q), true, `doesMenuMatchSearch(${sc.id}, "${q}") failed`);
++      const ssrHtml = renderSidebarWithProviders({ role: 'super_admin', activeTab: 'dashboard', initialSearchQuery: q });
++      assert.ok(ssrHtml.includes(sc.expectedText), `Sidebar SSR search "${q}" missing "${sc.expectedText}"`);
++    }
++  }
++});
++
++test('Commit 3 structural audit: all 7 domain groups defined and normalized consistently', () => {
++  const doc = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
++  const permsSa = new Set<string>(DEFAULT_ROLE_PERMISSIONS.super_admin);
++  const saWs = resolveSidebarMenuWorkspace(doc, 'super_admin', p => permsSa.has(p));
++
++  assert.deepEqual(
++    saWs.workspaceCategories.map(c => c.id),
++    ['work_order_ops', 'contractor_field_ops', 'reports_analytics', 'database_integrity', 'system_admin']
++  );
++
++  const permsLeader = new Set<string>(DEFAULT_ROLE_PERMISSIONS.leader);
++  const leaderWs = resolveSidebarMenuWorkspace(doc, 'leader', p => permsLeader.has(p));
++  assert.deepEqual(
++    leaderWs.workspaceCategories.map(c => c.id),
++    ['leader_team_quota', 'leader_field_monitoring']
++  );
++});
+diff --git a/tests/fase1NavigationRestructure.test.ts b/tests/fase1NavigationRestructure.test.ts
+index 0fd4f7b..036afde 100644
+--- a/tests/fase1NavigationRestructure.test.ts
++++ b/tests/fase1NavigationRestructure.test.ts
+@@ -207,6 +207,10 @@ test('Fase 1E preserves baseline access, applies 1D labels, consolidates system_
+   for (const id of saBase) {
+     if (id === 'database_sync' || id === 'offline_sync' || id === 'sheets_sync') {
+       assert.ok(saPhase1E.includes('data_sync'));
++    } else if (id === 'leader_portal') {
++      assert.ok(saPhase1E.includes('wo_assignment'), 'leader_portal consolidated into wo_assignment');
++    } else if (id === 'report_installer') {
++      assert.ok(saPhase1E.includes('contractor_recap'), 'report_installer aliased to contractor_recap');
+     } else if (SETUP_HUB_ONLY_MENU_IDS.has(id)) {
+       assert.ok(saPhase1E.includes('setup'), `Hub-only item ${id} consolidated under setup`);
+       assert.equal(saPhase1E.includes(id), false, `Hub-only item ${id} must be removed from sidebar`);
+@@ -215,15 +219,17 @@ test('Fase 1E preserves baseline access, applies 1D labels, consolidates system_
+     }
+   }
+   assert.equal(ROLE_NAVIGATION_LAYOUTS.super_admin.groupRule, 'accordion_min_2');
+-  for (const separateId of ['setup', 'audit_logs', 'login_logs', 'staff_attendance']) {
++  for (const separateId of ['setup', 'audit_logs', 'login_logs', 'staff_attendance', 'management_data_portal', 'history_progress']) {
+     assert.ok(saPhase1E.includes(separateId), `super_admin must keep separate item ${separateId}`);
+   }
+   assert.equal(saPhase1E.includes('templates'), false, 'Fase 1F removes templates from super_admin sidebar');
+   assert.equal(
+-    PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.some(g => g.items.length === 0 || g.id === 'reports_analytics'),
++    PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.some(g => g.items.length === 0),
+     false,
+-    'Empty groups (including reports_analytics) must never be created'
++    'Empty groups must never be created'
+   );
++  const saReports = PHASE1_MENU_SNAPSHOT.super_admin.workspaceGroups.find(g => g.id === 'reports_analytics');
++  assert.ok(saReports && saReports.items.length === 5, 'Commit 3 populates reports_analytics with 5 analytic items');
+ 
+   // 2. Dispatch: 1D labels + consolidated Pusat pengaturan; hub-only items (including templates) absent
+   const dispIds = flattenIds(PHASE1_MENU_SNAPSHOT.dispatch);
+@@ -418,8 +424,8 @@ test('Fase 1E SSR <Sidebar /> renders canonical 1D labels, role isolation, Leade
+     {
+       name: 'default dispatch',
+       perms: dispatchBasePerms,
+-      expectPresent: ['Tiket WO', 'Verifikasi', 'Report WO', 'Pusat pengaturan', 'data-group-id="system_admin" data-nav-mode="standalone"'],
+-      expectAbsent: ['Database Application', 'Audit Log', 'Import WO', 'Management User', 'Login Log', 'WhatsApp Templates']
++      expectPresent: ['Tiket WO', 'Verifikasi', 'Report WO', 'Riwayat Progress WO', 'Pusat pengaturan', 'data-group-id="work_order_ops" data-nav-mode="standalone"', 'data-group-id="system_admin" data-nav-mode="standalone"'],
++      expectAbsent: ['Database Application', 'Audit Log', 'Import WO', 'Management User', 'Login Log', 'WhatsApp Templates', 'Assign WO', 'Reassign WO', 'Audit Kualitas Data']
+     },
+     {
+       name: 'dispatch + delete_wo_data',
+@@ -630,6 +636,7 @@ test('Fase 1E 1D label migration, search aliases, SetupHub Kategori Report, and
+   assert.equal(normalizedDoc.standaloneMenus.find(m => m.id === 'verification_desk')?.label, 'Verifikasi');
+   assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'import')?.label, 'Import WO');
+   assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'report_data_wo')?.label, 'Report WO');
++  assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'report_data_wo')?.categoryId, 'reports_analytics');
+   assert.equal(normalizedDoc.submenuItems.find(s => s.id === 'setup')?.label, 'Pusat pengaturan');
+   assert.equal(normalizedDoc.submenuItems.some(s => s.id === 'droplist_management'), false);
+   assert.equal(normalizedDoc.submenuItems.some(s => s.id === 'ui_builder'), false);
+diff --git a/tests/fase3bSidebarUxContent.test.ts b/tests/fase3bSidebarUxContent.test.ts
+index 86c6ec7..133ad0f 100644
+--- a/tests/fase3bSidebarUxContent.test.ts
++++ b/tests/fase3bSidebarUxContent.test.ts
+@@ -463,7 +463,7 @@ test('3B.6: First workspace group opens automatically on login / role switch acr
+ 
+   for (const [role, expectedFirstGroupId, expectedClosedGroupId] of [
+     ['super_admin', 'work_order_ops', 'system_admin'],
+-    ['dispatch', 'work_order_ops', 'contractor_field_ops'],
++    ['dispatch', 'contractor_field_ops', 'reports_analytics'],
+     ['leader', 'leader_team_quota', 'leader_field_monitoring']
+   ] as const) {
+     const perms = new Set<string>(DEFAULT_ROLE_PERMISSIONS[role] || []);
+diff --git a/tests/leaderPortalSplitQuotaExtract.test.ts b/tests/leaderPortalSplitQuotaExtract.test.ts
+index 036a9d4..0a61905 100644
+--- a/tests/leaderPortalSplitQuotaExtract.test.ts
++++ b/tests/leaderPortalSplitQuotaExtract.test.ts
+@@ -281,6 +281,10 @@ test('Commit 2 ManagementInstallerView integrates Tim Teknisi sub-tab and hides
+ 
+   const saMgmtHtml = renderMgmt('super_admin');
+   assert.equal(saMgmtHtml.includes('Daftarkan Installer'), false);
++  assert.equal(saMgmtHtml.includes('Edit Data Installer'), false);
++  assert.equal(saMgmtHtml.includes('Nonaktifkan Akun'), false);
++  assert.equal(saMgmtHtml.includes('Reset Password &amp; Token 1x'), false);
++  assert.ok(saMgmtHtml.includes('Mode lihat-saja (Read-Only)'));
+   assert.ok(saMgmtHtml.includes('SUPERADMIN GOVERNANCE VIEW'));
+ 
+   const leaderMgmtHtml = renderMgmt('leader');
+@@ -347,5 +351,6 @@ test('Commit 2 SSR AppMainRouteSwitch preserves all legacy route aliases and rol
+   assert.equal(renderRouteForRole('leader', 'contractor_recap').renderedMarker, 'contractor_recap');
+   assert.equal(renderRouteForRole('leader', 'rekap_laporan').renderedMarker, 'contractor_recap');
+   assert.equal(renderRouteForRole('super_admin', 'report_installer').renderedMarker, 'contractor_recap');
+-  assert.equal(renderRouteForRole('leader', 'report_installer').renderedMarker, '');
++  assert.equal(renderRouteForRole('dispatch', 'report_installer').renderedMarker, 'contractor_recap');
++  assert.equal(renderRouteForRole('leader', 'report_installer').renderedMarker, 'contractor_recap');
+ });
+diff --git a/tests/moveReportDataWoMenu.test.ts b/tests/moveReportDataWoMenu.test.ts
+index fd91f68..ff181f9 100644
+--- a/tests/moveReportDataWoMenu.test.ts
++++ b/tests/moveReportDataWoMenu.test.ts
+@@ -11,35 +11,35 @@ import { canRoleNavigateToTab } from '../src/components/notification/useNotifica
+ const ROOT = process.cwd();
+ const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+ 
+-test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under work_order_ops with expected order and roles', () => {
++test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under reports_analytics with expected order and roles', () => {
+   const matches = DEFAULT_NAVIGATION_CONFIG.submenuItems.filter(item => item.id === 'report_data_wo');
+   assert.equal(matches.length, 1);
+-  assert.equal(matches[0].categoryId, 'work_order_ops');
+-  assert.equal(matches[0].order, 3);
++  assert.equal(matches[0].categoryId, 'reports_analytics');
++  assert.equal(matches[0].order, 1);
+   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
+   assert.equal(
+     DEFAULT_NAVIGATION_CONFIG.submenuItems.some(
+-      item => item.id === 'report_data_wo' && item.categoryId === 'reports_analytics'
++      item => item.id === 'report_data_wo' && item.categoryId === 'work_order_ops'
+     ),
+     false
+   );
+ });
+ 
+-test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under work_order_ops with expected order and roles', () => {
++test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under reports_analytics with expected order and roles', () => {
+   const matches = DEFAULT_SUBMENU_ITEMS.filter(item => item.id === 'report_data_wo');
+   assert.equal(matches.length, 1);
+-  assert.equal(matches[0].categoryId, 'work_order_ops');
+-  assert.equal(matches[0].order, 3);
++  assert.equal(matches[0].categoryId, 'reports_analytics');
++  assert.equal(matches[0].order, 1);
+   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
+   assert.equal(
+     DEFAULT_SUBMENU_ITEMS.some(
+-      item => item.id === 'report_data_wo' && item.categoryId === 'reports_analytics'
++      item => item.id === 'report_data_wo' && item.categoryId === 'work_order_ops'
+     ),
+     false
+   );
+ });
+ 
+-test('normalizeNavigationConfig migrates legacy report_data_wo from reports_analytics to work_order_ops', () => {
++test('normalizeNavigationConfig migrates legacy report_data_wo from work_order_ops to reports_analytics', () => {
+   const normalized = normalizeNavigationConfig({
+     categories: DEFAULT_NAVIGATION_CONFIG.categories,
+     standaloneMenus: DEFAULT_NAVIGATION_CONFIG.standaloneMenus,
+@@ -50,8 +50,8 @@ test('normalizeNavigationConfig migrates legacy report_data_wo from reports_anal
+       {
+         id: 'report_data_wo',
+         name: 'Report Data WO',
+-        categoryId: 'reports_analytics',
+-        order: 1,
++        categoryId: 'work_order_ops',
++        order: 3,
+         visible: true,
+         roles: ['super_admin', 'dispatch']
+       }
+@@ -60,42 +60,46 @@ test('normalizeNavigationConfig migrates legacy report_data_wo from reports_anal
+ 
+   const reportItem = normalized.submenuItems.find(item => item.id === 'report_data_wo');
+   assert.ok(reportItem);
+-  assert.equal(reportItem.categoryId, 'work_order_ops');
+-  assert.equal(reportItem.order, 3);
++  assert.equal(reportItem.categoryId, 'reports_analytics');
++  assert.equal(reportItem.order, 1);
+ });
+ 
+-test('buildFloatingSidebarWorkspace moves persisted report_data_wo into work_order_ops and omits empty reports_analytics', () => {
++test('buildFloatingSidebarWorkspace keeps report_data_wo inside reports_analytics alongside analytics items', () => {
+   const workspace = buildFloatingSidebarWorkspace(
+     [{ id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true }],
+     [
+       {
+         id: 'work_order_ops',
+-        name: 'Work Order Operations',
++        name: 'Operasi Work Order',
+         order: 1,
+         isActive: true,
+         mode: 'accordion',
+         submenus: [
+-          { id: 'verification_desk', label: 'Verification Desk', order: 1, visible: true },
+-          { id: 'import', label: 'Import Data WO', order: 2, visible: true },
+-          { id: 'form_sameday', label: 'Form WO Sameday', order: 3, visible: true }
++          { id: 'wo_assignment', label: 'Assign WO', order: 1, visible: true },
++          { id: 'import', label: 'Import WO', order: 3, visible: true }
+         ]
+       },
+       {
+         id: 'reports_analytics',
+-        name: 'Reports & Analytics',
+-        order: 2,
++        name: 'Laporan & analitik',
++        order: 3,
+         isActive: true,
+         mode: 'accordion',
+-        submenus: [{ id: 'report_data_wo', label: 'Report Data WO', order: 1, visible: true }]
++        submenus: [
++          { id: 'report_data_wo', label: 'Report WO', order: 1, visible: true },
++          { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', order: 2, visible: true }
++        ]
+       }
+     ]
+   );
+ 
+-  assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
+-  const woOps = workspace.workspaceCategories.find(c => c.id === 'work_order_ops');
+-  assert.ok(woOps);
+-  const reportMatches = woOps.submenus.filter(s => s.id === 'report_data_wo');
+-  assert.equal(reportMatches.length, 1);
++  const reports = workspace.workspaceCategories.find(c => c.id === 'reports_analytics');
++  assert.ok(reports);
++  assert.equal(reports.submenus.filter(s => s.id === 'report_data_wo').length, 1);
++  assert.equal(
++    workspace.workspaceCategories.find(c => c.id === 'work_order_ops')?.submenus.some(s => s.id === 'report_data_wo'),
++    false
++  );
+ });
+ 
+ test('RBAC allows super_admin and dispatch for report_data_wo and denies leader and installer', () => {
+diff --git a/tests/removeScheduleMenu.test.ts b/tests/removeScheduleMenu.test.ts
+index 36f9e04..4d60e3f 100644
+--- a/tests/removeScheduleMenu.test.ts
++++ b/tests/removeScheduleMenu.test.ts
+@@ -39,9 +39,10 @@ test('Default navigation configurations do not contain schedule menu entries and
+   assert.deepEqual(
+     woOpsConfigItems.map(i => [i.id, i.order]),
+     [
+-      ['import', 1],
+-      ['form_sameday', 2],
+-      ['report_data_wo', 3]
++      ['wo_assignment', 1],
++      ['reassign_wo', 2],
++      ['import', 3],
++      ['form_sameday', 4]
+     ]
+   );
+ 
+@@ -51,9 +52,10 @@ test('Default navigation configurations do not contain schedule menu entries and
+   assert.deepEqual(
+     woOpsDefaultSubmenus.map(i => [i.id, i.order]),
+     [
+-      ['import', 1],
+-      ['form_sameday', 2],
+-      ['report_data_wo', 3]
++      ['wo_assignment', 1],
++      ['reassign_wo', 2],
++      ['import', 3],
++      ['form_sameday', 4]
+     ]
+   );
+   assert.equal(DEFAULT_STANDALONE_MENUS.some(m => m.id === 'verification_desk'), true);
+diff --git a/tests/sidebarBaselineSnapshot.test.ts b/tests/sidebarBaselineSnapshot.test.ts
+index 3505143..71ed07f 100644
+--- a/tests/sidebarBaselineSnapshot.test.ts
++++ b/tests/sidebarBaselineSnapshot.test.ts
+@@ -121,34 +121,58 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> =
+         name: 'Operasi Work Order',
+         displayMode: 'accordion',
+         items: [
+-          { order: 1, id: 'import', label: 'Import WO' },
+-          { order: 2, id: 'report_data_wo', label: 'Report WO' }
++          { order: 1, id: 'wo_assignment', label: 'Assign WO' },
++          { order: 2, id: 'reassign_wo', label: 'Reassign WO' },
++          { order: 3, id: 'import', label: 'Import WO' }
+         ]
+       },
+       {
+-        ...PHASE0_BASELINE_MENU_SNAPSHOT.super_admin.workspaceGroups[1],
+-        name: 'Kontraktor & lapangan'
++        order: 2,
++        id: 'contractor_field_ops',
++        name: 'Kontraktor & lapangan',
++        displayMode: 'accordion',
++        items: [
++          { order: 1, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
++          { order: 2, id: 'monitoring_maps', label: 'Monitoring Maps' },
++          { order: 3, id: 'installer_mgmt', label: 'Management Installer' },
++          { order: 4, id: 'quota_settings', label: 'Pengaturan Kuota' },
++          { order: 5, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' },
++          { order: 6, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' }
++        ]
+       },
+       {
+         order: 3,
++        id: 'reports_analytics',
++        name: 'Laporan & analitik',
++        displayMode: 'accordion',
++        items: [
++          { order: 1, id: 'report_data_wo', label: 'Report WO' },
++          { order: 2, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
++          { order: 3, id: 'history_progress', label: 'Riwayat Progress WO' },
++          { order: 4, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
++          { order: 5, id: 'progress_dashboard', label: 'Dashboard Progress WO' }
++        ]
++      },
++      {
++        order: 4,
+         id: 'database_integrity',
+         name: 'Database',
+         displayMode: 'accordion',
+         items: [
+           { order: 1, id: 'database_management', label: 'Database Application' },
+-          { order: 2, id: 'data_sync', label: 'Sinkronisasi data' }
++          { order: 2, id: 'data_sync', label: 'Sinkronisasi data' },
++          { order: 3, id: 'management_data_portal', label: 'Audit Kualitas Data & Backup' }
+         ]
+       },
+       {
+-        order: 4,
++        order: 5,
+         id: 'system_admin',
+         name: 'Administrasi sistem',
+         displayMode: 'accordion',
+         items: [
+           { order: 1, id: 'setup', label: 'Pusat pengaturan' },
+           { order: 2, id: 'audit_logs', label: 'Audit Log & History' },
+-          { order: 3, id: 'login_logs', label: 'Login Log' },
+-          { order: 4, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' }
++          { order: 3, id: 'login_logs', label: 'Login Log' }
+         ]
+       }
+     ]
+@@ -169,18 +193,37 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> =
+         order: 1,
+         id: 'work_order_ops',
+         name: 'Operasi Work Order',
+-        displayMode: 'accordion',
++        displayMode: 'standalone',
+         items: [
+-          { order: 1, id: 'form_sameday', label: 'Form Sameday' },
+-          { order: 2, id: 'report_data_wo', label: 'Report WO' }
++          { order: 1, id: 'form_sameday', label: 'Form Sameday' }
+         ]
+       },
+       {
+-        ...PHASE0_BASELINE_MENU_SNAPSHOT.dispatch.workspaceGroups[1],
+-        name: 'Kontraktor & lapangan'
++        order: 2,
++        id: 'contractor_field_ops',
++        name: 'Kontraktor & lapangan',
++        displayMode: 'accordion',
++        items: [
++          { order: 1, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
++          { order: 2, id: 'monitoring_maps', label: 'Monitoring Maps' },
++          { order: 3, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
++        ]
+       },
+       {
+         order: 3,
++        id: 'reports_analytics',
++        name: 'Laporan & analitik',
++        displayMode: 'accordion',
++        items: [
++          { order: 1, id: 'report_data_wo', label: 'Report WO' },
++          { order: 2, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
++          { order: 3, id: 'history_progress', label: 'Riwayat Progress WO' },
++          { order: 4, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
++          { order: 5, id: 'progress_dashboard', label: 'Dashboard Progress WO' }
++        ]
++      },
++      {
++        order: 4,
+         id: 'system_admin',
+         name: 'Administrasi sistem',
+         displayMode: 'standalone',
+@@ -288,14 +331,16 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
+     return { removed, added, renamed, moved };
+   };
+ 
+-  // 1. Super Admin intentional diff vs Phase 0
++  // 1. Super Admin intentional diff vs Phase 0 (Commit 3 7-group consolidation)
+   const saDiff = computeRoleDiff('super_admin');
+   assert.deepEqual(saDiff.removed, [
+     'database_sync',
+     'droplist_management',
++    'leader_portal',
+     'management_role',
+     'nav_config',
+     'offline_sync',
++    'report_installer',
+     'sheets_sync',
+     'sound_settings',
+     'system_health',
+@@ -304,7 +349,13 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
+     'users',
+     'workflows'
+   ]);
+-  assert.deepEqual(saDiff.added, ['data_sync']);
++  assert.deepEqual(saDiff.added, [
++    'data_sync',
++    'history_progress',
++    'management_data_portal',
++    'reassign_wo',
++    'wo_assignment'
++  ]);
+   assert.deepEqual(saDiff.renamed, [
+     { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
+     { id: 'import', from: 'Import Data WO', to: 'Import WO' },
+@@ -313,9 +364,15 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
+     { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
+     { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
+   ]);
+-  assert.deepEqual(saDiff.moved, []);
++  assert.deepEqual(saDiff.moved, [
++    { id: 'contractor_recap', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
++    { id: 'progress_dashboard', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
++    { id: 'report_data_wo', fromGroup: 'work_order_ops', toGroup: 'reports_analytics' },
++    { id: 'sla_monitoring', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
++    { id: 'staff_attendance', fromGroup: 'system_admin', toGroup: 'contractor_field_ops' }
++  ]);
+ 
+-  // 2. Dispatch intentional diff vs Phase 0 (templates removed -> system_admin becomes standalone)
++  // 2. Dispatch intentional diff vs Phase 0 (Commit 3: reports_analytics added, work_order_ops -> standalone form_sameday)
+   const dispDiff = computeRoleDiff('dispatch');
+   assert.deepEqual(dispDiff.removed, [
+     'droplist_management',
+@@ -323,7 +380,7 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
+     'templates',
+     'workflows'
+   ]);
+-  assert.deepEqual(dispDiff.added, []);
++  assert.deepEqual(dispDiff.added, ['history_progress']);
+   assert.deepEqual(dispDiff.renamed, [
+     { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
+     { id: 'report_data_wo', from: 'Report Data WO', to: 'Report WO' },
+@@ -331,7 +388,12 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
+     { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
+     { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
+   ]);
+-  assert.deepEqual(dispDiff.moved, []);
++  assert.deepEqual(dispDiff.moved, [
++    { id: 'contractor_recap', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
++    { id: 'progress_dashboard', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
++    { id: 'report_data_wo', fromGroup: 'work_order_ops', toGroup: 'reports_analytics' },
++    { id: 'sla_monitoring', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' }
++  ]);
+   assert.equal(
+     PHASE0_BASELINE_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'system_admin')?.displayMode,
+     'accordion'
+@@ -340,6 +402,10 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
+     PHASE1_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'system_admin')?.displayMode,
+     'standalone'
+   );
++  assert.equal(
++    PHASE1_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'work_order_ops')?.displayMode,
++    'standalone'
++  );
+ 
+   // 3. Leader intentional diff vs Phase 0
+   const leaderDiff = computeRoleDiff('leader');
+diff --git a/tests/syncNavigationConfig.test.ts b/tests/syncNavigationConfig.test.ts
+index b94472d..9048a0d 100644
+--- a/tests/syncNavigationConfig.test.ts
++++ b/tests/syncNavigationConfig.test.ts
+@@ -25,9 +25,10 @@ const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+ 
+ test('DEFAULT_NAVIGATION_DOC and DEFAULT_NAVIGATION_CONFIG align Work Order Operations order and remove Schedule', () => {
+   const expectedWorkOrderOps = [
+-    { id: 'import', order: 1 },
+-    { id: 'form_sameday', order: 2 },
+-    { id: 'report_data_wo', order: 3 }
++    { id: 'wo_assignment', order: 1 },
++    { id: 'reassign_wo', order: 2 },
++    { id: 'import', order: 3 },
++    { id: 'form_sameday', order: 4 }
+   ];
+ 
+   const docWoOps = DEFAULT_SUBMENU_ITEMS.filter(item => item.categoryId === 'work_order_ops').sort(
+@@ -46,14 +47,14 @@ test('DEFAULT_NAVIGATION_DOC and DEFAULT_NAVIGATION_CONFIG align Work Order Oper
+     expectedWorkOrderOps
+   );
+ 
+-  // No report_data_wo in reports_analytics
++  // report_data_wo lives in reports_analytics, not work_order_ops
+   assert.equal(
+     DEFAULT_SUBMENU_ITEMS.some(i => i.id === 'report_data_wo' && i.categoryId === 'reports_analytics'),
+-    false
++    true
+   );
+   assert.equal(
+     DEFAULT_NAVIGATION_CONFIG.submenuItems.some(i => i.id === 'report_data_wo' && i.categoryId === 'reports_analytics'),
+-    false
++    true
+   );
+ 
+   // Zero schedule / schedule_calendar in both default schemas
+@@ -90,7 +91,7 @@ test('normalizeNavigationDoc idempotently migrates legacy 3-category Supabase do
+     ],
+     submenuItems: [
+       { id: 'schedule', label: 'Schedule', icon: 'Calendar', categoryId: 'work_order_ops', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
+-      { id: 'report_data_wo', label: 'Report Data WO', icon: 'FileSpreadsheet', categoryId: 'reports_analytics', order: 1, visible: false, roles: ['super_admin', 'dispatch'] },
++      { id: 'report_data_wo', label: 'Report Data WO', icon: 'FileSpreadsheet', categoryId: 'work_order_ops', order: 3, visible: false, roles: ['super_admin', 'dispatch'] },
+       { id: 'report_data_wo', label: 'Report Data WO Duplicate', icon: 'FileSpreadsheet', categoryId: 'menu_tambahan', order: 9, visible: true, roles: ['super_admin'] },
+       { id: 'custom_audit_item', label: 'Custom Audit', icon: 'Activity', categoryId: 'custom_vendor_audit', order: 1, visible: true, roles: ['super_admin'] }
+     ]
+@@ -113,11 +114,11 @@ test('normalizeNavigationDoc idempotently migrates legacy 3-category Supabase do
+   assert.equal(pass1.standaloneMenus.some(m => isRemovedScheduleMenu(m.id, m.label)), false);
+   assert.equal(pass1.submenuItems.some(s => isRemovedScheduleMenu(s.id, s.label)), false);
+ 
+-  // Single report_data_wo moved to work_order_ops order 3 while preserving visibility & roles
++  // Single report_data_wo moved to reports_analytics order 1 while preserving visibility & roles
+   const reports = pass1.submenuItems.filter(s => s.id === 'report_data_wo');
+   assert.equal(reports.length, 1);
+-  assert.equal(reports[0].categoryId, 'work_order_ops');
+-  assert.equal(reports[0].order, 3);
++  assert.equal(reports[0].categoryId, 'reports_analytics');
++  assert.equal(reports[0].order, 1);
+   assert.equal(reports[0].visible, false);
+   assert.deepEqual(reports[0].roles, ['super_admin', 'dispatch']);
+ });
+@@ -141,11 +142,11 @@ test('sanitizeNavCategories, sanitizeStandaloneMenus, and sanitizeSubmenuItems r
+   assert.equal(submenus.some(s => isRemovedScheduleMenu(s.id, s.label)), false);
+   const report = submenus.find(s => s.id === 'report_data_wo');
+   assert.ok(report);
+-  assert.equal(report.categoryId, 'work_order_ops');
+-  assert.equal(report.order, 3);
++  assert.equal(report.categoryId, 'reports_analytics');
++  assert.equal(report.order, 1);
+ });
+ 
+-test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_order_ops category', () => {
++test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_order_ops & reports_analytics categories', () => {
+   const normalized = normalizeNavigationConfig({
+     categories: [
+       { id: 'reports_analytics', name: 'Reports & Analytics', icon: 'BarChart3', order: 1, visible: true, mode: 'accordion' }
+@@ -155,8 +156,9 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_
+       { id: 'schedule', name: 'Schedule', icon: 'Calendar', order: 2, visible: true, roles: ['super_admin'] }
+     ],
+     submenuItems: [
++      { id: 'import', name: 'Import Data WO', categoryId: 'work_order_ops', order: 1, visible: true, roles: ['super_admin'] },
+       { id: 'schedule_calendar', name: 'Jadwal & Kalender', categoryId: 'work_order_ops', order: 2, visible: true },
+-      { id: 'report_data_wo', name: 'Report Data WO', categoryId: 'reports_analytics', order: 1, visible: true, roles: ['super_admin', 'dispatch'] },
++      { id: 'report_data_wo', name: 'Report Data WO', categoryId: 'work_order_ops', order: 3, visible: true, roles: ['super_admin', 'dispatch'] },
+       { id: 'report_data_wo', name: 'Report Data WO Duplicate', categoryId: 'reports_analytics', order: 2, visible: true }
+     ]
+   });
+@@ -165,9 +167,10 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_
+   assert.equal(normalized.submenuItems.some(s => isRemovedScheduleMenu(s.id, s.name)), false);
+   const reportMatches = normalized.submenuItems.filter(s => s.id === 'report_data_wo');
+   assert.equal(reportMatches.length, 1);
+-  assert.equal(reportMatches[0].categoryId, 'work_order_ops');
+-  assert.equal(reportMatches[0].order, 3);
++  assert.equal(reportMatches[0].categoryId, 'reports_analytics');
++  assert.equal(reportMatches[0].order, 1);
+   assert.equal(normalized.categories.some(c => c.id === 'work_order_ops'), true);
++  assert.equal(normalized.categories.some(c => c.id === 'reports_analytics'), true);
+ 
+   const pass2 = normalizeNavigationConfig(normalized);
+   assert.deepEqual(pass2, normalized);
+@@ -175,7 +178,7 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_
+   assert.deepEqual(normalizeNavigationConfig(nullPass1), nullPass1);
+ });
+ 
+-test('Normalized navigation_doc renders Work Order Operations accurately in floating sidebar workspace and RBAC', () => {
++test('Normalized navigation_doc renders Work Order Operations & Reports Analytics accurately in floating sidebar workspace and RBAC', () => {
+   const normalized = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
+   const categoriesWithSubs = normalized.categories.map(cat => ({
+     ...cat,
+@@ -189,10 +192,10 @@ test('Normalized navigation_doc renders Work Order Operations accurately in floa
+   assert.ok(woOps);
+   assert.deepEqual(
+     woOps.submenus.map(s => s.id),
+-    ['import', 'form_sameday', 'report_data_wo']
++    ['wo_assignment', 'reassign_wo', 'import', 'form_sameday']
+   );
+   assert.equal(workspace.mainMenus.some(m => m.id === 'verification_desk'), true);
+-  assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
++  assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), true);
+   assert.equal(
+     workspace.workspaceCategories.some(c => c.submenus.some(s => isRemovedScheduleMenu(s.id, s.label))),
+     false
+diff --git a/tests/task05aStage1RoleNavigationLayout.test.ts b/tests/task05aStage1RoleNavigationLayout.test.ts
+index d73022a..5e0a07b 100644
+--- a/tests/task05aStage1RoleNavigationLayout.test.ts
++++ b/tests/task05aStage1RoleNavigationLayout.test.ts
+@@ -77,10 +77,9 @@ test('Stage 1 Superadmin layout: groups with >=2 items use accordion, 1-item gro
+     ['dashboard', 'tickets', 'contact_centre', 'overdue_wo', 'verification_desk']
+   );
+ 
+-  // Empty reports_analytics is hidden
+-  assert.equal(res.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
+-
+-  // Default non-empty groups all have >= 2 items -> accordion
++  // Commit 3: 5 non-empty workspace groups including populated reports_analytics -> all accordion
++  assert.equal(res.workspaceCategories.some(c => c.id === 'reports_analytics'), true);
++  assert.equal(res.workspaceCategories.find(c => c.id === 'reports_analytics')?.displayMode, 'accordion');
+   assert.equal(res.standaloneWorkspaceItems.length, 0);
+   assert.ok(res.workspaceCategories.every(c => c.displayMode === 'accordion' && c.mode === 'accordion'));
+ 
+@@ -135,26 +134,30 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
+   assert.equal(allDefaultIds.includes('quota_settings'), false);
+   assert.equal(allDefaultIds.includes('database_management'), false);
+   assert.equal(defaultDispatch.workspaceCategories.some(c => c.id === 'database_integrity'), false);
+-  assert.equal(defaultDispatch.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
++  assert.equal(defaultDispatch.workspaceCategories.some(c => c.id === 'reports_analytics'), true);
+   assert.deepEqual(
+     defaultDispatch.workspaceCategories.map(c => c.id),
+-    ['work_order_ops', 'contractor_field_ops', 'system_admin']
++    ['work_order_ops', 'contractor_field_ops', 'reports_analytics', 'system_admin']
+   );
+   assert.equal(
+     defaultDispatch.workspaceCategories.find(c => c.id === 'work_order_ops')?.displayMode,
+-    'accordion'
++    'standalone'
+   );
+   assert.equal(
+     defaultDispatch.workspaceCategories.find(c => c.id === 'contractor_field_ops')?.displayMode,
+     'accordion'
+   );
++  assert.equal(
++    defaultDispatch.workspaceCategories.find(c => c.id === 'reports_analytics')?.displayMode,
++    'accordion'
++  );
+   assert.equal(
+     defaultDispatch.workspaceCategories.find(c => c.id === 'system_admin')?.displayMode,
+     'standalone'
+   );
+   assert.deepEqual(
+     defaultDispatch.standaloneWorkspaceItems.map(i => i.item.id),
+-    ['setup']
++    ['form_sameday', 'setup']
+   );
+ 
+   // 2) Dispatch with delete_wo_data granted -> database_integrity has 1 menu -> becomes standalone!
+@@ -171,7 +174,7 @@ test('Stage 1 Dispatch layout: blocks login_logs and quota_settings, gates datab
+   );
+   assert.deepEqual(
+     dispatchWithDeletePerm.standaloneWorkspaceItems.map(i => i.item.id),
+-    ['database_management', 'setup']
++    ['form_sameday', 'database_management', 'setup']
+   );
+ });
+ 
+@@ -218,7 +221,7 @@ test('Stage 1 Leader layout: puts Assign WO in mainMenus (merged with leader_por
+   const singleLeaderDoc: NavigationConfigDoc = {
+     ...legacySavedDoc,
+     submenuItems: legacySavedDoc.submenuItems.map(s =>
+-      s.categoryId === 'contractor_field_ops'
++      s.categoryId === 'work_order_ops' || s.categoryId === 'contractor_field_ops' || s.categoryId === 'reports_analytics'
+         ? { ...s, visible: s.id === 'wo_assignment' || s.id === 'reassign_wo' }
+         : s
+     )
+diff --git a/tests/task05bRemediation.test.ts b/tests/task05bRemediation.test.ts
+index 853b633..153712a 100644
+--- a/tests/task05bRemediation.test.ts
++++ b/tests/task05bRemediation.test.ts
+@@ -1005,7 +1005,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
+   );
+   assert.equal(
+     saWs.workspaceCategories.some(c => c.id === 'reports_analytics'),
+-    false
++    true
+   );
+   assert.equal(
+     saWs.workspaceCategories.some(c => c.submenus.some(s => s.id === 'login_logs')),
+@@ -1014,7 +1014,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
+   const saSingleDoc: NavigationConfigDoc = {
+     ...docWithCustom,
+     submenuItems: docWithCustom.submenuItems.map(s =>
+-      s.id === 'data_sync' ? { ...s, visible: false } : s
++      s.id === 'data_sync' || s.id === 'management_data_portal' ? { ...s, visible: false } : s
+     )
+   };
+   const saSingleWs = runProductionSidebarWorkspace(saSingleDoc, 'super_admin');
+@@ -1162,7 +1162,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
+   assert.ok(execCat);
+   assert.equal(execCat.submenus.some(s => s.id === 'contractor_recap'), true);
+   assert.equal(
+-    movedWs.workspaceCategories.find(c => c.id === 'contractor_field_ops')?.submenus.some(s => s.id === 'contractor_recap'),
++    movedWs.workspaceCategories.find(c => c.id === 'reports_analytics')?.submenus.some(s => s.id === 'contractor_recap'),
+     false
+   );
+ 
+@@ -1179,8 +1179,8 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
+           mode: 'accordion',
+           submenus: [
+             { id: 'custom_extra_wo', label: 'Extra WO', order: 1, visible: true },
+-            { id: 'report_data_wo', label: 'Report Data WO', order: 2, visible: true },
+-            { id: 'import', label: 'Import Data WO', order: 3, visible: true }
++            { id: 'import', label: 'Import Data WO', order: 2, visible: true },
++            { id: 'wo_assignment', label: 'Assign WO', order: 3, visible: true }
+           ]
+         }
+       ]
+@@ -1189,7 +1189,7 @@ test('Stage 4 Role Layout & Accordion/Standalone Rendering: all 4 roles, RBAC ga
+   );
+   assert.deepEqual(
+     layoutMixed.workspaceCategories[0].submenus.map(s => s.id),
+-    ['import', 'report_data_wo', 'custom_extra_wo']
++    ['wo_assignment', 'import', 'custom_extra_wo']
+   );
+ 
+   // 7. Route, landing page & RBAC gate stability

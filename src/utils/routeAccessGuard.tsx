@@ -227,7 +227,7 @@ export function evaluateRouteAccess(
     }
   }
 
-  if (cleanRoute === 'audit_logs' || cleanRoute === 'login_logs' || cleanRoute === 'staff_attendance' || cleanRoute === 'management_data_portal' || cleanRoute === 'report_installer') {
+  if (cleanRoute === 'audit_logs' || cleanRoute === 'login_logs' || cleanRoute === 'staff_attendance' || cleanRoute === 'management_data_portal') {
     if (normRole !== 'super_admin') {
       return {
         route: cleanRoute,
@@ -251,7 +251,7 @@ export function evaluateRouteAccess(
     }
   }
 
-  if (cleanRoute === 'contractor_recap' || cleanRoute === 'rekap_laporan') {
+  if (cleanRoute === 'contractor_recap' || cleanRoute === 'rekap_laporan' || cleanRoute === 'report_installer') {
     if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
       return {
         route: cleanRoute,

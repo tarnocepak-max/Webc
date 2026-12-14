@@ -121,34 +121,58 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
         name: 'Operasi Work Order',
         displayMode: 'accordion',
         items: [
-          { order: 1, id: 'import', label: 'Import WO' },
-          { order: 2, id: 'report_data_wo', label: 'Report WO' }
+          { order: 1, id: 'wo_assignment', label: 'Assign WO' },
+          { order: 2, id: 'reassign_wo', label: 'Reassign WO' },
+          { order: 3, id: 'import', label: 'Import WO' }
         ]
       },
       {
-        ...PHASE0_BASELINE_MENU_SNAPSHOT.super_admin.workspaceGroups[1],
-        name: 'Kontraktor & lapangan'
+        order: 2,
+        id: 'contractor_field_ops',
+        name: 'Kontraktor & lapangan',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
+          { order: 2, id: 'monitoring_maps', label: 'Monitoring Maps' },
+          { order: 3, id: 'installer_mgmt', label: 'Management Installer' },
+          { order: 4, id: 'quota_settings', label: 'Pengaturan Kuota' },
+          { order: 5, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' },
+          { order: 6, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' }
+        ]
       },
       {
         order: 3,
+        id: 'reports_analytics',
+        name: 'Laporan & analitik',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'report_data_wo', label: 'Report WO' },
+          { order: 2, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
+          { order: 3, id: 'history_progress', label: 'Riwayat Progress WO' },
+          { order: 4, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
+          { order: 5, id: 'progress_dashboard', label: 'Dashboard Progress WO' }
+        ]
+      },
+      {
+        order: 4,
         id: 'database_integrity',
         name: 'Database',
         displayMode: 'accordion',
         items: [
           { order: 1, id: 'database_management', label: 'Database Application' },
-          { order: 2, id: 'data_sync', label: 'Sinkronisasi data' }
+          { order: 2, id: 'data_sync', label: 'Sinkronisasi data' },
+          { order: 3, id: 'management_data_portal', label: 'Audit Kualitas Data & Backup' }
         ]
       },
       {
-        order: 4,
+        order: 5,
         id: 'system_admin',
         name: 'Administrasi sistem',
         displayMode: 'accordion',
         items: [
           { order: 1, id: 'setup', label: 'Pusat pengaturan' },
           { order: 2, id: 'audit_logs', label: 'Audit Log & History' },
-          { order: 3, id: 'login_logs', label: 'Login Log' },
-          { order: 4, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' }
+          { order: 3, id: 'login_logs', label: 'Login Log' }
         ]
       }
     ]
@@ -169,18 +193,37 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
         order: 1,
         id: 'work_order_ops',
         name: 'Operasi Work Order',
-        displayMode: 'accordion',
+        displayMode: 'standalone',
         items: [
-          { order: 1, id: 'form_sameday', label: 'Form Sameday' },
-          { order: 2, id: 'report_data_wo', label: 'Report WO' }
+          { order: 1, id: 'form_sameday', label: 'Form Sameday' }
         ]
       },
       {
-        ...PHASE0_BASELINE_MENU_SNAPSHOT.dispatch.workspaceGroups[1],
-        name: 'Kontraktor & lapangan'
+        order: 2,
+        id: 'contractor_field_ops',
+        name: 'Kontraktor & lapangan',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
+          { order: 2, id: 'monitoring_maps', label: 'Monitoring Maps' },
+          { order: 3, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
+        ]
       },
       {
         order: 3,
+        id: 'reports_analytics',
+        name: 'Laporan & analitik',
+        displayMode: 'accordion',
+        items: [
+          { order: 1, id: 'report_data_wo', label: 'Report WO' },
+          { order: 2, id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor' },
+          { order: 3, id: 'history_progress', label: 'Riwayat Progress WO' },
+          { order: 4, id: 'sla_monitoring', label: 'Monitoring SLA Kontraktor & Vendor' },
+          { order: 5, id: 'progress_dashboard', label: 'Dashboard Progress WO' }
+        ]
+      },
+      {
+        order: 4,
         id: 'system_admin',
         name: 'Administrasi sistem',
         displayMode: 'standalone',
@@ -288,14 +331,16 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     return { removed, added, renamed, moved };
   };
 
-  // 1. Super Admin intentional diff vs Phase 0
+  // 1. Super Admin intentional diff vs Phase 0 (Commit 3 7-group consolidation)
   const saDiff = computeRoleDiff('super_admin');
   assert.deepEqual(saDiff.removed, [
     'database_sync',
     'droplist_management',
+    'leader_portal',
     'management_role',
     'nav_config',
     'offline_sync',
+    'report_installer',
     'sheets_sync',
     'sound_settings',
     'system_health',
@@ -304,7 +349,13 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     'users',
     'workflows'
   ]);
-  assert.deepEqual(saDiff.added, ['data_sync']);
+  assert.deepEqual(saDiff.added, [
+    'data_sync',
+    'history_progress',
+    'management_data_portal',
+    'reassign_wo',
+    'wo_assignment'
+  ]);
   assert.deepEqual(saDiff.renamed, [
     { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
     { id: 'import', from: 'Import Data WO', to: 'Import WO' },
@@ -313,9 +364,15 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
     { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
   ]);
-  assert.deepEqual(saDiff.moved, []);
+  assert.deepEqual(saDiff.moved, [
+    { id: 'contractor_recap', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
+    { id: 'progress_dashboard', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
+    { id: 'report_data_wo', fromGroup: 'work_order_ops', toGroup: 'reports_analytics' },
+    { id: 'sla_monitoring', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
+    { id: 'staff_attendance', fromGroup: 'system_admin', toGroup: 'contractor_field_ops' }
+  ]);
 
-  // 2. Dispatch intentional diff vs Phase 0 (templates removed -> system_admin becomes standalone)
+  // 2. Dispatch intentional diff vs Phase 0 (Commit 3: reports_analytics added, work_order_ops -> standalone form_sameday)
   const dispDiff = computeRoleDiff('dispatch');
   assert.deepEqual(dispDiff.removed, [
     'droplist_management',
@@ -323,7 +380,7 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     'templates',
     'workflows'
   ]);
-  assert.deepEqual(dispDiff.added, []);
+  assert.deepEqual(dispDiff.added, ['history_progress']);
   assert.deepEqual(dispDiff.renamed, [
     { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
     { id: 'report_data_wo', from: 'Report Data WO', to: 'Report WO' },
@@ -331,13 +388,22 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
     { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
   ]);
-  assert.deepEqual(dispDiff.moved, []);
+  assert.deepEqual(dispDiff.moved, [
+    { id: 'contractor_recap', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
+    { id: 'progress_dashboard', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' },
+    { id: 'report_data_wo', fromGroup: 'work_order_ops', toGroup: 'reports_analytics' },
+    { id: 'sla_monitoring', fromGroup: 'contractor_field_ops', toGroup: 'reports_analytics' }
+  ]);
   assert.equal(
     PHASE0_BASELINE_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'system_admin')?.displayMode,
     'accordion'
   );
   assert.equal(
     PHASE1_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'system_admin')?.displayMode,
+    'standalone'
+  );
+  assert.equal(
+    PHASE1_MENU_SNAPSHOT.dispatch.workspaceGroups.find(g => g.id === 'work_order_ops')?.displayMode,
     'standalone'
   );
 

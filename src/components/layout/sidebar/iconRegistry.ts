@@ -99,6 +99,7 @@ export const ICON_REGISTRY: Record<string, React.ElementType> = {
   database_sync: RefreshCw,
   offline_sync: RefreshCw,
   sheets_sync: RefreshCw,
+  management_data_portal: Shield,
 
   // Group 5 — System Administration
   system_admin: SettingsIcon,

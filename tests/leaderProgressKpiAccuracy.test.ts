@@ -1,0 +1,612 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import type { Ticket, User } from '../src/types/index.ts';
+import { KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../src/constants/kpiDefinitions.ts';
+import {
+  computeClientKpiSummary,
+  computeFieldDispatchCounts,
+  computeInstallerPrimaryKpiCounts,
+  computeLeaderProgressBaseTickets,
+  computeLeaderProgressStatCounts,
+  computeSharedOperationalMetrics,
+  dedupeTicketsByCanonicalId,
+  filterLeaderProgressTickets,
+  getLeaderProgressKpiKeyForCategory,
+  isTicketVisibleToInstallerToday,
+  matchesKpiFilter,
+  resolveKpiFreshnessStatus,
+  resolveLeaderProgressDisplayState,
+  scopeTicketsForRoleClient,
+  type LeaderProgressCategoryKey
+} from '../src/services/woLifecycleService.ts';
+import { getJakartaDateStringCanonical } from '../shared/woKpiEngine.ts';
+
+const TODAY_WIB = '2026-12-11';
+const YESTERDAY_WIB = '2026-12-10';
+const TOMORROW_WIB = '2026-12-12';
+
+const LEADER_USER: User = {
+  id: 'leader_1',
+  username: 'leader_bdg01',
+  name: 'Leader Bandung 01',
+  role: 'leader',
+  contractorId: 'ctr_1',
+  contractor: 'PT Fiberindo',
+  area: 'Bandung 01',
+  active: true
+};
+
+const SUPER_ADMIN_USER: User = {
+  id: 'sa_1',
+  username: 'superadmin',
+  name: 'Super Admin',
+  role: 'super_admin',
+  active: true
+};
+
+const DISPATCH_USER: User = {
+  id: 'disp_1',
+  username: 'dispatch_1',
+  name: 'Dispatch Officer',
+  role: 'dispatch',
+  active: true
+};
+
+const INSTALLER_A: User = {
+  id: 'inst_a',
+  username: 'inst_a',
+  name: 'Teknisi Andi',
+  role: 'installer',
+  contractorId: 'ctr_1',
+  contractor: 'PT Fiberindo',
+  area: 'Bandung 01',
+  active: true
+};
+
+function makeTicket(overrides: Partial<Ticket> & { id: string }): Ticket {
+  return {
+    id: overrides.id,
+    woNumber: overrides.woNumber || `WO-${overrides.id.toUpperCase()}`,
+    appointmentDate: TODAY_WIB,
+    customerName: `Pelanggan ${overrides.id}`,
+    idCustomer: `CUST-${overrides.id}`,
+    address: 'Jl. Dago No. 1',
+    area: 'Bandung 01',
+    contractorId: 'ctr_1',
+    contractorName: 'PT Fiberindo',
+    contactorName: 'PT Fiberindo',
+    leaderName: 'Leader Bandung 01',
+    statusWOAgent: 'In Progress',
+    statusWOInstaller: 'Assigned',
+    createdAt: '2026-12-11T01:00:00Z',
+    updatedAt: '2026-12-11T02:00:00Z',
+    ...overrides
+  } as Ticket;
+}
+
+const FIXTURE_TICKETS: Ticket[] = [
+  // 1. Unassigned
+  makeTicket({
+    id: 'LP01',
+    woNumber: 'WO-LP-001',
+    installerId: '',
+    installerName: '',
+    statusWOInstaller: 'Unassigned'
+  }),
+
+  // 2. Assigned belum check-in (plus duplicate same DB id)
+  makeTicket({
+    id: 'LP02',
+    woNumber: 'WO-LP-002',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Assigned'
+  }),
+  makeTicket({
+    id: 'LP02',
+    woNumber: 'WO-LP-002',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Assigned',
+    updatedAt: '2026-12-11T01:30:00Z'
+  }),
+
+  // 3. Checked-in in progress (plus duplicate different id, same woNumber)
+  makeTicket({
+    id: 'LP03',
+    woNumber: 'WO-LP-003',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'On Site',
+    checkInAt: '2026-12-11T02:10:00Z',
+    workSessionStatus: 'Sedang Dikerjakan',
+    houseLocation: {
+      latitude: -6.91,
+      longitude: 107.61,
+      photoUrl: 'https://cdn.example/house-lp03.jpg',
+      geotagStatus: 'valid',
+      capturedAt: '2026-12-11T02:10:00Z',
+      slotKey: 'customer_house'
+    },
+    updatedAt: '2026-12-11T03:00:00Z'
+  }),
+  makeTicket({
+    id: 'LP03_DUP_WO',
+    woNumber: 'WO-LP-003',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Assigned',
+    updatedAt: '2026-12-11T01:10:00Z'
+  }),
+
+  // 4a. Butuh Approval (Checked-in + Report COMPLETE)
+  makeTicket({
+    id: 'LP04',
+    woNumber: 'WO-LP-004',
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Completed',
+    checkInAt: '2026-12-11T02:00:00Z',
+    checkOutAt: '2026-12-11T03:00:00Z',
+    reportStatusLabel: 'COMPLETE',
+    approvalStatus: 'BUTUH APPROVAL'
+  }),
+
+  // 4b. Butuh Approval WITHOUT checkInAt (must NOT enter Check-in / Progress or Tugas Baru)
+  makeTicket({
+    id: 'LP04b',
+    woNumber: 'WO-LP-004B',
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Completed',
+    reportStatusLabel: 'COMPLETE',
+    approvalStatus: 'BUTUH APPROVAL'
+  }),
+
+  // 5. Complete (Approved - Done & Closed)
+  makeTicket({
+    id: 'LP05',
+    woNumber: 'WO-LP-005',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Completed',
+    statusWOAgent: 'Done',
+    ticketResult: 'Closed',
+    checkInAt: '2026-12-11T02:00:00Z',
+    checkOutAt: '2026-12-11T03:20:00Z',
+    reportStatusLabel: 'COMPLETE',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done'
+  }),
+
+  // 6a. Pending (Open Pending Technical / Report PENDING)
+  makeTicket({
+    id: 'LP06',
+    woNumber: 'WO-LP-006',
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Pending Technical',
+    checkInAt: '2026-12-11T02:00:00Z',
+    reportStatusLabel: 'PENDING',
+    remarksWOInstaller: 'Tiang ODP penuh'
+  }),
+
+  // 6b. Pending (Approved - Pending & Closed)
+  makeTicket({
+    id: 'LP06b',
+    woNumber: 'WO-LP-006B',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Pending Technical',
+    statusWOAgent: 'Pending',
+    ticketResult: 'Closed',
+    checkInAt: '2026-12-11T02:00:00Z',
+    checkOutAt: '2026-12-11T02:40:00Z',
+    reportStatusLabel: 'PENDING',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Pending'
+  }),
+
+  // 7a. Reschedule (Approved - Reschedule & Closed -> MUST NOT enter Pending!)
+  makeTicket({
+    id: 'LP07',
+    woNumber: 'WO-LP-007',
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Pending Technical',
+    statusWOAgent: 'Reschedule',
+    ticketResult: 'Closed',
+    checkInAt: '2026-12-11T02:00:00Z',
+    checkOutAt: '2026-12-11T02:20:00Z',
+    reportStatusLabel: 'RESCHEDULE',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Reschedule'
+  }),
+
+  // 7b. Reschedule (Waiting Approval, not checked in -> MUST NOT enter Pending or Tugas Baru!)
+  makeTicket({
+    id: 'LP07b',
+    woNumber: 'WO-LP-007B',
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Pending Technical',
+    reportStatusLabel: 'RESCHEDULE',
+    approvalStatus: 'BUTUH APPROVAL'
+  }),
+
+  // 8. Cancel (Approved - Cancel & Closed)
+  makeTicket({
+    id: 'LP08',
+    woNumber: 'WO-LP-008',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Failed / Cancelled',
+    statusWOAgent: 'Cancel',
+    ticketResult: 'Closed',
+    checkInAt: '2026-12-11T02:00:00Z',
+    checkOutAt: '2026-12-11T02:30:00Z',
+    reportStatusLabel: 'CANCEL',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Cancel'
+  }),
+
+  // 9. Revision (COMPLETE report returned by Dispatch -> MUST NOT enter Pending!)
+  makeTicket({
+    id: 'LP09',
+    woNumber: 'WO-LP-009',
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Completed',
+    checkInAt: '2026-12-11T02:00:00Z',
+    checkOutAt: '2026-12-11T02:50:00Z',
+    reportStatusLabel: 'COMPLETE',
+    approvalStatus: 'REJECTED',
+    rejectionReason: 'Foto redaman OPM buram'
+  }),
+
+  // 10. Midnight WIB boundary IN: 2026-12-10T17:00:00Z === 2026-12-11 00:00:00 WIB
+  makeTicket({
+    id: 'LP_WIB_IN',
+    woNumber: 'WO-LP-WIB-IN',
+    appointmentDate: '2026-12-10T17:00:00Z',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Assigned'
+  }),
+
+  // 11. Midnight WIB boundary OUT: 2026-12-10T16:59:59Z === 2026-12-10 23:59:59 WIB
+  makeTicket({
+    id: 'LP_WIB_OUT',
+    woNumber: 'WO-LP-WIB-OUT',
+    appointmentDate: '2026-12-10T16:59:59Z',
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Assigned'
+  }),
+
+  // 12. Archived & Deleted (must be excluded)
+  makeTicket({
+    id: 'LP_ARCHIVED',
+    woNumber: 'WO-LP-ARCH',
+    isArchived: true,
+    installerId: '',
+    installerName: ''
+  }),
+  makeTicket({
+    id: 'LP_DELETED',
+    woNumber: 'WO-LP-DEL',
+    isDeleted: true,
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi'
+  }),
+
+  // 13. Different Contractor ID with identical name + similar contractor name
+  makeTicket({
+    id: 'LP_OTHER_CTR_ID',
+    woNumber: 'WO-LP-CTR2',
+    contractorId: 'ctr_2',
+    contractorName: 'PT Fiberindo',
+    contactorName: 'PT Fiberindo',
+    installerId: '',
+    installerName: ''
+  }),
+  makeTicket({
+    id: 'LP_SIMILAR_CTR',
+    woNumber: 'WO-LP-CTRSIM',
+    contractorId: 'ctr_3',
+    contractorName: 'PT Fiberindo Barat',
+    contactorName: 'PT Fiberindo Barat',
+    installerId: '',
+    installerName: ''
+  }),
+
+  // 14. Similar Area ('Bandung 010') and Different Area ('Jakarta Selatan')
+  makeTicket({
+    id: 'LP_SIMILAR_AREA',
+    woNumber: 'WO-LP-AREA010',
+    area: 'Bandung 010',
+    installerId: '',
+    installerName: ''
+  }),
+  makeTicket({
+    id: 'LP_OTHER_AREA',
+    woNumber: 'WO-LP-JKT',
+    area: 'Jakarta Selatan',
+    installerId: '',
+    installerName: ''
+  }),
+
+  // 15. Outside WIB date: Yesterday & Tomorrow & Yesterday active check-in (visible to Installer, NOT Leader)
+  makeTicket({
+    id: 'LP_YESTERDAY',
+    woNumber: 'WO-LP-YEST',
+    appointmentDate: YESTERDAY_WIB,
+    installerId: '',
+    installerName: ''
+  }),
+  makeTicket({
+    id: 'LP_TOMORROW',
+    woNumber: 'WO-LP-TMR',
+    appointmentDate: TOMORROW_WIB,
+    installerId: '',
+    installerName: ''
+  }),
+  makeTicket({
+    id: 'LP_UNFINISHED_YESTERDAY',
+    woNumber: 'WO-LP-MIDNIGHT-INST',
+    appointmentDate: YESTERDAY_WIB,
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'On Site',
+    checkInAt: '2026-12-10T16:30:00Z',
+    workSessionStatus: 'Sedang Dikerjakan'
+  })
+];
+
+test('LEADER_PROGRESS_KPI_ITEMS uses Model B Operational KPI canonical filters without mixing Pending', () => {
+  assert.equal(LEADER_PROGRESS_KPI_ITEMS.length, 6);
+
+  const byCat = Object.fromEntries(LEADER_PROGRESS_KPI_ITEMS.map(item => [item.category, item]));
+  assert.equal(byCat.unassign.kpiKey, 'unassigned');
+  assert.equal(byCat.unassign.label, KPI_DEFINITIONS.unassigned.label);
+  assert.equal(byCat.untouch.kpiKey, 'field_requested');
+  assert.equal(byCat.untouch.label, KPI_DEFINITIONS.field_requested.label);
+  assert.equal(byCat.assign.kpiKey, 'checked_in_progress');
+  assert.equal(byCat.assign.label, KPI_DEFINITIONS.checked_in_progress.label);
+  assert.equal(byCat.complete.kpiKey, 'report_complete');
+  assert.equal(byCat.complete.label, KPI_DEFINITIONS.report_complete.shortLabel);
+  assert.equal(byCat.uncomplete.kpiKey, 'report_pending');
+  assert.equal(byCat.uncomplete.label, KPI_DEFINITIONS.report_pending.shortLabel);
+  assert.equal(byCat.cancel.kpiKey, 'report_cancel');
+  assert.equal(byCat.cancel.label, KPI_DEFINITIONS.report_cancel.shortLabel);
+});
+
+test('Leader Progress KPI counts match independent expected counts, exclude Reschedule/Revision from Pending, and guarantee 1:1 drilldown parity', () => {
+  const baseTickets = computeLeaderProgressBaseTickets({
+    tickets: FIXTURE_TICKETS,
+    currentUser: LEADER_USER,
+    todayJakarta: TODAY_WIB
+  });
+
+  const baseIds = baseTickets.map(t => t.id).sort();
+  assert.deepEqual(baseIds, [
+    'LP01',
+    'LP02',
+    'LP03',
+    'LP04',
+    'LP04b',
+    'LP05',
+    'LP06',
+    'LP06b',
+    'LP07',
+    'LP07b',
+    'LP08',
+    'LP09',
+    'LP_WIB_IN'
+  ]);
+
+  const counts = computeLeaderProgressStatCounts(baseTickets);
+
+  // Independently derived expected counts & ID sets
+  const expected: Record<LeaderProgressCategoryKey, string[]> = {
+    unassign: ['LP01'],
+    untouch: ['LP02', 'LP_WIB_IN'],
+    assign: ['LP03', 'LP04', 'LP06', 'LP09'],
+    complete: ['LP04', 'LP04b', 'LP05', 'LP09'],
+    uncomplete: ['LP06', 'LP06b'],
+    cancel: ['LP08']
+  };
+
+  assert.equal(counts.total, 13);
+  for (const cat of Object.keys(expected) as LeaderProgressCategoryKey[]) {
+    assert.equal(counts[cat], expected[cat].length, `Count mismatch for category ${cat}`);
+
+    const drilldown = filterLeaderProgressTickets(baseTickets, { selectedCategory: cat });
+    assert.equal(
+      drilldown.length,
+      counts[cat],
+      `KPI Card Count (${counts[cat]}) !== Drilldown Result Count (${drilldown.length}) for ${cat}`
+    );
+    assert.deepEqual(
+      drilldown.map(t => t.id).sort(),
+      [...expected[cat]].sort(),
+      `Drilldown IDs mismatch for category ${cat}`
+    );
+
+    const kpiKey = getLeaderProgressKpiKeyForCategory(cat);
+    const viaEngine = baseTickets.filter(t => matchesKpiFilter(t, kpiKey));
+    assert.deepEqual(
+      drilldown.map(t => t.id).sort(),
+      viaEngine.map(t => t.id).sort(),
+      `Drilldown predicate diverges from canonical engine for ${cat} (${kpiKey})`
+    );
+  }
+
+  // Explicit verification: Reschedule (LP07, LP07b) and Revision (LP09) NEVER enter Pending ('uncomplete')
+  const pendingIds = filterLeaderProgressTickets(baseTickets, { selectedCategory: 'uncomplete' }).map(t => t.id);
+  assert.equal(pendingIds.includes('LP07'), false, 'Approved Reschedule must NOT enter Pending');
+  assert.equal(pendingIds.includes('LP07b'), false, 'Open Reschedule must NOT enter Pending');
+  assert.equal(pendingIds.includes('LP09'), false, 'Revision of COMPLETE report must NOT enter Pending');
+
+  // Explicit verification: Non-checked-in Butuh Approval (LP04b) and Unassigned (LP01) NEVER enter Assign or Untouch
+  const assignIds = filterLeaderProgressTickets(baseTickets, { selectedCategory: 'assign' }).map(t => t.id);
+  assert.equal(assignIds.includes('LP04b'), false, 'Non-checked-in Butuh Approval must NOT enter Check-in / Progress');
+  const untouchIds = filterLeaderProgressTickets(baseTickets, { selectedCategory: 'untouch' }).map(t => t.id);
+  assert.equal(untouchIds.includes('LP01'), false, 'Unassigned WO must NOT enter Tugas Baru / Untouch');
+  assert.equal(untouchIds.includes('LP04b'), false, 'Butuh Approval WO must NOT enter Tugas Baru / Untouch');
+  assert.equal(untouchIds.includes('LP07b'), false, 'Reschedule WO must NOT enter Tugas Baru / Untouch');
+
+  // Secondary filter parity: installer filter inside a selected KPI card preserves subset accuracy
+  const filteredInstallerAssign = filterLeaderProgressTickets(baseTickets, {
+    selectedCategory: 'assign',
+    installerFilter: 'Teknisi Budi'
+  });
+  assert.deepEqual(
+    filteredInstallerAssign.map(t => t.id).sort(),
+    ['LP04', 'LP06', 'LP09']
+  );
+
+  // Semua Status ('all') equals baseTickets total
+  const allFiltered = filterLeaderProgressTickets(baseTickets, { selectedCategory: 'all' });
+  assert.equal(allFiltered.length, counts.total);
+});
+
+test('Leader Progress enforces strict scope, empty data zeroing, and loading/error anti-fake-zero guards', () => {
+  // Unconfigured Leader (missing area or ambiguous contractor) fails closed to 0
+  const missingAreaLeader: User = { ...LEADER_USER, area: '' };
+  const wildcardAreaLeader: User = { ...LEADER_USER, area: 'ALL' };
+  const missingCtrLeader: User = { ...LEADER_USER, contractorId: '', contractor: '' };
+
+  for (const invalidLeader of [missingAreaLeader, wildcardAreaLeader, missingCtrLeader]) {
+    const base = computeLeaderProgressBaseTickets({
+      tickets: FIXTURE_TICKETS,
+      currentUser: invalidLeader,
+      todayJakarta: TODAY_WIB
+    });
+    assert.equal(base.length, 0, 'Invalid Leader scope must return 0 WOs');
+    const c = computeLeaderProgressStatCounts(base);
+    assert.deepEqual(c, { unassign: 0, untouch: 0, assign: 0, complete: 0, uncomplete: 0, cancel: 0, total: 0 });
+  }
+
+  // Legitimate empty data produces clean zeros
+  const emptyBase = computeLeaderProgressBaseTickets({
+    tickets: [],
+    currentUser: LEADER_USER,
+    todayJakarta: TODAY_WIB
+  });
+  assert.deepEqual(computeLeaderProgressStatCounts(emptyBase), {
+    unassign: 0,
+    untouch: 0,
+    assign: 0,
+    complete: 0,
+    uncomplete: 0,
+    cancel: 0,
+    total: 0
+  });
+  const emptyState = resolveLeaderProgressDisplayState({
+    isDataLoading: false,
+    isKpiLoading: false,
+    hasKpiSummary: true,
+    kpiError: null,
+    activePoolLength: 0,
+    baseLeaderTicketCount: 0,
+    freshnessStatus: 'LIVE'
+  });
+  assert.deepEqual(emptyState, { showLoadingPlaceholder: false, isHardErrorNoData: false });
+
+  // Loading state prevents fake zeros even if summary arrived before tickets
+  const loadingWithSummaryState = resolveLeaderProgressDisplayState({
+    isDataLoading: true,
+    isKpiLoading: false,
+    hasKpiSummary: true,
+    kpiError: null,
+    activePoolLength: 0,
+    baseLeaderTicketCount: 0,
+    freshnessStatus: 'LIVE'
+  });
+  assert.equal(loadingWithSummaryState.showLoadingPlaceholder, true);
+
+  // Hard error with no data flags isHardErrorNoData so cards render '—' instead of fake zeros
+  const errorFreshness = resolveKpiFreshnessStatus({
+    kpiSummary: null,
+    kpiError: 'Supabase query timeout',
+    isMatchedFilter: false,
+    hasLocalTickets: false
+  });
+  assert.equal(errorFreshness, 'ERROR');
+  const hardErrorState = resolveLeaderProgressDisplayState({
+    isDataLoading: false,
+    isKpiLoading: false,
+    hasKpiSummary: false,
+    kpiError: 'Supabase query timeout',
+    activePoolLength: 0,
+    baseLeaderTicketCount: 0,
+    freshnessStatus: errorFreshness
+  });
+  assert.deepEqual(hardErrorState, { showLoadingPlaceholder: false, isHardErrorNoData: true });
+});
+
+test('Regression guard: Superadmin, Dispatch, and Installer canonical KPI behavior remains unchanged', () => {
+  const superSummary = computeClientKpiSummary(FIXTURE_TICKETS, SUPER_ADMIN_USER, { dateWIB: TODAY_WIB });
+  const dispatchSummary = computeClientKpiSummary(FIXTURE_TICKETS, DISPATCH_USER, { dateWIB: TODAY_WIB });
+
+  // Superadmin & Dispatch see all 17 active today WOs across contractors & areas (13 + 4 external)
+  assert.equal(superSummary.counts.totalToday, 17);
+  assert.deepEqual(dispatchSummary.counts, superSummary.counts);
+  assert.equal(superSummary.counts.butuhApproval, 3); // LP04, LP04b, LP07b
+  assert.equal(superSummary.counts.reportReschedule, 2); // LP07, LP07b
+  assert.equal(superSummary.counts.revisionRejected, 1); // LP09
+
+  // Leader Hub summary parity with Leader Progress KPI counts
+  const leaderSummary = computeClientKpiSummary(FIXTURE_TICKETS, LEADER_USER, { dateWIB: TODAY_WIB });
+  const leaderBase = computeLeaderProgressBaseTickets({
+    tickets: FIXTURE_TICKETS,
+    currentUser: LEADER_USER,
+    todayJakarta: TODAY_WIB
+  });
+  const leaderProgressCounts = computeLeaderProgressStatCounts(leaderBase);
+  assert.equal(leaderProgressCounts.total, leaderSummary.counts.totalToday);
+  assert.equal(leaderProgressCounts.unassign, leaderSummary.counts.unassigned);
+  assert.equal(leaderProgressCounts.untouch, leaderSummary.fieldDispatchCounts.requested);
+  assert.equal(leaderProgressCounts.assign, leaderSummary.counts.checkedInProgress);
+  assert.equal(leaderProgressCounts.complete, leaderSummary.counts.reportComplete);
+  assert.equal(leaderProgressCounts.uncomplete, leaderSummary.counts.reportPending);
+  assert.equal(leaderProgressCounts.cancel, leaderSummary.counts.reportCancel);
+
+  // Shared Operational Metrics parity on Leader base tickets
+  const sharedOps = computeSharedOperationalMetrics(leaderBase);
+  assert.equal(sharedOps.counts.totalToday, 13);
+
+  // Installer sees own assigned today WOs (6) + midnight-crossing active check-in exception (LP_UNFINISHED_YESTERDAY -> 7 total)
+  const installerSummary = computeClientKpiSummary(FIXTURE_TICKETS, INSTALLER_A, { dateWIB: TODAY_WIB });
+  assert.equal(installerSummary.counts.totalToday, 7);
+  const installerVisibleToday = dedupeTicketsByCanonicalId(
+    scopeTicketsForRoleClient(FIXTURE_TICKETS, INSTALLER_A)
+  ).filter(t => isTicketVisibleToInstallerToday(t, TODAY_WIB));
+  assert.equal(installerVisibleToday.length, 7);
+  assert.equal(installerVisibleToday.some(t => t.id === 'LP_UNFINISHED_YESTERDAY'), true);
+  assert.equal(leaderBase.some(t => t.id === 'LP_UNFINISHED_YESTERDAY'), false);
+
+  const fieldCounts = computeFieldDispatchCounts(leaderBase);
+  const primaryInst = computeInstallerPrimaryKpiCounts(leaderBase, fieldCounts);
+  assert.equal(primaryInst.tugasBaru, fieldCounts.requested);
+  assert.equal(primaryInst.checkIn, fieldCounts.checkIn);
+
+  // Verify Jakarta helper works cleanly
+  assert.match(getJakartaDateStringCanonical(new Date('2026-12-10T17:00:00Z')), /^2026-12-11$/);
+});
+
+test('LeaderProgressDashboardView uses canonical helpers and removes legacy getTicketCategory catch-all', () => {
+  const viewPath = path.resolve(process.cwd(), 'src/components/portals/LeaderProgressDashboardView.tsx');
+  const src = fs.readFileSync(viewPath, 'utf8');
+
+  assert.doesNotMatch(src, /const getTicketCategory\s*=/);
+  assert.match(src, /computeLeaderProgressBaseTickets/);
+  assert.match(src, /computeLeaderProgressStatCounts/);
+  assert.match(src, /filterLeaderProgressTickets/);
+  assert.match(src, /resolveLeaderProgressDisplayState/);
+  assert.match(src, /LEADER_PROGRESS_KPI_ITEMS/);
+});

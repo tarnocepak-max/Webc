@@ -415,6 +415,23 @@ export const LEADER_HUB_KPI_KEYS: WOKpiFilterKey[] = [
   'kendala_revisi'
 ];
 
+/**
+ * Konfigurasi 6 Kartu KPI pada Leader Progress (Model B: Operational KPI).
+ *
+ * Seluruh kartu dievaluasi via `matchesKpiFilter(ticket, item.kpiKey)` pada `shared/woKpiEngine.ts`
+ * sehingga angka kartu dan hasil drilldown selalu 100% identik:
+ * - unassign   (`unassigned`)          : WO belum memiliki penugasan teknisi
+ * - untouch    (`field_requested`)     : WO sudah ditugaskan, belum check-in & belum ada laporan
+ * - assign     (`checked_in_progress`) : WO sudah check-in & masih terbuka (belum closed / approved)
+ * - complete   (`report_complete`)     : Laporan teknisi berstatus COMPLETE
+ * - uncomplete (`report_pending`)      : Laporan teknisi berstatus PENDING (kendala teknis; tidak mencampur Reschedule/Revision)
+ * - cancel     (`report_cancel`)       : Laporan teknisi berstatus CANCEL
+ *
+ * Catatan operasional: Sebagai Operational KPI, kartu tidak dipaksa saling eksklusif (mis. WO yang
+ * sudah check-in dan mengirim laporan COMPLETE dengan status BUTUH APPROVAL dihitung pada
+ * `checked_in_progress` dan `report_complete`). Status khusus seperti Butuh Approval, Reschedule,
+ * dan Perlu Revisi tetap tersedia melalui toggle `KPI Lifecycle` dan filter `Semua Status`.
+ */
 export const LEADER_PROGRESS_KPI_ITEMS = [
   {
     category: 'unassign' as const,
@@ -425,9 +442,9 @@ export const LEADER_PROGRESS_KPI_ITEMS = [
   },
   {
     category: 'untouch' as const,
-    kpiKey: 'not_checked_in' as WOKpiFilterKey,
-    label: KPI_DEFINITIONS.not_checked_in.shortLabel,
-    tone: KPI_DEFINITIONS.not_checked_in.tone,
+    kpiKey: 'field_requested' as WOKpiFilterKey,
+    label: KPI_DEFINITIONS.field_requested.label,
+    tone: KPI_DEFINITIONS.field_requested.tone,
     icon: 'clock' as KpiIconName
   },
   {

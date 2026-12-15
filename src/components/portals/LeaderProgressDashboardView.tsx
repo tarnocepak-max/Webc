@@ -5,7 +5,6 @@ import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User } from '../../types';
 import {
   formatAppointmentDateDisplay,
-  getTicketAppointmentDate,
   getJakartaDateString
 } from '../../services/appointmentDateParser';
 import {
@@ -48,15 +47,18 @@ import { StatusBadge } from '../common/Badge';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { PaginationBar } from '../common/PaginationBar';
 import {
-  matchesKpiFilter,
   KPI_FILTER_LABELS,
   hasValidLeaderScope,
-  dedupeTicketsByCanonicalId,
   getCanonicalWoPrimaryStage,
   isKpiSummaryMatchedCanonical,
-  isScopeTextMatchCanonical,
-  matchesContractorAndAreaFilterCanonical,
-  resolveKpiFreshnessStatus
+  doesContractorScopeMatchCanonical,
+  doesAreaScopeMatchCanonical,
+  resolveKpiFreshnessStatus,
+  computeLeaderProgressBaseTickets,
+  computeLeaderProgressStatCounts,
+  filterLeaderProgressTickets,
+  resolveLeaderProgressDisplayState,
+  type LeaderProgressStatFilterKey
 } from '../../services/woLifecycleService';
 import { KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
@@ -81,14 +83,10 @@ interface LeaderProgressDashboardViewProps {
   onOpenWhatsApp?: (ticket: Ticket) => void;
 }
 
-type StatCategoryFilter = 'all' | 'unassign' | 'assign' | 'untouch' | 'complete' | 'uncomplete' | 'cancel';
-
 interface EvidencePhotoItem {
   url: string;
   label: string;
 }
-
-const isScopeTextMatch = isScopeTextMatchCanonical;
 
 export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewProps> = ({
   onSelectTicket,
@@ -113,14 +111,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const { isCompactUI } = useResponsiveViewport();
   const { triggerRefresh } = useAnimation();
 
-  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
-
   const [searchQuery, setSearchQuery] = useState('');
   const [woSearch, setWoSearch] = useState('');
   const [installerFilter, setInstallerFilter] = useState<string>('ALL');
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
   const [workStatusFilter, setWorkStatusFilter] = useState<string>('ALL');
-  const [selectedCategory, setSelectedCategory] = useState<StatCategoryFilter>('all');
+  const [selectedCategory, setSelectedCategory] = useState<LeaderProgressStatFilterKey>('all');
   const effectiveViewMode: 'cards' | 'table' = isCompactUI ? 'cards' : 'table';
   const [showLifecycleKpi, setShowLifecycleKpi] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -168,15 +164,25 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
   // Scope active installers for WhatsApp fallback & Broadcast modal
   const scopedInstallers = useMemo(() => {
+    if (isLeaderScopeMissing) return [];
     return users.filter(u => {
       if (u.role !== 'installer' || u.active === false || u.isArchived) return false;
-      if (currentUser.role === 'leader') {
-        if (leaderContractor && !isScopeTextMatch(u.contractor, leaderContractor)) return false;
-        if (leaderArea && u.area && !isScopeTextMatch(u.area, leaderArea)) return false;
+      if (currentUser?.role === 'leader') {
+        if (
+          !doesContractorScopeMatchCanonical({
+            userContractorId: currentUser.contractorId,
+            userContractorName: leaderContractor,
+            targetContractorId: u.contractorId,
+            targetContractorName: u.contractor
+          })
+        ) {
+          return false;
+        }
+        if (leaderArea && u.area && !doesAreaScopeMatchCanonical(leaderArea, u.area)) return false;
       }
       return true;
     });
-  }, [users, currentUser.role, leaderContractor, leaderArea]);
+  }, [users, currentUser?.role, currentUser?.contractorId, isLeaderScopeMissing, leaderContractor, leaderArea]);
 
   const findInstallerUser = (t: Ticket): User | undefined => {
     if (t.installerId) {
@@ -190,18 +196,17 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     return undefined;
   };
 
-  // Filter canonical scoped tickets & strict Appointment Date === todayJakarta
-  const baseLeaderTickets = useMemo(() => {
-    if (isLeaderScopeMissing) return [];
-    const pool = dedupeTicketsByCanonicalId(
-      currentUser?.role === 'leader' ? (scopedTickets || []) : (tickets || [])
-    );
-    return pool.filter(t => {
-      if (t.isArchived || t.isDeleted) return false;
-      const appDate = getTicketAppointmentDate(t);
-      return Boolean(appDate && appDate === todayJakarta);
-    });
-  }, [scopedTickets, tickets, currentUser?.role, isLeaderScopeMissing, todayJakarta]);
+  // Filter canonical scoped tickets & strict Appointment Date === todayJakarta (WIB)
+  const baseLeaderTickets = useMemo(
+    () =>
+      computeLeaderProgressBaseTickets({
+        tickets,
+        scopedTickets,
+        currentUser,
+        todayJakarta
+      }),
+    [tickets, scopedTickets, currentUser, todayJakarta]
+  );
 
   const freshnessStatus = useMemo(
     () =>
@@ -221,45 +226,27 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     [kpiSummary, kpiError, todayJakarta, currentUser?.role, currentUser?.id, currentUser?.contractorId, currentUser?.contractor, currentUser?.area, baseLeaderTickets.length]
   );
 
-  const getTicketCategory = (t: Ticket): 'unassign' | 'assign' | 'untouch' | 'complete' | 'uncomplete' | 'cancel' => {
-    const stage = getCanonicalWoPrimaryStage(t);
-    if (stage === 'unassigned') return 'unassign';
-    if (stage === 'assigned_waiting') return 'untouch';
-    if (stage === 'checked_in' || stage === 'butuh_approval') return 'assign';
-    if (stage === 'complete_done') return 'complete';
-    if (stage === 'cancel') return 'cancel';
-    return 'uncomplete';
-  };
+  const activePoolLength = currentUser?.role === 'leader' ? (scopedTickets?.length || 0) : (tickets?.length || 0);
+  const displayState = useMemo(
+    () =>
+      resolveLeaderProgressDisplayState({
+        isDataLoading,
+        isKpiLoading,
+        hasKpiSummary: Boolean(kpiSummary),
+        kpiError,
+        activePoolLength,
+        baseLeaderTicketCount: baseLeaderTickets.length,
+        freshnessStatus
+      }),
+    [isDataLoading, isKpiLoading, kpiSummary, kpiError, activePoolLength, baseLeaderTickets.length, freshnessStatus]
+  );
+  const showLoadingPlaceholder = displayState.showLoadingPlaceholder;
 
-  // 6 Live Stat Counts calculated strictly from today's scoped tickets
-  const statCounts = useMemo(() => {
-    let unassign = 0;
-    let assign = 0;
-    let untouch = 0;
-    let complete = 0;
-    let uncomplete = 0;
-    let cancel = 0;
-
-    baseLeaderTickets.forEach(t => {
-      const cat = getTicketCategory(t);
-      if (cat === 'unassign') unassign++;
-      else if (cat === 'assign') assign++;
-      else if (cat === 'untouch') untouch++;
-      else if (cat === 'complete') complete++;
-      else if (cat === 'uncomplete') uncomplete++;
-      else if (cat === 'cancel') cancel++;
-    });
-
-    return {
-      unassign,
-      assign,
-      untouch,
-      complete,
-      uncomplete,
-      cancel,
-      total: baseLeaderTickets.length
-    };
-  }, [baseLeaderTickets]);
+  // 6 Operational KPI Stat Counts calculated via canonical `matchesKpiFilter(t, item.kpiKey)`
+  const statCounts = useMemo(
+    () => computeLeaderProgressStatCounts(baseLeaderTickets),
+    [baseLeaderTickets]
+  );
 
   const scopedInstallerOptions = useMemo(() => {
     const set = new Set<string>();
@@ -288,87 +275,30 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [baseLeaderTickets]);
 
-  // Filtered & Sorted Tickets (with strict NULLS LAST via sortDataArray)
-  const filteredTickets = useMemo(() => {
-    return baseLeaderTickets.filter(t => {
-      if (activeKpiDrilldown) {
-        if (
-          !matchesContractorAndAreaFilterCanonical(
-            t,
-            activeKpiDrilldown.contractor || 'ALL',
-            activeKpiDrilldown.area || 'ALL'
-          )
-        ) {
-          return false;
-        }
-        if (
-          activeKpiDrilldown.installerName &&
-          String(t.installerName || '').trim().toLowerCase() !== activeKpiDrilldown.installerName.trim().toLowerCase()
-        ) {
-          return false;
-        }
-        if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
-      }
-
-      if (selectedCategory !== 'all') {
-        const cat = getTicketCategory(t);
-        if (cat !== selectedCategory) return false;
-      }
-
-      if (installerFilter !== 'ALL') {
-        if (String(t.installerName || '').trim().toLowerCase() !== installerFilter.trim().toLowerCase()) {
-          return false;
-        }
-      }
-
-      if (areaFilter !== 'ALL') {
-        if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) {
-          return false;
-        }
-      }
-
-      if (workStatusFilter !== 'ALL') {
-        if (getTicketWorkStatus(t).status !== workStatusFilter) return false;
-      }
-
-      if (woSearch.trim()) {
-        const q = woSearch.trim().toLowerCase();
-        const hay = `${t.woNumber || ''} ${t.idCustomer || ''} ${t.customerName || ''} ${t.clusterName || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const wo = (t.woNumber || '').toLowerCase();
-        const cid = (t.idCustomer || '').toLowerCase();
-        const cname = (t.customerName || '').toLowerCase();
-        const inst = (t.installerName || '').toLowerCase();
-        const addr = (t.address || t.streetName || '').toLowerCase();
-        const cluster = (t.clusterName || (t as any).cluster || '').toLowerCase();
-        const fdt = `${t.fdtCode || ''} ${t.fatCode || ''}`.toLowerCase();
-        return (
-          wo.includes(q) ||
-          cid.includes(q) ||
-          cname.includes(q) ||
-          inst.includes(q) ||
-          addr.includes(q) ||
-          cluster.includes(q) ||
-          fdt.includes(q)
-        );
-      }
-
-      return true;
-    });
-  }, [
-    baseLeaderTickets,
-    activeKpiDrilldown,
-    selectedCategory,
-    installerFilter,
-    areaFilter,
-    workStatusFilter,
-    woSearch,
-    searchQuery
-  ]);
+  // Filtered Tickets using identical canonical predicate for KPI card drilldowns
+  const filteredTickets = useMemo(
+    () =>
+      filterLeaderProgressTickets(baseLeaderTickets, {
+        selectedCategory,
+        activeKpiDrilldown,
+        installerFilter,
+        areaFilter,
+        workStatusFilter,
+        woSearch,
+        searchQuery,
+        getWorkStatus: t => getTicketWorkStatus(t).status
+      }),
+    [
+      baseLeaderTickets,
+      activeKpiDrilldown,
+      selectedCategory,
+      installerFilter,
+      areaFilter,
+      workStatusFilter,
+      woSearch,
+      searchQuery
+    ]
+  );
 
   const handleSort = (field: string) => {
     setSortState(prev => {
@@ -532,17 +462,27 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     return items;
   };
 
-  const getCardProgressMeta = (t: Ticket, cat: ReturnType<typeof getTicketCategory>) => {
-    if (cat === 'complete') {
+  const getCardProgressMeta = (t: Ticket) => {
+    const stage = getCanonicalWoPrimaryStage(t);
+    if (stage === 'complete_done') {
       return { percent: 100, barColor: 'bg-[#218A63] dark:bg-emerald-500', label: 'Pekerjaan Selesai / Terverifikasi Lapangan', badgeCls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-800', badgeText: 'Selesai' };
     }
-    if (cat === 'uncomplete') {
-      return { percent: 45, barColor: 'bg-amber-500', label: t.statusWOInstaller || 'Kendala Teknis / Pending', badgeCls: 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800', badgeText: 'Kendala' };
+    if (stage === 'butuh_approval') {
+      return { percent: 90, barColor: 'bg-amber-500', label: 'Laporan Dikirim — Menunggu Approval Dispatch', badgeCls: 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800', badgeText: 'Butuh Approval' };
     }
-    if (cat === 'cancel') {
+    if (stage === 'revision') {
+      return { percent: 55, barColor: 'bg-[#D45B66] dark:bg-rose-500', label: 'Perlu Revisi — Dikembalikan oleh Dispatch', badgeCls: 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800', badgeText: 'Perlu Revisi' };
+    }
+    if (stage === 'pending_kendala') {
+      return { percent: 45, barColor: 'bg-amber-500', label: t.statusWOInstaller || 'Kendala Teknis / Pending', badgeCls: 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800', badgeText: 'Pending' };
+    }
+    if (stage === 'reschedule') {
+      return { percent: 40, barColor: 'bg-[var(--mj-primary-interactive)] dark:bg-[#7C3AED]', label: 'Jadwal Ulang / Reschedule', badgeCls: 'bg-[var(--mj-brand-tint-bg)] dark:bg-[#2E1B59] text-[var(--mj-brand-tint-text)] dark:text-[#DAB9FF] border-[var(--mj-brand-tint-border)] dark:border-[#5B35B1]', badgeText: 'Reschedule' };
+    }
+    if (stage === 'cancel') {
       return { percent: 15, barColor: 'bg-[#D45B66] dark:bg-rose-500', label: 'Dibatalkan / Gagal', badgeCls: 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800', badgeText: 'Batal' };
     }
-    if (cat === 'assign') {
+    if (stage === 'checked_in') {
       const ws = getTicketWorkStatus(t);
       const isOnSite = t.statusWOInstaller === 'On Site' || t.statusWOInstaller === 'In Progress' || t.statusWOInstaller === 'PROGRESS' || Boolean(t.checkInAt);
       return {
@@ -553,7 +493,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         badgeText: isOnSite ? 'On Site' : 'Sedang Jalan'
       };
     }
-    if (cat === 'untouch') {
+    if (stage === 'assigned_waiting') {
       return { percent: 25, barColor: 'bg-[var(--theme-primary)] dark:bg-[#7135B5]', label: 'Ditugaskan — Menunggu Check-in Teknisi', badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#5B35B1]', badgeText: 'Menunggu' };
     }
     return { percent: 0, barColor: 'bg-slate-300 dark:bg-slate-600', label: 'Belum Di-assign ke Teknisi', badgeCls: 'bg-[var(--theme-bg-secondary)] dark:bg-[#261942] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#3E246F]', badgeText: 'Unassign' };
@@ -728,9 +668,13 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           const count = countMap[item.category];
           const pct: number | null =
             statCounts.total > 0 ? Math.min(100, Math.round((count / statCounts.total) * 100)) : null;
+          const displayCount = displayState.isHardErrorNoData ? null : count;
+          const displayPct = displayState.isHardErrorNoData ? null : pct;
           const isActive = selectedCategory === item.category;
           const isActionAttention =
-            (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') && count > 0;
+            !displayState.isHardErrorNoData &&
+            (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') &&
+            count > 0;
           const itemFamily = KPI_DEFINITIONS[item.kpiKey]?.family || 'work';
           const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
           const cardTone = mapKpiToneToCardTone(item.tone, isActionAttention);
@@ -761,21 +705,21 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   </span>
                 ) : undefined
               }
-              value={<AnimatedCount value={count} isLoading={showLoadingPlaceholder} />}
+              value={<AnimatedCount value={displayCount} isLoading={showLoadingPlaceholder} />}
               valueSuffix={
                 <span className={`mj-mono-sm font-bold ${toneStyle.sublabelText}`}>
-                  <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={displayPct} suffix="%" isLoading={showLoadingPlaceholder} />
                 </span>
               }
               footerSlot={
                 <div className="mt-1.5 h-1.5 w-full rounded-full overflow-hidden bg-[var(--mj-surface-soft)]">
                   <div
                     className={`h-full rounded-full transition-all ${toneStyle.barColor}`}
-                    style={{ width: `${pct ?? 0}%` }}
+                    style={{ width: `${displayPct ?? 0}%` }}
                   />
                 </div>
               }
-              ariaLabel={`${item.label}: ${count} WO (${pct !== null ? `${pct}%` : '—'})`}
+              ariaLabel={`${item.label}: ${displayCount !== null ? `${displayCount} WO` : '—'} (${displayPct !== null ? `${displayPct}%` : '—'})`}
               onClick={() => {
                 if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                 setSelectedCategory(isActive ? 'all' : item.category);
@@ -894,8 +838,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           ) : (
             <div className={isCompactUI ? 'grid grid-cols-1 gap-3.5' : 'grid grid-cols-1 lg:grid-cols-2 gap-4'}>
               {paginatedTickets.map(t => {
-                const cat = getTicketCategory(t);
-                const meta = getCardProgressMeta(t, cat);
+                const stage = getCanonicalWoPrimaryStage(t);
+                const meta = getCardProgressMeta(t);
                 const workStatus = getTicketWorkStatus(t);
                 const installerUser = findInstallerUser(t);
                 const installerInitials = (t.installerName || 'UA')
@@ -918,10 +862,15 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                     : { text: 'Rx Optimal', cls: 'bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-500/30' }
                   : { text: 'Terukur', cls: 'bg-[var(--theme-primary-soft)] dark:bg-purple-500/20 text-[var(--theme-primary-deep)] dark:text-purple-200 border-[var(--theme-border)] dark:border-purple-400/30' };
 
-                const issueReason =
-                  (cat === 'uncomplete' || cat === 'cancel')
-                    ? (t.remarksWOInstaller || (t as any).reasonWOInstaller || t.technicalReport?.technicalDescription || t.remarks || `Status laporan: ${t.statusWOInstaller}`)
-                    : '';
+                const hasObstacleCallout = stage === 'pending_kendala' || stage === 'cancel' || stage === 'revision';
+                const issueReason = hasObstacleCallout
+                  ? ((stage === 'revision' ? t.rejectionReason : '') ||
+                      t.remarksWOInstaller ||
+                      (t as any).reasonWOInstaller ||
+                      t.technicalReport?.technicalDescription ||
+                      t.remarks ||
+                      `Status laporan: ${t.statusWOInstaller || stage}`)
+                  : '';
 
                 const photos = collectEvidencePhotos(t);
                 const targetPhone = t.installerContact || installerUser?.phone || '';
@@ -939,19 +888,19 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                           <div className="relative shrink-0">
                             <div
                               className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs border ${
-                                cat === 'uncomplete' || cat === 'cancel'
+                                hasObstacleCallout
                                   ? 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800'
                                   : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4B386B]'
                               }`}
                             >
-                              {cat === 'uncomplete' ? <AlertTriangle className="w-5 h-5" /> : installerInitials}
+                              {stage === 'pending_kendala' || stage === 'revision' ? <AlertTriangle className="w-5 h-5" /> : installerInitials}
                             </div>
                             {t.installerName && (
                               <span
                                 className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#1A0E2E] ${
-                                  cat === 'complete'
+                                  stage === 'complete_done'
                                     ? 'bg-emerald-500'
-                                    : cat === 'uncomplete'
+                                    : hasObstacleCallout
                                     ? 'bg-amber-500'
                                     : 'bg-[var(--theme-primary)] dark:bg-[#7C3AED]'
                                 }`}
@@ -1071,8 +1020,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                       {issueReason && (
                         <div className="rounded-xl bg-[#FFF2D9] dark:bg-amber-950/30 border border-[#F2CF95] dark:border-amber-800/60 p-3 space-y-1">
                           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#9D661F] dark:text-amber-300">
-                            <span>HAMBATAN LAPANGAN</span>
-                            <span>{t.statusWOInstaller}</span>
+                            <span>
+                              {stage === 'revision'
+                                ? 'PERLU REVISI DISPATCH'
+                                : stage === 'cancel'
+                                ? 'PEMBATALAN WO'
+                                : 'HAMBATAN LAPANGAN'}
+                            </span>
+                            <span>{t.statusWOInstaller || stage}</span>
                           </div>
                           <p className="text-xs text-[var(--theme-text-primary)] dark:text-amber-100 leading-relaxed line-clamp-3">
                             {issueReason}

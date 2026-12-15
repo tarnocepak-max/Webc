@@ -10,7 +10,7 @@ import type {
   KpiFreshnessStatus
 } from '../types/index.ts';
 import { getTicketAppointmentDate, getJakartaDateString } from './appointmentDateParser.ts';
-import { KPI_FILTER_LABELS, KPI_DEFINITIONS } from '../constants/kpiDefinitions.ts';
+import { KPI_FILTER_LABELS, KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../constants/kpiDefinitions.ts';
 import {
   type CanonicalReportStatus,
   type CanonicalApprovalStatus,
@@ -29,6 +29,7 @@ import {
   isTicketClosedCanonical,
   isFieldRequestedWoCanonical,
   isTicketUnmappedDistributionCanonical,
+  isExcludedTicketCanonical,
   dedupeTicketsByCanonicalIdCanonical,
   computeFieldDispatchCountsCanonical,
   matchesKpiFilterCanonical,
@@ -42,6 +43,8 @@ import {
   isTicketInLeaderScopeCanonical,
   isTicketInInstallerScopeCanonical,
   getCanonicalWoPrimaryStage,
+  getStrictAppointmentDateCanonical,
+  normalizeStrictAppointmentDateCanonical,
   resolveKpiFreshnessStatus,
   formatWibTimestampShort,
   formatKpiMetricPct,
@@ -641,6 +644,207 @@ export function computeInstallerPrimaryKpiCounts(
     checkIn: fieldCounts.checkIn,
     selesai: fieldCounts.complete,
     kendala
+  };
+}
+
+export type LeaderProgressCategoryKey = (typeof LEADER_PROGRESS_KPI_ITEMS)[number]['category'];
+export type LeaderProgressStatFilterKey = 'all' | LeaderProgressCategoryKey;
+
+export interface LeaderProgressStatCounts {
+  unassign: number;
+  untouch: number;
+  assign: number;
+  complete: number;
+  uncomplete: number;
+  cancel: number;
+  total: number;
+}
+
+export function getLeaderProgressKpiKeyForCategory(category: LeaderProgressCategoryKey): WOKpiFilterKey {
+  const matched = LEADER_PROGRESS_KPI_ITEMS.find(item => item.category === category);
+  return matched ? matched.kpiKey : 'total_today';
+}
+
+export function computeLeaderProgressBaseTickets(params: {
+  tickets: Ticket[];
+  scopedTickets?: Ticket[];
+  currentUser: Pick<User, 'id' | 'firebaseUid' | 'role' | 'contractorId' | 'contractor' | 'area'> | null | undefined;
+  todayJakarta: string;
+}): Ticket[] {
+  const { tickets, scopedTickets, currentUser, todayJakarta } = params;
+  if (!currentUser) return [];
+  const role = String(currentUser.role || '').trim().toLowerCase();
+  if (role === 'leader' && !hasValidLeaderScope(currentUser)) return [];
+
+  const targetDate = normalizeStrictAppointmentDateCanonical(todayJakarta) || getJakartaDateString(0);
+  const rawPool = role === 'leader' ? (scopedTickets ?? tickets ?? []) : (tickets ?? []);
+  const scoped = scopeTicketsCanonical(rawPool, currentUser);
+  const deduped = dedupeTicketsByCanonicalId(scoped);
+
+  return deduped.filter(t => {
+    if (isExcludedTicketCanonical(t)) return false;
+    const appDate = getStrictAppointmentDateCanonical(t);
+    return Boolean(appDate && appDate === targetDate);
+  });
+}
+
+export function computeLeaderProgressStatCounts(baseLeaderTickets: Ticket[]): LeaderProgressStatCounts {
+  const deduped = dedupeTicketsByCanonicalId(baseLeaderTickets || []);
+  const counts: LeaderProgressStatCounts = {
+    unassign: 0,
+    untouch: 0,
+    assign: 0,
+    complete: 0,
+    uncomplete: 0,
+    cancel: 0,
+    total: deduped.length
+  };
+
+  for (const t of deduped) {
+    for (const item of LEADER_PROGRESS_KPI_ITEMS) {
+      if (matchesKpiFilter(t, item.kpiKey)) {
+        counts[item.category]++;
+      }
+    }
+  }
+
+  return counts;
+}
+
+export function filterLeaderProgressTickets(
+  baseLeaderTickets: Ticket[],
+  options: {
+    selectedCategory?: LeaderProgressStatFilterKey;
+    activeKpiDrilldown?: {
+      filterKey: WOKpiFilterKey;
+      contractor?: string;
+      area?: string;
+      installerName?: string;
+    } | null;
+    installerFilter?: string;
+    areaFilter?: string;
+    workStatusFilter?: string;
+    woSearch?: string;
+    searchQuery?: string;
+    getWorkStatus?: (t: Ticket) => string;
+  } = {}
+): Ticket[] {
+  const {
+    selectedCategory = 'all',
+    activeKpiDrilldown = null,
+    installerFilter = 'ALL',
+    areaFilter = 'ALL',
+    workStatusFilter = 'ALL',
+    woSearch = '',
+    searchQuery = '',
+    getWorkStatus
+  } = options;
+
+  const selectedKpiKey =
+    selectedCategory !== 'all' ? getLeaderProgressKpiKeyForCategory(selectedCategory) : null;
+
+  return dedupeTicketsByCanonicalId(baseLeaderTickets || []).filter(t => {
+    if (activeKpiDrilldown) {
+      if (
+        !matchesContractorAndAreaFilterCanonical(
+          t,
+          activeKpiDrilldown.contractor || 'ALL',
+          activeKpiDrilldown.area || 'ALL'
+        )
+      ) {
+        return false;
+      }
+      if (
+        activeKpiDrilldown.installerName &&
+        String(t.installerName || '').trim().toLowerCase() !==
+          activeKpiDrilldown.installerName.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
+    }
+
+    if (selectedKpiKey && !matchesKpiFilter(t, selectedKpiKey)) {
+      return false;
+    }
+
+    if (installerFilter !== 'ALL') {
+      if (String(t.installerName || '').trim().toLowerCase() !== installerFilter.trim().toLowerCase()) {
+        return false;
+      }
+    }
+
+    if (areaFilter !== 'ALL') {
+      if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) {
+        return false;
+      }
+    }
+
+    if (workStatusFilter !== 'ALL' && getWorkStatus) {
+      if (getWorkStatus(t) !== workStatusFilter) return false;
+    }
+
+    if (woSearch.trim()) {
+      const q = woSearch.trim().toLowerCase();
+      const hay = `${t.woNumber || ''} ${t.idCustomer || ''} ${t.customerName || ''} ${t.clusterName || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const wo = (t.woNumber || '').toLowerCase();
+      const cid = (t.idCustomer || '').toLowerCase();
+      const cname = (t.customerName || '').toLowerCase();
+      const inst = (t.installerName || '').toLowerCase();
+      const addr = (t.address || t.streetName || '').toLowerCase();
+      const cluster = (t.clusterName || (t as any).cluster || '').toLowerCase();
+      const fdt = `${t.fdtCode || ''} ${t.fatCode || ''}`.toLowerCase();
+      return (
+        wo.includes(q) ||
+        cid.includes(q) ||
+        cname.includes(q) ||
+        inst.includes(q) ||
+        addr.includes(q) ||
+        cluster.includes(q) ||
+        fdt.includes(q)
+      );
+    }
+
+    return true;
+  });
+}
+
+export function resolveLeaderProgressDisplayState(params: {
+  isDataLoading: boolean;
+  isKpiLoading: boolean;
+  hasKpiSummary: boolean;
+  kpiError: string | null | undefined;
+  activePoolLength: number;
+  baseLeaderTicketCount: number;
+  freshnessStatus: KpiFreshnessStatus;
+}): {
+  showLoadingPlaceholder: boolean;
+  isHardErrorNoData: boolean;
+} {
+  const {
+    isDataLoading,
+    isKpiLoading,
+    hasKpiSummary,
+    kpiError,
+    activePoolLength,
+    baseLeaderTicketCount,
+    freshnessStatus
+  } = params;
+  const hasError = Boolean(kpiError && String(kpiError).trim());
+  const showLoadingPlaceholder =
+    activePoolLength === 0 && !hasError && (isDataLoading || (isKpiLoading && !hasKpiSummary));
+  const isHardErrorNoData =
+    !showLoadingPlaceholder &&
+    baseLeaderTicketCount === 0 &&
+    (freshnessStatus === 'ERROR' || (hasError && activePoolLength === 0));
+  return {
+    showLoadingPlaceholder,
+    isHardErrorNoData
   };
 }
 

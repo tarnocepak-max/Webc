@@ -19679,9 +19679,9 @@ var LEADER_PROGRESS_KPI_ITEMS = [
   },
   {
     category: "untouch",
-    kpiKey: "not_checked_in",
-    label: KPI_DEFINITIONS.not_checked_in.shortLabel,
-    tone: KPI_DEFINITIONS.not_checked_in.tone,
+    kpiKey: "field_requested",
+    label: KPI_DEFINITIONS.field_requested.label,
+    tone: KPI_DEFINITIONS.field_requested.tone,
     icon: "clock"
   },
   {

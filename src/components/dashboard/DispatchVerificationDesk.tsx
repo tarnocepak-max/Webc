@@ -1282,8 +1282,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         )}
 
       {/* 2. Primary Actionable 2-Card KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        {/* Hero Highlight Card: Menunggu Verifikasi (Light: Unified Aqua-Violet Glass; Night: Preserved) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-stretch">
+        {/* Card 1: Menunggu Verifikasi */}
         <button
           type="button"
           onClick={() => {
@@ -1291,48 +1291,65 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             setQueueFilter('all');
             handleJumpToHotDesk();
           }}
-          className="relative overflow-hidden text-left rounded-xl bg-gradient-to-br from-[var(--theme-secondary-soft)]/95 via-white/95 to-[var(--theme-primary-soft)]/95 border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-[0_8px_24px_rgba(101,184,196,0.16),inset_0_1px_0_rgba(255,255,255,0.9)] dark:border-transparent dark:from-[#7135b5] dark:via-[#58149c] dark:to-[#342b4e] dark:text-white dark:shadow-lg p-4 flex flex-col justify-between hover:-translate-y-0.5 transition-all cursor-pointer"
+          className="mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer"
         >
-          <div className="absolute -right-6 -bottom-6 w-32 h-32 rounded-full bg-[var(--theme-secondary)]/20 dark:bg-[#eedbff]/10 blur-xl pointer-events-none" />
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#2E7D8B] dark:text-[#eedbff]">
-              {KPI_DEFINITIONS.butuh_approval.label}
-            </span>
-            <span
-              data-status-family="verification"
-              className={getBadgeFamilyClasses(
-                'verification',
-                queueBuckets.pendingList.length > 0 ? 'warn' : 'ok',
-                'xs'
-              )}
-            >
-              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />
-              <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
-            </span>
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                  queueBuckets.pendingList.length > 0
+                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                    : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
+                }`}
+              >
+                <span aria-hidden="true" className="material-symbols-outlined text-[20px]">
+                  pending_actions
+                </span>
+              </div>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.butuh_approval.label}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                data-status-family="verification"
+                className={getBadgeFamilyClasses(
+                  'verification',
+                  queueBuckets.pendingList.length > 0 ? 'warn' : 'ok',
+                  'xs'
+                )}
+              >
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />
+                <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
+              </span>
+              <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                arrow_outward
+              </span>
+            </div>
           </div>
 
-          <div className="py-2.5">
+          <div className="space-y-1">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+              <span className="mj-display-kpi text-[var(--mj-text-primary)] tabular-nums">
                 <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+              <span className="mj-label-lg text-[var(--mj-text-secondary)]">
                 {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
               </span>
             </div>
             {isKpiHardError && (
-              <p className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-200 mt-1 tabular-nums">
+              <p className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] tabular-nums">
                 Data KPI live tidak tersedia · Antrean operasional lokal: {queueBuckets.pendingList.length} tiket
               </p>
             )}
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5 tabular-nums">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)] tabular-nums">
               Rata-rata waktu tunggu:{' '}
               {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '—'}
             </p>
           </div>
 
-          <div className="pt-1 flex items-center gap-1.5 text-[#9D661F] dark:text-amber-200 text-[11px] font-semibold">
-            <AlertTriangle className="w-3.5 h-3.5 text-[#C88735] dark:text-amber-300 shrink-0" />
+          <div className="pt-1 flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate tabular-nums">
               {queueBuckets.criticalQueue.length > 0
                 ? `${queueBuckets.criticalQueue.length} Tiket Mendekati / Lewat SLA`
@@ -1341,38 +1358,49 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           </div>
         </button>
 
-        {/* KPI: Perlu Revisi */}
+        {/* Card 2: Perlu Revisi */}
         <button
           type="button"
           onClick={() => {
             setCriticalOnlyToggle(false);
             setQueueFilter('revision');
           }}
-          className="text-left card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between cursor-pointer"
+          className="mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer"
         >
-          <div className="flex items-center justify-between text-[var(--theme-text-primary)] dark:text-white">
-            <span className="text-xs font-bold">{KPI_DEFINITIONS.revision_rejected.label}</span>
-            <RotateCcw className="w-5 h-5 text-[#C88735] dark:text-amber-400" />
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] flex items-center justify-center shrink-0">
+                <RotateCcw className="w-[18px] h-[18px]" />
+              </div>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.revision_rejected.label}
+              </span>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+              arrow_outward
+            </span>
           </div>
-          <div className="py-2.5">
+
+          <div className="space-y-1">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#9D661F] dark:text-amber-300 tabular-nums">
+              <span className="mj-display-kpi text-[var(--mj-stitch-warn-fg)] tabular-nums">
                 <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <span className="mj-label-lg text-[var(--mj-text-secondary)]">
                 {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
               </span>
             </div>
             {isKpiHardError && (
-              <p className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-200 mt-1 tabular-nums">
+              <p className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] tabular-nums">
                 Data KPI live tidak tersedia · Antrean revisi lokal: {queueBuckets.revisionList.length} tiket
               </p>
             )}
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)]">
               Redaman FAT/Dropcore &amp; bukti ulang
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-[#9D661F] dark:text-amber-300 text-[11px] font-semibold">
+
+          <div className="flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             <span>Dikembalikan ke teknisi</span>
           </div>
@@ -1380,18 +1408,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       </div>
 
       {/* 2B. Compact Outcome Summary Strip (Complete / Pending / Reschedule / Cancel) */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-sm">
+      <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]">
         {[
-          { label: KPI_DEFINITIONS.approved_done.shortLabel, numValue: counts.approvedDone, icon: CheckCircle2, tone: 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60' },
-          { label: KPI_DEFINITIONS.approved_pending.shortLabel, numValue: counts.approvedPending, icon: Clock, tone: 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60' },
-          { label: KPI_DEFINITIONS.approved_reschedule.shortLabel, numValue: counts.approvedReschedule, icon: CalendarClock, tone: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#dab9ff] dark:border-[#5B35B1]' },
-          { label: KPI_DEFINITIONS.approved_cancel.shortLabel, numValue: counts.approvedCancel, icon: X, tone: 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60' }
+          { label: KPI_DEFINITIONS.approved_done.shortLabel, numValue: counts.approvedDone, icon: CheckCircle2, tone: 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]' },
+          { label: KPI_DEFINITIONS.approved_pending.shortLabel, numValue: counts.approvedPending, icon: Clock, tone: 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]' },
+          { label: KPI_DEFINITIONS.approved_reschedule.shortLabel, numValue: counts.approvedReschedule, icon: CalendarClock, tone: 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]' },
+          { label: KPI_DEFINITIONS.approved_cancel.shortLabel, numValue: counts.approvedCancel, icon: X, tone: 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]' }
         ].map(item => {
           const OutcomeIcon = item.icon;
           return (
             <div
               key={item.label}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold tabular-nums ${item.tone}`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full mj-label-lg tabular-nums ${item.tone}`}
             >
               <OutcomeIcon className="w-3.5 h-3.5 shrink-0" />
               <span>{item.label}:</span>
@@ -1400,7 +1428,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           );
         })}
         {isKpiHardError && (
-          <span className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-200 ml-auto">
+          <span className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] ml-auto">
             Ringkasan hasil KPI live tidak tersedia
           </span>
         )}

@@ -38,6 +38,7 @@ import {
   KPI_DEFINITIONS
 } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
+import { KpiCard, mapKpiToneToCardTone } from '../common/KpiCard';
 import { formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps, openCoordinatesInGoogleMaps, isValidCoordinatePair } from '../../services/mapsService';
 import {
@@ -444,7 +445,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   };
 
   return (
-    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-3 sm:space-y-4 pb-24 sm:pb-8">
+    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-6 pb-24 sm:pb-8">
       {/* =============================================================== */}
       {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Purple + Lilac)      */}
       {/* =============================================================== */}
@@ -513,7 +514,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {activeHeroTicket && heroGuidance && (
         <section
           aria-label="Pekerjaan Aktif"
-          className="card-3d-lavender rounded-2xl overflow-hidden"
+          className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] overflow-hidden"
         >
           {/* Crystal Violet / Dark Purple Header Strip */}
           <div className="bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[var(--theme-secondary)] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#35105E] text-white px-4 py-3 flex items-center justify-between gap-2">
@@ -606,7 +607,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={e => handleTriggerCheckIn(e, activeHeroTicket)}
-                  className="mj-btn-installer-primary w-full px-4 py-2.5 text-xs sm:text-sm font-extrabold gap-2 cursor-pointer"
+                  className="mj-btn-installer-primary w-full min-h-12 px-4 py-3 text-xs sm:text-sm font-extrabold gap-2 cursor-pointer"
                 >
                   <Camera className="w-4 h-4 shrink-0" />
                   <span>Check-In Lokasi GPS Sekarang</span>
@@ -615,7 +616,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenFullview(activeHeroTicket, heroGuidance.section)}
-                  className="mj-btn-installer-primary w-full px-4 py-2.5 text-xs sm:text-sm font-extrabold gap-2 cursor-pointer"
+                  className="mj-btn-installer-primary w-full min-h-12 px-4 py-3 text-xs sm:text-sm font-extrabold gap-2 cursor-pointer"
                 >
                   <span>Lanjutkan Pekerjaan ({heroGuidance.buttonLabel})</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
@@ -719,13 +720,13 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* =============================================================== */}
       {/* 4. RINGKASAN 4 KPI UTAMA + TAMPILAN LANJUTAN MATRIKS 6 STATUS   */}
       {/* =============================================================== */}
-      <section aria-label="Ringkasan KPI Teknisi dan Matriks 6 Status" className="space-y-3">
+      <section aria-label="Ringkasan KPI Teknisi dan Matriks 6 Status" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
-            <h2 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
+            <h2 className="mj-headline-md text-[var(--mj-text-primary)] leading-tight">
               Ringkasan KPI Tugas
             </h2>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)] mt-0.5">
               4 Status Utama Teknisi · {shortTodayLabel}
             </p>
           </div>
@@ -746,7 +747,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 isKpiLoading ? 'mj-btn-loading' : ''
               }`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ${isKpiLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--mj-primary-interactive)] ${isKpiLoading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
@@ -757,8 +758,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             role="status"
             className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
               freshnessStatus === 'STALE'
-                ? 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-700/60 text-[#9D661F] dark:text-amber-300'
-                : 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-700/60 text-[#9B2C37] dark:text-rose-200'
+                ? 'bg-[var(--mj-stitch-warn-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-stitch-warn-fg)]'
+                : 'bg-[var(--mj-stitch-danger-bg)] border-[var(--mj-status-danger-border)] text-[var(--mj-stitch-danger-fg)]'
             }`}
           >
             <span className="truncate font-semibold">
@@ -777,7 +778,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         )}
 
         {/* 4 Primary KPIs (2 cols mobile, 4 cols desktop) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 items-stretch">
           {INSTALLER_PRIMARY_KPI_KEYS.map(item => {
             const IconComp = KPI_ICON_MAP[item.icon];
             const valueMap: Record<typeof item.id, number> = {
@@ -791,86 +792,76 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             const itemFamily = KPI_DEFINITIONS[item.filterKey]?.family || 'work';
             const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
             const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
+            const cardTone = mapKpiToneToCardTone(item.tone, isActionAttention);
 
             return (
-              <button
+              <KpiCard
                 key={item.id}
-                type="button"
-                data-kpi-family={itemFamily}
-                onClick={() => handleFieldKpiDrillDown(item.filterKey)}
-                aria-label={`${item.label}: ${val} WO — ${item.sublabel}`}
-                className={`rounded-2xl border p-3 sm:p-3.5 text-left active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2 ${toneStyle.cardBorder} ${toneStyle.borderHover}`}
-              >
-                <div className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="min-w-0 space-y-1">
-                    {toneStyle.cornerTag && (
-                      <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
-                        {toneStyle.cornerTag}
-                      </span>
-                    )}
-                    <span className={`block font-display font-bold text-xs sm:text-[13px] leading-snug ${toneStyle.labelText}`}>
-                      {item.label}
+                size="compact"
+                interactive
+                kpiFamily={itemFamily}
+                tone={cardTone}
+                icon={IconComp}
+                title={item.label}
+                context={item.sublabel}
+                contextTone={isActionAttention ? 'status' : 'secondary'}
+                familyTag={
+                  toneStyle.cornerTag ? (
+                    <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
+                      {toneStyle.cornerTag}
                     </span>
-                  </div>
-                  <div className={`w-7 h-7 ${toneStyle.iconShape} border border-transparent flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
-                    <IconComp className="w-3.5 h-3.5" />
-                  </div>
-                </div>
-
-                <div className="flex items-baseline justify-between gap-1.5">
-                  <span className={`font-display text-2xl sm:text-[26px] font-extrabold tabular-nums leading-none ${toneStyle.valueText}`}>
-                    <AnimatedCount
-                      value={val}
-                      isLoading={showSkeleton}
-                      loadingPlaceholder={
-                        <span className="inline-block h-7 w-10 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#2A194B] animate-pulse" />
-                      }
-                    />
-                  </span>
-                  {isActionAttention ? (
-                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${toneStyle.badgeCls}`}>
+                  ) : undefined
+                }
+                value={
+                  <AnimatedCount
+                    value={val}
+                    isLoading={showSkeleton}
+                    loadingPlaceholder={
+                      <span className="inline-block h-7 w-10 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    }
+                  />
+                }
+                valueSuffix={
+                  isActionAttention ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm">
                       Perlu Aksi
                     </span>
                   ) : (
-                    <span className={`text-[11px] font-semibold shrink-0 ${toneStyle.sublabelText}`}>
-                      WO
-                    </span>
-                  )}
-                </div>
-
-                <span className={`text-[11px] font-medium leading-snug block ${toneStyle.sublabelText}`}>
-                  {item.sublabel}
-                </span>
-              </button>
+                    <span className="mj-label-sm text-[var(--mj-text-secondary)]">WO</span>
+                  )
+                }
+                ariaLabel={`${item.label}: ${val} WO — ${item.sublabel}`}
+                onClick={() => handleFieldKpiDrillDown(item.filterKey)}
+              />
             );
           })}
         </div>
 
         {/* Collapsible Advanced Matrix: Field Dispatch 6-Status Matrix (Collapsed by default) */}
-        <div className="rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 overflow-hidden">
+        <div className="rounded-[16px] border border-[var(--mj-border-card)] border-b-2 bg-[var(--mj-surface-card)] shadow-[var(--mj-kpi-shadow-default)] overflow-hidden">
           <button
             type="button"
             onClick={() => setShowAdvancedFieldMatrix(prev => !prev)}
             aria-expanded={showAdvancedFieldMatrix}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--mj-surface-soft)] transition-colors"
           >
             <div className="min-w-0">
-              <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block">
+              <span className="mj-title-sm text-[var(--mj-text-primary)] block">
                 Tampilan Lanjutan: Field Dispatch Matriks 6 Status
               </span>
-              <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] block">
+              <span className="mj-body-sm text-[var(--mj-text-secondary)] block">
                 Rincian Check-in, Complete, Tugas Baru, Reschedule, Pending, dan Cancel
               </span>
             </div>
             <ChevronDown
-              className={`w-4 h-4 shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] transition-transform duration-200 ${
+              className={`w-4 h-4 shrink-0 text-[var(--mj-primary-interactive)] transition-transform duration-200 ${
                 showAdvancedFieldMatrix ? 'rotate-180' : ''
               }`}
             />
           </button>
 
           {showAdvancedFieldMatrix && (
-            <div className="p-3 pt-1 border-t border-[var(--theme-border)]/70 dark:border-[#35105E] grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="p-4 pt-3 border-t border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)]/50 grid grid-cols-2 sm:grid-cols-3 gap-4 items-stretch">
               {INSTALLER_FIELD_MATRIX_KEYS.map(key => {
                 const def = KPI_DEFINITIONS[key];
                 const IconComp = KPI_ICON_MAP[def.icon];
@@ -887,51 +878,39 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 const defFamily = def.family || 'work';
                 const toneStyle = getKpiToneStyles(def.tone, isActionAttention, defFamily);
                 const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
+                const cardTone = mapKpiToneToCardTone(def.tone, isActionAttention);
 
                 return (
-                  <button
+                  <KpiCard
                     key={key}
-                    type="button"
-                    data-kpi-family={defFamily}
-                    onClick={() => handleFieldKpiDrillDown(key)}
-                    aria-label={`${def.label}: ${value} WO — ${def.sublabel}`}
-                    className={`rounded-xl border p-3 text-left active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${toneStyle.cardBorder} ${toneStyle.borderHover}`}
-                  >
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <div className="min-w-0 space-y-1">
-                        {toneStyle.cornerTag && (
-                          <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
-                            {toneStyle.cornerTag}
-                          </span>
-                        )}
-                        <span className={`block font-display font-bold text-xs leading-snug ${toneStyle.labelText}`}>
-                          {def.label}
+                    size="compact"
+                    interactive
+                    kpiFamily={defFamily}
+                    tone={cardTone}
+                    icon={IconComp}
+                    title={def.label}
+                    context={def.sublabel}
+                    contextTone={isActionAttention ? 'status' : 'secondary'}
+                    familyTag={
+                      toneStyle.cornerTag ? (
+                        <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
+                          {toneStyle.cornerTag}
                         </span>
-                      </div>
-                      <span className={`w-6 h-6 ${toneStyle.iconShape} flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
-                        <IconComp className="w-3.5 h-3.5 shrink-0" />
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline justify-between gap-1">
-                      <span className={`font-display text-xl font-extrabold tabular-nums leading-none ${toneStyle.valueText}`}>
-                        <AnimatedCount
-                          value={value}
-                          isLoading={showSkeleton}
-                          loadingPlaceholder={
-                            <span className="inline-block h-6 w-8 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#2A194B] animate-pulse" />
-                          }
-                        />
-                      </span>
-                      <span className={`text-[11px] font-semibold shrink-0 ${toneStyle.sublabelText}`}>
-                        WO
-                      </span>
-                    </div>
-
-                    <span className={`text-[11px] font-medium leading-snug block ${toneStyle.sublabelText}`}>
-                      {def.sublabel}
-                    </span>
-                  </button>
+                      ) : undefined
+                    }
+                    value={
+                      <AnimatedCount
+                        value={value}
+                        isLoading={showSkeleton}
+                        loadingPlaceholder={
+                          <span className="inline-block h-6 w-8 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                        }
+                      />
+                    }
+                    valueSuffix={<span className="mj-label-sm text-[var(--mj-text-secondary)]">WO</span>}
+                    ariaLabel={`${def.label}: ${value} WO — ${def.sublabel}`}
+                    onClick={() => handleFieldKpiDrillDown(key)}
+                  />
                 );
               })}
             </div>
@@ -1026,16 +1005,16 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* =============================================================== */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF]" />
-            <h2 className="font-display font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[var(--mj-primary-interactive)]" />
+            <h2 className="mj-headline-md text-[var(--mj-text-primary)]">
               Jadwal Tugas Hari Ini ({prioritizedTodayTickets.length})
             </h2>
           </div>
           <button
             type="button"
             onClick={() => handleNavigateBucket('tugas_baru')}
-            className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="mj-label-lg text-[var(--mj-primary-interactive)] hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             <span>Daftar Tugas</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -1045,20 +1024,20 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         {/* Debossed Search */}
         {todayTickets.length > 0 && (
           <div className="relative">
-            <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--mj-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Cari No. WO, Customer, Alamat, ID Pelanggan..."
-              className="tactile-debossed-input w-full min-h-[42px] pl-9 pr-8 py-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
+              className="tactile-debossed-input w-full min-h-[44px] pl-9 pr-8 py-2 bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-[12px] mj-body-md text-[var(--mj-text-primary)] placeholder:text-[var(--mj-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--mj-primary-interactive)]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--mj-text-secondary)] hover:text-[var(--mj-text-primary)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1067,10 +1046,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         )}
 
         {prioritizedTodayTickets.length === 0 ? (
-          <div className="card-3d-lavender rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] px-4 py-3 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
-              <Wrench className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
-              <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+              <Wrench className="w-4 h-4 text-[var(--mj-primary-interactive)] shrink-0" />
+              <span className="mj-body-md font-semibold text-[var(--mj-text-primary)] truncate">
                 {todayTickets.length === 0 ? 'Belum ada appointment hari ini.' : 'Tidak ada WO yang cocok dengan pencarian.'}
               </span>
             </div>
@@ -1083,7 +1062,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             {prioritizedTodayTickets.map(ticket => {
               const bucket = classifyInstallerWoBucket(ticket);
               const guidance = getContinueWorkGuidance(ticket);
@@ -1103,17 +1082,17 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   onClick={() =>
                     handleOpenFullview(ticket, bucket === 'dalam_proses' ? guidance.section : undefined)
                   }
-                  className="card-3d-lavender rounded-2xl p-3.5 space-y-2.5 hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
+                  className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] hover:border-[var(--mj-border-hover)] hover:shadow-[var(--mj-kpi-shadow-hover)] p-4 space-y-3 transition-all cursor-pointer flex flex-col justify-between"
                 >
                   {/* Top Row: Left Slot Time / Checkmark Block + Main WO Meta + Right Chevron */}
                   <div className="flex items-center gap-2.5">
                     <div
-                      className={`w-14 shrink-0 rounded-xl px-1.5 py-2 text-center border ${
+                      className={`w-14 shrink-0 rounded-[12px] px-1.5 py-2 text-center border ${
                         bucket === 'selesai'
-                          ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-700/60 text-[#218A63] dark:text-emerald-300'
+                          ? 'bg-[var(--mj-stitch-ok-bg)] border-[var(--mj-status-success-border)] text-[var(--mj-stitch-ok-fg)]'
                           : bucket === 'dalam_proses'
-                          ? 'bg-gradient-to-br from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:bg-none dark:bg-[#2D115B] border-[var(--theme-primary)] dark:border-[#58149C] text-white'
-                          : 'bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+                          ? 'bg-[var(--mj-primary-interactive)] border-[var(--mj-primary-strong-interactive)] text-[var(--mj-on-primary-interactive)]'
+                          : 'bg-[var(--mj-surface-soft)] border-[var(--mj-border-card)] text-[var(--mj-primary-interactive)]'
                       }`}
                     >
                       {bucket === 'selesai' ? (
@@ -1121,40 +1100,40 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       ) : (
                         <Clock className="w-3.5 h-3.5 mx-auto opacity-80" />
                       )}
-                      <span className="font-mono text-[10px] font-extrabold block mt-0.5 truncate tabular-nums">
+                      <span className="mj-mono-sm text-[10px] font-bold block mt-0.5 truncate tabular-nums">
                         {ticket.slotTime ? ticket.slotTime.split('-')[0].trim() : 'HARI INI'}
                       </span>
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] break-words min-w-0">
+                        <span className="mj-mono-sm font-bold text-[var(--mj-primary-interactive)] break-words min-w-0">
                           {ticket.woNumber}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
                           {opmMeasured !== null && (
                             <span
-                              className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold border ${
+                              className={`px-1.5 py-0.5 rounded-full mj-mono-sm text-[10px] font-bold ${
                                 opmMeasured < -24 || opmMeasured > -15
-                                  ? 'bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800/60'
-                                  : 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-800/60'
+                                  ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
+                                  : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
                               }`}
                             >
                               {opmMeasured} dBm
                             </span>
                           )}
-                          <ChevronRight className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0]" />
+                          <ChevronRight className="w-4 h-4 text-[var(--mj-text-secondary)]" />
                         </div>
                       </div>
 
-                      <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
+                      <h3 className="mj-title-sm text-[var(--mj-text-primary)] leading-snug whitespace-normal break-words">
                         {ticket.customerName}
                       </h3>
                     </div>
                   </div>
 
                   {/* Full-width Structured Address Well */}
-                  <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2">
+                  <div className="rounded-[12px] bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] px-3 py-2">
                     <WorkOrderAddressBlock
                       ticket={ticket}
                       variant="card"
@@ -1163,7 +1142,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   </div>
 
                   {/* Status Badges + Tech Strip */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl px-2.5 py-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-[12px] px-3 py-2 mj-body-sm text-[var(--mj-text-secondary)]">
                     {(() => {
                       const cardBadges = resolveWorkOrderHeaderStatusBadges({
                         statusWOInstaller: ticket.statusWOInstaller || 'Assigned',
@@ -1185,7 +1164,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         </div>
                       );
                     })()}
-                    <span className="font-mono shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold">
+                    <span className="mj-mono-sm shrink-0 text-[var(--mj-primary-interactive)] font-bold">
                       {bucket === 'dalam_proses'
                         ? `Foto ${photoCount}/${PHOTO_SLOT_DEFINITIONS.length}`
                         : bucket === 'selesai' && ticket.checkOutAt
@@ -1196,7 +1175,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
                   {/* Action Footer */}
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={e => {
@@ -1213,7 +1192,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                           }
                         }}
                         aria-label="Google Maps"
-                        className="mj-btn-icon-3d-installer w-10 h-10 cursor-pointer"
+                        className="mj-btn-icon-3d-installer w-11 h-11 cursor-pointer"
                       >
                         <Navigation className="w-4 h-4" />
                       </button>
@@ -1226,7 +1205,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                           onOpenWhatsApp(ticket);
                         }}
                         aria-label="WhatsApp Pelanggan"
-                        className="mj-btn-icon-3d-wa w-10 h-10 cursor-pointer"
+                        className="mj-btn-icon-3d-wa w-11 h-11 cursor-pointer"
                       >
                         <MessageSquare className="w-4 h-4" />
                       </button>
@@ -1239,7 +1218,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                           e.stopPropagation();
                           handleOpenFullview(ticket);
                         }}
-                        className="mj-btn-installer-neutral mj-btn-compact px-3.5 py-2 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
+                        className="mj-btn-installer-neutral min-h-[44px] px-4 py-2 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>LIHAT DETAIL</span>
@@ -1248,7 +1227,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={e => handleTriggerCheckIn(e, ticket)}
-                        className="mj-btn-installer-primary mj-btn-compact px-4 py-2 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
+                        className="mj-btn-installer-primary min-h-[44px] px-4 py-2 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
                       >
                         <Camera className="w-3.5 h-3.5" />
                         <span>CHECK-IN</span>
@@ -1260,7 +1239,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                           e.stopPropagation();
                           handleOpenFullview(ticket, guidance.section);
                         }}
-                        className="mj-btn-installer-primary mj-btn-compact px-3.5 py-2 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
+                        className="mj-btn-installer-primary min-h-[44px] px-4 py-2 text-xs font-bold gap-1.5 cursor-pointer shrink-0"
                       >
                         <span>{guidance.buttonLabel}</span>
                         <ArrowRight className="w-3.5 h-3.5" />

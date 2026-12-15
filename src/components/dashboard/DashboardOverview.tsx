@@ -93,7 +93,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       {/* Stitch 3D Tactile Ops Command Header & 3-Tab Operational Workspace */}
       <OpsCommandHero
         activeView={activeCommandView}

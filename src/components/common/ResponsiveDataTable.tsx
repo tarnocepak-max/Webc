@@ -306,10 +306,10 @@ export function ResponsiveDataTable<T>({
         </div>
       )}
 
-      <div className="bg-white/88 dark:bg-[#160D29] backdrop-blur-xl border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl shadow-[0_12px_28px_-10px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_12px_28px_-10px_rgba(8,3,20,0.6)] overflow-hidden">
+      <div className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 rounded-[16px] shadow-[var(--mj-kpi-shadow-default)] overflow-hidden">
         {useCardLayout ? (
           /* MOBILE PRIORITY CARDS WITH HEADER FILTER/SORT STRIP & EXPANDABLE DETAILS */
-          <div className="p-3 space-y-2.5 bg-[var(--theme-bg)]/80 dark:bg-[#110824]">
+          <div className="p-3.5 space-y-3 bg-[var(--mj-surface-soft)]">
             {interactiveCols.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                 {interactiveCols.map(col => (
@@ -360,10 +360,10 @@ export function ResponsiveDataTable<T>({
                   <article
                     key={key}
                     onClick={() => onRowClick?.(row)}
-                    className={`bg-white/95 dark:bg-[#1E1238] rounded-xl border p-3.5 transition-all space-y-3 ${
+                    className={`bg-[var(--mj-surface-card)] rounded-[16px] border p-4 transition-all space-y-3 shadow-[var(--mj-kpi-shadow-default)] ${
                       isSelected
-                        ? 'border-[var(--theme-primary)] dark:border-[#A380FE] ring-2 ring-[var(--theme-primary)]/20 dark:ring-[#A380FE]/30 dark:bg-[#2A1752]'
-                        : 'border-[var(--theme-border)] dark:border-[#35105E]'
+                        ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                        : 'border-[var(--mj-border-card)] border-b-2'
                     } ${onRowClick ? 'cursor-pointer active:scale-[0.995]' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
@@ -467,7 +467,7 @@ export function ResponsiveDataTable<T>({
                 <thead
                   className={`${
                     stickyHeader ? 'sticky top-0 z-10' : ''
-                  } bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] uppercase tracking-wide border-b border-[var(--theme-border)] dark:border-[#35105E]`}
+                  } bg-[var(--mj-surface-soft)] mj-label-sm text-[var(--mj-text-secondary)] uppercase tracking-wider border-b border-[var(--mj-border-card)]`}
                 >
                   <tr>
                     {selectable && (
@@ -499,7 +499,7 @@ export function ResponsiveDataTable<T>({
                       <th
                         className={`py-2.5 px-3 text-right whitespace-nowrap ${
                           stickyActions
-                            ? 'sticky right-0 z-20 bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[-4px_0_6px_-2px_rgba(8,3,20,0.45)]'
+                            ? 'sticky right-0 z-20 bg-[var(--mj-surface-soft)] shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[-4px_0_6px_-2px_rgba(8,3,20,0.45)]'
                             : ''
                         } ${actionThClassName}`}
                       >
@@ -508,7 +508,7 @@ export function ResponsiveDataTable<T>({
                     )}
                   </tr>
                 </thead>
-              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2D1754]">
+              <tbody className="divide-y divide-[var(--mj-border-card)]">
                 {data.length === 0 ? (
                   <tr>
                     <td
@@ -540,10 +540,10 @@ export function ResponsiveDataTable<T>({
                       <tr
                         key={key}
                         onClick={() => onRowClick?.(row)}
-                        className={`transition-colors hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#261442]/85 ${
+                        className={`transition-colors hover:bg-[var(--mj-surface-soft)]/85 ${
                           isSelected
-                            ? 'bg-[var(--theme-primary-soft)]/70 dark:bg-[#35105E]/50'
-                            : 'bg-white odd:bg-white even:bg-[var(--theme-surface-soft)] dark:bg-[#160D29] dark:odd:bg-[#160D29] dark:even:bg-[#1B1033]'
+                            ? 'bg-[var(--mj-surface-selected)]'
+                            : 'bg-[var(--mj-surface-card)] even:bg-[var(--mj-surface-soft)]/55'
                         } ${onRowClick ? 'cursor-pointer' : ''} ${getRowClassName ? getRowClassName(row, index) : ''}`}
                       >
                         {selectable && (

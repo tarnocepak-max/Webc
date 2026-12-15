@@ -265,25 +265,25 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6 sm:space-y-8">
       {/* 1. 4 Priority Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
         {/* Card 1: Urgent Overdue WO */}
-        <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
+        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[#9B2C37] dark:text-rose-300 text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
+              <div className="flex items-center gap-2 text-[var(--mj-stitch-danger-fg)] mj-label-sm uppercase tracking-wider min-w-0">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span className="leading-tight">CRITICAL BREACH RISK</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={overdueSummary.totalOverdue} suffix=" Tiket" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
-            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+            <h2 className="mj-headline-md text-[var(--mj-text-primary)]">
               Urgent Overdue WO
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)] leading-relaxed">
               Tiket melewati Appointment Date hari ini dan belum selesai dieksekusi di lapangan. Perlu tindak lanjut ke Leader.
             </p>
           </div>
@@ -298,23 +298,23 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Card 2: Verification Desk */}
-        <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
+        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
+              <div className="flex items-center gap-2 text-[var(--mj-stitch-assigned-fg)] mj-label-sm uppercase tracking-wider min-w-0">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span className="leading-tight">PHOTO QC STREAM</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} suffix=" Queue" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
-            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+            <h2 className="mj-headline-md text-[var(--mj-text-primary)]">
               Verification Desk
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)] leading-relaxed">
               Antrean validasi foto redaman optical power meter (OPM) &amp; geotag rumah.{' '}
-              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+              <span className="font-bold text-[var(--mj-text-primary)] tabular-nums">
                 Rerata tunggu: {avgApprovalWaitMin !== null ? `${avgApprovalWaitMin}m` : 'Real-time'}
               </span>
             </p>
@@ -330,21 +330,21 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Card 3: Sameday Quick Entry */}
-        <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
+        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
-                <Zap className="w-4 h-4 text-[#C88735] dark:text-amber-500 shrink-0" />
+              <div className="flex items-center gap-2 text-[var(--mj-text-secondary)] mj-label-sm uppercase tracking-wider min-w-0">
+                <Zap className="w-4 h-4 text-[var(--mj-stitch-warn-fg)] shrink-0" />
                 <span className="leading-tight">SINGLE TICKET INPUT</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold shrink-0 whitespace-nowrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] mj-label-sm shrink-0 whitespace-nowrap">
                 Express WIB
               </span>
             </div>
-            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+            <h2 className="mj-headline-md text-[var(--mj-text-primary)]">
               Sameday Quick Entry
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)] leading-relaxed">
               Entri manual single-ticket insiden darurat pelanggan prioritas untuk slot hari ini ({todayWIB}).
             </p>
           </div>
@@ -359,21 +359,21 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Card 4: WhatsApp Dispatch */}
-        <div className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between space-y-3">
+        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-extrabold uppercase tracking-wider min-w-0">
-                <MessageCircle className="w-4 h-4 text-[#218A63] dark:text-emerald-600 shrink-0" />
+              <div className="flex items-center gap-2 text-[var(--mj-text-secondary)] mj-label-sm uppercase tracking-wider min-w-0">
+                <MessageCircle className="w-4 h-4 text-[var(--mj-stitch-ok-fg)] shrink-0" />
                 <span className="leading-tight">OUTREACH CENTER</span>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/70 text-[#218A63] dark:text-emerald-200 text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={waQueueCount} suffix=" Ready" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
-            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+            <h2 className="mj-headline-md text-[var(--mj-text-primary)]">
               WhatsApp Dispatch
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
+            <p className="mj-body-sm text-[var(--mj-text-secondary)] leading-relaxed">
               Kirim notifikasi estimasi kedatangan teknisi &amp; koordinasi lapangan langsung ke nomor pelanggan.
             </p>
           </div>

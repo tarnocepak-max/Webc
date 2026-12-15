@@ -62,6 +62,7 @@ import { KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiD
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
+import { KpiCard, mapKpiToneToCardTone } from '../common/KpiCard';
 import {
   HeaderCategoryDropdown,
   HeaderSearchPopover,
@@ -586,23 +587,23 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* Stitch Operational Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-6 sm:space-y-8">
+      {/* Stitch Operational Command Header */}
+      <div className="mj-command-header p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#2E7D8B] dark:text-[#7C3AED]">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[var(--mj-accent-container)] text-[var(--mj-on-accent)] mj-label-sm uppercase tracking-[0.06em]">
             PEMANTAUAN LAPANGAN
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-tight font-['Plus_Jakarta_Sans',sans-serif]">
+          </span>
+          <h1 className="mj-headline-lg text-[var(--mj-text-primary)] mt-1.5">
             Status Pengerjaan WO
           </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--theme-text-secondary)] dark:text-slate-300">
-            <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#d0bcff]">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 mj-body-md text-[var(--mj-text-secondary)]">
+            <span className="font-semibold text-[var(--mj-on-surface-selected)] dark:text-[var(--mj-brand-lilac)]">
               {leaderContractor || (currentUser?.role === 'leader' ? 'Kontraktor Belum Tersedia' : 'Semua Mitra')}
             </span>
             {leaderArea && <span>• {leaderArea}</span>}
-            <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-              <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#7C3AED]" />
+            <span className="inline-flex items-center gap-1 mj-mono-sm">
+              <Calendar className="w-3.5 h-3.5 text-[var(--mj-primary-interactive)]" />
               {formatAppointmentDateDisplay(todayJakarta)} ({todayJakarta})
             </span>
           </div>
@@ -713,7 +714,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       )}
 
       {/* 6-Card Status KPI Grid sourced from shared KPI dictionary */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-5 items-stretch">
         {LEADER_PROGRESS_KPI_ITEMS.map(item => {
           const IconComp = KPI_ICON_MAP[item.icon];
           const countMap: Record<typeof item.category, number> = {
@@ -732,54 +733,46 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') && count > 0;
           const itemFamily = KPI_DEFINITIONS[item.kpiKey]?.family || 'work';
           const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
+          const cardTone = mapKpiToneToCardTone(item.tone, isActionAttention);
 
           return (
-            <button
+            <KpiCard
               key={item.category}
-              type="button"
-              data-kpi-family={itemFamily}
+              size="compact"
+              interactive
+              selectable
+              selected={isActive}
+              kpiFamily={itemFamily}
+              tone={cardTone}
+              icon={IconComp}
+              title={item.label}
+              familyTag={
+                toneStyle.cornerTag ? (
+                  <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
+                    {toneStyle.cornerTag}
+                  </span>
+                ) : undefined
+              }
+              value={<AnimatedCount value={count} isLoading={showLoadingPlaceholder} />}
+              valueSuffix={
+                <span className={`mj-mono-sm font-bold ${toneStyle.sublabelText}`}>
+                  <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
+                </span>
+              }
+              footerSlot={
+                <div className="mt-1.5 h-1.5 w-full rounded-full overflow-hidden bg-[var(--mj-surface-soft)]">
+                  <div
+                    className={`h-full rounded-full transition-all ${toneStyle.barColor}`}
+                    style={{ width: `${pct ?? 0}%` }}
+                  />
+                </div>
+              }
+              ariaLabel={`${item.label}: ${count} WO (${pct !== null ? `${pct}%` : '—'})`}
               onClick={() => {
                 setSelectedCategory(isActive ? 'all' : item.category);
                 setCurrentPage(1);
               }}
-              aria-pressed={isActive}
-              aria-label={`${item.label}: ${count} WO (${pct !== null ? `${pct}%` : '—'})`}
-              className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                isActive
-                  ? `${toneStyle.cardBorder} ring-2 ring-[var(--mj-brand-primary)] ring-offset-1 ring-offset-[var(--mj-surface-canvas)]`
-                  : `${toneStyle.cardBorder} ${toneStyle.borderHover}`
-              }`}
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <div className="min-w-0 space-y-1">
-                  {toneStyle.cornerTag && (
-                    <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
-                      {toneStyle.cornerTag}
-                    </span>
-                  )}
-                  <span className={`block text-xs font-bold leading-snug ${toneStyle.labelText}`}>
-                    {item.label}
-                  </span>
-                </div>
-                <span className={`w-6 h-6 ${toneStyle.iconShape} flex items-center justify-center shrink-0 ${toneStyle.iconBg} ${toneStyle.iconText}`}>
-                  <IconComp className="w-3.5 h-3.5 shrink-0" />
-                </span>
-              </div>
-              <div className="mt-2 flex items-baseline justify-between gap-1">
-                <span className={`text-xl sm:text-2xl font-bold font-mono tabular-nums ${toneStyle.valueText}`}>
-                  <AnimatedCount value={count} isLoading={showLoadingPlaceholder} />
-                </span>
-                <span className={`text-[11px] font-mono font-bold tabular-nums ${toneStyle.sublabelText}`}>
-                  <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full rounded-full overflow-hidden bg-[var(--mj-surface-subtle)]">
-                <div
-                  className={`h-full rounded-full transition-all ${toneStyle.barColor}`}
-                  style={{ width: `${pct ?? 0}%` }}
-                />
-              </div>
-            </button>
+            />
           );
         })}
       </div>

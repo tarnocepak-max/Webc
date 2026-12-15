@@ -2,9 +2,9 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Courier Prime", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Lato", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Stitch AI Tactile Surface & Canvas Tokens */
   --color-surface: #fdf7ff;
@@ -107,6 +107,9 @@
   --mj-surface-canvas: #FDF7FF;
   --mj-surface-card: #FFFFFF;
   --mj-surface-subtle: #F7F4FB;
+  --mj-surface-soft: #F7F4FB;
+  --mj-surface-selected: #F5ECFF;
+  --mj-on-surface-selected: #35105E;
 
   /* Hero Command Hub Slate Surface Tokens (Light) */
   --mj-hero-top: #FFFFFF;
@@ -115,16 +118,44 @@
   --mj-surface-elevated: #FFFFFF;
   --mj-surface-hover: #F2ECF9;
   --mj-border-subtle: #E5DDF0;
+  --mj-border-card: #E6D9F5;
+  --mj-border-hover: #A380FE;
   --mj-border-default: #D3C6E4;
   --mj-border-accent: #B89CE4;
   --mj-text-primary: #1F1638;
-  --mj-text-secondary: #4B4452;
+  --mj-text-secondary: #5B4E73;
   --mj-text-muted: #655C70;
+  --mj-accent-container: #EEDBFF;
+  --mj-on-accent: #35105E;
+  --mj-primary-interactive: #7135B5;
+  --mj-on-primary-interactive: #FFFFFF;
+  --mj-primary-strong-interactive: #58149C;
+
+  /* Stitch Operational Status Container & Delta Tokens (Light) */
+  --mj-stitch-ok-fg: #15803D;
+  --mj-stitch-ok-bg: #DCFCE7;
+  --mj-stitch-warn-fg: #B45309;
+  --mj-stitch-warn-bg: #FEF3C7;
+  --mj-stitch-danger-fg: #B91C1C;
+  --mj-stitch-danger-bg: #FEE2E2;
+  --mj-stitch-info-fg: #1D4ED8;
+  --mj-stitch-info-bg: #DBEAFE;
+  --mj-stitch-assigned-fg: #7135B5;
+  --mj-stitch-assigned-bg: #EEDBFF;
+  --mj-stitch-closed-fg: #475569;
+  --mj-stitch-closed-bg: #F1F5F9;
 
   /* Semantic Elevation (Soft, single-purpose shadows) */
   --mj-shadow-card: 0 1px 2px rgba(31, 22, 56, 0.04), 0 4px 12px -4px rgba(53, 16, 94, 0.06);
   --mj-shadow-card-hover: 0 2px 4px rgba(31, 22, 56, 0.06), 0 8px 20px -6px rgba(53, 16, 94, 0.11);
   --mj-shadow-focus: 0 0 0 2px rgba(113, 53, 181, 0.28);
+
+  /* Stitch 6-State KPI Card Elevation & Focus Ring (Light) */
+  --mj-kpi-shadow-default: 0 8px 24px -6px rgba(53, 16, 94, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --mj-kpi-shadow-hover: 0 14px 30px -8px rgba(113, 53, 181, 0.18), 0 0 0 1px #A380FE;
+  --mj-kpi-shadow-pressed: 0 3px 10px -4px rgba(53, 16, 94, 0.14);
+  --mj-kpi-shadow-selected: 0 12px 28px -6px rgba(113, 53, 181, 0.22), 0 0 0 2px #A380FE;
+  --mj-kpi-focus-ring: 0 0 0 2px #FDF7FF, 0 0 0 6px #58149C;
 
   /* Semantic Status Tokens (~10% composition · Light — WCAG AA >= 4.5:1) */
   --mj-status-success: #16A36A;
@@ -268,6 +299,9 @@ html.dark {
   --mj-surface-canvas: #160D29;
   --mj-surface-card: #1E1335;
   --mj-surface-subtle: #251940;
+  --mj-surface-soft: #2C1E4B;
+  --mj-surface-selected: #35105E;
+  --mj-on-surface-selected: #EEDBFF;
 
   /* Hero Command Hub Slate Surface Tokens (Dark) */
   --mj-hero-top: #141D30;
@@ -276,16 +310,44 @@ html.dark {
   --mj-surface-elevated: #2C1E4B;
   --mj-surface-hover: #332454;
   --mj-border-subtle: rgba(218, 185, 255, 0.14);
+  --mj-border-card: #3B2860;
+  --mj-border-hover: #A380FE;
   --mj-border-default: rgba(218, 185, 255, 0.22);
   --mj-border-accent: rgba(163, 128, 254, 0.48);
   --mj-text-primary: #F5F1FC;
   --mj-text-secondary: #CEC2E4;
   --mj-text-muted: #ACA0C4;
+  --mj-accent-container: #35105E;
+  --mj-on-accent: #EEDBFF;
+  --mj-primary-interactive: #A380FE;
+  --mj-on-primary-interactive: #160D29;
+  --mj-primary-strong-interactive: #DAB9FF;
+
+  /* Stitch Operational Status Container & Delta Tokens (Dark) */
+  --mj-stitch-ok-fg: #4ADE80;
+  --mj-stitch-ok-bg: #143524;
+  --mj-stitch-warn-fg: #FBBF24;
+  --mj-stitch-warn-bg: #3A2711;
+  --mj-stitch-danger-fg: #F87171;
+  --mj-stitch-danger-bg: #3E151B;
+  --mj-stitch-info-fg: #60A5FA;
+  --mj-stitch-info-bg: #17284E;
+  --mj-stitch-assigned-fg: #DAB9FF;
+  --mj-stitch-assigned-bg: #35105E;
+  --mj-stitch-closed-fg: #CBD5E1;
+  --mj-stitch-closed-bg: #242B3A;
 
   /* Semantic Elevation (Dark) */
   --mj-shadow-card: 0 2px 10px -2px rgba(8, 4, 18, 0.38);
   --mj-shadow-card-hover: 0 6px 18px -4px rgba(8, 4, 18, 0.54);
   --mj-shadow-focus: 0 0 0 2px rgba(163, 128, 254, 0.42);
+
+  /* Stitch 6-State KPI Card Elevation & Focus Ring (Dark) */
+  --mj-kpi-shadow-default: 0 10px 28px -6px rgba(8, 3, 18, 0.65), inset 0 1px 0 rgba(218, 185, 255, 0.08);
+  --mj-kpi-shadow-hover: 0 16px 34px -8px rgba(163, 128, 254, 0.24), 0 0 0 1px #A380FE;
+  --mj-kpi-shadow-pressed: 0 3px 10px -4px rgba(8, 3, 18, 0.65);
+  --mj-kpi-shadow-selected: 0 14px 32px -6px rgba(163, 128, 254, 0.28), 0 0 0 2px #A380FE;
+  --mj-kpi-focus-ring: 0 0 0 2px #160D29, 0 0 0 6px #DAB9FF;
 
   /* Semantic Status Tokens (~10% composition · Dark — WCAG AA >= 4.5:1) */
   --mj-status-success: #34D399;
@@ -687,26 +749,119 @@ html.dark .glass-pill {
   font-variant-numeric: tabular-nums;
 }
 
-/* MoraJaws Minimal Enterprise Typographic Scale Helpers */
+/* Material Symbols Outlined Icon Primitives */
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  user-select: none;
+}
+
+.material-symbols-outlined.mj-ms-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+/* MoraJaws Minimal Enterprise Typographic Scale Helpers (Stitch Command Center Spec) */
 .mj-display-brand {
   font-family: var(--font-display);
   font-size: 28px;
   line-height: 34px;
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+.mj-display-kpi {
+  font-family: var(--font-display);
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.75px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mj-display-kpi-mobile {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .mj-headline-lg {
   font-family: var(--font-display);
   font-size: 24px;
   line-height: 32px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.25px;
 }
 
 .mj-headline-md {
   font-family: var(--font-display);
   font-size: 18px;
-  line-height: 26px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+}
+
+.mj-title-sm {
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.mj-body-md {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.mj-body-sm {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0.1px;
+}
+
+.mj-label-lg {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.mj-label-sm {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.mj-mono-sm {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .mj-kpi-metric {
@@ -721,7 +876,8 @@ html.dark .glass-pill {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
-  font-weight: 600;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .mj-label-caps {
@@ -730,7 +886,7 @@ html.dark .glass-pill {
   line-height: 14px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.4px;
 }
 
 /* -------------------------------------------------------------
@@ -1467,54 +1623,161 @@ html.dark .tactile-chip:hover:not(:disabled) {
   box-shadow: 0 2px 4px rgba(53, 16, 94, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
+/* ========================================================================== */
+/* STITCH TACTILE COMMAND HEADER & 6-STATE KPI CARD COMPONENT PRIMITIVES      */
+/* ========================================================================== */
+.mj-command-header {
+  background-color: color-mix(in srgb, var(--mj-surface-card) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 20px;
+  border: 1px solid var(--mj-border-card);
+  border-bottom-width: 2px;
+  box-shadow: var(--mj-kpi-shadow-default);
+}
+
+.mj-stitch-kpi-card {
+  position: relative;
+  border-radius: 16px;
+  padding: 20px;
+  background-color: var(--mj-surface-card);
+  border: 1px solid var(--mj-border-card);
+  border-bottom-width: 2px;
+  box-shadow: var(--mj-kpi-shadow-default);
+  transition:
+    transform 180ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 200ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mj-stitch-kpi-card--compact {
+  padding: 16px;
+}
+
+.mj-stitch-kpi-card--interactive:not(:disabled):hover {
+  transform: translateY(-2px);
+  border-color: var(--mj-border-hover);
+  box-shadow: var(--mj-kpi-shadow-hover);
+}
+
+.mj-stitch-kpi-card--interactive:not(:disabled):active {
+  transition-duration: 120ms;
+  transform: translateY(1px);
+  background-color: var(--mj-surface-soft);
+  border-color: var(--mj-primary-interactive);
+  box-shadow: var(--mj-kpi-shadow-pressed);
+}
+
+.mj-stitch-kpi-card--selected {
+  background-color: var(--mj-surface-selected);
+  border: 2px solid var(--mj-border-hover);
+  box-shadow: var(--mj-kpi-shadow-selected);
+}
+
+.mj-stitch-kpi-card--selected.mj-stitch-kpi-card--interactive:not(:disabled):hover {
+  transform: translateY(-2px);
+  border-color: var(--mj-border-hover);
+  box-shadow: var(--mj-kpi-shadow-selected);
+}
+
+.mj-stitch-kpi-card--interactive:focus-visible {
+  outline: none;
+  box-shadow: var(--mj-kpi-shadow-default), var(--mj-kpi-focus-ring);
+}
+
+.mj-stitch-kpi-card--selected.mj-stitch-kpi-card--interactive:focus-visible {
+  outline: none;
+  box-shadow: var(--mj-kpi-shadow-selected), var(--mj-kpi-focus-ring);
+}
+
+.mj-stitch-kpi-card--loading {
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.mj-stitch-kpi-arrow {
+  color: var(--mj-text-secondary);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mj-stitch-kpi-card--interactive:not(:disabled):hover .mj-stitch-kpi-arrow {
+  color: var(--mj-primary-interactive);
+  transform: translate(1px, -1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-stitch-kpi-card,
+  .mj-stitch-kpi-arrow {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
 /* MoraJaws Minimal Enterprise Elevation & Component Primitives */
 .mj-enterprise-card {
   background-color: var(--mj-surface-card);
-  border: 1px solid var(--mj-border-subtle);
-  box-shadow: var(--mj-shadow-card);
+  border: 1px solid var(--mj-border-card);
+  box-shadow: var(--mj-kpi-shadow-default);
 }
 html.dark .mj-enterprise-card {
   background-color: var(--mj-surface-card);
-  border-color: var(--mj-border-subtle);
-  box-shadow: var(--mj-shadow-card);
+  border-color: var(--mj-border-card);
+  box-shadow: var(--mj-kpi-shadow-default);
 }
 
 .mj-btn-primary {
   background-color: #7135B5;
   color: #FFFFFF;
   font-weight: 700;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 0 #35105E;
-  transition: transform 120ms ease, background-color 150ms ease, box-shadow 120ms ease;
+  border: 1px solid #58149C;
+  border-bottom: 2px solid #58149C;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px -4px rgba(88, 20, 156, 0.35);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 .mj-btn-primary:hover:not(:disabled) {
   background-color: #58149C;
+  transform: translateY(-1px);
 }
 .mj-btn-primary:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #35105E;
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px -2px rgba(53, 16, 94, 0.35);
+}
+html.dark .mj-btn-primary {
+  background-color: #A380FE;
+  color: #160D29;
+  border-color: #7135B5;
+  border-bottom: 2px solid #7135B5;
+  box-shadow: 0 4px 14px -4px rgba(163, 128, 254, 0.38);
+}
+html.dark .mj-btn-primary:hover:not(:disabled) {
+  background-color: #DAB9FF;
 }
 
 .mj-btn-secondary {
-  background-color: #FFFFFF;
-  border: 1px solid #E8DDFF;
-  color: #1F1638;
+  background-color: var(--mj-surface-card);
+  border: 1px solid var(--mj-border-card);
+  border-bottom: 2px solid var(--mj-border-default);
+  color: var(--mj-text-primary);
   font-weight: 600;
-  box-shadow: 0 2px 0 #CEC3D4;
-  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+  box-shadow: 0 2px 6px -2px rgba(53, 16, 94, 0.08);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 .mj-btn-secondary:hover:not(:disabled) {
-  background-color: #F8F1FF;
-  border-color: #D0BCFF;
+  background-color: var(--mj-surface-soft);
+  border-color: var(--mj-border-hover);
+  transform: translateY(-1px);
 }
 .mj-btn-secondary:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: 0 1px 0 #CEC3D4;
+  box-shadow: 0 1px 3px -1px rgba(53, 16, 94, 0.1);
 }
 html.dark .mj-btn-secondary {
-  background-color: #261942;
-  border-color: #4B386B;
-  color: #F5EEFF;
-  box-shadow: 0 2px 0 #160D29;
+  background-color: var(--mj-surface-soft);
+  border-color: var(--mj-border-card);
+  border-bottom-color: #160D29;
+  color: var(--mj-text-primary);
+  box-shadow: 0 2px 6px -2px rgba(8, 3, 18, 0.45);
 }
 html.dark .mj-btn-secondary:hover:not(:disabled) {
   background-color: #342B4E;

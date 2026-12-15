@@ -42,6 +42,7 @@ import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataT
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
+import { KpiCard, mapKpiToneToCardTone } from '../common/KpiCard';
 
 interface DashboardKpiSummaryCardsProps {
   onDrillDown: (
@@ -383,87 +384,72 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   const renderKpiCardButton = (card: KpiCardDef) => {
     const Icon = card.icon;
     const toneStyles = getKpiToneStyles(card.tone, Boolean(card.isActionable), card.family);
+    const cardTone = mapKpiToneToCardTone(card.tone, Boolean(card.isActionable));
+    const useStatusContext =
+      cardTone === 'danger' ||
+      cardTone === 'success' ||
+      Boolean(card.isActionable);
+
     return (
-      <button
+      <KpiCard
         key={card.key}
-        type="button"
-        data-kpi-family={card.family}
-        aria-label={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
-        onClick={() => handleCardClick(card.key)}
-        className={`group min-w-0 text-left rounded-2xl p-4 transition-all duration-150 cursor-pointer border ${toneStyles.cardBorder} ${toneStyles.borderHover} focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] min-h-[112px] flex flex-col justify-between`}
-      >
-        <div className="flex items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0 space-y-1">
-            {toneStyles.cornerTag && (
-              <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyles.cornerTagCls}`}>
-                {toneStyles.cornerTag}
-              </span>
-            )}
-            <span className={`block text-sm font-semibold leading-snug ${toneStyles.labelText}`}>
-              {card.label}
+        title={card.label}
+        value={<AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />}
+        context={card.sublabel}
+        icon={Icon}
+        tone={cardTone}
+        contextTone={useStatusContext ? 'status' : 'secondary'}
+        valueTone={cardTone === 'danger' && card.value > 0 && !isKpiHardError ? 'status' : 'primary'}
+        kpiFamily={card.family}
+        familyTag={
+          toneStyles.cornerTag ? (
+            <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyles.cornerTagCls}`}>
+              {toneStyles.cornerTag}
             </span>
-          </div>
-          <span
-            className={`w-8 h-8 ${toneStyles.iconShape} flex items-center justify-center shrink-0 ${toneStyles.iconBg} ${toneStyles.iconText}`}
-          >
-            <Icon className="w-4 h-4" />
-          </span>
-        </div>
-        <div className="mt-2.5 flex items-baseline justify-between gap-2">
-          <span className={`text-2xl leading-tight font-extrabold tracking-tight font-mono tabular-nums ${toneStyles.valueText}`}>
-            <AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />
-          </span>
-          <span className={`text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center ${toneStyles.chevronText}`}>
-            Detail <ChevronRight className="w-3 h-3" />
-          </span>
-        </div>
-        <p className={`mt-1.5 text-xs leading-snug break-normal ${toneStyles.sublabelText}`}>
-          {card.sublabel}
-        </p>
-      </button>
+          ) : undefined
+        }
+        size="default"
+        interactive
+        isLoading={showLoadingPlaceholder}
+        ariaLabel={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
+        onClick={() => handleCardClick(card.key)}
+      />
     );
   };
 
   const renderCompactKpiTile = (card: KpiCardDef) => {
     const Icon = card.icon;
     const toneStyles = getKpiToneStyles(card.tone, Boolean(card.isActionable), card.family);
+    const cardTone = mapKpiToneToCardTone(card.tone, Boolean(card.isActionable));
+    const useStatusContext =
+      cardTone === 'danger' ||
+      cardTone === 'success' ||
+      Boolean(card.isActionable);
+
     return (
-      <button
+      <KpiCard
         key={card.key}
-        type="button"
-        data-kpi-family={card.family}
-        title={`${card.label} — ${card.sublabel}`}
-        aria-label={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
-        onClick={() => handleCardClick(card.key)}
-        className={`group min-w-0 text-left rounded-xl p-3.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] min-h-[96px] flex flex-col justify-between border ${toneStyles.cardBorder} ${toneStyles.borderHover}`}
-      >
-        <div className="flex items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0 space-y-1">
-            {toneStyles.cornerTag && (
-              <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyles.cornerTagCls}`}>
-                {toneStyles.cornerTag}
-              </span>
-            )}
-            <span className={`block text-sm font-semibold leading-snug break-normal ${toneStyles.labelText}`}>
-              {card.label}
+        title={card.label}
+        value={<AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />}
+        context={card.sublabel}
+        icon={Icon}
+        tone={cardTone}
+        contextTone={useStatusContext ? 'status' : 'secondary'}
+        valueTone={cardTone === 'danger' && card.value > 0 && !isKpiHardError ? 'status' : 'primary'}
+        kpiFamily={card.family}
+        familyTag={
+          toneStyles.cornerTag ? (
+            <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${toneStyles.cornerTagCls}`}>
+              {toneStyles.cornerTag}
             </span>
-          </div>
-          <span
-            className={`w-7 h-7 ${toneStyles.iconShape} flex items-center justify-center shrink-0 ${toneStyles.iconBg} ${toneStyles.iconText}`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-          </span>
-        </div>
-        <div className="mt-2 flex items-baseline justify-between gap-1.5">
-          <span className={`text-2xl font-extrabold tracking-tight font-mono tabular-nums leading-none ${toneStyles.valueText}`}>
-            <AnimatedCount value={isKpiHardError ? null : card.value} isLoading={showLoadingPlaceholder} />
-          </span>
-          <ChevronRight className={`w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ${toneStyles.chevronText}`} />
-        </div>
-        <p className={`mt-1.5 text-xs leading-snug truncate ${toneStyles.sublabelText}`}>
-          {card.sublabel}
-        </p>
-      </button>
+          ) : undefined
+        }
+        size="compact"
+        interactive
+        isLoading={showLoadingPlaceholder}
+        ariaLabel={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
+        onClick={() => handleCardClick(card.key)}
+      />
     );
   };
 
@@ -478,208 +464,171 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     const UnassignedIcon = KPI_ICON_MAP[unassignedDef.icon];
 
     const assignedPct = c.totalToday > 0 && !isKpiHardError ? Math.round((c.assigned / c.totalToday) * 100) : null;
-    const totalTone = getKpiToneStyles(totalDef.tone, false, totalDef.family || 'work');
     const approvalTone = getKpiToneStyles(approvalDef.tone, !isKpiHardError && c.butuhApproval > 0, approvalDef.family || 'verification');
     const unassignedTone = getKpiToneStyles(unassignedDef.tone, !isKpiHardError && c.unassigned > 0, unassignedDef.family || 'work');
 
     return (
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="w-1 h-4 rounded-full bg-[var(--mj-brand-primary)]" />
-            <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+            <span className="w-1 h-4 rounded-full bg-[var(--mj-primary-interactive)]" />
+            <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
               Ringkasan Utama Operasional
             </h3>
           </div>
-          <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+          <span className="mj-body-sm text-[var(--mj-text-secondary)]">
             Fokus antrean dan volume harian (WIB {todayWIB})
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 items-stretch">
           {/* Card 1: Total WO Hari Ini */}
-          <div
-            data-kpi-family="work"
-            className={`rounded-2xl p-4 sm:p-5 border transition-all duration-150 flex flex-col justify-between gap-3 ${totalTone.cardBorder} ${totalTone.borderHover}`}
-          >
-            <button
-              type="button"
-              aria-label={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${isKpiHardError ? '—' : c.totalToday} Work Order`}
-              onClick={() => handleCardClick('total_today')}
-              className="group text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] rounded-lg"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className={`text-sm sm:text-[15px] font-semibold ${totalTone.labelText}`}>
-                    {isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}
-                  </div>
-                  <div className={`text-xs mt-0.5 ${totalTone.sublabelText}`}>
-                    Appointment {todayWIB} (WIB)
-                  </div>
-                </div>
-                <span className={`w-9 h-9 ${totalTone.iconShape} ${totalTone.iconBg} ${totalTone.iconText} flex items-center justify-center shrink-0`}>
-                  <TotalIcon className="w-4 h-4" />
-                </span>
-              </div>
-
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight text-[var(--mj-text-primary)] font-mono tabular-nums">
-                  <AnimatedCount value={isKpiHardError ? null : c.totalToday} isLoading={showLoadingPlaceholder} />
-                </span>
-                <span className="text-xs font-semibold text-[var(--mj-brand-text)] inline-flex items-center gap-0.5 tabular-nums">
-                  Completion {formatKpiMetricPct(completionRateDisplay, { isError: isKpiHardError })} <ChevronRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </button>
-
-            <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex flex-wrap items-center gap-2 text-xs">
-              {!isInstaller && (
+          <KpiCard
+            renderAs="div"
+            title={isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}
+            value={<AnimatedCount value={isKpiHardError ? null : c.totalToday} isLoading={showLoadingPlaceholder} />}
+            valueSuffix={
+              <span className="mj-label-sm text-[var(--mj-stitch-ok-fg)] tabular-nums">
+                Completion {formatKpiMetricPct(completionRateDisplay, { isError: isKpiHardError })}
+              </span>
+            }
+            context={`Appointment ${todayWIB} (WIB)`}
+            icon={TotalIcon}
+            tone="brand"
+            kpiFamily="work"
+            interactive
+            isLoading={showLoadingPlaceholder}
+            ariaLabel={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${isKpiHardError ? '—' : c.totalToday} Work Order`}
+            onClick={() => handleCardClick('total_today')}
+            footerSlot={
+              <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex flex-wrap items-center gap-2 text-xs">
+                {!isInstaller && (
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      handleCardClick('assigned');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
+                  >
+                    {KPI_DEFINITIONS.assigned.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => handleCardClick('assigned')}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-accent)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
+                  onClick={e => {
+                    e.stopPropagation();
+                    handleCardClick('not_checked_in');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
                 >
-                  {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
+                  {KPI_DEFINITIONS.not_checked_in.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleCardClick('not_checked_in')}
-                className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-accent)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
-              >
-                {KPI_DEFINITIONS.not_checked_in.label}: <strong className="font-mono text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
-              </button>
-            </div>
-          </div>
+              </div>
+            }
+          />
 
           {/* Card 2: Butuh Approval */}
-          <button
-            type="button"
-            data-kpi-family="verification"
-            aria-label={`${approvalDef.label}: ${isKpiHardError ? '—' : c.butuhApproval} Work Order`}
-            onClick={() => handleCardClick('butuh_approval')}
-            className={`group text-left rounded-2xl p-4 sm:p-5 border transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] flex flex-col justify-between gap-3 ${approvalTone.cardBorder} ${approvalTone.borderHover}`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-1">
-                {approvalTone.cornerTag && (
-                  <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${approvalTone.cornerTagCls}`}>
-                    {approvalTone.cornerTag}
-                  </span>
-                )}
-                <div className={`text-sm sm:text-[15px] font-semibold ${approvalTone.labelText}`}>
-                  {approvalDef.label}
-                </div>
-                <div className={`text-xs ${approvalTone.sublabelText}`}>
-                  {approvalDef.sublabel}
-                </div>
-              </div>
-              <span className={`w-9 h-9 ${approvalTone.iconShape} flex items-center justify-center shrink-0 ${approvalTone.iconBg} ${approvalTone.iconText}`}>
-                <ApprovalIcon className="w-4 h-4" />
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-2">
-              <span className={`text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight font-mono tabular-nums ${approvalTone.valueText}`}>
-                <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} isLoading={showLoadingPlaceholder} />
-              </span>
+          <KpiCard
+            title={approvalDef.label}
+            value={<AnimatedCount value={isKpiHardError ? null : c.butuhApproval} isLoading={showLoadingPlaceholder} />}
+            valueSuffix={
               <span
-                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 ${
+                className={`px-2 py-0.5 rounded-full border mj-label-sm inline-flex items-center gap-1 ${
                   isKpiHardError
-                    ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                    ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] border-transparent'
                     : c.butuhApproval > 0
-                    ? approvalTone.badgeCls
-                    : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
+                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] border-transparent'
+                    : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] border-transparent'
                 }`}
               >
                 {isKpiHardError ? 'Tidak tersedia' : c.butuhApproval > 0 ? 'Perlu Review' : 'Antrean Bersih'}
               </span>
-            </div>
-
-            <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
-              <span>Approval Rate: <strong className="font-mono text-[var(--mj-text-primary)]">{formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}</strong></span>
-              <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
-                Buka <ChevronRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
-          </button>
-
-          {/* Card 3: Belum Assign (atau Belum Check-in untuk Installer) */}
-          {!isInstaller ? (
-            <button
-              type="button"
-              aria-label={`${unassignedDef.label}: ${isKpiHardError ? '—' : c.unassigned} Work Order`}
-              onClick={() => handleCardClick('unassigned')}
-              className={`group text-left rounded-2xl p-4 sm:p-5 border transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] flex flex-col justify-between gap-3 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] ${unassignedTone.cardBorder} ${unassignedTone.borderHover}`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-sm sm:text-[15px] font-semibold text-[var(--mj-text-secondary)]">
-                    {unassignedDef.label}
-                  </div>
-                  <div className="text-xs text-[var(--mj-text-muted)] mt-0.5">
-                    {unassignedDef.sublabel}
-                  </div>
-                </div>
-                <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${unassignedTone.iconBg} ${unassignedTone.iconText}`}>
-                  <UnassignedIcon className="w-4 h-4" />
+            }
+            context={approvalDef.sublabel}
+            icon={ApprovalIcon}
+            tone={!isKpiHardError && c.butuhApproval > 0 ? 'warning' : 'brand'}
+            contextTone={!isKpiHardError && c.butuhApproval > 0 ? 'status' : 'secondary'}
+            kpiFamily="verification"
+            familyTag={
+              approvalTone.cornerTag ? (
+                <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${approvalTone.cornerTagCls}`}>
+                  {approvalTone.cornerTag}
                 </span>
+              ) : undefined
+            }
+            interactive
+            isLoading={showLoadingPlaceholder}
+            ariaLabel={`${approvalDef.label}: ${isKpiHardError ? '—' : c.butuhApproval} Work Order`}
+            onClick={() => handleCardClick('butuh_approval')}
+            footerSlot={
+              <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+                <span>Approval Rate: <strong className="mj-mono-sm text-[var(--mj-text-primary)]">{formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}</strong></span>
+                <span className="font-semibold text-[var(--mj-primary-interactive)]">Buka</span>
               </div>
+            }
+          />
 
-              <div className="flex items-baseline justify-between gap-2">
-                <span className={`text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight font-mono tabular-nums ${unassignedTone.valueText}`}>
-                  <AnimatedCount value={isKpiHardError ? null : c.unassigned} isLoading={showLoadingPlaceholder} />
-                </span>
+          {/* Card 3: Belum Assign (atau Check-in / Progress untuk Installer) */}
+          {!isInstaller ? (
+            <KpiCard
+              title={unassignedDef.label}
+              value={<AnimatedCount value={isKpiHardError ? null : c.unassigned} isLoading={showLoadingPlaceholder} />}
+              valueSuffix={
                 <span
-                  className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 ${
+                  className={`px-2 py-0.5 rounded-full border mj-label-sm inline-flex items-center gap-1 ${
                     isKpiHardError
-                      ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                      ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] border-transparent'
                       : c.unassigned > 0
-                      ? unassignedTone.badgeCls
-                      : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
+                      ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] border-transparent'
+                      : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] border-transparent'
                   }`}
                 >
                   {isKpiHardError ? 'Tidak tersedia' : c.unassigned > 0 ? 'Perlu Assign' : 'Terdisposisi'}
                 </span>
-              </div>
-
-              <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
-                <span>Sudah Assign: <strong className="font-mono text-[var(--mj-text-primary)]">{formatKpiMetricPct(assignedPct, { isError: isKpiHardError })}</strong></span>
-                <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
-                  Disposisi <ChevronRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${isKpiHardError ? '—' : c.checkedInProgress} Work Order`}
-              onClick={() => handleCardClick('checked_in_progress')}
-              className="group text-left rounded-2xl p-4 sm:p-5 border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] bg-[var(--mj-surface-card)] shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--mj-brand-primary)] flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-sm sm:text-[15px] font-semibold text-[var(--mj-text-secondary)]">
-                    {KPI_DEFINITIONS.checked_in_progress.label}
-                  </div>
-                  <div className="text-xs text-[var(--mj-text-muted)] mt-0.5">
-                    {KPI_DEFINITIONS.checked_in_progress.sublabel}
-                  </div>
+              }
+              context={unassignedDef.sublabel}
+              icon={UnassignedIcon}
+              tone={!isKpiHardError && c.unassigned > 0 ? 'warning' : 'closed'}
+              contextTone={!isKpiHardError && c.unassigned > 0 ? 'status' : 'secondary'}
+              kpiFamily={unassignedDef.family || 'work'}
+              familyTag={
+                unassignedTone.cornerTag ? (
+                  <span className={`inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider leading-none ${unassignedTone.cornerTagCls}`}>
+                    {unassignedTone.cornerTag}
+                  </span>
+                ) : undefined
+              }
+              interactive
+              isLoading={showLoadingPlaceholder}
+              ariaLabel={`${unassignedDef.label}: ${isKpiHardError ? '—' : c.unassigned} Work Order`}
+              onClick={() => handleCardClick('unassigned')}
+              footerSlot={
+                <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+                  <span>Sudah Assign: <strong className="mj-mono-sm text-[var(--mj-text-primary)]">{formatKpiMetricPct(assignedPct, { isError: isKpiHardError })}</strong></span>
+                  <span className="font-semibold text-[var(--mj-primary-interactive)]">Disposisi</span>
                 </div>
-                <span className="w-9 h-9 rounded-xl bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] flex items-center justify-center shrink-0">
-                  <Activity className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="text-[28px] sm:text-[32px] leading-tight font-extrabold tracking-tight text-[var(--mj-text-primary)] font-mono tabular-nums">
-                <AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} isLoading={showLoadingPlaceholder} />
-              </div>
-              <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs text-[var(--mj-text-secondary)]">
-                <span>Selesai Closed: <strong className="font-mono text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} /></strong></span>
-                <span className="font-semibold text-[var(--mj-brand-text)] inline-flex items-center">
-                  Detail <ChevronRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </button>
+              }
+            />
+          ) : (
+            <KpiCard
+              title={KPI_DEFINITIONS.checked_in_progress.label}
+              value={<AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} isLoading={showLoadingPlaceholder} />}
+              context={KPI_DEFINITIONS.checked_in_progress.sublabel}
+              icon={Activity}
+              tone="info"
+              kpiFamily="work"
+              interactive
+              isLoading={showLoadingPlaceholder}
+              ariaLabel={`${KPI_DEFINITIONS.checked_in_progress.label}: ${isKpiHardError ? '—' : c.checkedInProgress} Work Order`}
+              onClick={() => handleCardClick('checked_in_progress')}
+              footerSlot={
+                <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+                  <span>Selesai Closed: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} /></strong></span>
+                  <span className="font-semibold text-[var(--mj-primary-interactive)]">Detail</span>
+                </div>
+              }
+            />
           )}
         </div>
       </div>
@@ -2098,28 +2047,28 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
             {/* Operational Status KPI Cards Grid (when operational_and_approval mode) */}
             {sectionMode === 'operational_and_approval' && (
-              <div className="space-y-4">
+              <div className="space-y-8">
                 {renderTier1HeadlineGrid()}
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <div className="flex items-center gap-2">
                     <span className="w-1 h-4 rounded-full bg-[var(--mj-report-ok)]" />
-                    <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                    <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                       Report Teknisi
                     </h3>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
                     {tier2ReportCards.map(renderKpiCardButton)}
                   </div>
                 </div>
                 {tier2WorkCards.length > 0 && (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <div className="flex items-center gap-2">
-                      <span className="w-1 h-4 rounded-full bg-[var(--mj-border-accent)]" />
-                      <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                      <span className="w-1 h-4 rounded-full bg-[var(--mj-border-hover)]" />
+                      <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                         Lapangan
                       </h3>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 items-stretch">
                       {tier2WorkCards.map(renderKpiCardButton)}
                     </div>
                   </div>
@@ -2132,44 +2081,44 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'unified_compact' && (
             <div
               data-testid="dashboard-unified-kpi-group"
-              className="rounded-2xl border border-[var(--mj-border-subtle)] bg-[var(--mj-surface-card)] shadow-[var(--mj-shadow-card)] p-4 sm:p-5 space-y-5"
+              className="rounded-[20px] border border-[var(--mj-border-card)] border-b-2 bg-[var(--mj-surface-card)] shadow-[var(--mj-kpi-shadow-default)] p-5 sm:p-6 space-y-8"
             >
               {/* Tier 1: Headline (3 Large Cards) */}
               {renderTier1HeadlineGrid()}
 
-              {/* Tier 2a: Report Teknisi (4 soft glossy KPI cards) */}
-              <div className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-2.5">
+              {/* Tier 2a: Report Teknisi */}
+              <div className="pt-6 border-t border-[var(--mj-border-card)] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="w-1 h-4 rounded-full bg-[var(--mj-report-ok)]" />
-                    <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                    <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                       Report Teknisi
                     </h3>
                   </div>
-                  <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                  <span className="mj-body-sm text-[var(--mj-text-secondary)]">
                     Output laporan lapangan sebelum/terlepas dari keputusan Dispatch
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
                   {tier2ReportCards.map(renderCompactKpiTile)}
                 </div>
               </div>
 
-              {/* Tier 2b: Lapangan (neutral flat dashed outline) */}
+              {/* Tier 2b: Lapangan */}
               {tier2WorkCards.length > 0 && (
-                <div className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-2.5">
+                <div className="pt-6 border-t border-[var(--mj-border-card)] space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="w-1 h-4 rounded-full bg-[var(--mj-border-accent)]" />
-                      <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                      <span className="w-1 h-4 rounded-full bg-[var(--mj-border-hover)]" />
+                      <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                         Lapangan
                       </h3>
                     </div>
-                    <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                    <span className="mj-body-sm text-[var(--mj-text-secondary)]">
                       Status kerja aktif (bukan hasil laporan)
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 items-stretch">
                     {tier2WorkCards.map(renderCompactKpiTile)}
                   </div>
                 </div>
@@ -2178,24 +2127,24 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               {/* Tier 3: Verifikasi Dispatch (8 Cards, Collapsible & Closed by Default) */}
               <div
                 data-testid="dashboard-approval-work-order"
-                className="pt-4 border-t border-[var(--mj-border-subtle)] space-y-2.5"
+                className="pt-6 border-t border-[var(--mj-border-card)] space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="w-1 h-4 rounded-full bg-[var(--mj-verify-ok)]" />
-                    <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                    <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                       Verifikasi Dispatch
                     </h3>
-                    <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                    <span className="mj-body-sm text-[var(--mj-text-secondary)]">
                       · Approval Work Order
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums border ${
+                      className={`px-2.5 py-0.5 rounded-full mj-label-sm tabular-nums border ${
                         isKpiHardError
-                          ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)] border-[var(--mj-status-danger-border)]'
+                          ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] border-transparent'
                           : c.butuhApproval > 0
-                          ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
-                          : 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
+                          ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] border-transparent'
+                          : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] border-transparent'
                       }`}
                     >
                       {isKpiHardError ? (
@@ -2229,7 +2178,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       type="button"
                       aria-expanded={isApprovalSectionOpen}
                       onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                      className="px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:border-[var(--mj-border-accent)] hover:bg-[var(--mj-surface-hover)] transition-colors"
+                      className="px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl border border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:border-[var(--mj-border-hover)] transition-colors"
                     >
                       <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                       {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -2238,7 +2187,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </div>
 
                 {isApprovalSectionOpen && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch pt-2">
                     {approvalCards.map(renderCompactKpiTile)}
                   </div>
                 )}
@@ -2367,7 +2316,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
 
               {isApprovalSectionOpen && (
-                <div className="pt-3 border-t border-[var(--mj-border-subtle)] grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="pt-4 border-t border-[var(--mj-border-card)] grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
                   {approvalCards.map(renderKpiCardButton)}
                 </div>
               )}
@@ -2414,43 +2363,43 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
       {/* Perspective: 3-Tier KPI Summary Cards (full mode) */}
       {sectionMode === 'full' && perspective === 'overview' && (
-        <div className="space-y-4">
+        <div className="space-y-8">
           {renderTier1HeadlineGrid()}
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center gap-2">
               <span className="w-1 h-4 rounded-full bg-[var(--mj-report-ok)]" />
-              <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+              <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                 Report Teknisi
               </h3>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
               {tier2ReportCards.map(renderKpiCardButton)}
             </div>
           </div>
           {tier2WorkCards.length > 0 && (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <span className="w-1 h-4 rounded-full bg-[var(--mj-border-accent)]" />
-                <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                <span className="w-1 h-4 rounded-full bg-[var(--mj-border-hover)]" />
+                <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                   Lapangan
                 </h3>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 items-stretch">
                 {tier2WorkCards.map(renderKpiCardButton)}
               </div>
             </div>
           )}
           <div
             data-testid="dashboard-approval-work-order"
-            className="rounded-2xl p-4 sm:p-5 space-y-3 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]"
+            className="rounded-[16px] p-5 space-y-4 bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-1 h-4 rounded-full bg-[var(--mj-verify-ok)]" />
-                <h3 className="font-display text-sm sm:text-base font-bold text-[var(--mj-text-primary)]">
+                <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                   Verifikasi Dispatch
                 </h3>
-                <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                <span className="mj-body-sm text-[var(--mj-text-secondary)]">
                   · Approval Work Order
                 </span>
               </div>
@@ -2458,14 +2407,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 type="button"
                 aria-expanded={isApprovalSectionOpen}
                 onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                className="px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] hover:border-[var(--mj-border-accent)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                className="px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl border border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)] hover:border-[var(--mj-border-hover)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                 {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
             </div>
             {isApprovalSectionOpen && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
                 {approvalCards.map(renderKpiCardButton)}
               </div>
             )}

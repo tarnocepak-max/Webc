@@ -259,21 +259,21 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
   const isLivePulsing = statusIndicator?.status === 'LIVE' || statusIndicator?.status === 'ONLINE';
 
   return (
-    <div className="w-full max-w-full space-y-2.5 min-w-0">
-      {/* HeroSurface: Slate background with radial glow + 140deg gradient border */}
+    <div className="w-full max-w-full space-y-3 min-w-0">
+      {/* HeroSurface + Stitch Command Header (90% surface, blur, 20px radius, border-b-2) */}
       <section
         data-testid="dashboard-command-hub"
         data-role-theme={theme.key}
         data-hero-graphic={theme.graphic}
         aria-label={title || theme.commandTitle}
-        className={`w-full max-w-full transition-colors duration-200 ${theme.containerClass} ${className}`}
+        className={`w-full max-w-full transition-colors duration-200 ${theme.containerClass} mj-command-header ${className}`}
       >
         {/* HeroGraphic: static masked SVG line motif anchored top-right */}
         <CommandHubGraphic variant={theme.graphic} />
 
-        <div className="relative z-10 p-4 space-y-3.5 min-w-0">
-          {/* HeroHeader: uniform 46px Purple emblem + sentence-case role label + headline + optional headerActionSlot */}
-          <div className="flex items-start gap-3 min-w-0">
+        <div className="relative z-10 p-5 sm:p-6 space-y-4 min-w-0">
+          {/* HeroHeader: uniform 46px Purple emblem + accent-container role pill + headline-lg + optional headerActionSlot */}
+          <div className="flex items-start gap-3.5 min-w-0">
             <div
               data-testid="command-hub-role-emblem"
               className={`flex items-center justify-center shrink-0 mt-0.5 ${theme.iconBoxClass}`}
@@ -285,14 +285,14 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <span
-                  className={`block text-[12.5px] font-semibold leading-tight whitespace-nowrap ${theme.roleTagTextClass}`}
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[var(--mj-accent-container)] text-[var(--mj-on-accent)] mj-label-sm whitespace-nowrap"
                 >
                   {title || theme.roleBadgeLabel}
                 </span>
                 {headerActionSlot && <div className="shrink-0">{headerActionSlot}</div>}
               </div>
 
-              <h1 className="font-display text-[20px] font-bold text-[var(--mj-text-primary)] tracking-tight leading-snug mt-0.5 break-words">
+              <h1 className="mj-headline-lg text-[var(--mj-text-primary)] mt-1 break-words">
                 {headline}
               </h1>
 
@@ -302,7 +302,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                   data-testid="command-hub-metadata"
                   className="mt-1 overflow-hidden py-0.5 -my-0.5 min-w-0"
                 >
-                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-y-0.5 -ml-3.5 text-[13px] text-[var(--mj-text-secondary)] font-medium tabular-nums leading-snug min-w-0">
+                  <div className="flex flex-nowrap sm:flex-wrap items-center gap-y-0.5 -ml-3.5 mj-body-md text-[var(--mj-text-secondary)] font-medium tabular-nums min-w-0">
                     {cleanMeta.map((item, index) => {
                       const visibilityClass =
                         index >= mobileTextMetaCap ? 'hidden sm:inline-flex' : 'inline-flex';

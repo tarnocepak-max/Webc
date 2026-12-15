@@ -1171,7 +1171,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const leaderKpiHourMinute = formatWibHourMinute(lastKpiUpdatedAt);
 
   return (
-    <div className="flex flex-col w-full space-y-3 sm:space-y-4 pb-6">
+    <div className="flex flex-col w-full space-y-6 sm:space-y-8 pb-8">
       {/* ==================================================================== */}
       {/* 1. UNIVERSAL LEADER COMMAND HUB (Purple + Lilac Field Command)       */}
       {/* ==================================================================== */}
@@ -1264,7 +1264,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* ==================================================================== */}
       {/* 2. PRIMARY KPI GRID (6 Operational Cards)                            */}
       {/* ==================================================================== */}
-      <section aria-label="Ringkasan KPI Utama Leader" className={`grid gap-3.5 ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
+      <section aria-label="Ringkasan KPI Utama Leader" className={`grid gap-5 items-stretch ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
         {/* Card 1: TOTAL WO HARI INI */}
         <div
           role="button"
@@ -1277,33 +1277,38 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('total_today', 'all');
             }
           }}
-          className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] hover:border-[var(--mj-border-accent)] transition-all duration-200 flex flex-col justify-between cursor-pointer"
+          className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="text-sm font-bold text-[var(--mj-text-secondary)] leading-snug">
-              {KPI_DEFINITIONS.total_today.label}
-            </span>
-            <span className="w-8 h-8 rounded-xl bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] flex items-center justify-center shrink-0">
-              <Inbox className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] flex items-center justify-center shrink-0">
+                <Inbox className="w-[18px] h-[18px]" />
+              </span>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.total_today.label}
+              </span>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+              arrow_outward
             </span>
           </div>
-          <div className="my-2.5">
-            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
+          <div className="space-y-1">
+            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
               <AnimatedCount value={metrics.total} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
+              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
             </div>
-            <div className="text-xs text-[var(--mj-text-secondary)] flex items-center gap-1 mt-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-[var(--mj-status-success-text)] shrink-0" />
+            <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
               {isLeaderQuotaUnavailable ? (
-                <span className="text-[var(--mj-status-danger-text)] font-semibold">Kapasitas: Tidak tersedia</span>
+                <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">Kapasitas: Tidak tersedia</span>
               ) : (
                 <span>Kapasitas: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
               )}
             </div>
           </div>
-          <div className="w-full bg-[var(--mj-surface-hover)] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-[var(--mj-brand-primary)] h-1.5 rounded-full transition-all duration-300"
+              className="bg-[var(--mj-primary-interactive)] h-1.5 rounded-full transition-all duration-300"
               style={{
                 width: `${
                   metrics.totalDailyCapacity > 0
@@ -1327,34 +1332,44 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('unassigned', 'unassigned');
             }
           }}
-          className={`rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-200 flex flex-col justify-between border relative overflow-hidden cursor-pointer ${
+          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 relative overflow-hidden cursor-pointer text-left ${
             metrics.unassignedTickets.length > 0
-              ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)]'
-              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
+              ? 'border-[var(--mj-status-warning-border)]'
+              : ''
           }`}
         >
           <div className="flex items-start justify-between gap-1.5">
-            <span className="text-sm font-bold leading-snug text-[var(--mj-text-secondary)]">
-              {KPI_DEFINITIONS.unassigned.label}
-            </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                  metrics.unassignedTickets.length > 0
+                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                    : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
+                }`}
+              >
+                <AlertTriangle className="w-[18px] h-[18px]" />
+              </span>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.unassigned.label}
+              </span>
+            </div>
             {metrics.unassignedTickets.length > 0 ? (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border border-[var(--mj-status-warning-border)] inline-flex items-center gap-1 shrink-0">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span className="px-2 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] inline-flex items-center gap-1 shrink-0">
                 <span>Assign</span>
               </span>
             ) : (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border border-[var(--mj-status-success-border)] shrink-0">
+              <span className="px-2 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] shrink-0">
                 Selesai
               </span>
             )}
           </div>
-          <div className="my-2.5">
-            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
+          <div className="space-y-1">
+            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
               <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
+              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
             </div>
-            <div className="text-xs text-[var(--mj-text-secondary)] font-medium flex items-center gap-1 mt-1.5">
-              <Clock className={`w-3.5 h-3.5 shrink-0 ${metrics.unassignedTickets.length > 0 ? 'text-[var(--mj-status-warning-text)]' : 'text-[var(--mj-text-muted)]'}`} />
+            <div className="mj-body-sm text-[var(--mj-text-secondary)] font-medium flex items-center gap-1">
+              <Clock className={`w-3.5 h-3.5 shrink-0 ${metrics.unassignedTickets.length > 0 ? 'text-[var(--mj-stitch-warn-fg)]' : 'text-[var(--mj-text-secondary)]'}`} />
               <span>
                 {metrics.unassignedTickets.length > 0
                   ? `Antre terlama: ${metrics.oldestUnassignedWait}`
@@ -1394,22 +1409,27 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('checked_in_progress', 'in_progress');
             }
           }}
-          className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] hover:border-[var(--mj-border-accent)] transition-all duration-200 flex flex-col justify-between cursor-pointer"
+          className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="text-sm font-bold text-[var(--mj-text-secondary)] leading-snug">
-              {KPI_DEFINITIONS.checked_in_progress.label}
-            </span>
-            <span className="w-8 h-8 rounded-xl bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] flex items-center justify-center shrink-0">
-              <Compass className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] flex items-center justify-center shrink-0">
+                <Compass className="w-[18px] h-[18px]" />
+              </span>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.checked_in_progress.label}
+              </span>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+              arrow_outward
             </span>
           </div>
-          <div className="my-2.5">
-            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
+          <div className="space-y-1">
+            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
               <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
+              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
             </div>
-            <div className="text-xs text-[var(--mj-text-secondary)] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1.5 leading-snug">
+            <div className="mj-body-sm text-[var(--mj-text-secondary)] flex flex-wrap items-center gap-x-1 gap-y-0.5 leading-snug">
               <strong className="text-[var(--mj-text-primary)]">
                 <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
               </strong>
@@ -1418,9 +1438,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </span>
             </div>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[var(--mj-text-muted)]">
+          <div className="flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
             <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
-            <Camera className="w-3.5 h-3.5 text-[var(--mj-status-success-text)] shrink-0" />
+            <Camera className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
           </div>
         </div>
 
@@ -1436,38 +1456,43 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('butuh_approval', 'all');
             }
           }}
-          className={`rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
+          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
             metrics.butuhApproval > 0
-              ? 'bg-[var(--mj-status-warning-surface)] border-[var(--mj-status-warning-border)]'
-              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
+              ? 'border-[var(--mj-status-warning-border)]'
+              : ''
           }`}
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="text-sm font-bold leading-snug text-[var(--mj-text-secondary)]">
-              {KPI_DEFINITIONS.butuh_approval.label}
-            </span>
-            <span
-              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                metrics.butuhApproval > 0
-                  ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)]'
-                  : 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)]'
-              }`}
-            >
-              <ClipboardCheck className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                  metrics.butuhApproval > 0
+                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                    : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
+                }`}
+              >
+                <ClipboardCheck className="w-[18px] h-[18px]" />
+              </span>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.butuh_approval.label}
+              </span>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+              arrow_outward
             </span>
           </div>
-          <div className="my-2.5">
-            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
+          <div className="space-y-1">
+            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
               <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
+              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
             </div>
-            <div className="text-xs text-[var(--mj-text-secondary)] mt-1.5">
+            <div className="mj-body-sm text-[var(--mj-text-secondary)]">
               {metrics.butuhApproval > 0 ? 'Menunggu verifikasi Dispatch' : 'Antrean QC bersih'}
             </div>
           </div>
-          <div className="w-full bg-[var(--mj-surface-hover)] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
             <div
-              className={`${metrics.butuhApproval > 0 ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-brand-primary)]'} h-1.5 rounded-full transition-all duration-300`}
+              className={`${metrics.butuhApproval > 0 ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-primary-interactive)]'} h-1.5 rounded-full transition-all duration-300`}
               style={{
                 width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
               }}
@@ -1487,22 +1512,27 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('approved_done', 'completed');
             }
           }}
-          className="bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] hover:border-[var(--mj-border-accent)] transition-all duration-200 flex flex-col justify-between cursor-pointer"
+          className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="text-sm font-bold text-[var(--mj-text-secondary)] leading-snug">
-              {KPI_DEFINITIONS.approved_done.shortLabel}
-            </span>
-            <span className="w-8 h-8 rounded-xl bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-[18px] h-[18px]" />
+              </span>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.approved_done.shortLabel}
+              </span>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+              arrow_outward
             </span>
           </div>
-          <div className="my-2.5">
-            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
+          <div className="space-y-1">
+            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
               <AnimatedCount value={metrics.complete} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
+              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
             </div>
-            <div className="text-xs text-[var(--mj-text-secondary)] flex items-center justify-between mt-1.5 tabular-nums">
+            <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center justify-between tabular-nums">
               <span>
                 SLA: <strong className="text-[var(--mj-text-primary)]"><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
               </span>
@@ -1511,7 +1541,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </span>
             </div>
           </div>
-          <div className="text-[11px] text-[var(--mj-status-success-text)] font-semibold flex items-center gap-1.5">
+          <div className="mj-body-sm text-[var(--mj-stitch-ok-fg)] font-semibold flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
             <span>Approved - Complete</span>
           </div>
@@ -1529,41 +1559,46 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               navigateWithDrilldown('kendala_revisi', 'all');
             }
           }}
-          className={`rounded-2xl p-4 shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-200 flex flex-col justify-between border cursor-pointer ${
+          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
             metrics.kendalaRevisiTotal > 0
-              ? 'bg-[var(--mj-status-danger-surface)] border-[var(--mj-status-danger-border)]'
-              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
+              ? 'border-[var(--mj-status-danger-border)]'
+              : ''
           }`}
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="text-sm font-bold leading-snug text-[var(--mj-text-secondary)]">
-              {KPI_DEFINITIONS.kendala_revisi.label}
-            </span>
-            <span
-              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                metrics.kendalaRevisiTotal > 0
-                  ? 'bg-[var(--mj-status-danger-bg)] text-[var(--mj-status-danger-text)]'
-                  : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)]'
-              }`}
-            >
-              <AlertTriangle className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                  metrics.kendalaRevisiTotal > 0
+                    ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
+                    : 'bg-[var(--mj-stitch-closed-bg)] text-[var(--mj-stitch-closed-fg)]'
+                }`}
+              >
+                <AlertTriangle className="w-[18px] h-[18px]" />
+              </span>
+              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                {KPI_DEFINITIONS.kendala_revisi.label}
+              </span>
+            </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+              arrow_outward
             </span>
           </div>
-          <div className="my-2.5">
-            <div className="font-display text-2xl sm:text-[26px] font-extrabold text-[var(--mj-text-primary)] leading-none tracking-tight tabular-nums">
+          <div className="space-y-1">
+            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
               <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO</span>
+              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
             </div>
-            <div className="text-[11px] flex flex-col gap-0.5 mt-1.5">
-              <span className="text-[var(--mj-status-warning-text)] font-semibold">
+            <div className="mj-body-sm flex flex-col gap-0.5">
+              <span className="text-[var(--mj-stitch-warn-fg)] font-semibold">
                 <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-[var(--mj-status-danger-text)] font-semibold">
+              <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">
                 <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
-          <div className="w-full bg-[var(--mj-surface-hover)] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
             <div
               className="bg-[var(--mj-status-danger-dot)] h-1.5 rounded-full transition-all duration-300"
               style={{
@@ -1579,26 +1614,26 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* ==================================================================== */}
       {/* 3. SECONDARY METRIC STRIP (Capacity, Balance, Geotag, Splicing FTR)  */}
       {/* ==================================================================== */}
-      <section className="w-full bg-[var(--mj-surface-card)] rounded-2xl p-2.5 shadow-[var(--mj-shadow-card)] border border-[var(--mj-border-subtle)]">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+      <section className="w-full">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
           <button
             type="button"
             onClick={() => {
               if (onSwitchLeaderTab) onSwitchLeaderTab('installer_mgmt');
               else onNavigate('installer_mgmt');
             }}
-            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
+            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--mj-brand-tint-bg)] flex items-center justify-center text-[var(--mj-brand-tint-text)] shrink-0">
-              <Users2 className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] flex items-center justify-center text-[var(--mj-stitch-assigned-fg)] shrink-0">
+              <Users2 className="w-[18px] h-[18px]" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
+              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
                 Kapasitas Armada
               </div>
-              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
+              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
                 <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
-                <span className="text-[var(--mj-status-success-text)] text-[11px] font-semibold">
+                <span className="text-[var(--mj-stitch-ok-fg)] mj-body-sm font-semibold">
                   (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
                 </span>
               </div>
@@ -1608,18 +1643,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('assigned', 'assigned')}
-            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
+            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--mj-status-info-bg)] flex items-center justify-center text-[var(--mj-status-info-text)] shrink-0">
-              <Scale className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] flex items-center justify-center text-[var(--mj-stitch-info-fg)] shrink-0">
+              <Scale className="w-[18px] h-[18px]" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
+              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
                 Rata-rata Beban
               </div>
-              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
+              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
                 <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--mj-text-muted)] text-[11px] font-normal">
+                <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
                   {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
                 </span>
               </div>
@@ -1629,18 +1664,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
+            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--mj-brand-tint-bg)] flex items-center justify-center text-[var(--mj-brand-tint-text)] shrink-0">
-              <Camera className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] flex items-center justify-center text-[var(--mj-stitch-assigned-fg)] shrink-0">
+              <Camera className="w-[18px] h-[18px]" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
+              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
                 Geotag Photo Rate
               </div>
-              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
+              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
                 <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--mj-text-muted)] text-[11px] font-medium">
+                <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
                   (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
                 </span>
               </div>
@@ -1650,18 +1685,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           <button
             type="button"
             onClick={() => navigateWithDrilldown('approved_done', 'completed')}
-            className="min-w-0 flex items-center gap-3 px-3.5 py-2.5 bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] rounded-xl hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer text-left"
+            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--mj-status-success-bg)] flex items-center justify-center text-[var(--mj-status-success-text)] shrink-0">
-              <Wrench className="w-4 h-4" />
+            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-ok-bg)] flex items-center justify-center text-[var(--mj-stitch-ok-fg)] shrink-0">
+              <Wrench className="w-[18px] h-[18px]" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-[var(--mj-text-secondary)] font-semibold">
+              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
                 Splicing 1st-Time Right
               </div>
-              <div className="text-xs sm:text-sm text-[var(--mj-text-primary)] font-bold tabular-nums leading-snug">
+              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
                 <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--mj-text-muted)] text-[11px] font-normal">
+                <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
                   ({metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}{metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})
                 </span>
               </div>

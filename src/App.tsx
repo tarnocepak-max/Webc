@@ -1438,6 +1438,9 @@ const MainLayout: React.FC = () => {
     if (targetTab === 'database_management') {
       setDataDeletionNavContext(null);
     }
+    if (targetTab === 'dashboard' || targetTab === 'installer_dashboard') {
+      setActiveKpiDrilldown(null);
+    }
 
     setActiveTab(targetTab);
     if (
@@ -1482,6 +1485,9 @@ const MainLayout: React.FC = () => {
         }
         if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
+        }
+        if (targetTab === 'dashboard' || targetTab === 'installer_dashboard') {
+          setActiveKpiDrilldown(null);
         }
         setActiveTab(targetTab);
         if (

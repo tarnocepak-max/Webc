@@ -1,0 +1,654 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Superadmin Dashboard (Light Mode) — MoraJaws</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'dark-purple': '#160D29',
+        'deep-purple': '#35105E',
+        'primary-purple': '#7135B5',
+        'strong-purple': '#58149C',
+        'lilac-accent': '#A380FE',
+        'soft-lilac': '#DAB9FF',
+        'soft-background': '#EEDBFF',
+        'status-success': '#15803D',
+        'status-success-bg': '#DCFCE7',
+        'status-success-dark': '#4ADE80',
+        'status-success-dark-bg': '#143524',
+        'status-warning': '#B45309',
+        'status-warning-bg': '#FEF3C7',
+        'status-warning-dark': '#FBBF24',
+        'status-warning-dark-bg': '#3A2711',
+        'status-danger': '#B91C1C',
+        'status-danger-bg': '#FEE2E2',
+        'status-danger-dark': '#F87171',
+        'status-danger-dark-bg': '#3E151B',
+        'status-info': '#1D4ED8',
+        'status-info-bg': '#DBEAFE',
+        'status-info-dark': '#60A5FA',
+        'status-info-dark-bg': '#17284E',
+        'status-assigned': '#7135B5',
+        'status-assigned-bg': '#EEDBFF',
+        'status-assigned-dark': '#DAB9FF',
+        'status-assigned-dark-bg': '#35105E',
+        'status-closed': '#475569',
+        'status-closed-bg': '#F1F5F9',
+        'status-closed-dark': '#CBD5E1',
+        'status-closed-dark-bg': '#242B3A',
+        'light-canvas': '#FDF7FF',
+        'light-on-canvas': '#1F1638',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#1F1638',
+        'light-surface-soft': '#F7F4FB',
+        'light-on-surface-soft': '#1F1638',
+        'light-surface-selected': '#F5ECFF',
+        'light-on-surface-selected': '#35105E',
+        'light-text-secondary': '#5B4E73',
+        'light-border': '#E6D9F5',
+        'light-border-hover': '#A380FE',
+        'light-primary': '#7135B5',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-strong': '#58149C',
+        'light-on-primary-strong': '#FFFFFF',
+        'light-accent-container': '#EEDBFF',
+        'light-on-accent-container': '#35105E',
+        'dark-canvas': '#160D29',
+        'dark-on-canvas': '#F5F1FC',
+        'dark-surface': '#1E1335',
+        'dark-on-surface': '#F5F1FC',
+        'dark-surface-soft': '#2C1E4B',
+        'dark-on-surface-soft': '#F5F1FC',
+        'dark-surface-selected': '#35105E',
+        'dark-on-surface-selected': '#F5F1FC',
+        'dark-text-secondary': '#CEC2E4',
+        'dark-border': '#3B2860',
+        'dark-border-hover': '#A380FE',
+        'dark-primary': '#A380FE',
+        'dark-on-primary': '#160D29',
+        'dark-primary-strong': '#DAB9FF',
+        'dark-on-primary-strong': '#160D29',
+        'dark-accent-container': '#35105E',
+        'dark-on-accent-container': '#EEDBFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-kpi': ['36px', { lineHeight: '40px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-kpi-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'card-press': '120ms',
+        'card-hover': '180ms',
+        'state-fade': '200ms',
+      },
+      transitionDelay: {
+        'card-press': '0ms',
+        'card-hover': '0ms',
+        'state-fade': '0ms',
+      },
+      transitionTimingFunction: {
+        'card-press': 'cubic-bezier(0.2, 0, 0, 1)',
+        'card-hover': 'cubic-bezier(0.2, 0, 0, 1)',
+        'state-fade': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&amp;family=Poppins:wght@500;600;700&amp;family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .tactile-card {
+      box-shadow: 0 8px 24px -6px rgba(53, 16, 94, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    .tactile-card:hover {
+      box-shadow: 0 14px 30px -8px rgba(113, 53, 181, 0.18), 0 0 0 1px #A380FE;
+      transform: translateY(-2px);
+    }
+    .tactile-card:active {
+      box-shadow: 0 3px 10px -4px rgba(53, 16, 94, 0.14);
+      transform: translateY(1px);
+    }
+    .tactile-card-selected {
+      box-shadow: 0 12px 28px -6px rgba(113, 53, 181, 0.22), 0 0 0 2px #A380FE;
+    }
+    .tactile-hero {
+      box-shadow: 0 12px 32px -8px rgba(53, 16, 94, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+  </style>
+</head>
+<body class="bg-light-canvas text-light-on-canvas font-body min-h-[1024px] antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="max-w-7xl mx-auto p-page-margin flex flex-col gap-section">
+
+    <!-- Operational Command Header -->
+    <header class="bg-light-surface/90 backdrop-blur-md rounded-xl border border-light-border border-b-2 p-gutter-xl tactile-hero flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+      <div class="flex items-start sm:items-center gap-gutter-md">
+        <div class="w-12 h-12 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm shrink-0">
+          <span class="material-symbols-outlined text-headline-lg" aria-hidden="true">hub</span>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <h1 class="font-headline text-headline-lg text-light-on-surface" data-design-text-token="headline-lg">MoraJaws Command Center</h1>
+            <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-accent-container text-light-on-accent-container">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Superadmin • Global Scope</span>
+            </span>
+          </div>
+          <p class="font-body text-body-md text-light-text-secondary mt-gutter-xs" data-design-text-token="body-md">
+            Ringkasan KPI operasional lintas kontraktor, laporan lapangan, verifikasi, dan persetujuan nasional.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <div class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-surface-soft border border-light-border">
+          <span class="material-symbols-outlined text-body-md text-light-primary" aria-hidden="true">filter_alt</span>
+          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Filter Aktif:</span>
+          <span id="active-kpi-label" class="font-label text-label-lg text-light-primary" data-design-text-token="label-lg">Work Order Assigned</span>
+        </div>
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-surface text-light-on-surface border border-light-border hover:border-light-border-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lilac-accent transition-colors duration-card-hover">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">apartment</span>
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">18 Kontraktor</span>
+        </button>
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary border-b-2 border-strong-purple hover:bg-light-primary-strong active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lilac-accent transition-transform duration-card-press">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">sync</span>
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">Sinkronkan KPI</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main KPI Summary -->
+    <section aria-labelledby="main-summary-heading" class="flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <h2 id="main-summary-heading" class="font-headline text-headline-md text-light-on-canvas" data-design-text-token="headline-md">Main KPI Summary</h2>
+        <span class="font-mono text-mono-sm text-light-text-secondary" data-design-text-token="mono-sm">Periode: Des 2026 • Live</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+        <!-- Summary 1 -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="Total Work Orders" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-accent-container text-light-primary">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">layers</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Total Work Orders</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">1,428</div>
+            <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">Seluruh area operasional aktif</p>
+          </div>
+        </div>
+
+        <!-- Summary 2 -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="Completion Rate" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-success-bg text-status-success">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">task_alt</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Completion Rate</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">91.4%</div>
+            <p class="font-body text-body-sm text-status-success mt-gutter-xs" data-design-text-token="body-sm">+2.8% dibanding bulan lalu</p>
+          </div>
+        </div>
+
+        <!-- Summary 3 -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="Active Contractors" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-info-bg text-status-info">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">engineering</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Active Contractors</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">18</div>
+            <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">142 installer aktif di lapangan</p>
+          </div>
+        </div>
+
+        <!-- Summary 4 -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="SLA Compliance" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-accent-container text-light-primary">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">verified</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">SLA Compliance</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">96.2%</div>
+            <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">Target SLA enterprise: 95.0%</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- A. Operational Work KPI Group -->
+    <section aria-labelledby="ops-work-heading" class="flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-2.5 h-2.5 rounded-full bg-light-primary"></span>
+          <h2 id="ops-work-heading" class="font-headline text-headline-md text-light-on-canvas" data-design-text-token="headline-md">Operational Work KPIs</h2>
+        </div>
+        <span class="font-label text-label-sm text-light-text-secondary" data-design-text-token="label-sm">Kategori A • Status Eksekusi</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+        <!-- Pre-selected Card ("Dipilih") -->
+        <div role="button" tabindex="0" aria-pressed="true" data-kpi-card data-selected="true" data-kpi-name="Work Order Assigned" data-component-id="card-interactive-selected" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface-selected text-light-on-surface-selected rounded-lg border-2 border-lilac-accent p-gutter-lg tactile-card-selected cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-assigned text-light-on-primary">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">assignment_ind</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface-selected" data-design-text-token="title-sm">Work Order Assigned</span>
+            </div>
+            <span class="kpi-arrow hidden material-symbols-outlined text-body-md text-light-primary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface-selected tabular-nums" data-design-text-token="display-kpi">312</div>
+            <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">Assigned • Siap dikerjakan tim</p>
+          </div>
+        </div>
+
+        <!-- In Progress -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="In Progress" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-info-bg text-status-info">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">pending_actions</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">In Progress</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">184</div>
+            <p class="font-body text-body-sm text-status-info mt-gutter-xs" data-design-text-token="body-sm">Sedang dikerjakan di lokasi</p>
+          </div>
+        </div>
+
+        <!-- Overdue SLA -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="Overdue SLA" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-danger-bg text-status-danger">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">warning</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Overdue SLA</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-status-danger tabular-nums" data-design-text-token="display-kpi">19</div>
+            <p class="font-body text-body-sm text-status-danger mt-gutter-xs" data-design-text-token="body-sm">Butuh eskalasi segera</p>
+          </div>
+        </div>
+
+        <!-- Closed -->
+        <div role="button" tabindex="0" data-kpi-card data-kpi-name="Work Order Closed" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple focus-visible:ring-offset-2 flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-closed-bg text-status-closed">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">inventory_2</span>
+              </span>
+              <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Closed</span>
+            </div>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">913</div>
+            <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">Selesai &amp; terarsip rapi</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B. Field Report & C/D. Verification & Approval Groups -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+      <!-- B. Field Report KPI Group -->
+      <section aria-labelledby="field-report-heading" class="lg:col-span-5 flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-status-info"></span>
+            <h2 id="field-report-heading" class="font-headline text-headline-md text-light-on-canvas" data-design-text-token="headline-md">Field Report KPIs</h2>
+          </div>
+          <span class="font-label text-label-sm text-light-text-secondary" data-design-text-token="label-sm">Kategori B</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-gutter-md">
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Field Reports Submitted" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-status-info-bg text-status-info shrink-0">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">description</span>
+              </span>
+              <div>
+                <h3 class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Field Reports Submitted</h3>
+                <p class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">Laporan masuk hari ini</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-display text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">486</span>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+          </div>
+
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Check-In Verified" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-status-success-bg text-status-success shrink-0">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">where_to_vote</span>
+              </span>
+              <div>
+                <h3 class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Check-In Verified</h3>
+                <p class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">GPS &amp; timestamp valid</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-display text-headline-lg text-light-on-surface tabular-nums" data-design-text-token="headline-lg">452</span>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+          </div>
+
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Photo Evidence Pending" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-status-warning-bg text-status-warning shrink-0">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">photo_camera</span>
+              </span>
+              <div>
+                <h3 class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Photo Evidence Pending</h3>
+                <p class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">Menunggu unggahan ODP</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-display text-headline-lg text-status-warning tabular-nums" data-design-text-token="headline-lg">34</span>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- C. Verification & D. Approval KPI Group -->
+      <section aria-labelledby="verif-approval-heading" class="lg:col-span-7 flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-status-warning"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-status-success"></span>
+            <h2 id="verif-approval-heading" class="font-headline text-headline-md text-light-on-canvas" data-design-text-token="headline-md">Verification &amp; Approval KPIs</h2>
+          </div>
+          <span class="font-label text-label-sm text-light-text-secondary" data-design-text-token="label-sm">Kategori C &amp; D</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg items-stretch">
+          <!-- C1: Pending Verification -->
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Pending Verification" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex flex-col justify-between gap-gutter-md">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-warning-bg text-status-warning">
+                  <span class="material-symbols-outlined text-headline-md" aria-hidden="true">fact_check</span>
+                </span>
+                <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Pending Verification</span>
+              </div>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+            <div>
+              <div class="font-display text-display-kpi text-status-warning tabular-nums" data-design-text-token="display-kpi">42</div>
+              <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">Kategori C • Antrean verifikasi QA</p>
+            </div>
+          </div>
+
+          <!-- C2: Verification Passed -->
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Verification Passed" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex flex-col justify-between gap-gutter-md">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-success-bg text-status-success">
+                  <span class="material-symbols-outlined text-headline-md" aria-hidden="true">verified_user</span>
+                </span>
+                <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Verification Passed</span>
+              </div>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+            <div>
+              <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">410</div>
+              <p class="font-body text-body-sm text-status-success mt-gutter-xs" data-design-text-token="body-sm">Kategori C • 90.7% lolos uji awal</p>
+            </div>
+          </div>
+
+          <!-- D1: Pending Approval -->
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Pending Approval" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex flex-col justify-between gap-gutter-md">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-warning-bg text-status-warning">
+                  <span class="material-symbols-outlined text-headline-md" aria-hidden="true">approval</span>
+                </span>
+                <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Pending Approval</span>
+              </div>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+            <div>
+              <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">27</div>
+              <p class="font-body text-body-sm text-light-text-secondary mt-gutter-xs" data-design-text-token="body-sm">Kategori D • Menunggu sign-off</p>
+            </div>
+          </div>
+
+          <!-- D2: Approved & Settled -->
+          <div role="button" tabindex="0" data-kpi-card data-kpi-name="Approved &amp; Settled" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-lg tactile-card cursor-pointer transition-transform duration-card-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-strong-purple flex flex-col justify-between gap-gutter-md">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-status-success-bg text-status-success">
+                  <span class="material-symbols-outlined text-headline-md" aria-hidden="true">workspace_premium</span>
+                </span>
+                <span class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Approved &amp; Settled</span>
+              </div>
+              <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+              <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+                <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+              </span>
+            </div>
+            <div>
+              <div class="font-display text-display-kpi text-light-on-surface tabular-nums" data-design-text-token="display-kpi">383</div>
+              <p class="font-body text-body-sm text-status-success mt-gutter-xs" data-design-text-token="body-sm">Kategori D • Siap BAST</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Operational Breakdown / Analytics -->
+    <section aria-labelledby="breakdown-heading" class="bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-xl tactile-card" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm mb-gutter-lg">
+        <div>
+          <h2 id="breakdown-heading" class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Contractor &amp; Area Operational Breakdown</h2>
+          <p class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">Menampilkan kontribusi kontraktor berdasarkan metrik KPI terpilih.</p>
+        </div>
+        <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-surface-soft border border-light-border">
+          <span class="w-2 h-2 rounded-full bg-status-success"></span>
+          <span class="font-label text-label-sm text-light-text-secondary" data-design-text-token="label-sm">Data Mockup Operasional</span>
+        </span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-light-border text-light-text-secondary">
+              <th class="py-gutter-sm pr-gutter-md font-label text-label-sm uppercase" data-design-text-token="label-sm">Kontraktor</th>
+              <th class="py-gutter-sm px-gutter-md font-label text-label-sm uppercase" data-design-text-token="label-sm">Area Cluster</th>
+              <th class="py-gutter-sm px-gutter-md font-label text-label-sm uppercase text-right" data-design-text-token="label-sm">Work Orders</th>
+              <th class="py-gutter-sm px-gutter-md font-label text-label-sm uppercase text-right" data-design-text-token="label-sm">Field Reports</th>
+              <th class="py-gutter-sm px-gutter-md font-label text-label-sm uppercase text-right" data-design-text-token="label-sm">Verification %</th>
+              <th class="py-gutter-sm pl-gutter-md font-label text-label-sm uppercase" data-design-text-token="label-sm">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-light-border font-body text-body-md">
+            <tr>
+              <td class="py-gutter-md pr-gutter-md font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">PT Fiber Nusantara</td>
+              <td class="py-gutter-md px-gutter-md text-light-text-secondary" data-design-text-token="body-md">Jakarta Selatan</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums" data-design-text-token="body-md">246</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums" data-design-text-token="body-md">231</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums font-bold text-status-success" data-design-text-token="body-md">95.8%</td>
+              <td class="py-gutter-md pl-gutter-md">
+                <span class="px-gutter-sm py-gutter-xs rounded-full bg-status-success-bg text-status-success font-label text-label-sm" data-design-text-token="label-sm">Optimal</span>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-gutter-md pr-gutter-md font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">PT Telkom Akses Jaya</td>
+              <td class="py-gutter-md px-gutter-md text-light-text-secondary" data-design-text-token="body-md">Bekasi &amp; Cikarang</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums" data-design-text-token="body-md">318</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums" data-design-text-token="body-md">284</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums font-bold text-light-on-surface" data-design-text-token="body-md">89.3%</td>
+              <td class="py-gutter-md pl-gutter-md">
+                <span class="px-gutter-sm py-gutter-xs rounded-full bg-status-info-bg text-status-info font-label text-label-sm" data-design-text-token="label-sm">In Progress</span>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-gutter-md pr-gutter-md font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">PT Mitra Jaringan Optik</td>
+              <td class="py-gutter-md px-gutter-md text-light-text-secondary" data-design-text-token="body-md">Bandung Raya</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums" data-design-text-token="body-md">194</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums" data-design-text-token="body-md">162</td>
+              <td class="py-gutter-md px-gutter-md text-right tabular-nums font-bold text-status-warning" data-design-text-token="body-md">83.5%</td>
+              <td class="py-gutter-md pl-gutter-md">
+                <span class="px-gutter-sm py-gutter-xs rounded-full bg-status-warning-bg text-status-warning font-label text-label-sm" data-design-text-token="label-sm">Pending Verification</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    (function () {
+      var cards = document.querySelectorAll('[data-kpi-card]');
+      var label = document.getElementById('active-kpi-label');
+      cards.forEach(function (card) {
+        card.addEventListener('click', function () {
+          cards.forEach(function (c) {
+            c.removeAttribute('data-selected');
+            c.setAttribute('aria-pressed', 'false');
+            c.classList.remove('bg-light-surface-selected', 'text-light-on-surface-selected', 'border-2', 'border-lilac-accent', 'tactile-card-selected');
+            c.classList.add('bg-light-surface', 'text-light-on-surface', 'border', 'border-light-border', 'border-b-2', 'tactile-card');
+            var arrow = c.querySelector('.kpi-arrow');
+            var pill = c.querySelector('.kpi-selected-pill');
+            if (arrow) arrow.classList.remove('hidden');
+            if (pill) pill.classList.add('hidden');
+          });
+          card.setAttribute('data-selected', 'true');
+          card.setAttribute('aria-pressed', 'true');
+          card.classList.remove('bg-light-surface', 'text-light-on-surface', 'border', 'border-light-border', 'border-b-2', 'tactile-card');
+          card.classList.add('bg-light-surface-selected', 'text-light-on-surface-selected', 'border-2', 'border-lilac-accent', 'tactile-card-selected');
+          var arrow = card.querySelector('.kpi-arrow');
+          var pill = card.querySelector('.kpi-selected-pill');
+          if (arrow) arrow.classList.add('hidden');
+          if (pill) pill.classList.remove('hidden');
+          if (label) label.textContent = card.getAttribute('data-kpi-name') || 'KPI';
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

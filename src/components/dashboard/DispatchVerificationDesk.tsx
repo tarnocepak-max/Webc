@@ -1163,7 +1163,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       <div className="w-full flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
             <KpiFreshnessBadge
@@ -1282,130 +1282,234 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         )}
 
       {/* 2. Primary Actionable 2-Card KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-stretch">
-        {/* Card 1: Menunggu Verifikasi */}
-        <button
-          type="button"
-          onClick={() => {
-            setCriticalOnlyToggle(false);
-            setQueueFilter('all');
-            handleJumpToHotDesk();
-          }}
-          className="mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer"
-        >
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
-                  queueBuckets.pendingList.length > 0
-                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
-                    : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
-                }`}
-              >
-                <span aria-hidden="true" className="material-symbols-outlined text-[20px]">
-                  pending_actions
+      {(() => {
+        const isApprovalSelected = !showLoadingPlaceholder && queueFilter === 'all' && !criticalOnlyToggle;
+        const isRevisionSelected = !showLoadingPlaceholder && queueFilter === 'revision' && !criticalOnlyToggle;
+        const hasApprovalAction = !isKpiHardError && counts.butuhApproval > 0;
+        const hasRevisionAction = !isKpiHardError && counts.revisionRejected > 0;
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-stretch">
+            {/* Card 1: Menunggu Verifikasi */}
+            <button
+              type="button"
+              disabled={showLoadingPlaceholder}
+              aria-pressed={isApprovalSelected}
+              aria-busy={showLoadingPlaceholder || undefined}
+              data-selected={isApprovalSelected ? 'true' : undefined}
+              onClick={() => {
+                setCriticalOnlyToggle(false);
+                setQueueFilter('all');
+                handleJumpToHotDesk();
+              }}
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer ${
+                hasApprovalAction ? 'mj-stitch-kpi-card--action-warn' : ''
+              } ${isApprovalSelected ? 'mj-stitch-kpi-card--selected' : ''} ${
+                showLoadingPlaceholder ? 'mj-stitch-kpi-card--loading' : ''
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                      showLoadingPlaceholder
+                        ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
+                        : isApprovalSelected
+                        ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)]'
+                        : queueBuckets.pendingList.length > 0
+                        ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                        : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
+                    }`}
+                  >
+                    {showLoadingPlaceholder ? (
+                      <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">
+                        progress_activity
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" className="material-symbols-outlined text-[20px]">
+                        pending_actions
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`mj-title-sm leading-snug break-words ${
+                      isApprovalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'
+                    }`}
+                  >
+                    {KPI_DEFINITIONS.butuh_approval.label}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    data-status-family="verification"
+                    className={getBadgeFamilyClasses(
+                      'verification',
+                      queueBuckets.pendingList.length > 0 ? 'warn' : 'ok',
+                      'xs'
+                    )}
+                  >
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />
+                    <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
+                  </span>
+                  {showLoadingPlaceholder ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap">
+                      Memuat...
+                    </span>
+                  ) : isApprovalSelected ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">
+                        check_circle
+                      </span>
+                      <span>Dipilih</span>
+                    </span>
+                  ) : (
+                    <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                      arrow_outward
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                {showLoadingPlaceholder ? (
+                  <div className="space-y-1.5 py-0.5" aria-busy="true">
+                    <div className="h-10 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="h-4 w-44 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        className={`mj-display-kpi tabular-nums ${
+                          isApprovalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'
+                        }`}
+                      >
+                        <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} isLoading={showLoadingPlaceholder} />
+                      </span>
+                      <span className="mj-label-lg text-[var(--mj-text-secondary)]">
+                        {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
+                      </span>
+                    </div>
+                    {isKpiHardError && (
+                      <p className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] tabular-nums">
+                        Data KPI live tidak tersedia · Antrean operasional lokal: {queueBuckets.pendingList.length} tiket
+                      </p>
+                    )}
+                    <p className="mj-body-sm text-[var(--mj-text-secondary)] tabular-nums">
+                      Rata-rata waktu tunggu:{' '}
+                      {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '—'}
+                    </p>
+                  </>
+                )}
+              </div>
+
+              <div className="pt-1 flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate tabular-nums">
+                  {queueBuckets.criticalQueue.length > 0
+                    ? `${queueBuckets.criticalQueue.length} Tiket Mendekati / Lewat SLA`
+                    : 'Belum ada antrean kritis SLA'}
                 </span>
               </div>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.butuh_approval.label}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                data-status-family="verification"
-                className={getBadgeFamilyClasses(
-                  'verification',
-                  queueBuckets.pendingList.length > 0 ? 'warn' : 'ok',
-                  'xs'
+            </button>
+
+            {/* Card 2: Perlu Revisi */}
+            <button
+              type="button"
+              disabled={showLoadingPlaceholder}
+              aria-pressed={isRevisionSelected}
+              aria-busy={showLoadingPlaceholder || undefined}
+              data-selected={isRevisionSelected ? 'true' : undefined}
+              onClick={() => {
+                setCriticalOnlyToggle(false);
+                setQueueFilter(prev => (prev === 'revision' && !criticalOnlyToggle ? 'all' : 'revision'));
+              }}
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer ${
+                hasRevisionAction ? 'mj-stitch-kpi-card--action-warn' : ''
+              } ${isRevisionSelected ? 'mj-stitch-kpi-card--selected' : ''} ${
+                showLoadingPlaceholder ? 'mj-stitch-kpi-card--loading' : ''
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                      showLoadingPlaceholder
+                        ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
+                        : isRevisionSelected
+                        ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)]'
+                        : 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                    }`}
+                  >
+                    {showLoadingPlaceholder ? (
+                      <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">
+                        progress_activity
+                      </span>
+                    ) : (
+                      <RotateCcw className="w-[18px] h-[18px]" />
+                    )}
+                  </div>
+                  <span
+                    className={`mj-title-sm leading-snug break-words ${
+                      isRevisionSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'
+                    }`}
+                  >
+                    {KPI_DEFINITIONS.revision_rejected.label}
+                  </span>
+                </div>
+                {showLoadingPlaceholder ? (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+                    Memuat...
+                  </span>
+                ) : isRevisionSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0">
+                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">
+                      check_circle
+                    </span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                    arrow_outward
+                  </span>
                 )}
-              >
-                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 mj-badge-verify-dot" />
-                <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
-              </span>
-              <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
-                arrow_outward
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-baseline gap-2">
-              <span className="mj-display-kpi text-[var(--mj-text-primary)] tabular-nums">
-                <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="mj-label-lg text-[var(--mj-text-secondary)]">
-                {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
-              </span>
-            </div>
-            {isKpiHardError && (
-              <p className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] tabular-nums">
-                Data KPI live tidak tersedia · Antrean operasional lokal: {queueBuckets.pendingList.length} tiket
-              </p>
-            )}
-            <p className="mj-body-sm text-[var(--mj-text-secondary)] tabular-nums">
-              Rata-rata waktu tunggu:{' '}
-              {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '—'}
-            </p>
-          </div>
-
-          <div className="pt-1 flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate tabular-nums">
-              {queueBuckets.criticalQueue.length > 0
-                ? `${queueBuckets.criticalQueue.length} Tiket Mendekati / Lewat SLA`
-                : 'Belum ada antrean kritis SLA'}
-            </span>
-          </div>
-        </button>
-
-        {/* Card 2: Perlu Revisi */}
-        <button
-          type="button"
-          onClick={() => {
-            setCriticalOnlyToggle(false);
-            setQueueFilter('revision');
-          }}
-          className="mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer"
-        >
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] flex items-center justify-center shrink-0">
-                <RotateCcw className="w-[18px] h-[18px]" />
               </div>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.revision_rejected.label}
-              </span>
-            </div>
-            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-              arrow_outward
-            </span>
-          </div>
 
-          <div className="space-y-1">
-            <div className="flex items-baseline gap-2">
-              <span className="mj-display-kpi text-[var(--mj-stitch-warn-fg)] tabular-nums">
-                <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="mj-label-lg text-[var(--mj-text-secondary)]">
-                {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
-              </span>
-            </div>
-            {isKpiHardError && (
-              <p className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] tabular-nums">
-                Data KPI live tidak tersedia · Antrean revisi lokal: {queueBuckets.revisionList.length} tiket
-              </p>
-            )}
-            <p className="mj-body-sm text-[var(--mj-text-secondary)]">
-              Redaman FAT/Dropcore &amp; bukti ulang
-            </p>
-          </div>
+              <div className="space-y-1">
+                {showLoadingPlaceholder ? (
+                  <div className="space-y-1.5 py-0.5" aria-busy="true">
+                    <div className="h-10 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="h-4 w-44 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-baseline gap-2">
+                      <span className="mj-display-kpi text-[var(--mj-stitch-warn-fg)] tabular-nums">
+                        <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
+                      </span>
+                      <span className="mj-label-lg text-[var(--mj-text-secondary)]">
+                        {isKpiHardError ? 'KPI Tidak tersedia' : 'WO'}
+                      </span>
+                    </div>
+                    {isKpiHardError && (
+                      <p className="mj-body-sm font-semibold text-[var(--mj-stitch-danger-fg)] tabular-nums">
+                        Data KPI live tidak tersedia · Antrean revisi lokal: {queueBuckets.revisionList.length} tiket
+                      </p>
+                    )}
+                    <p className="mj-body-sm text-[var(--mj-text-secondary)]">
+                      Redaman FAT/Dropcore &amp; bukti ulang
+                    </p>
+                  </>
+                )}
+              </div>
 
-          <div className="flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-            <span>Dikembalikan ke teknisi</span>
+              <div className="flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                <span>Dikembalikan ke teknisi</span>
+              </div>
+            </button>
           </div>
-        </button>
-      </div>
+        );
+      })()}
 
       {/* 2B. Compact Outcome Summary Strip (Complete / Pending / Reschedule / Cancel) */}
       <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]">

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LucideIcon } from 'lucide-react';
 import type { KpiTone, StatusFamily } from '../../constants/kpiDefinitions';
 
@@ -57,13 +57,15 @@ export interface KpiCardProps {
   size?: 'default' | 'compact';
   /** Interactive behavior: enables Hover, Pressed, Focus states & arrow_outward */
   interactive?: boolean;
-  /** Existing click handler (untouched) */
-  onClick?: (e: React.MouseEvent<HTMLElement>) => void;
-  /** Selectable behavior (ONLY where card selection already exists in MoraJaws) */
+  /** Existing click handler (supports sync or async navigation/drilldown with safe error recovery) */
+  onClick?: (e: React.MouseEvent<HTMLElement>) => void | Promise<void>;
+  /** Selectable behavior (bound to actual active filter or activeKpiDrilldown state) */
   selectable?: boolean;
+  /** Semantics for selected state: 'toggle' emits aria-pressed (in-place filter); 'navigation' emits aria-current (drilldown route) */
+  selectionMode?: 'toggle' | 'navigation';
   /** Selected state (renders surface-selected, 2px #A380FE border, solid primary icon box, and "Dipilih" pill) */
   selected?: boolean;
-  /** Loading state (renders fixed card size, rotating progress_activity icon, "Memuat Data KPI...", pulse bars) */
+  /** Loading state (preserves card dimensions, rotating progress_activity icon, and prevents accidental double clicks) */
   isLoading?: boolean;
   /** Render as <div role="button"> when existing card already contains nested interactive buttons */
   renderAs?: 'button' | 'div';
@@ -137,6 +139,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   interactive: interactiveProp,
   onClick,
   selectable = false,
+  selectionMode = 'toggle',
   selected = false,
   isLoading = false,
   renderAs,
@@ -145,24 +148,76 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   className = '',
   disabled = false
 }) => {
+  const [isPendingAction, setIsPendingAction] = useState(false);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pendingTimerRef.current) {
+        clearTimeout(pendingTimerRef.current);
+      }
+    };
+  }, []);
+
   const interactive = interactiveProp ?? Boolean(onClick);
+  const effectiveLoading = Boolean(isLoading || isPendingAction);
   const palette = TONE_STYLE_MAP[tone] || TONE_STYLE_MAP.brand;
   const isCompact = size === 'compact';
-  const showSelected = Boolean(selectable && selected && !isLoading);
+  const showSelected = Boolean(selectable && selected && !effectiveLoading);
+
+  const handleSafeClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (!onClick || disabled || effectiveLoading) return;
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+
+    setIsPendingAction(true);
+    let result: unknown;
+    try {
+      result = onClick(e);
+    } catch (err) {
+      if (mountedRef.current) {
+        setIsPendingAction(false);
+      }
+      throw err;
+    }
+
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      (result as Promise<unknown>)
+        .catch(() => {})
+        .finally(() => {
+          if (mountedRef.current) {
+            setIsPendingAction(false);
+          }
+        });
+    } else {
+      pendingTimerRef.current = setTimeout(() => {
+        pendingTimerRef.current = null;
+        if (mountedRef.current) {
+          setIsPendingAction(false);
+        }
+      }, 320);
+    }
+  };
 
   const rootClasses = [
     'mj-stitch-kpi-card text-left flex flex-col justify-between gap-4 w-full min-w-0 h-full',
     isCompact ? 'mj-stitch-kpi-card--compact gap-3' : '',
-    interactive && !isLoading ? 'mj-stitch-kpi-card--interactive cursor-pointer' : '',
+    interactive ? 'mj-stitch-kpi-card--interactive' : '',
+    interactive && !effectiveLoading && !disabled ? 'cursor-pointer' : '',
     showSelected ? 'mj-stitch-kpi-card--selected' : '',
-    isLoading ? 'mj-stitch-kpi-card--loading' : '',
+    effectiveLoading ? 'mj-stitch-kpi-card--loading' : '',
     className
   ]
     .filter(Boolean)
     .join(' ');
 
   const renderIconNode = () => {
-    if (isLoading) {
+    if (effectiveLoading) {
       return (
         <span
           aria-hidden="true"
@@ -189,7 +244,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
     );
   };
 
-  const iconContainerClass = isLoading
+  const iconContainerClass = effectiveLoading
     ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
     : showSelected
     ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)]'
@@ -207,15 +262,15 @@ export const KpiCard: React.FC<KpiCardProps> = ({
 
   const cardInner = (
     <>
-      {/* Top Row: [Icon 36x36 rounded-[12px] + Title] / [arrow_outward or Dipilih pill] */}
-      <div className="flex items-start justify-between gap-2.5 min-w-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Top Row: [Icon 36x36 rounded-[12px] + Title] / [arrow_outward, Dipilih pill, or Memuat badge] */}
+      <div className="flex items-start justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
             className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors duration-150 ${iconContainerClass}`}
           >
             {renderIconNode()}
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {familyTag && <div className="mb-0.5">{familyTag}</div>}
             <div
               className={`mj-title-sm leading-snug break-words ${
@@ -224,23 +279,30 @@ export const KpiCard: React.FC<KpiCardProps> = ({
                   : 'text-[var(--mj-text-primary)]'
               }`}
             >
-              {isLoading ? 'Memuat Data KPI...' : title}
+              {title}
             </div>
           </div>
         </div>
 
-        {/* Top-right indicator: ONLY shown for interactive/selected cards */}
-        {!isLoading && showSelected ? (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm shrink-0">
+        {/* Top-right indicator: Loading pill, Dipilih pill, or arrow_outward affordance */}
+        {effectiveLoading ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+            <span>Memuat...</span>
+          </span>
+        ) : showSelected ? (
+          <span
+            data-testid={testId ? `${testId}-selected-badge` : undefined}
+            className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0"
+          >
             <span
               aria-hidden="true"
-              className="material-symbols-outlined mj-ms-filled text-[14px]"
+              className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]"
             >
               check_circle
             </span>
             <span>Dipilih</span>
           </span>
-        ) : !isLoading && interactive ? (
+        ) : interactive ? (
           <span
             aria-hidden="true"
             className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5"
@@ -252,10 +314,12 @@ export const KpiCard: React.FC<KpiCardProps> = ({
 
       {/* Bottom Row: [Display KPI number] + [1-line Context] (+ optional existing footer slot) */}
       <div className="min-w-0 space-y-1">
-        {isLoading ? (
-          <div className="space-y-2 py-0.5" aria-busy="true">
-            <div className="h-9 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
-            <div className="h-4 w-36 rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+        {effectiveLoading ? (
+          <div className="space-y-1.5 py-0.5" aria-busy="true">
+            <div className={`${isCompact ? 'h-8' : 'h-10'} w-20 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse`} />
+            {context !== undefined && (
+              <div className="h-4 w-28 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+            )}
           </div>
         ) : (
           <>
@@ -281,10 +345,25 @@ export const KpiCard: React.FC<KpiCardProps> = ({
             )}
           </>
         )}
-        {!isLoading && footerSlot}
+        {effectiveLoading && footerSlot ? (
+          <div className="pt-2 mt-1 opacity-40 pointer-events-none select-none" aria-hidden="true">
+            <div className="h-5 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+          </div>
+        ) : !effectiveLoading ? (
+          footerSlot
+        ) : null}
       </div>
     </>
   );
+
+  const resolvedAriaPressed =
+    selectable && selectionMode === 'toggle' ? selected : undefined;
+  const resolvedAriaCurrent =
+    selectable && selectionMode === 'navigation' && showSelected ? 'location' : undefined;
+  const resolvedAriaLabel =
+    ariaLabel && showSelected && !ariaLabel.toLowerCase().includes('dipilih')
+      ? `${ariaLabel} (Dipilih)`
+      : ariaLabel;
 
   const tagType = renderAs || (interactive ? 'button' : 'div');
 
@@ -292,12 +371,15 @@ export const KpiCard: React.FC<KpiCardProps> = ({
     return (
       <button
         type="button"
-        onClick={onClick}
-        disabled={disabled || isLoading}
-        aria-pressed={selectable ? selected : undefined}
-        aria-label={ariaLabel}
+        onClick={handleSafeClick}
+        disabled={disabled || effectiveLoading}
+        aria-pressed={resolvedAriaPressed}
+        aria-current={resolvedAriaCurrent}
+        aria-busy={effectiveLoading || undefined}
+        aria-label={resolvedAriaLabel}
         data-testid={testId}
         data-kpi-family={kpiFamily}
+        data-selected={showSelected ? 'true' : undefined}
         className={rootClasses}
       >
         {cardInner}
@@ -308,19 +390,23 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   return (
     <div
       role={interactive ? 'button' : undefined}
-      tabIndex={interactive && !isLoading ? 0 : undefined}
-      aria-pressed={interactive && selectable ? selected : undefined}
-      aria-label={ariaLabel}
+      tabIndex={interactive && !effectiveLoading && !disabled ? 0 : undefined}
+      aria-disabled={interactive && (effectiveLoading || disabled) ? true : undefined}
+      aria-pressed={interactive ? resolvedAriaPressed : undefined}
+      aria-current={interactive ? resolvedAriaCurrent : undefined}
+      aria-busy={effectiveLoading || undefined}
+      aria-label={resolvedAriaLabel}
       data-testid={testId}
       data-kpi-family={kpiFamily}
-      onClick={interactive && !isLoading ? onClick : undefined}
+      data-selected={showSelected ? 'true' : undefined}
+      onClick={interactive && !effectiveLoading && !disabled ? handleSafeClick : undefined}
       onKeyDown={
-        interactive && !isLoading && onClick
+        interactive && !effectiveLoading && !disabled && onClick
           ? e => {
               if (e.key === 'Enter' || e.key === ' ') {
                 if (e.target !== e.currentTarget) return;
                 e.preventDefault();
-                onClick(e as unknown as React.MouseEvent<HTMLElement>);
+                handleSafeClick(e as unknown as React.MouseEvent<HTMLElement>);
               }
             }
           : undefined

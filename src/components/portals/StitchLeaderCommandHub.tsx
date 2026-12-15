@@ -307,12 +307,23 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     refreshKpiSummary,
     assignTicketPersonnel,
     bulkAssignPersonnel,
+    activeKpiDrilldown,
     setActiveKpiDrilldown,
     setKpiContractorFilter,
     setKpiAreaFilter
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
+  const [pendingCardKey, setPendingCardKey] = useState<string | null>(null);
+  const pendingTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+    };
+  }, []);
   const { toast } = useToast();
   const { isCompactUI } = useResponsiveViewport();
   const { triggerRefresh } = useAnimation();
@@ -374,6 +385,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       }),
     [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
   );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
+  const activeFilterKey = !isKpiHardError ? activeKpiDrilldown?.filterKey : undefined;
 
   const quotaAccess = useMemo(
     () => resolveLeaderQuotaAccess(currentUser),
@@ -905,26 +919,41 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     filterKey: WOKpiFilterKey,
     leaderTabPreset?: 'all' | 'unassigned' | 'assigned' | 'waiting' | 'in_progress' | 'completed' | 'pending' | 'problem'
   ) => {
-    if (leaderContractor) setKpiContractorFilter(leaderContractor);
-    if (leaderArea) setKpiAreaFilter(leaderArea);
-    setActiveKpiDrilldown({
-      filterKey,
-      dateWIB: todayWIB,
-      contractor: leaderContractor || undefined,
-      area: leaderArea || undefined
-    });
-    if (onDrillDown) {
-      onDrillDown(filterKey, {
+    if (showLoadingPlaceholder || pendingCardKey === filterKey) return;
+    setPendingCardKey(filterKey);
+    if (typeof window !== 'undefined') {
+      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = window.setTimeout(() => {
+        setPendingCardKey(null);
+      }, 320);
+    }
+    try {
+      if (leaderContractor) setKpiContractorFilter(leaderContractor);
+      if (leaderArea) setKpiAreaFilter(leaderArea);
+      setActiveKpiDrilldown({
+        filterKey,
+        dateWIB: todayWIB,
         contractor: leaderContractor || undefined,
         area: leaderArea || undefined
       });
-      return;
+      if (onDrillDown) {
+        onDrillDown(filterKey, {
+          contractor: leaderContractor || undefined,
+          area: leaderArea || undefined
+        });
+        return;
+      }
+      if (onSwitchLeaderTab) {
+        onSwitchLeaderTab('wo_assignment', leaderTabPreset);
+        return;
+      }
+      onNavigate('wo_assignment');
+    } catch {
+      if (pendingTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+      setPendingCardKey(null);
     }
-    if (onSwitchLeaderTab) {
-      onSwitchLeaderTab('wo_assignment', leaderTabPreset);
-      return;
-    }
-    onNavigate('wo_assignment');
   };
 
   const handleManualSync = async () => {
@@ -1262,353 +1291,492 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       )}
 
       {/* ==================================================================== */}
+      {/* ==================================================================== */}
       {/* 2. PRIMARY KPI GRID (6 Operational Cards)                            */}
       {/* ==================================================================== */}
       <section aria-label="Ringkasan KPI Utama Leader" className={`grid gap-5 items-stretch ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'}`}>
         {/* Card 1: TOTAL WO HARI INI */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`${KPI_DEFINITIONS.total_today.label}: ${metrics.total} WO`}
-          onClick={() => navigateWithDrilldown('total_today', 'all')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('total_today', 'all');
-            }
-          }}
-          className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] flex items-center justify-center shrink-0">
-                <Inbox className="w-[18px] h-[18px]" />
-              </span>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.total_today.label}
-              </span>
-            </div>
-            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-              arrow_outward
-            </span>
-          </div>
-          <div className="space-y-1">
-            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-              <AnimatedCount value={metrics.total} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
-            </div>
-            <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
-              {isLeaderQuotaUnavailable ? (
-                <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">Kapasitas: Tidak tersedia</span>
-              ) : (
-                <span>Kapasitas: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
-              )}
-            </div>
-          </div>
-          <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
+        {(() => {
+          const isSelected = activeFilterKey === 'total_today';
+          const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'total_today';
+          return (
             <div
-              className="bg-[var(--mj-primary-interactive)] h-1.5 rounded-full transition-all duration-300"
-              style={{
-                width: `${
-                  metrics.totalDailyCapacity > 0
-                    ? Math.min(100, Math.round((metrics.total / metrics.totalDailyCapacity) * 100))
-                    : 0
-                }%`
+              role="button"
+              tabIndex={isCardLoading ? -1 : 0}
+              aria-current={isSelected ? 'location' : undefined}
+              aria-disabled={isCardLoading || undefined}
+              aria-busy={isCardLoading || undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              aria-label={`${KPI_DEFINITIONS.total_today.label}: ${metrics.total} WO${isSelected ? ' (Dipilih)' : ''}`}
+              onClick={() => navigateWithDrilldown('total_today', 'all')}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigateWithDrilldown('total_today', 'all');
+                }
               }}
-            />
-          </div>
-        </div>
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                isSelected ? 'mj-stitch-kpi-card--selected' : ''
+              } ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] flex items-center justify-center shrink-0">
+                    <Inbox className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                    {KPI_DEFINITIONS.total_today.label}
+                  </span>
+                </div>
+                {isCardLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mj-primary-interactive)] shrink-0 mt-0.5">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                  </span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold tracking-wide shrink-0 shadow-2xs">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                    arrow_outward
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={metrics.total} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                </div>
+                <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center gap-1">
+                  <TrendingUp className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
+                  {isLeaderQuotaUnavailable ? (
+                    <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">Kapasitas: Tidak tersedia</span>
+                  ) : (
+                    <span>Kapasitas: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
+                  )}
+                </div>
+              </div>
+              <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
+                <div
+                  className="bg-[var(--mj-primary-interactive)] h-1.5 rounded-full transition-all duration-300"
+                  style={{
+                    width: `${
+                      metrics.totalDailyCapacity > 0
+                        ? Math.min(100, Math.round((metrics.total / metrics.totalDailyCapacity) * 100))
+                        : 0
+                    }%`
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Card 2: BELUM ASSIGN (Actionable when > 0) */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${metrics.unassignedTickets.length} WO`}
-          onClick={() => navigateWithDrilldown('unassigned', 'unassigned')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('unassigned', 'unassigned');
-            }
-          }}
-          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 relative overflow-hidden cursor-pointer text-left ${
-            metrics.unassignedTickets.length > 0
-              ? 'border-[var(--mj-status-warning-border)]'
-              : ''
-          }`}
-        >
-          <div className="flex items-start justify-between gap-1.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+        {(() => {
+          const isSelected = activeFilterKey === 'unassigned';
+          const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'unassigned';
+          return (
+            <div
+              role="button"
+              tabIndex={isCardLoading ? -1 : 0}
+              aria-current={isSelected ? 'location' : undefined}
+              aria-disabled={isCardLoading || undefined}
+              aria-busy={isCardLoading || undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${metrics.unassignedTickets.length} WO${isSelected ? ' (Dipilih)' : ''}`}
+              onClick={() => navigateWithDrilldown('unassigned', 'unassigned')}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigateWithDrilldown('unassigned', 'unassigned');
+                }
+              }}
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 relative overflow-hidden cursor-pointer text-left ${
+                metrics.unassignedTickets.length > 0 ? 'mj-stitch-kpi-card--action-warn' : ''
+              } ${isSelected ? 'mj-stitch-kpi-card--selected' : ''} ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-1.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                      metrics.unassignedTickets.length > 0
+                        ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                        : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
+                    }`}
+                  >
+                    <AlertTriangle className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                    {KPI_DEFINITIONS.unassigned.label}
+                  </span>
+                </div>
+                {isCardLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mj-primary-interactive)] shrink-0 mt-0.5">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                  </span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold tracking-wide shrink-0 shadow-2xs">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <div className="flex items-center gap-1 shrink-0">
+                    {metrics.unassignedTickets.length > 0 ? (
+                      <span className="px-2 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] inline-flex items-center gap-1 shrink-0">
+                        <span>Assign</span>
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] shrink-0">
+                        Selesai
+                      </span>
+                    )}
+                    <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0">
+                      arrow_outward
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                </div>
+                <div className="mj-body-sm text-[var(--mj-text-secondary)] font-medium flex items-center gap-1">
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${metrics.unassignedTickets.length > 0 ? 'text-[var(--mj-stitch-warn-fg)]' : 'text-[var(--mj-text-secondary)]'}`} />
+                  <span>
+                    {metrics.unassignedTickets.length > 0
+                      ? `Antre terlama: ${metrics.oldestUnassignedWait}`
+                      : 'Semua WO telah ditugaskan'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isCardLoading}
+                onClick={e => {
+                  e.stopPropagation();
+                  if (metrics.unassignedTickets.length > 0) {
+                    openQuickAssignModal();
+                  } else {
+                    navigateWithDrilldown('assigned', 'assigned');
+                  }
+                }}
+                className={`w-full min-h-[44px] sm:min-h-[32px] py-1.5 text-[11px] text-center cursor-pointer ${
                   metrics.unassignedTickets.length > 0
-                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
-                    : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
+                    ? 'mj-btn-leader-warning mj-btn-xs'
+                    : 'mj-btn-leader-neutral mj-btn-xs'
                 }`}
               >
-                <AlertTriangle className="w-[18px] h-[18px]" />
-              </span>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.unassigned.label}
-              </span>
+                {metrics.unassignedTickets.length > 0 ? 'Assign Sekarang' : 'Lihat Penugasan'}
+              </button>
             </div>
-            {metrics.unassignedTickets.length > 0 ? (
-              <span className="px-2 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] inline-flex items-center gap-1 shrink-0">
-                <span>Assign</span>
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] shrink-0">
-                Selesai
-              </span>
-            )}
-          </div>
-          <div className="space-y-1">
-            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-              <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
-            </div>
-            <div className="mj-body-sm text-[var(--mj-text-secondary)] font-medium flex items-center gap-1">
-              <Clock className={`w-3.5 h-3.5 shrink-0 ${metrics.unassignedTickets.length > 0 ? 'text-[var(--mj-stitch-warn-fg)]' : 'text-[var(--mj-text-secondary)]'}`} />
-              <span>
-                {metrics.unassignedTickets.length > 0
-                  ? `Antre terlama: ${metrics.oldestUnassignedWait}`
-                  : 'Semua WO telah ditugaskan'}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={e => {
-              e.stopPropagation();
-              if (metrics.unassignedTickets.length > 0) {
-                openQuickAssignModal();
-              } else {
-                navigateWithDrilldown('assigned', 'assigned');
-              }
-            }}
-            className={`w-full min-h-[44px] sm:min-h-[32px] py-1.5 text-[11px] text-center cursor-pointer ${
-              metrics.unassignedTickets.length > 0
-                ? 'mj-btn-leader-warning mj-btn-xs'
-                : 'mj-btn-leader-neutral mj-btn-xs'
-            }`}
-          >
-            {metrics.unassignedTickets.length > 0 ? 'Assign Sekarang' : 'Lihat Penugasan'}
-          </button>
-        </div>
+          );
+        })()}
 
         {/* Card 3: CHECK-IN / PROGRESS */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${metrics.progressLapanganTotal} WO`}
-          onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('checked_in_progress', 'in_progress');
-            }
-          }}
-          className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] flex items-center justify-center shrink-0">
-                <Compass className="w-[18px] h-[18px]" />
-              </span>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.checked_in_progress.label}
-              </span>
+        {(() => {
+          const isSelected = activeFilterKey === 'checked_in_progress';
+          const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'checked_in_progress';
+          return (
+            <div
+              role="button"
+              tabIndex={isCardLoading ? -1 : 0}
+              aria-current={isSelected ? 'location' : undefined}
+              aria-disabled={isCardLoading || undefined}
+              aria-busy={isCardLoading || undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${metrics.progressLapanganTotal} WO${isSelected ? ' (Dipilih)' : ''}`}
+              onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigateWithDrilldown('checked_in_progress', 'in_progress');
+                }
+              }}
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                isSelected ? 'mj-stitch-kpi-card--selected' : ''
+              } ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] flex items-center justify-center shrink-0">
+                    <Compass className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                    {KPI_DEFINITIONS.checked_in_progress.label}
+                  </span>
+                </div>
+                {isCardLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mj-primary-interactive)] shrink-0 mt-0.5">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                  </span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold tracking-wide shrink-0 shadow-2xs">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                    arrow_outward
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                </div>
+                <div className="mj-body-sm text-[var(--mj-text-secondary)] flex flex-wrap items-center gap-x-1 gap-y-0.5 leading-snug">
+                  <strong className="text-[var(--mj-text-primary)]">
+                    <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
+                  </strong>
+                  <span>
+                    • <AnimatedCount value={metrics.otwAssigned} suffix=" Menunggu Check-in" isLoading={showLoadingPlaceholder} />
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+                <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
+                <Camera className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
+              </div>
             </div>
-            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-              arrow_outward
-            </span>
-          </div>
-          <div className="space-y-1">
-            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-              <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
-            </div>
-            <div className="mj-body-sm text-[var(--mj-text-secondary)] flex flex-wrap items-center gap-x-1 gap-y-0.5 leading-snug">
-              <strong className="text-[var(--mj-text-primary)]">
-                <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
-              </strong>
-              <span>
-                • <AnimatedCount value={metrics.otwAssigned} suffix=" Menunggu Check-in" isLoading={showLoadingPlaceholder} />
-              </span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
-            <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
-            <Camera className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Card 4: BUTUH APPROVAL (Actionable when > 0) */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`${KPI_DEFINITIONS.butuh_approval.label}: ${metrics.butuhApproval} WO`}
-          onClick={() => navigateWithDrilldown('butuh_approval', 'all')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('butuh_approval', 'all');
-            }
-          }}
-          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
-            metrics.butuhApproval > 0
-              ? 'border-[var(--mj-status-warning-border)]'
-              : ''
-          }`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
-                  metrics.butuhApproval > 0
-                    ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
-                    : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
-                }`}
-              >
-                <ClipboardCheck className="w-[18px] h-[18px]" />
-              </span>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.butuh_approval.label}
-              </span>
-            </div>
-            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-              arrow_outward
-            </span>
-          </div>
-          <div className="space-y-1">
-            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-              <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
-            </div>
-            <div className="mj-body-sm text-[var(--mj-text-secondary)]">
-              {metrics.butuhApproval > 0 ? 'Menunggu verifikasi Dispatch' : 'Antrean QC bersih'}
-            </div>
-          </div>
-          <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
+        {(() => {
+          const isSelected = activeFilterKey === 'butuh_approval';
+          const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'butuh_approval';
+          return (
             <div
-              className={`${metrics.butuhApproval > 0 ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-primary-interactive)]'} h-1.5 rounded-full transition-all duration-300`}
-              style={{
-                width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
+              role="button"
+              tabIndex={isCardLoading ? -1 : 0}
+              aria-current={isSelected ? 'location' : undefined}
+              aria-disabled={isCardLoading || undefined}
+              aria-busy={isCardLoading || undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              aria-label={`${KPI_DEFINITIONS.butuh_approval.label}: ${metrics.butuhApproval} WO${isSelected ? ' (Dipilih)' : ''}`}
+              onClick={() => navigateWithDrilldown('butuh_approval', 'all')}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigateWithDrilldown('butuh_approval', 'all');
+                }
               }}
-            />
-          </div>
-        </div>
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                metrics.butuhApproval > 0 ? 'mj-stitch-kpi-card--action-warn' : ''
+              } ${isSelected ? 'mj-stitch-kpi-card--selected' : ''} ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                      metrics.butuhApproval > 0
+                        ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                        : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
+                    }`}
+                  >
+                    <ClipboardCheck className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                    {KPI_DEFINITIONS.butuh_approval.label}
+                  </span>
+                </div>
+                {isCardLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mj-primary-interactive)] shrink-0 mt-0.5">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                  </span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold tracking-wide shrink-0 shadow-2xs">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                    arrow_outward
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                </div>
+                <div className="mj-body-sm text-[var(--mj-text-secondary)]">
+                  {metrics.butuhApproval > 0 ? 'Menunggu verifikasi Dispatch' : 'Antrean QC bersih'}
+                </div>
+              </div>
+              <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
+                <div
+                  className={`${metrics.butuhApproval > 0 ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-primary-interactive)]'} h-1.5 rounded-full transition-all duration-300`}
+                  style={{
+                    width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Card 5: COMPLETE */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`${KPI_DEFINITIONS.approved_done.shortLabel}: ${metrics.complete} WO`}
-          onClick={() => navigateWithDrilldown('approved_done', 'completed')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('approved_done', 'completed');
-            }
-          }}
-          className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-[18px] h-[18px]" />
-              </span>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.approved_done.shortLabel}
-              </span>
+        {(() => {
+          const isSelected = activeFilterKey === 'approved_done';
+          const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'approved_done';
+          return (
+            <div
+              role="button"
+              tabIndex={isCardLoading ? -1 : 0}
+              aria-current={isSelected ? 'location' : undefined}
+              aria-disabled={isCardLoading || undefined}
+              aria-busy={isCardLoading || undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              aria-label={`${KPI_DEFINITIONS.approved_done.shortLabel}: ${metrics.complete} WO${isSelected ? ' (Dipilih)' : ''}`}
+              onClick={() => navigateWithDrilldown('approved_done', 'completed')}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigateWithDrilldown('approved_done', 'completed');
+                }
+              }}
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                isSelected ? 'mj-stitch-kpi-card--selected' : ''
+              } ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                    {KPI_DEFINITIONS.approved_done.shortLabel}
+                  </span>
+                </div>
+                {isCardLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mj-primary-interactive)] shrink-0 mt-0.5">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                  </span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold tracking-wide shrink-0 shadow-2xs">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                    arrow_outward
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={metrics.complete} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                </div>
+                <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center justify-between tabular-nums">
+                  <span>
+                    SLA: <strong className="text-[var(--mj-text-primary)]"><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
+                  </span>
+                  <span>
+                    Avg: <strong className="text-[var(--mj-text-primary)]">{metrics.avgDurationLabel}</strong>
+                  </span>
+                </div>
+              </div>
+              <div className="mj-body-sm text-[var(--mj-stitch-ok-fg)] font-semibold flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
+                <span>Approved - Complete</span>
+              </div>
             </div>
-            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-              arrow_outward
-            </span>
-          </div>
-          <div className="space-y-1">
-            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-              <AnimatedCount value={metrics.complete} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
-            </div>
-            <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center justify-between tabular-nums">
-              <span>
-                SLA: <strong className="text-[var(--mj-text-primary)]"><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
-              </span>
-              <span>
-                Avg: <strong className="text-[var(--mj-text-primary)]">{metrics.avgDurationLabel}</strong>
-              </span>
-            </div>
-          </div>
-          <div className="mj-body-sm text-[var(--mj-stitch-ok-fg)] font-semibold flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
-            <span>Approved - Complete</span>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Card 6: KENDALA / REVISI (Actionable when > 0) */}
-        <div
-          role="button"
-          tabIndex={0}
-          aria-label={`${KPI_DEFINITIONS.kendala_revisi.label}: ${metrics.kendalaRevisiTotal} WO`}
-          onClick={() => navigateWithDrilldown('kendala_revisi', 'all')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('kendala_revisi', 'all');
-            }
-          }}
-          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
-            metrics.kendalaRevisiTotal > 0
-              ? 'border-[var(--mj-status-danger-border)]'
-              : ''
-          }`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
-                  metrics.kendalaRevisiTotal > 0
-                    ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
-                    : 'bg-[var(--mj-stitch-closed-bg)] text-[var(--mj-stitch-closed-fg)]'
-                }`}
-              >
-                <AlertTriangle className="w-[18px] h-[18px]" />
-              </span>
-              <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                {KPI_DEFINITIONS.kendala_revisi.label}
-              </span>
-            </div>
-            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-              arrow_outward
-            </span>
-          </div>
-          <div className="space-y-1">
-            <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-              <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
-            </div>
-            <div className="mj-body-sm flex flex-col gap-0.5">
-              <span className="text-[var(--mj-stitch-warn-fg)] font-semibold">
-                <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">
-                <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
-              </span>
-            </div>
-          </div>
-          <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
+        {(() => {
+          const isSelected = activeFilterKey === 'kendala_revisi';
+          const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'kendala_revisi';
+          return (
             <div
-              className="bg-[var(--mj-status-danger-dot)] h-1.5 rounded-full transition-all duration-300"
-              style={{
-                width: `${
-                  metrics.total > 0 ? Math.min(100, Math.round((metrics.kendalaRevisiTotal / metrics.total) * 100)) : 0
-                }%`
+              role="button"
+              tabIndex={isCardLoading ? -1 : 0}
+              aria-current={isSelected ? 'location' : undefined}
+              aria-disabled={isCardLoading || undefined}
+              aria-busy={isCardLoading || undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              aria-label={`${KPI_DEFINITIONS.kendala_revisi.label}: ${metrics.kendalaRevisiTotal} WO${isSelected ? ' (Dipilih)' : ''}`}
+              onClick={() => navigateWithDrilldown('kendala_revisi', 'all')}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigateWithDrilldown('kendala_revisi', 'all');
+                }
               }}
-            />
-          </div>
-        </div>
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                metrics.kendalaRevisiTotal > 0 ? 'mj-stitch-kpi-card--action-danger' : ''
+              } ${isSelected ? 'mj-stitch-kpi-card--selected' : ''} ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
+                      metrics.kendalaRevisiTotal > 0
+                        ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
+                        : 'bg-[var(--mj-stitch-closed-bg)] text-[var(--mj-stitch-closed-fg)]'
+                    }`}
+                  >
+                    <AlertTriangle className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
+                    {KPI_DEFINITIONS.kendala_revisi.label}
+                  </span>
+                </div>
+                {isCardLoading ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mj-primary-interactive)] shrink-0 mt-0.5">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                  </span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold tracking-wide shrink-0 shadow-2xs">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                    arrow_outward
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                </div>
+                <div className="mj-body-sm flex flex-col gap-0.5">
+                  <span className="text-[var(--mj-stitch-warn-fg)] font-semibold">
+                    <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
+                  </span>
+                  <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">
+                    <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
+                  </span>
+                </div>
+              </div>
+              <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
+                <div
+                  className="bg-[var(--mj-status-danger-dot)] h-1.5 rounded-full transition-all duration-300"
+                  style={{
+                    width: `${
+                      metrics.total > 0 ? Math.min(100, Math.round((metrics.kendalaRevisiTotal / metrics.total) * 100)) : 0
+                    }%`
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })()}
       </section>
 
       {/* ==================================================================== */}
@@ -1618,90 +1786,174 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
           <button
             type="button"
+            disabled={showLoadingPlaceholder}
             onClick={() => {
               if (onSwitchLeaderTab) onSwitchLeaderTab('installer_mgmt');
               else onNavigate('installer_mgmt');
             }}
-            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
+            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center justify-between gap-3 cursor-pointer text-left"
           >
-            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] flex items-center justify-center text-[var(--mj-stitch-assigned-fg)] shrink-0">
-              <Users2 className="w-[18px] h-[18px]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
-                Kapasitas Armada
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] flex items-center justify-center text-[var(--mj-stitch-assigned-fg)] shrink-0">
+                <Users2 className="w-[18px] h-[18px]" />
               </div>
-              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
-                <span className="text-[var(--mj-stitch-ok-fg)] mj-body-sm font-semibold">
-                  (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
-                </span>
+              <div className="min-w-0 flex-1">
+                <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
+                  Kapasitas Armada
+                </div>
+                <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
+                  <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
+                  <span className="text-[var(--mj-stitch-ok-fg)] mj-body-sm font-semibold">
+                    (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
+                  </span>
+                </div>
               </div>
             </div>
+            <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0">
+              arrow_outward
+            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => navigateWithDrilldown('assigned', 'assigned')}
-            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
-          >
-            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] flex items-center justify-center text-[var(--mj-stitch-info-fg)] shrink-0">
-              <Scale className="w-[18px] h-[18px]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
-                Rata-rata Beban
-              </div>
-              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
-                  {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
-                </span>
-              </div>
-            </div>
-          </button>
+          {(() => {
+            const isSelected = activeFilterKey === 'assigned';
+            const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'assigned';
+            return (
+              <button
+                type="button"
+                disabled={isCardLoading}
+                aria-current={isSelected ? 'location' : undefined}
+                aria-busy={isCardLoading || undefined}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={() => navigateWithDrilldown('assigned', 'assigned')}
+                className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center justify-between gap-3 cursor-pointer text-left ${
+                  isSelected ? 'mj-stitch-kpi-card--selected' : ''
+                } ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] flex items-center justify-center text-[var(--mj-stitch-info-fg)] shrink-0">
+                    <Scale className="w-[18px] h-[18px]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
+                      Rata-rata Beban
+                    </div>
+                    <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
+                      <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={isCardLoading} />{' '}
+                      <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
+                        {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {isCardLoading ? (
+                  <span aria-hidden="true" className="material-symbols-outlined text-[15px] text-[var(--mj-primary-interactive)] animate-spin shrink-0">progress_activity</span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold shrink-0">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0">
+                    arrow_outward
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
-          <button
-            type="button"
-            onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
-          >
-            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] flex items-center justify-center text-[var(--mj-stitch-assigned-fg)] shrink-0">
-              <Camera className="w-[18px] h-[18px]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
-                Geotag Photo Rate
-              </div>
-              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
-                  (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
-                </span>
-              </div>
-            </div>
-          </button>
+          {(() => {
+            const isSelected = activeFilterKey === 'checked_in_progress';
+            const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'checked_in_progress';
+            return (
+              <button
+                type="button"
+                disabled={isCardLoading}
+                aria-current={isSelected ? 'location' : undefined}
+                aria-busy={isCardLoading || undefined}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
+                className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center justify-between gap-3 cursor-pointer text-left ${
+                  isSelected ? 'mj-stitch-kpi-card--selected' : ''
+                } ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] flex items-center justify-center text-[var(--mj-stitch-assigned-fg)] shrink-0">
+                    <Camera className="w-[18px] h-[18px]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
+                      Geotag Photo Rate
+                    </div>
+                    <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
+                      <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={isCardLoading} />{' '}
+                      <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
+                        (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {isCardLoading ? (
+                  <span aria-hidden="true" className="material-symbols-outlined text-[15px] text-[var(--mj-primary-interactive)] animate-spin shrink-0">progress_activity</span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold shrink-0">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0">
+                    arrow_outward
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
-          <button
-            type="button"
-            onClick={() => navigateWithDrilldown('approved_done', 'completed')}
-            className="mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center gap-3 cursor-pointer text-left"
-          >
-            <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-ok-bg)] flex items-center justify-center text-[var(--mj-stitch-ok-fg)] shrink-0">
-              <Wrench className="w-[18px] h-[18px]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
-                Splicing 1st-Time Right
-              </div>
-              <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
-                  ({metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}{metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})
-                </span>
-              </div>
-            </div>
-          </button>
+          {(() => {
+            const isSelected = activeFilterKey === 'approved_done';
+            const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'approved_done';
+            return (
+              <button
+                type="button"
+                disabled={isCardLoading}
+                aria-current={isSelected ? 'location' : undefined}
+                aria-busy={isCardLoading || undefined}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={() => navigateWithDrilldown('approved_done', 'completed')}
+                className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive min-w-0 flex items-center justify-between gap-3 cursor-pointer text-left ${
+                  isSelected ? 'mj-stitch-kpi-card--selected' : ''
+                } ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-ok-bg)] flex items-center justify-center text-[var(--mj-stitch-ok-fg)] shrink-0">
+                    <Wrench className="w-[18px] h-[18px]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="mj-body-sm text-[var(--mj-text-secondary)] font-bold">
+                      Splicing 1st-Time Right
+                    </div>
+                    <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
+                      <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={isCardLoading} />{' '}
+                      <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
+                        ({metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}{metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {isCardLoading ? (
+                  <span aria-hidden="true" className="material-symbols-outlined text-[15px] text-[var(--mj-primary-interactive)] animate-spin shrink-0">progress_activity</span>
+                ) : isSelected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[10px] font-bold shrink-0">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[12px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                    <span>Dipilih</span>
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0">
+                    arrow_outward
+                  </span>
+                )}
+              </button>
+            );
+          })()}
         </div>
       </section>
 

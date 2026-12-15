@@ -547,9 +547,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       const isOnSite = t.statusWOInstaller === 'On Site' || t.statusWOInstaller === 'In Progress' || t.statusWOInstaller === 'PROGRESS' || Boolean(t.checkInAt);
       return {
         percent: isOnSite ? 75 : 50,
-        barColor: 'bg-[#2E7D8B] dark:bg-[#7C3AED]',
+        barColor: 'bg-[var(--mj-primary-interactive)] dark:bg-[#7C3AED]',
         label: ws.status === 'Sedang Dikerjakan' ? 'Sedang Dikerjakan (Checked-In)' : t.statusWOInstaller || 'Dalam Perjalanan / Proses',
-        badgeCls: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2E1B59] text-[#2E7D8B] dark:text-[#DAB9FF] border-[var(--theme-primary-border)] dark:border-[#5B35B1]',
+        badgeCls: 'bg-[var(--mj-brand-tint-bg)] dark:bg-[#2E1B59] text-[var(--mj-brand-tint-text)] dark:text-[#DAB9FF] border-[var(--mj-brand-tint-border)] dark:border-[#5B35B1]',
         badgeText: isOnSite ? 'On Site' : 'Sedang Jalan'
       };
     }
@@ -734,6 +734,11 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           const itemFamily = KPI_DEFINITIONS[item.kpiKey]?.family || 'work';
           const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
           const cardTone = mapKpiToneToCardTone(item.tone, isActionAttention);
+          const actionBorderClass = isActionAttention
+            ? cardTone === 'danger'
+              ? 'mj-stitch-kpi-card--action-danger'
+              : 'mj-stitch-kpi-card--action-warn'
+            : undefined;
 
           return (
             <KpiCard
@@ -741,9 +746,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               size="compact"
               interactive
               selectable
+              selectionMode="toggle"
               selected={isActive}
+              isLoading={showLoadingPlaceholder}
               kpiFamily={itemFamily}
               tone={cardTone}
+              className={actionBorderClass}
               icon={IconComp}
               title={item.label}
               familyTag={
@@ -769,6 +777,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               }
               ariaLabel={`${item.label}: ${count} WO (${pct !== null ? `${pct}%` : '—'})`}
               onClick={() => {
+                if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                 setSelectedCategory(isActive ? 'all' : item.category);
                 setCurrentPage(1);
               }}
@@ -1044,7 +1053,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                               <Radio className="w-4 h-4" />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-[10px] text-[#2E7D8B] dark:text-[#d0bcff] uppercase tracking-wider font-semibold">
+                              <div className="text-[10px] text-[var(--mj-brand-tint-text)] dark:text-[#d0bcff] uppercase tracking-wider font-semibold">
                                 Optical Power (OPM)
                               </div>
                               <div className="text-base font-bold font-mono leading-tight">
@@ -1241,7 +1250,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
                   title="Export CSV"
                 >
-                  <Download className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#A380FE]" />
+                  <Download className="w-3.5 h-3.5 text-[var(--mj-primary-interactive)] dark:text-[#A380FE]" />
                   <span>CSV</span>
                 </button>
                 <button
@@ -1469,7 +1478,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             )}
                           </td>
                           <td className="py-3 px-3">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--mj-brand-tint-border)] dark:border-purple-800">
                               {t.area || '-'}
                             </span>
                             <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate max-w-[135px] mt-0.5" title={contractorName}>

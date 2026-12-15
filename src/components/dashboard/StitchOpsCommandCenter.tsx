@@ -145,6 +145,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     todayWIB,
     kpiContractorFilter,
     kpiAreaFilter,
+    activeKpiDrilldown,
     setKpiContractorFilter,
     setKpiAreaFilter,
     refreshKpiSummary,
@@ -255,6 +256,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
+  const activeFilterKey = !isKpiHardError ? activeKpiDrilldown?.filterKey : undefined;
 
   // Authoritative summary when no local-only filters (search/leaderFilter) override it; otherwise live filtered computation
   const effectiveSummary: WOKpiSummary = useMemo(() => {
@@ -671,41 +673,71 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
 
       {/* 2. Unique Operational Highlights (Geotag Node Telemetry & Overdue Alert — non-duplicate KPIs) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <button
-          type="button"
-          onClick={() => onDrillDown('checked_in_progress')}
-          className="relative group text-left rounded-2xl p-4 sm:p-5 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] transition-all duration-150 cursor-pointer flex items-center justify-between gap-4"
-        >
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-[var(--mj-text-secondary)]">
-                Geotag &amp; Optical Node Telemetry
-              </span>
-              {!isKpiHardError && (
+        {(() => {
+          const isGeoSelected = !showLoadingPlaceholder && activeFilterKey === 'checked_in_progress';
+          return (
+            <button
+              type="button"
+              disabled={showLoadingPlaceholder}
+              aria-current={isGeoSelected ? 'location' : undefined}
+              aria-busy={showLoadingPlaceholder || undefined}
+              data-selected={isGeoSelected ? 'true' : undefined}
+              onClick={() => onDrillDown('checked_in_progress')}
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex items-center justify-between gap-4 cursor-pointer ${
+                isGeoSelected ? 'mj-stitch-kpi-card--selected' : ''
+              } ${showLoadingPlaceholder ? 'mj-stitch-kpi-card--loading' : ''}`}
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`text-sm font-semibold ${isGeoSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-secondary)]'}`}>
+                    Geotag &amp; Optical Node Telemetry
+                  </span>
+                  {!isKpiHardError && (
+                    <span
+                      data-testid="ops-geotag-pct-badge"
+                      className="px-2 py-0.5 rounded-md bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)] text-[11px] font-semibold tabular-nums"
+                    >
+                      Geotag <AnimatedCount value={telemetry.geotagPct} suffix="%" isLoading={showLoadingPlaceholder} />
+                    </span>
+                  )}
+                  {isGeoSelected && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px]">check_circle</span>
+                      <span>Dipilih</span>
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className={`font-display text-2xl sm:text-[26px] leading-tight font-extrabold tabular-nums ${isGeoSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                    <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
+                  </span>
+                  <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                    {isKpiHardError ? 'valid GPS (data lokal)' : 'valid GPS'}
+                  </span>
+                </div>
+                <div className="text-xs font-medium text-[var(--mj-text-secondary)] tabular-nums">
+                  <AnimatedCount value={telemetry.oltCount} suffix=" OLT" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={telemetry.fatCount} suffix=" FAT" isLoading={showLoadingPlaceholder} />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
                 <span
-                  data-testid="ops-geotag-pct-badge"
-                  className="px-2 py-0.5 rounded-md bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)] text-[11px] font-semibold tabular-nums"
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
+                    isGeoSelected
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : 'bg-[var(--mj-status-info-bg)] border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)]'
+                  }`}
                 >
-                  Geotag <AnimatedCount value={telemetry.geotagPct} suffix="%" isLoading={showLoadingPlaceholder} />
+                  <Camera className="w-5 h-5" />
                 </span>
-              )}
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-2xl sm:text-[26px] leading-tight font-extrabold text-[var(--mj-text-primary)] tabular-nums">
-                <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
-              </span>
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">
-                {isKpiHardError ? 'valid GPS (data lokal)' : 'valid GPS'}
-              </span>
-            </div>
-            <div className="text-xs font-medium text-[var(--mj-text-secondary)] tabular-nums">
-              <AnimatedCount value={telemetry.oltCount} suffix=" OLT" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={telemetry.fatCount} suffix=" FAT" isLoading={showLoadingPlaceholder} />
-            </div>
-          </div>
-          <span className="w-10 h-10 rounded-xl bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] flex items-center justify-center text-[var(--mj-status-info-text)] shrink-0">
-            <Camera className="w-5 h-5" />
-          </span>
-        </button>
+                {!isGeoSelected && (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                    arrow_outward
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })()}
 
         <div
           role="button"
@@ -713,14 +745,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
           onClick={() => onNavigate('overdue_wo')}
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') {
+              if (e.target !== e.currentTarget) return;
               e.preventDefault();
               onNavigate('overdue_wo');
             }
           }}
-          className={`rounded-2xl p-4 sm:p-5 border shadow-[var(--mj-shadow-card)] hover:shadow-[var(--mj-shadow-card-hover)] flex items-center justify-between gap-4 transition-all duration-150 cursor-pointer text-left ${
+          className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex items-center justify-between gap-4 cursor-pointer text-left ${
             overdueSummary.totalOverdue > 0
-              ? 'bg-[var(--mj-status-danger-surface)] border-[var(--mj-status-danger-border)] hover:border-[var(--mj-status-danger)]'
-              : 'bg-[var(--mj-surface-card)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
+              ? 'bg-[var(--mj-status-danger-surface)] mj-stitch-kpi-card--action-danger'
+              : ''
           }`}
         >
           <div className="min-w-0 space-y-1">
@@ -800,12 +833,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 1: Import WO */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'total_today' ? 'location' : undefined}
                 onClick={() => onDrillDown('total_today')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'total_today' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    !isKpiHardError && c.totalToday > 0
+                    activeFilterKey === 'total_today'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : !isKpiHardError && c.totalToday > 0
                       ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -824,12 +862,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 2: Distribusi Leader */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'unmapped_distribution' ? 'location' : undefined}
                 onClick={() => onDrillDown('unmapped_distribution')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'unmapped_distribution' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    !isKpiHardError && telemetry.mappedCount > 0
+                    activeFilterKey === 'unmapped_distribution'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : !isKpiHardError && telemetry.mappedCount > 0
                       ? 'bg-[var(--mj-status-success-bg)] text-[var(--mj-status-success-text)] border-[var(--mj-status-success-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -850,12 +893,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 3: Tech Assignment */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
                 onClick={() => onDrillDown('assigned')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'assigned' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    !isKpiHardError && c.assigned > 0
+                    activeFilterKey === 'assigned'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : !isKpiHardError && c.assigned > 0
                       ? 'bg-[var(--mj-status-assigned-bg)] text-[var(--mj-status-assigned-text)] border-[var(--mj-status-assigned-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -876,12 +924,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 4: Check-in & Foto Rumah */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'checked_in_progress' ? 'location' : undefined}
                 onClick={() => onDrillDown('checked_in_progress')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'checked_in_progress' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
                 <div
                   className={`relative w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    !isKpiHardError && c.checkedInProgress > 0
+                    activeFilterKey === 'checked_in_progress'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : !isKpiHardError && c.checkedInProgress > 0
                       ? 'bg-[var(--mj-status-info-bg)] text-[var(--mj-status-info-text)] border-[var(--mj-status-info-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -907,12 +960,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 5: Tech Report */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'report_complete' ? 'location' : undefined}
                 onClick={() => onDrillDown('report_complete')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'report_complete' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    !isKpiHardError && telemetry.totalReported > 0
+                    activeFilterKey === 'report_complete'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : !isKpiHardError && telemetry.totalReported > 0
                       ? 'bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border-[var(--mj-brand-tint-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -933,12 +991,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 6: Dispatch Verification */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'butuh_approval' ? 'location' : undefined}
                 onClick={() => onDrillDown('butuh_approval')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'butuh_approval' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
-                    !isKpiHardError && c.butuhApproval > 0
+                    activeFilterKey === 'butuh_approval'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : !isKpiHardError && c.butuhApproval > 0
                       ? 'bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] border-[var(--mj-status-warning-border)]'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
@@ -957,10 +1020,19 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               {/* Stage 7: Terminal State */}
               <button
                 type="button"
+                aria-current={activeFilterKey === 'closed' ? 'location' : undefined}
                 onClick={() => onDrillDown('closed')}
-                className="flex flex-col items-center text-center group cursor-pointer"
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'closed' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
+                }`}
               >
-                <div className="w-14 h-14 rounded-xl bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border border-[var(--mj-status-closed-border)] flex items-center justify-center transition-colors group-hover:border-[var(--mj-border-accent)]">
+                <div
+                  className={`w-14 h-14 rounded-xl border flex items-center justify-center transition-colors ${
+                    activeFilterKey === 'closed'
+                      ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
+                      : 'bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border-[var(--mj-status-closed-border)]'
+                  } group-hover:border-[var(--mj-border-accent)]`}
+                >
                   <GitBranch className="w-6 h-6" />
                 </div>
                 <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">

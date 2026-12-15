@@ -70,6 +70,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     todayWIB,
     kpiContractorFilter,
     kpiAreaFilter,
+    activeKpiDrilldown,
     refreshDatabaseData,
     refreshKpiSummary,
     toast
@@ -124,6 +125,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
+  const activeFilterKey = !isKpiHardError ? activeKpiDrilldown?.filterKey : undefined;
 
   const effectiveSummary: WOKpiSummary = useMemo(() => {
     if (isBackendSummaryMatched && kpiSummary) {
@@ -506,8 +508,8 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                             : !assigned
                             ? 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300'
                             : checkedIn
-                            ? 'bg-[#E7F1FB] dark:bg-sky-950/60 text-[#3E81C6] dark:text-sky-300'
-                            : 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300'
+                            ? 'bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)]'
+                            : 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
                         }`}
                       >
                         {!assigned ? (
@@ -746,33 +748,51 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
             <div className="grid grid-cols-3 gap-2 text-center pt-1">
               <button
                 type="button"
+                aria-current={activeFilterKey === 'total_today' ? 'location' : undefined}
+                data-selected={activeFilterKey === 'total_today' ? 'true' : undefined}
                 onClick={() => onDrillDown('total_today', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
-                className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
+                className={`p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'total_today'
+                    ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                    : 'bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
+                }`}
               >
-                <div className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                <div className="font-display text-lg font-extrabold text-[var(--mj-text-primary)] tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : primaryVendor ? primaryVendor.total : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </div>
-                <div className="text-[10px] font-semibold text-[var(--theme-text-muted)]">Active WO</div>
+                <div className="text-[10px] font-semibold text-[var(--mj-text-secondary)]">Active WO</div>
               </button>
               <button
                 type="button"
+                aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
+                data-selected={activeFilterKey === 'assigned' ? 'true' : undefined}
                 onClick={() => onDrillDown('assigned', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
-                className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
+                className={`p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'assigned'
+                    ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                    : 'bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
+                }`}
               >
-                <div className="font-display text-lg font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
+                <div className="font-display text-lg font-extrabold text-[var(--mj-brand-text)] tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : effectiveSummary.byLeader.length} isLoading={showLoadingPlaceholder} />
                 </div>
-                <div className="text-[10px] font-semibold text-[var(--theme-text-muted)]">Leaders Duty</div>
+                <div className="text-[10px] font-semibold text-[var(--mj-text-secondary)]">Leaders Duty</div>
               </button>
               <button
                 type="button"
+                aria-current={activeFilterKey === 'checked_in_progress' ? 'location' : undefined}
+                data-selected={activeFilterKey === 'checked_in_progress' ? 'true' : undefined}
                 onClick={() => onDrillDown('checked_in_progress', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
-                className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
+                className={`p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'checked_in_progress'
+                    ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                    : 'bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
+                }`}
               >
-                <div className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                <div className="font-display text-lg font-extrabold text-[var(--mj-text-primary)] tabular-nums">
                   <AnimatedCount value={activeTechCount} isLoading={showLoadingPlaceholder} />
                 </div>
-                <div className="text-[10px] font-semibold text-[var(--theme-text-muted)]">Techs Active</div>
+                <div className="text-[10px] font-semibold text-[var(--mj-text-secondary)]">Techs Active</div>
               </button>
             </div>
           </div>
@@ -918,31 +938,47 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
               filter: 'closed' as WOKpiFilterKey
             }
           ].map(stage => {
+            const isSelected = activeFilterKey === stage.filter;
             const isHighlighted = stage.step === highlightStage;
             return (
               <button
                 key={stage.step}
                 type="button"
+                aria-current={isSelected ? 'location' : undefined}
+                data-selected={isSelected ? 'true' : undefined}
                 onClick={() => onDrillDown(stage.filter)}
-                className={`min-w-0 p-3 rounded-xl text-left transition-all cursor-pointer border ${
-                  isHighlighted
-                    ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] border-[var(--theme-primary)] dark:border-[#7135b5] shadow-[0_2px_0_var(--theme-primary-border)] dark:shadow-[0_2px_0_#120624]'
-                    : 'bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-secondary)]'
+                className={`min-w-0 p-3 rounded-xl text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  isSelected
+                    ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                    : isHighlighted
+                    ? 'bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] shadow-[var(--mj-kpi-shadow-default)] hover:border-[var(--mj-border-hover)]'
+                    : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
                 }`}
               >
-                <div
-                  className={`text-[10px] font-bold leading-snug break-normal ${
-                    isHighlighted ? 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
-                  }`}
-                >
-                  {stage.tag}
+                <div className="flex items-center justify-between gap-1">
+                  <div
+                    className={`text-[10px] font-bold leading-snug break-normal ${
+                      isSelected
+                        ? 'text-[var(--mj-on-surface-selected)]'
+                        : isHighlighted
+                        ? 'text-[var(--mj-brand-tint-text)]'
+                        : 'text-[var(--mj-text-secondary)]'
+                    }`}
+                  >
+                    {stage.tag}
+                  </div>
+                  {isSelected && (
+                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)] shrink-0">
+                      check_circle
+                    </span>
+                  )}
                 </div>
-                <div className="font-display text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 leading-snug break-normal">
+                <div className={`font-display text-xs font-extrabold mt-0.5 leading-snug break-normal ${isSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
                   {stage.title}
                 </div>
                 <div
                   className={`text-[10.5px] font-bold mt-1 leading-snug tabular-nums ${
-                    isHighlighted ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
+                    isHighlighted ? 'text-[var(--mj-stitch-danger-fg)]' : 'text-[var(--mj-text-secondary)]'
                   }`}
                 >
                   <AnimatedCount value={isKpiHardError ? null : stage.subValue} suffix={stage.subSuffix} isLoading={showLoadingPlaceholder} />

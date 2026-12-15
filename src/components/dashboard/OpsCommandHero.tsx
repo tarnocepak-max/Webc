@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -67,6 +67,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     hasPermission,
     kpiContractorFilter,
     kpiAreaFilter,
+    activeKpiDrilldown,
     setActiveKpiDrilldown,
     setKpiContractorFilter,
     setKpiAreaFilter,
@@ -77,6 +78,16 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   const { triggerRefresh } = useAnimation();
 
   const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const [pendingCardKey, setPendingCardKey] = useState<WOKpiFilterKey | null>(null);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current) {
+        clearTimeout(pendingTimerRef.current);
+      }
+    };
+  }, []);
 
   const isBackendSummaryMatched = isKpiSummaryMatchedCanonical(kpiSummary, {
     dateWIB: todayWIB,
@@ -101,6 +112,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
+  const activeFilterKey = !isKpiHardError ? activeKpiDrilldown?.filterKey : undefined;
 
   const effectiveSummary: WOKpiSummary = useMemo(() => {
     const fallback = computeClientKpiSummary(scopedTickets, currentUser, {
@@ -223,6 +235,19 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       area: resolvedArea
     });
     onNavigate(roleActionTarget);
+  };
+
+  const triggerTelemetryDrillDown = (filterKey: WOKpiFilterKey) => {
+    if (showLoadingPlaceholder || pendingCardKey !== null) return;
+    setPendingCardKey(filterKey);
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+    }
+    pendingTimerRef.current = setTimeout(() => {
+      pendingTimerRef.current = null;
+      setPendingCardKey(null);
+    }, 320);
+    resolvedDrillDown(filterKey);
   };
 
   const commandHubConfig = useMemo(() => {
@@ -491,6 +516,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               counts={counts}
               freshnessStatus={freshnessStatus}
               isLoading={showLoadingPlaceholder}
+              activeFilterKey={activeFilterKey ?? null}
               onDrillDown={resolvedDrillDown}
             />
           )}
@@ -526,260 +552,417 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
       {activeView === 'queue' && (
         <div className="space-y-8 animate-in fade-in duration-200">
           {/* 3-Card Telemetry Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-            {/* Telemetry Card 1: Total Operational Today + SVG Sparkline */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => onDrillDown?.('total_today')}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onDrillDown?.('total_today');
-                }
-              }}
-              className="mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left"
-            >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] flex items-center justify-center shrink-0">
-                    <span aria-hidden="true" className="material-symbols-outlined text-[20px]">assignment</span>
+          {(() => {
+            const isTotalLoading = showLoadingPlaceholder || pendingCardKey === 'total_today';
+            const isTotalSelected = !isTotalLoading && activeFilterKey === 'total_today';
+            const isApprovalLoading = showLoadingPlaceholder || pendingCardKey === 'butuh_approval';
+            const isApprovalSelected = !isApprovalLoading && activeFilterKey === 'butuh_approval';
+            const isCheckInLoading = showLoadingPlaceholder || pendingCardKey === 'checked_in_progress';
+            const isCheckInSelected = !isCheckInLoading && activeFilterKey === 'checked_in_progress';
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+                {/* Telemetry Card 1: Total Operational Today + SVG Sparkline */}
+                <div
+                  role="button"
+                  tabIndex={isTotalLoading ? -1 : 0}
+                  aria-disabled={isTotalLoading || undefined}
+                  aria-busy={isTotalLoading || undefined}
+                  aria-current={isTotalSelected ? 'location' : undefined}
+                  data-selected={isTotalSelected ? 'true' : undefined}
+                  onClick={() => triggerTelemetryDrillDown('total_today')}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      if (e.target !== e.currentTarget) return;
+                      e.preventDefault();
+                      triggerTelemetryDrillDown('total_today');
+                    }
+                  }}
+                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                    isTotalSelected ? 'mj-stitch-kpi-card--selected' : ''
+                  } ${isTotalLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                          isTotalLoading
+                            ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
+                            : isTotalSelected
+                            ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)]'
+                            : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
+                        }`}
+                      >
+                        {isTotalLoading ? (
+                          <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span>
+                        ) : (
+                          <span aria-hidden="true" className="material-symbols-outlined text-[20px]">assignment</span>
+                        )}
+                      </div>
+                      <span className={`mj-title-sm leading-snug break-words ${isTotalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                        {KPI_DEFINITIONS.total_today.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full mj-label-sm tabular-nums ${
+                          isKpiHardError
+                            ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
+                            : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
+                        }`}
+                      >
+                        {isKpiHardError ? (
+                          'Tidak tersedia'
+                        ) : (
+                          <AnimatedCount value={completionPct} suffix={`% ${KPI_DEFINITIONS.report_complete.shortLabel}`} isLoading={showLoadingPlaceholder} />
+                        )}
+                      </span>
+                      {isTotalLoading ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap">
+                          Memuat...
+                        </span>
+                      ) : isTotalSelected ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
+                          <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">check_circle</span>
+                          <span>Dipilih</span>
+                        </span>
+                      ) : (
+                        <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                          arrow_outward
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                    {KPI_DEFINITIONS.total_today.label}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-full mj-label-sm tabular-nums ${
-                      isKpiHardError
-                        ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
-                        : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
-                    }`}
-                  >
-                    {isKpiHardError ? (
-                      'Tidak tersedia'
-                    ) : (
-                      <AnimatedCount value={completionPct} suffix={`% ${KPI_DEFINITIONS.report_complete.shortLabel}`} isLoading={showLoadingPlaceholder} />
-                    )}
-                  </span>
-                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
-                    arrow_outward
-                  </span>
-                </div>
-              </div>
 
-              <h2 className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                <AnimatedCount value={isKpiHardError ? null : counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
-              </h2>
+                  {isTotalLoading ? (
+                    <div className="space-y-2 py-0.5" aria-busy="true">
+                      <div className="h-9 w-28 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <div className="h-11 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className={`mj-display-kpi-mobile tabular-nums ${isTotalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                        <AnimatedCount value={isKpiHardError ? null : counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                      </h2>
 
-              {sparklineData ? (
-                <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
-                  <defs>
-                    <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
-                      <stop offset="0%" stopColor="var(--mj-brand-primary)" stopOpacity="0.18" />
-                      <stop offset="100%" stopColor="var(--mj-brand-accent)" stopOpacity="0.01" />
-                    </linearGradient>
-                  </defs>
-                  <path d={sparklineData.areaPath} fill="url(#mj-ops-spark)" />
-                  <path d={sparklineData.linePath} fill="none" stroke="var(--mj-brand-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  {sparklineData.pts.map((pt, idx) => (
-                    <circle key={idx} cx={pt.x} cy={pt.y} r="2.25" className="fill-[var(--mj-brand-text)]" />
-                  ))}
-                </svg>
-              ) : (
-                <div className="h-11 rounded-lg bg-[var(--mj-surface-soft)] border border-dashed border-[var(--mj-border-card)] flex items-center justify-center px-2 mj-body-sm text-[var(--mj-text-secondary)]">
-                  Grafik KPI live tidak tersedia (ERROR)
-                </div>
-              )}
-
-              <div className="flex items-center justify-between mj-mono-sm text-[var(--mj-text-secondary)] tabular-nums pt-2.5 border-t border-[var(--mj-border-card)]">
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    onDrillDown?.('assigned');
-                  }}
-                  className="hover:underline hover:text-[var(--mj-primary-interactive)] cursor-pointer"
-                >
-                  {KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.assigned} isLoading={showLoadingPlaceholder} />
-                </button>
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    onDrillDown?.('unassigned');
-                  }}
-                  className="hover:underline hover:text-[var(--mj-primary-interactive)] cursor-pointer"
-                >
-                  {KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.unassigned} isLoading={showLoadingPlaceholder} />
-                </button>
-              </div>
-            </div>
-
-            {/* Telemetry Card 2: Dispatch Review & Approval Funnel */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => onDrillDown?.('butuh_approval')}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onDrillDown?.('butuh_approval');
-                }
-              }}
-              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
-                !isKpiHardError && counts.butuhApproval > 0
-                  ? 'border-[var(--mj-status-warning-border)]'
-                  : ''
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
-                      !isKpiHardError && counts.butuhApproval > 0
-                        ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
-                        : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
-                    }`}
-                  >
-                    <ClipboardCheck className="w-[18px] h-[18px]" />
-                  </span>
-                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                    {KPI_DEFINITIONS.butuh_approval.label}
-                  </span>
-                </div>
-                <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-                  arrow_outward
-                </span>
-              </div>
-
-              <h2 className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
-              </h2>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between mj-body-sm">
-                  <span className="text-[var(--mj-text-secondary)]">
-                    {KPI_DEFINITIONS.approved_done.shortLabel} / {KPI_DEFINITIONS.closed.shortLabel} Dispatch
-                  </span>
-                  <span className="mj-mono-sm font-semibold text-[var(--mj-text-primary)] tabular-nums">
-                    <AnimatedCount value={isKpiHardError ? null : completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={isKpiHardError ? null : counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={isKpiHardError ? null : counts.totalToday} isLoading={showLoadingPlaceholder} />
-                  </span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[var(--mj-primary-interactive)] transition-all duration-300"
-                    style={{ width: `${completionPct ?? 0}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between mj-mono-sm tabular-nums pt-2.5 border-t border-[var(--mj-border-card)]">
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    onDrillDown?.('approved');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-[var(--mj-stitch-ok-fg)] hover:underline cursor-pointer"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
-                  <span>
-                    {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={isKpiHardError ? null : counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    onDrillDown?.('revision_rejected');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-[var(--mj-stitch-danger-fg)] hover:underline cursor-pointer"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-danger-dot)] shrink-0" />
-                  <span>
-                    {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} isLoading={showLoadingPlaceholder} />
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Telemetry Card 3: Field Check-in & Sync Status */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => onDrillDown?.('checked_in_progress')}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onDrillDown?.('checked_in_progress');
-                }
-              }}
-              className="mj-stitch-kpi-card mj-stitch-kpi-card--interactive mj-field-execution-card flex flex-col justify-between gap-3 cursor-pointer text-left"
-            >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-[12px] bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] flex items-center justify-center shrink-0">
-                    <span aria-hidden="true" className="material-symbols-outlined text-[20px]">engineering</span>
-                  </div>
-                  <span className="mj-title-sm text-[var(--mj-text-primary)] leading-snug break-words">
-                    {KPI_DEFINITIONS.checked_in_progress.label}
-                  </span>
-                </div>
-                <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
-                  arrow_outward
-                </span>
-              </div>
-
-              <h2 className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                <AnimatedCount value={isKpiHardError ? null : counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
-              </h2>
-
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onDrillDown?.('not_checked_in');
-                }}
-                className="w-full px-3 py-2 rounded-xl bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] flex items-center justify-between mj-mono-sm tabular-nums hover:border-[var(--mj-border-hover)] transition-colors cursor-pointer text-left"
-              >
-                <span className="text-[var(--mj-text-secondary)]">{KPI_DEFINITIONS.not_checked_in.label}:</span>
-                <span className="inline-flex items-center gap-1.5 font-bold text-[var(--mj-text-primary)]">
-                  {!isKpiHardError && counts.notCheckedIn > 0 && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-warning-dot)] shrink-0" />
+                      {sparklineData ? (
+                        <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
+                          <defs>
+                            <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
+                              <stop offset="0%" stopColor="var(--mj-brand-primary)" stopOpacity="0.18" />
+                              <stop offset="100%" stopColor="var(--mj-brand-accent)" stopOpacity="0.01" />
+                            </linearGradient>
+                          </defs>
+                          <path d={sparklineData.areaPath} fill="url(#mj-ops-spark)" />
+                          <path d={sparklineData.linePath} fill="none" stroke="var(--mj-brand-primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                          {sparklineData.pts.map((pt, idx) => (
+                            <circle key={idx} cx={pt.x} cy={pt.y} r="2.25" className="fill-[var(--mj-brand-text)]" />
+                          ))}
+                        </svg>
+                      ) : (
+                        <div className="h-11 rounded-lg bg-[var(--mj-surface-soft)] border border-dashed border-[var(--mj-border-card)] flex items-center justify-center px-2 mj-body-sm text-[var(--mj-text-secondary)]">
+                          Grafik KPI live tidak tersedia (ERROR)
+                        </div>
+                      )}
+                    </>
                   )}
-                  <AnimatedCount value={isKpiHardError ? null : counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
-                </span>
-              </button>
 
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    onNavigate(roleActionTarget);
+                  <div className="flex flex-wrap items-center justify-between gap-2 mj-mono-sm text-[var(--mj-text-secondary)] tabular-nums pt-2.5 border-t border-[var(--mj-border-card)]">
+                    <button
+                      type="button"
+                      aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
+                      onClick={e => {
+                        e.stopPropagation();
+                        resolvedDrillDown('assigned');
+                      }}
+                      className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                        activeFilterKey === 'assigned'
+                          ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-bold'
+                          : 'hover:underline hover:text-[var(--mj-primary-interactive)]'
+                      }`}
+                    >
+                      {activeFilterKey === 'assigned' && (
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">check_circle</span>
+                      )}
+                      <span>{KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.assigned} isLoading={showLoadingPlaceholder} /></span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-current={activeFilterKey === 'unassigned' ? 'location' : undefined}
+                      onClick={e => {
+                        e.stopPropagation();
+                        resolvedDrillDown('unassigned');
+                      }}
+                      className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                        activeFilterKey === 'unassigned'
+                          ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-bold'
+                          : 'hover:underline hover:text-[var(--mj-primary-interactive)]'
+                      }`}
+                    >
+                      {activeFilterKey === 'unassigned' && (
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">check_circle</span>
+                      )}
+                      <span>{KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.unassigned} isLoading={showLoadingPlaceholder} /></span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Telemetry Card 2: Dispatch Review & Approval Funnel */}
+                <div
+                  role="button"
+                  tabIndex={isApprovalLoading ? -1 : 0}
+                  aria-disabled={isApprovalLoading || undefined}
+                  aria-busy={isApprovalLoading || undefined}
+                  aria-current={isApprovalSelected ? 'location' : undefined}
+                  data-selected={isApprovalSelected ? 'true' : undefined}
+                  onClick={() => triggerTelemetryDrillDown('butuh_approval')}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      if (e.target !== e.currentTarget) return;
+                      e.preventDefault();
+                      triggerTelemetryDrillDown('butuh_approval');
+                    }
                   }}
-                  className="mj-tactile-btn-primary flex-1 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl mj-label-lg inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                    !isKpiHardError && counts.butuhApproval > 0 ? 'mj-stitch-kpi-card--action-warn' : ''
+                  } ${isApprovalSelected ? 'mj-stitch-kpi-card--selected' : ''} ${
+                    isApprovalLoading ? 'mj-stitch-kpi-card--loading' : ''
+                  }`}
                 >
-                  <span>Buka Workspace WO</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    handleCloudSyncClick();
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                          isApprovalLoading
+                            ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
+                            : isApprovalSelected
+                            ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)]'
+                            : !isKpiHardError && counts.butuhApproval > 0
+                            ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
+                            : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
+                        }`}
+                      >
+                        {isApprovalLoading ? (
+                          <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span>
+                        ) : (
+                          <ClipboardCheck className="w-[18px] h-[18px]" />
+                        )}
+                      </span>
+                      <span className={`mj-title-sm leading-snug break-words ${isApprovalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                        {KPI_DEFINITIONS.butuh_approval.label}
+                      </span>
+                    </div>
+                    {isApprovalLoading ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+                        Memuat...
+                      </span>
+                    ) : isApprovalSelected ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0">
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">check_circle</span>
+                        <span>Dipilih</span>
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                        arrow_outward
+                      </span>
+                    )}
+                  </div>
+
+                  {isApprovalLoading ? (
+                    <div className="space-y-2 py-0.5" aria-busy="true">
+                      <div className="h-9 w-32 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <div className="h-6 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className={`mj-display-kpi-mobile tabular-nums ${isApprovalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                        <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
+                      </h2>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between mj-body-sm">
+                          <span className="text-[var(--mj-text-secondary)]">
+                            {KPI_DEFINITIONS.approved_done.shortLabel} / {KPI_DEFINITIONS.closed.shortLabel} Dispatch
+                          </span>
+                          <span className="mj-mono-sm font-semibold text-[var(--mj-text-primary)] tabular-nums">
+                            <AnimatedCount value={isKpiHardError ? null : completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={isKpiHardError ? null : counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={isKpiHardError ? null : counts.totalToday} isLoading={showLoadingPlaceholder} />
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--mj-primary-interactive)] transition-all duration-300"
+                            style={{ width: `${completionPct ?? 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 mj-mono-sm tabular-nums pt-2.5 border-t border-[var(--mj-border-card)]">
+                    <button
+                      type="button"
+                      aria-current={activeFilterKey === 'approved' ? 'location' : undefined}
+                      onClick={e => {
+                        e.stopPropagation();
+                        resolvedDrillDown('approved');
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[var(--mj-stitch-ok-fg)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                        activeFilterKey === 'approved'
+                          ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] font-bold'
+                          : 'hover:underline'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-success-dot)] shrink-0" />
+                      <span>
+                        {KPI_DEFINITIONS.approved.label}: <AnimatedCount value={isKpiHardError ? null : counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-current={activeFilterKey === 'revision_rejected' ? 'location' : undefined}
+                      onClick={e => {
+                        e.stopPropagation();
+                        resolvedDrillDown('revision_rejected');
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[var(--mj-stitch-danger-fg)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                        activeFilterKey === 'revision_rejected'
+                          ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] font-bold'
+                          : 'hover:underline'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-danger-dot)] shrink-0" />
+                      <span>
+                        {KPI_DEFINITIONS.revision_rejected.label}: <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} isLoading={showLoadingPlaceholder} />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Telemetry Card 3: Field Check-in & Sync Status */}
+                <div
+                  role="button"
+                  tabIndex={isCheckInLoading ? -1 : 0}
+                  aria-disabled={isCheckInLoading || undefined}
+                  aria-busy={isCheckInLoading || undefined}
+                  aria-current={isCheckInSelected ? 'location' : undefined}
+                  data-selected={isCheckInSelected ? 'true' : undefined}
+                  onClick={() => triggerTelemetryDrillDown('checked_in_progress')}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      if (e.target !== e.currentTarget) return;
+                      e.preventDefault();
+                      triggerTelemetryDrillDown('checked_in_progress');
+                    }
                   }}
-                  disabled={isSyncingNow}
-                  aria-label="Sinkronisasi data"
-                  className="mj-tactile-btn-secondary px-3 py-2 min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive mj-field-execution-card flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                    isCheckInSelected ? 'mj-stitch-kpi-card--selected' : ''
+                  } ${isCheckInLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
-                </button>
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                          isCheckInLoading
+                            ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
+                            : isCheckInSelected
+                            ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)]'
+                            : 'bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)]'
+                        }`}
+                      >
+                        {isCheckInLoading ? (
+                          <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span>
+                        ) : (
+                          <span aria-hidden="true" className="material-symbols-outlined text-[20px]">engineering</span>
+                        )}
+                      </div>
+                      <span className={`mj-title-sm leading-snug break-words ${isCheckInSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                        {KPI_DEFINITIONS.checked_in_progress.label}
+                      </span>
+                    </div>
+                    {isCheckInLoading ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+                        Memuat...
+                      </span>
+                    ) : isCheckInSelected ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0">
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">check_circle</span>
+                        <span>Dipilih</span>
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                        arrow_outward
+                      </span>
+                    )}
+                  </div>
+
+                  {isCheckInLoading ? (
+                    <div className="space-y-2 py-0.5" aria-busy="true">
+                      <div className="h-9 w-32 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <div className="h-9 w-full rounded-xl bg-[var(--mj-surface-soft)] animate-pulse" />
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className={`mj-display-kpi-mobile tabular-nums ${isCheckInSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                        <AnimatedCount value={isKpiHardError ? null : counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
+                      </h2>
+
+                      <button
+                        type="button"
+                        aria-current={activeFilterKey === 'not_checked_in' ? 'location' : undefined}
+                        onClick={e => {
+                          e.stopPropagation();
+                          resolvedDrillDown('not_checked_in');
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl flex items-center justify-between mj-mono-sm tabular-nums transition-all cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                          activeFilterKey === 'not_checked_in'
+                            ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)]'
+                            : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
+                        }`}
+                      >
+                        <span className={activeFilterKey === 'not_checked_in' ? 'text-[var(--mj-on-surface-selected)] font-semibold' : 'text-[var(--mj-text-secondary)]'}>
+                          {KPI_DEFINITIONS.not_checked_in.label}:
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[var(--mj-text-primary)]">
+                          {activeFilterKey === 'not_checked_in' ? (
+                            <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">check_circle</span>
+                          ) : !isKpiHardError && counts.notCheckedIn > 0 ? (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-warning-dot)] shrink-0" />
+                          ) : null}
+                          <AnimatedCount value={isKpiHardError ? null : counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                        </span>
+                      </button>
+                    </>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        onNavigate(roleActionTarget);
+                      }}
+                      className="mj-tactile-btn-primary flex-1 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl mj-label-lg inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Buka Workspace WO</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        handleCloudSyncClick();
+                      }}
+                      disabled={isSyncingNow}
+                      aria-label="Sinkronisasi data"
+                      className="mj-tactile-btn-secondary px-3 py-2 min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Live Work Order Queue Table / Mobile Priority Cards */}
           <div className="space-y-3">

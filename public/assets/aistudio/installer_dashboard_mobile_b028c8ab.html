@@ -1,0 +1,323 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Installer Dashboard (Mobile) — MoraJaws</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'dark-purple': '#160D29',
+        'deep-purple': '#35105E',
+        'primary-purple': '#7135B5',
+        'strong-purple': '#58149C',
+        'lilac-accent': '#A380FE',
+        'soft-lilac': '#DAB9FF',
+        'soft-background': '#EEDBFF',
+        'status-success': '#15803D',
+        'status-success-bg': '#DCFCE7',
+        'status-success-dark': '#4ADE80',
+        'status-success-dark-bg': '#143524',
+        'status-warning': '#B45309',
+        'status-warning-bg': '#FEF3C7',
+        'status-warning-dark': '#FBBF24',
+        'status-warning-dark-bg': '#3A2711',
+        'status-danger': '#B91C1C',
+        'status-danger-bg': '#FEE2E2',
+        'status-danger-dark': '#F87171',
+        'status-danger-dark-bg': '#3E151B',
+        'status-info': '#1D4ED8',
+        'status-info-bg': '#DBEAFE',
+        'status-info-dark': '#60A5FA',
+        'status-info-dark-bg': '#17284E',
+        'status-assigned': '#7135B5',
+        'status-assigned-bg': '#EEDBFF',
+        'status-assigned-dark': '#DAB9FF',
+        'status-assigned-dark-bg': '#35105E',
+        'status-closed': '#475569',
+        'status-closed-bg': '#F1F5F9',
+        'status-closed-dark': '#CBD5E1',
+        'status-closed-dark-bg': '#242B3A',
+        'light-canvas': '#FDF7FF',
+        'light-on-canvas': '#1F1638',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#1F1638',
+        'light-surface-soft': '#F7F4FB',
+        'light-on-surface-soft': '#1F1638',
+        'light-surface-selected': '#F5ECFF',
+        'light-on-surface-selected': '#35105E',
+        'light-text-secondary': '#5B4E73',
+        'light-border': '#E6D9F5',
+        'light-border-hover': '#A380FE',
+        'light-primary': '#7135B5',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-strong': '#58149C',
+        'light-on-primary-strong': '#FFFFFF',
+        'light-accent-container': '#EEDBFF',
+        'light-on-accent-container': '#35105E',
+        'dark-canvas': '#160D29',
+        'dark-on-canvas': '#F5F1FC',
+        'dark-surface': '#1E1335',
+        'dark-on-surface': '#F5F1FC',
+        'dark-surface-soft': '#2C1E4B',
+        'dark-on-surface-soft': '#F5F1FC',
+        'dark-surface-selected': '#35105E',
+        'dark-on-surface-selected': '#F5F1FC',
+        'dark-text-secondary': '#CEC2E4',
+        'dark-border': '#3B2860',
+        'dark-border-hover': '#A380FE',
+        'dark-primary': '#A380FE',
+        'dark-on-primary': '#160D29',
+        'dark-primary-strong': '#DAB9FF',
+        'dark-on-primary-strong': '#160D29',
+        'dark-accent-container': '#35105E',
+        'dark-on-accent-container': '#EEDBFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Lato"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-kpi': ['36px', { lineHeight: '40px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-kpi-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'card-press': '120ms',
+        'card-hover': '180ms',
+        'state-fade': '200ms',
+      },
+      transitionDelay: {
+        'card-press': '0ms',
+        'card-hover': '0ms',
+        'state-fade': '0ms',
+      },
+      transitionTimingFunction: {
+        'card-press': 'cubic-bezier(0.2, 0, 0, 1)',
+        'card-hover': 'cubic-bezier(0.2, 0, 0, 1)',
+        'state-fade': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&amp;family=Poppins:wght@500;600;700&amp;family=Red+Hat+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .tactile-card-mobile {
+      box-shadow: 0 6px 18px -4px rgba(53, 16, 94, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    .tactile-card-mobile:active {
+      box-shadow: 0 2px 8px -2px rgba(53, 16, 94, 0.14);
+      transform: translateY(1px);
+    }
+    .tactile-card-mobile-selected {
+      box-shadow: 0 10px 22px -4px rgba(113, 53, 181, 0.22), 0 0 0 2px #A380FE;
+    }
+  </style>
+</head>
+<body class="bg-light-canvas text-light-on-canvas font-body min-h-[884px] antialiased" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+  <div class="max-w-md mx-auto p-gutter-md flex flex-col gap-gutter-lg">
+
+    <!-- Mobile Operational Header -->
+    <header class="bg-light-surface rounded-xl border border-light-border border-b-2 p-gutter-md tactile-card-mobile flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <div class="w-10 h-10 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">engineering</span>
+        </div>
+        <div class="min-w-0">
+          <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Halo, Budi Santoso</h1>
+          <p class="font-mono text-mono-sm text-light-text-secondary" data-design-text-token="mono-sm">INS-042 • Kemang Cluster</p>
+        </div>
+      </div>
+      <span class="px-gutter-sm py-gutter-xs rounded-full bg-status-success-bg text-status-success font-label text-label-sm shrink-0" data-design-text-token="label-sm">Online</span>
+    </header>
+
+    <!-- Personal KPI Grid (2x2 Mobile-First, Comfortable Touch Targets) -->
+    <section aria-labelledby="installer-kpi-heading" class="flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <h2 id="installer-kpi-heading" class="font-headline text-title-sm text-light-on-canvas" data-design-text-token="title-sm">KPI Tugas Pribadi</h2>
+        <span class="font-label text-label-sm text-light-primary" data-design-text-token="label-sm">Hari Ini</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-gutter-md items-stretch">
+        <!-- Pre-selected Mobile KPI ("Dipilih") -->
+        <div role="button" tabindex="0" aria-pressed="true" data-kpi-card data-selected="true" class="kpi-card bg-light-surface-selected text-light-on-surface-selected rounded-lg border-2 border-lilac-accent p-gutter-md tactile-card-mobile-selected cursor-pointer flex flex-col justify-between gap-gutter-sm min-h-28">
+          <div class="flex items-start justify-between gap-gutter-xs">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-title-sm" aria-hidden="true">assignment</span>
+            </span>
+            <span class="kpi-selected-pill inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi-mobile text-light-on-surface-selected tabular-nums" data-design-text-token="display-kpi-mobile">6</div>
+            <p class="font-headline text-title-sm text-light-on-surface-selected" data-design-text-token="title-sm">Today&#39;s Assignments</p>
+          </div>
+        </div>
+
+        <!-- Check-In Progress -->
+        <div role="button" tabindex="0" data-kpi-card class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-md tactile-card-mobile cursor-pointer flex flex-col justify-between gap-gutter-sm min-h-28">
+          <div class="flex items-start justify-between gap-gutter-xs">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-status-info-bg text-status-info shrink-0">
+              <span class="material-symbols-outlined text-title-sm" aria-hidden="true">where_to_vote</span>
+            </span>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi-mobile text-light-on-surface tabular-nums" data-design-text-token="display-kpi-mobile">4 / 6</div>
+            <p class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Check-In Progress</p>
+          </div>
+        </div>
+
+        <!-- Field Report Status -->
+        <div role="button" tabindex="0" data-kpi-card class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-md tactile-card-mobile cursor-pointer flex flex-col justify-between gap-gutter-sm min-h-28">
+          <div class="flex items-start justify-between gap-gutter-xs">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-status-warning-bg text-status-warning shrink-0">
+              <span class="material-symbols-outlined text-title-sm" aria-hidden="true">description</span>
+            </span>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi-mobile text-light-on-surface tabular-nums" data-design-text-token="display-kpi-mobile">3</div>
+            <p class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Field Report Terkirim</p>
+          </div>
+        </div>
+
+        <!-- Completion & Pending -->
+        <div role="button" tabindex="0" data-kpi-card class="kpi-card bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-md tactile-card-mobile cursor-pointer flex flex-col justify-between gap-gutter-sm min-h-28">
+          <div class="flex items-start justify-between gap-gutter-xs">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-status-success-bg text-status-success shrink-0">
+              <span class="material-symbols-outlined text-title-sm" aria-hidden="true">task_alt</span>
+            </span>
+            <span class="kpi-arrow material-symbols-outlined text-body-md text-light-text-secondary" aria-hidden="true">arrow_outward</span>
+            <span class="kpi-selected-pill hidden inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0">
+              <span class="material-symbols-outlined text-body-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Dipilih</span>
+            </span>
+          </div>
+          <div>
+            <div class="font-display text-display-kpi-mobile text-status-success tabular-nums" data-design-text-token="display-kpi-mobile">3 / 3</div>
+            <p class="font-headline text-title-sm text-light-on-surface" data-design-text-token="title-sm">Selesai &amp; Pending</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Today's Assignments List -->
+    <section aria-labelledby="assignments-heading" class="flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <h2 id="assignments-heading" class="font-headline text-title-sm text-light-on-canvas" data-design-text-token="title-sm">Daftar Tugas Hari Ini (6)</h2>
+        <span class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">Urut SLA</span>
+      </div>
+
+      <!-- Assignment 1 -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-md tactile-card-mobile flex flex-col gap-gutter-md">
+        <div class="flex items-start justify-between gap-gutter-sm">
+          <div>
+            <span class="font-mono text-mono-sm text-light-primary" data-design-text-token="mono-sm">WO-2026-0842</span>
+            <h3 class="font-headline text-title-sm text-light-on-surface mt-gutter-xs" data-design-text-token="title-sm">ODP-KMG-019 • Kemang Raya</h3>
+            <p class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">Target Check-In: 10:30 WIB</p>
+          </div>
+          <span class="px-gutter-sm py-gutter-xs rounded-full bg-status-assigned-bg text-status-assigned font-label text-label-sm shrink-0" data-design-text-token="label-sm">Assigned</span>
+        </div>
+        <button type="button" class="w-full min-h-12 rounded bg-light-primary text-light-on-primary border-b-2 border-strong-purple font-label text-label-lg flex items-center justify-center gap-gutter-xs active:translate-y-px">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">my_location</span>
+          <span data-design-text-token="label-lg">Check-In Lokasi</span>
+        </button>
+      </article>
+
+      <!-- Assignment 2 -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface text-light-on-surface rounded-lg border border-light-border border-b-2 p-gutter-md tactile-card-mobile flex flex-col gap-gutter-md">
+        <div class="flex items-start justify-between gap-gutter-sm">
+          <div>
+            <span class="font-mono text-mono-sm text-light-primary" data-design-text-token="mono-sm">WO-2026-0839</span>
+            <h3 class="font-headline text-title-sm text-light-on-surface mt-gutter-xs" data-design-text-token="title-sm">ODP-CLD-008 • Cilandak Barat</h3>
+            <p class="font-body text-body-sm text-light-text-secondary" data-design-text-token="body-sm">Check-In: 09:12 WIB • Foto ODP belum lengkap</p>
+          </div>
+          <span class="px-gutter-sm py-gutter-xs rounded-full bg-status-info-bg text-status-info font-label text-label-sm shrink-0" data-design-text-token="label-sm">In Progress</span>
+        </div>
+        <button type="button" class="w-full min-h-12 rounded bg-light-surface-soft text-light-primary border border-light-border font-label text-label-lg flex items-center justify-center gap-gutter-xs active:translate-y-px">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">upload_file</span>
+          <span data-design-text-token="label-lg">Kirim Field Report</span>
+        </button>
+      </article>
+    </section>
+
+  </div>
+
+  <script>
+    (function () {
+      var cards = document.querySelectorAll('[data-kpi-card]');
+      cards.forEach(function (card) {
+        card.addEventListener('click', function () {
+          cards.forEach(function (c) {
+            c.removeAttribute('data-selected');
+            c.setAttribute('aria-pressed', 'false');
+            c.classList.remove('bg-light-surface-selected', 'text-light-on-surface-selected', 'border-2', 'border-lilac-accent', 'tactile-card-mobile-selected');
+            c.classList.add('bg-light-surface', 'text-light-on-surface', 'border', 'border-light-border', 'border-b-2', 'tactile-card-mobile');
+            var arrow = c.querySelector('.kpi-arrow');
+            var pill = c.querySelector('.kpi-selected-pill');
+            if (arrow) arrow.classList.remove('hidden');
+            if (pill) pill.classList.add('hidden');
+          });
+          card.setAttribute('data-selected', 'true');
+          card.setAttribute('aria-pressed', 'true');
+          card.classList.remove('bg-light-surface', 'text-light-on-surface', 'border', 'border-light-border', 'border-b-2', 'tactile-card-mobile');
+          card.classList.add('bg-light-surface-selected', 'text-light-on-surface-selected', 'border-2', 'border-lilac-accent', 'tactile-card-mobile-selected');
+          var arrow = card.querySelector('.kpi-arrow');
+          var pill = card.querySelector('.kpi-selected-pill');
+          if (arrow) arrow.classList.add('hidden');
+          if (pill) pill.classList.remove('hidden');
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

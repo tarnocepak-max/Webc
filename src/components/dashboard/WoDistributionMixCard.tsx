@@ -6,6 +6,7 @@ export interface WoDistributionMixCardProps {
   counts: WOKpiSummary['counts'];
   freshnessStatus?: KpiFreshnessStatus;
   isLoading?: boolean;
+  activeFilterKey?: WOKpiFilterKey | null;
   onDrillDown: (filterKey: WOKpiFilterKey, filters?: { contractor?: string; area?: string }) => void;
 }
 
@@ -13,6 +14,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
   counts,
   freshnessStatus = 'LIVE',
   isLoading = false,
+  activeFilterKey = null,
   onDrillDown
 }) => {
   const isError = freshnessStatus === 'ERROR';
@@ -28,24 +30,24 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
     const circumference = 2 * Math.PI * 46; // 289.026
     const total = counts.totalToday;
     const items = [
-      { key: 'checkin', label: 'Check-In / Progress', count: counts.checkedInProgress, color: '#3E81C6' },
-      { key: 'complete', label: 'Approved - Done', count: counts.approvedDone, color: '#218A63' },
-      { key: 'approval', label: 'Butuh Approval', count: counts.butuhApproval, color: 'var(--theme-primary)' },
-      { key: 'revision', label: 'Revisi / Rejected', count: counts.revisionRejected, color: '#C88735' },
+      { key: 'checkin', label: 'Check-In / Progress', count: counts.checkedInProgress, color: 'var(--mj-status-info)' },
+      { key: 'complete', label: 'Approved - Done', count: counts.approvedDone, color: 'var(--mj-status-success)' },
+      { key: 'approval', label: 'Butuh Approval', count: counts.butuhApproval, color: 'var(--mj-brand-primary)' },
+      { key: 'revision', label: 'Revisi / Rejected', count: counts.revisionRejected, color: 'var(--mj-status-warning)' },
       {
         key: 'reschedule',
         label: 'Reschedule',
         count: counts.approvedReschedule || counts.reportReschedule,
-        color: 'var(--theme-secondary)'
+        color: 'var(--mj-brand-accent)'
       },
       { key: 'pending', label: 'Pending', count: counts.approvedPending || counts.reportPending, color: '#E0A84B' },
-      { key: 'cancel', label: 'Cancel', count: counts.approvedCancel || counts.reportCancel, color: '#D45B66' }
+      { key: 'cancel', label: 'Cancel', count: counts.approvedCancel || counts.reportCancel, color: 'var(--mj-status-danger)' }
     ];
 
     const sumBuckets = items.reduce((acc, i) => acc + i.count, 0);
     const remaining = Math.max(0, total - sumBuckets);
     if (remaining > 0) {
-      items.push({ key: 'idle', label: 'Belum Check-in / Open', count: remaining, color: 'var(--theme-border)' });
+      items.push({ key: 'idle', label: 'Belum Check-in / Open', count: remaining, color: 'var(--mj-border-card)' });
     }
 
     const denominator = Math.max(total, sumBuckets, 1);
@@ -68,14 +70,14 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
   return (
     <div
       data-testid="wo-distribution-mix"
-      className="card-3d-lavender rounded-xl p-4 sm:p-5 space-y-4 flex flex-col justify-between min-w-0"
+      className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-4 sm:p-5 space-y-4 flex flex-col justify-between min-w-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-snug">
+          <h2 className="font-display text-base font-extrabold text-[var(--mj-text-primary)] leading-snug">
             WO Distribution Mix
           </h2>
-          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums leading-snug">
+          <p className="text-[11px] text-[var(--mj-text-secondary)] tabular-nums leading-snug">
             {freshnessStatus === 'ERROR' ? (
               'Data proporsi KPI gagal dimuat (ERROR)'
             ) : freshnessStatus === 'STALE' ? (
@@ -95,7 +97,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             )}
           </p>
         </div>
-        <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-transparent shrink-0 whitespace-nowrap">
+        <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] text-[10px] font-bold shrink-0 whitespace-nowrap">
           Today
         </span>
       </div>
@@ -107,7 +109,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             cy="60"
             fill="transparent"
             r="46"
-            className="stroke-[var(--theme-bg-secondary)] dark:stroke-[#2e1459]"
+            className="stroke-[var(--mj-surface-soft)]"
             strokeWidth="14"
           />
           {!isError &&
@@ -131,25 +133,25 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
           {isError ? (
             <>
-              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-muted)] dark:text-[#cabde8] leading-none tabular-nums">
+              <span className="font-display text-2xl font-extrabold text-[var(--mj-text-secondary)] leading-none tabular-nums">
                 —
               </span>
-              <span className="text-[9.5px] font-bold text-[#9B2C37] dark:text-rose-300 uppercase tracking-wider mt-1">
+              <span className="text-[9.5px] font-bold text-[var(--mj-stitch-danger-fg)] uppercase tracking-wider mt-1">
                 Tidak tersedia
               </span>
-              <span className="text-[9.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#cabde8] mt-0.5">
+              <span className="text-[9.5px] font-semibold text-[var(--mj-text-secondary)] mt-0.5">
                 KPI Live Error
               </span>
             </>
           ) : (
             <>
-              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tabular-nums">
+              <span className="font-display text-2xl font-extrabold text-[var(--mj-text-primary)] leading-none tabular-nums">
                 <AnimatedCount value={counts.totalToday} isLoading={isLoading} />
               </span>
-              <span className="text-[9.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] uppercase tracking-wider mt-1">
+              <span className="text-[9.5px] font-bold text-[var(--mj-text-secondary)] uppercase tracking-wider mt-1">
                 TOTAL WO
               </span>
-              <span className="text-[10px] font-bold text-[#218A63] dark:text-emerald-300 mt-0.5 tabular-nums">
+              <span className="text-[10px] font-bold text-[var(--mj-stitch-ok-fg)] mt-0.5 tabular-nums">
                 <AnimatedCount value={completionPct} suffix="% Done" isLoading={isLoading} />
               </span>
             </>
@@ -162,43 +164,66 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
           {
             label: 'Checked-In',
             count: counts.checkedInProgress,
-            dot: 'bg-[var(--theme-secondary)] dark:bg-sky-500',
+            dot: 'bg-[var(--mj-status-info-dot)]',
             filter: 'checked_in_progress' as WOKpiFilterKey
           },
           {
             label: 'Approved Done',
             count: counts.approvedDone,
-            dot: 'bg-[#218A63] dark:bg-emerald-500',
+            dot: 'bg-[var(--mj-status-success-dot)]',
             filter: 'approved_done' as WOKpiFilterKey
           },
           {
             label: 'Butuh Approval',
             count: counts.butuhApproval,
-            dot: 'bg-[var(--theme-primary)] dark:bg-[#58149c]',
+            dot: 'bg-[var(--mj-brand-primary)]',
             filter: 'butuh_approval' as WOKpiFilterKey
           },
           {
             label: 'Revisi / Unassigned',
             count: counts.revisionRejected + counts.unassigned,
-            dot: 'bg-[#C88735] dark:bg-amber-500',
+            dot: 'bg-[var(--mj-status-warning-dot)]',
             filter: 'revision_unassigned' as WOKpiFilterKey
           }
-        ].map(item => (
-          <button
-            key={item.label}
-            type="button"
-            onClick={() => onDrillDown(item.filter)}
-            className="min-w-0 flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)]/70 dark:border-transparent hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#2a194b] transition-colors text-left cursor-pointer"
-          >
-            <span className="flex items-center gap-1.5 min-w-0 flex-1 text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-semibold">
-              <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
-              <span className="leading-tight break-normal">{item.label}</span>
-            </span>
-            <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums shrink-0 whitespace-nowrap">
-              <AnimatedCount value={isError ? null : item.count} isLoading={isLoading} />
-            </span>
-          </button>
-        ))}
+        ].map(item => {
+          const isSelected = !isError && !isLoading && activeFilterKey === item.filter;
+          return (
+            <button
+              key={item.label}
+              type="button"
+              disabled={isLoading}
+              aria-current={isSelected ? 'location' : undefined}
+              data-selected={isSelected ? 'true' : undefined}
+              onClick={() => onDrillDown(item.filter)}
+              className={`min-w-0 flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl transition-all text-left cursor-pointer disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                isSelected
+                  ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                  : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)] active:translate-y-px'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 min-w-0 flex-1 text-[var(--mj-text-secondary)] font-semibold">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
+                <span className={`leading-tight break-normal ${isSelected ? 'text-[var(--mj-on-surface-selected)]' : ''}`}>
+                  {item.label}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                <span className="font-bold text-[var(--mj-text-primary)] tabular-nums">
+                  <AnimatedCount value={isError ? null : item.count} isLoading={isLoading} />
+                </span>
+                {isSelected ? (
+                  <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[14px] text-[var(--mj-primary-interactive)]">
+                    check_circle
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="material-symbols-outlined text-[13px] text-[var(--mj-text-secondary)]">
+                    arrow_outward
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

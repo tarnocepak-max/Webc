@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -91,12 +91,15 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     kpiError,
     kpiContractorFilter,
     kpiAreaFilter,
+    activeKpiDrilldown,
     setKpiContractorFilter,
     setKpiAreaFilter,
     refreshKpiSummary,
     contractorsList,
     areasList
   } = useApp();
+
+  const lastDrillRef = useRef<{ key: WOKpiFilterKey; ts: number } | null>(null);
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
@@ -153,6 +156,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
+  const activeFilterKey = !isKpiHardError ? activeKpiDrilldown?.filterKey : undefined;
 
   // Authoritative backend KPI summary when filters match; instant client mirror otherwise
   const clientFallbackSummary: WOKpiSummary = useMemo(
@@ -375,6 +379,15 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   }, [scopedTickets, todayWIB, kpiContractorFilter, kpiAreaFilter, isInstaller]);
 
   const handleCardClick = (filterKey: WOKpiFilterKey) => {
+    const now = Date.now();
+    if (
+      lastDrillRef.current &&
+      lastDrillRef.current.key === filterKey &&
+      now - lastDrillRef.current.ts < 300
+    ) {
+      return;
+    }
+    lastDrillRef.current = { key: filterKey, ts: now };
     onDrillDown(filterKey, {
       contractor: kpiContractorFilter !== 'ALL' ? kpiContractorFilter : undefined,
       area: kpiAreaFilter !== 'ALL' ? kpiAreaFilter : undefined
@@ -389,6 +402,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       cardTone === 'danger' ||
       cardTone === 'success' ||
       Boolean(card.isActionable);
+    const actionableClass = card.isActionable
+      ? cardTone === 'danger'
+        ? 'mj-stitch-kpi-card--action-danger'
+        : 'mj-stitch-kpi-card--action-warn'
+      : undefined;
 
     return (
       <KpiCard
@@ -410,7 +428,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         }
         size="default"
         interactive
+        selectable
+        selectionMode="navigation"
+        selected={activeFilterKey === card.key}
         isLoading={showLoadingPlaceholder}
+        className={actionableClass}
         ariaLabel={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
       />
@@ -425,6 +447,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       cardTone === 'danger' ||
       cardTone === 'success' ||
       Boolean(card.isActionable);
+    const actionableClass = card.isActionable
+      ? cardTone === 'danger'
+        ? 'mj-stitch-kpi-card--action-danger'
+        : 'mj-stitch-kpi-card--action-warn'
+      : undefined;
 
     return (
       <KpiCard
@@ -446,7 +473,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         }
         size="compact"
         interactive
+        selectable
+        selectionMode="navigation"
+        selected={activeFilterKey === card.key}
         isLoading={showLoadingPlaceholder}
+        className={actionableClass}
         ariaLabel={`${card.label}: ${isKpiHardError ? '—' : card.value} Work Order`}
         onClick={() => handleCardClick(card.key)}
       />
@@ -497,6 +528,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             tone="brand"
             kpiFamily="work"
             interactive
+            selectable
+            selectionMode="navigation"
+            selected={activeFilterKey === 'total_today'}
             isLoading={showLoadingPlaceholder}
             ariaLabel={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${isKpiHardError ? '—' : c.totalToday} Work Order`}
             onClick={() => handleCardClick('total_today')}
@@ -505,24 +539,54 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 {!isInstaller && (
                   <button
                     type="button"
+                    aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
                     onClick={e => {
                       e.stopPropagation();
                       handleCardClick('assigned');
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
+                    className={`px-2.5 py-1 min-h-[32px] rounded-lg font-medium transition-all cursor-pointer tabular-nums inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                      activeFilterKey === 'assigned'
+                        ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-semibold'
+                        : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)]'
+                    }`}
                   >
-                    {KPI_DEFINITIONS.assigned.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
+                    {activeFilterKey === 'assigned' && (
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">
+                        check_circle
+                      </span>
+                    )}
+                    <span>
+                      {KPI_DEFINITIONS.assigned.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
+                    </span>
+                    {activeFilterKey === 'assigned' && (
+                      <span className="text-[10px] font-bold text-[var(--mj-primary-interactive)]">Dipilih</span>
+                    )}
                   </button>
                 )}
                 <button
                   type="button"
+                  aria-current={activeFilterKey === 'not_checked_in' ? 'location' : undefined}
                   onClick={e => {
                     e.stopPropagation();
                     handleCardClick('not_checked_in');
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)] font-medium transition-colors cursor-pointer tabular-nums"
+                  className={`px-2.5 py-1 min-h-[32px] rounded-lg font-medium transition-all cursor-pointer tabular-nums inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                    activeFilterKey === 'not_checked_in'
+                      ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-semibold'
+                      : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)]'
+                  }`}
                 >
-                  {KPI_DEFINITIONS.not_checked_in.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
+                  {activeFilterKey === 'not_checked_in' && (
+                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">
+                      check_circle
+                    </span>
+                  )}
+                  <span>
+                    {KPI_DEFINITIONS.not_checked_in.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
+                  </span>
+                  {activeFilterKey === 'not_checked_in' && (
+                    <span className="text-[10px] font-bold text-[var(--mj-primary-interactive)]">Dipilih</span>
+                  )}
                 </button>
               </div>
             }
@@ -558,7 +622,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               ) : undefined
             }
             interactive
+            selectable
+            selectionMode="navigation"
+            selected={activeFilterKey === 'butuh_approval'}
             isLoading={showLoadingPlaceholder}
+            className={!isKpiHardError && c.butuhApproval > 0 ? 'mj-stitch-kpi-card--action-warn' : undefined}
             ariaLabel={`${approvalDef.label}: ${isKpiHardError ? '—' : c.butuhApproval} Work Order`}
             onClick={() => handleCardClick('butuh_approval')}
             footerSlot={
@@ -600,7 +668,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 ) : undefined
               }
               interactive
+              selectable
+              selectionMode="navigation"
+              selected={activeFilterKey === 'unassigned'}
               isLoading={showLoadingPlaceholder}
+              className={!isKpiHardError && c.unassigned > 0 ? 'mj-stitch-kpi-card--action-warn' : undefined}
               ariaLabel={`${unassignedDef.label}: ${isKpiHardError ? '—' : c.unassigned} Work Order`}
               onClick={() => handleCardClick('unassigned')}
               footerSlot={
@@ -619,6 +691,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               tone="info"
               kpiFamily="work"
               interactive
+              selectable
+              selectionMode="navigation"
+              selected={activeFilterKey === 'checked_in_progress'}
               isLoading={showLoadingPlaceholder}
               ariaLabel={`${KPI_DEFINITIONS.checked_in_progress.label}: ${isKpiHardError ? '—' : c.checkedInProgress} Work Order`}
               onClick={() => handleCardClick('checked_in_progress')}
@@ -2026,8 +2101,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             {!isKpiHardError && isGlobalRole && c.unmappedDistribution > 0 && (
               <button
                 type="button"
+                aria-current={activeFilterKey === 'unmapped_distribution' ? 'location' : undefined}
+                data-selected={activeFilterKey === 'unmapped_distribution' ? 'true' : undefined}
                 onClick={() => handleCardClick('unmapped_distribution')}
-                className="w-full text-left rounded-xl bg-[var(--mj-status-warning-surface)] border border-[var(--mj-status-warning-border)] px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--mj-status-warning)] transition-colors cursor-pointer"
+                className={`w-full text-left rounded-xl px-4 py-3 flex items-center justify-between gap-3 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  activeFilterKey === 'unmapped_distribution'
+                    ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
+                    : 'bg-[var(--mj-status-warning-surface)] border border-[var(--mj-status-warning-border)] hover:border-[var(--mj-border-hover)]'
+                }`}
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] flex items-center justify-center shrink-0">
@@ -2039,9 +2120,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     </p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--mj-status-warning-text)] shrink-0">
-                  Lihat Antrean <ChevronRight className="w-4 h-4" />
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {activeFilterKey === 'unmapped_distribution' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px]">check_circle</span>
+                      <span>Dipilih</span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--mj-status-warning-text)]">
+                    Lihat Antrean <ChevronRight className="w-4 h-4" />
+                  </span>
+                </div>
               </button>
             )}
 

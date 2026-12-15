@@ -122,6 +122,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     kpiError,
     refreshDatabaseData,
     refreshKpiSummary,
+    activeKpiDrilldown,
     setActiveKpiDrilldown,
     sendTicketMessage,
     updateTicketStatus
@@ -179,6 +180,9 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       }),
     [kpiSummary, kpiError, isBackendSummaryMatched, todayTickets.length]
   );
+
+  const isKpiHardError = freshnessStatus === 'ERROR';
+  const activeFilterKey = !isKpiHardError ? activeKpiDrilldown?.filterKey : undefined;
 
   const fieldDispatchCounts = useMemo(() => {
     if (isBackendSummaryMatched && kpiSummary?.fieldDispatchCounts) {
@@ -668,7 +672,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* 3. ALERT PENUGASAN BARU MASUK (IF UNSTARTED TASK EXISTS)        */}
       {/* =============================================================== */}
       {newestAssignedTicket && (
-        <section className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#2E7D8B] dark:from-[#2D115B] dark:via-[#35105E] dark:to-[#480123] text-white p-4 shadow-md border border-[var(--theme-primary-border)]/40 dark:border-[#A380FE]/30 space-y-2.5">
+        <section className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#58149C] dark:from-[#2D115B] dark:via-[#35105E] dark:to-[#480123] text-white p-4 shadow-md border border-[var(--theme-primary-border)]/40 dark:border-[#A380FE]/30 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-mono font-extrabold uppercase tracking-wider text-[var(--theme-secondary-soft)] dark:text-[#EEDBFF]">
               <Sparkles className="w-3 h-3" />
@@ -793,14 +797,25 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
             const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
             const cardTone = mapKpiToneToCardTone(item.tone, isActionAttention);
+            const isSelected = activeFilterKey === item.filterKey;
+            const actionBorderClass = isActionAttention
+              ? cardTone === 'danger'
+                ? 'mj-stitch-kpi-card--action-danger'
+                : 'mj-stitch-kpi-card--action-warn'
+              : undefined;
 
             return (
               <KpiCard
                 key={item.id}
                 size="compact"
                 interactive
+                selectable
+                selectionMode="navigation"
+                selected={isSelected}
+                isLoading={showSkeleton}
                 kpiFamily={itemFamily}
                 tone={cardTone}
+                className={actionBorderClass}
                 icon={IconComp}
                 title={item.label}
                 context={item.sublabel}
@@ -879,14 +894,25 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 const toneStyle = getKpiToneStyles(def.tone, isActionAttention, defFamily);
                 const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
                 const cardTone = mapKpiToneToCardTone(def.tone, isActionAttention);
+                const isSelected = activeFilterKey === key;
+                const actionBorderClass = isActionAttention
+                  ? cardTone === 'danger'
+                    ? 'mj-stitch-kpi-card--action-danger'
+                    : 'mj-stitch-kpi-card--action-warn'
+                  : undefined;
 
                 return (
                   <KpiCard
                     key={key}
                     size="compact"
                     interactive
+                    selectable
+                    selectionMode="navigation"
+                    selected={isSelected}
+                    isLoading={showSkeleton}
                     kpiFamily={defFamily}
                     tone={cardTone}
+                    className={actionBorderClass}
                     icon={IconComp}
                     title={def.label}
                     context={def.sublabel}
@@ -1284,7 +1310,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             }}
             className="mj-btn-installer-neutral min-h-[44px] px-3.5 py-2.5 text-xs font-bold gap-2 cursor-pointer"
           >
-            <Gauge className="w-4 h-4 shrink-0 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+            <Gauge className="w-4 h-4 shrink-0 text-[var(--mj-primary-interactive)] dark:text-[#DAB9FF]" />
             <span className="leading-tight break-normal text-center">Kalibrasi OPM</span>
           </button>
         </div>

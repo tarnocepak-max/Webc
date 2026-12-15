@@ -716,7 +716,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
           )}
         </div>
 
-        {/* Integrated Sub-Tab Switcher: Approval Today & WO Assigned */}
+        {/* Integrated Sub-Tab Switcher: WO Today & WO Assigned */}
         <div
           role="tablist"
           aria-label="Kategori Ticket MyRepublic"
@@ -734,7 +734,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>Approval Today</span>
+            <span>WO Today</span>
             <span
               className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
                 activeSubTab === 'approval_today'

@@ -422,6 +422,8 @@ test('UI Audit #1: Ticket MyRepublic provides Daily Approval Monitoring & WO Ass
 
   // Ticket MyRepublic Daily Monitoring & WO Assigned Sub-tabs
   assert.match(tableSrc, /fetchTicketMyRepublicDaily/);
+  assert.match(tableSrc, /<span>WO Today<\/span>/);
+  assert.doesNotMatch(tableSrc, /<span>Approval Today<\/span>/);
   assert.match(tableSrc, /WoAssignedTabView/);
   assert.match(woAssignedSrc, /toWoAssignedRow/);
 

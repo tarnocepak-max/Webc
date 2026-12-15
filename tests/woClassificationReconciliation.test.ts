@@ -276,9 +276,13 @@ test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Das
       })
     );
 
-    // Tab label explicitly names its reference metric ('Closed') and shows badge = 3
-    const tabMatch = html.match(/<span>WO Selesai \(Closed\)<\/span><span[^>]*>(\d+)<\/span>/);
-    assert.ok(tabMatch, `${role}: tab label "WO Selesai (Closed)" with numeric badge must render`);
+    // Tab label explicitly names Closed (Approved) with explanatory tooltip and shows badge = 3
+    const tabMatch = html.match(/<span>Closed \(Approved\)<\/span><span[^>]*>(\d+)<\/span>/);
+    assert.ok(tabMatch, `${role}: tab label "Closed (Approved)" with numeric badge must render`);
+    assert.ok(
+      html.includes('Closed (Approved) (isTicketClosedCanonical):'),
+      `${role}: Closed (Approved) tab must expose metric explanation tooltip`
+    );
     const tabBadgeCount = Number(tabMatch[1]);
 
     // Rendered list count banner ("Hasil Laporan: N Work Order")
@@ -297,7 +301,7 @@ test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Das
 
     // Verify exact WO numbers inside <tbody> (15, 16, 17 present; 18, 12, 13, 14, 19, 21, 22 absent)
     for (const expectedWo of ['WO-CHAR-15', 'WO-CHAR-16', 'WO-CHAR-17']) {
-      assert.ok(tbodyMatch[1].includes(expectedWo), `${role}: ${expectedWo} must render in WO Selesai (Closed)`);
+      assert.ok(tbodyMatch[1].includes(expectedWo), `${role}: ${expectedWo} must render in Closed (Approved)`);
     }
     for (const excludedWo of [
       'WO-CHAR-12',
@@ -311,17 +315,22 @@ test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Das
       assert.equal(
         tbodyMatch[1].includes(excludedWo),
         false,
-        `${role}: ${excludedWo} must NOT render in WO Selesai (Closed)`
+        `${role}: ${excludedWo} must NOT render in Closed (Approved)`
       );
     }
 
-    // Smoke-verify ContractorAreaRecapView SSR renders cleanly for both roles with Grand Total matching todayActive (20)
+    // Smoke-verify ContractorAreaRecapView SSR renders cleanly for both roles with Selesai Lapangan label + tooltip
     const recapHtml = buildMockProvidersAndRender(
       role,
       WO_CHARACTERIZATION_TICKETS,
       React.createElement(ContractorAreaRecapView)
     );
     assert.ok(recapHtml.includes('Rekapitulasi'), `${role}: ContractorAreaRecapView must render`);
+    assert.ok(recapHtml.includes('Selesai Lapangan'), `${role}: ContractorAreaRecapView must label Selesai Lapangan`);
+    assert.ok(
+      recapHtml.includes('Selesai Lapangan (isWoCompletedOrClosedCanonical, di luar Cancel):'),
+      `${role}: Selesai Lapangan KPI card must expose metric explanation tooltip`
+    );
     assert.ok(recapHtml.includes('GRAND TOTAL'), `${role}: ContractorAreaRecapView GRAND TOTAL must render`);
   }
 });

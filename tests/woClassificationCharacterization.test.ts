@@ -323,13 +323,16 @@ test('4B-2a guard: migrated display/report components use canonical predicates w
   assert.ok(reportSrc.includes("export function isReportDataWoCompletedTicket(ticket: Ticket): boolean"));
   assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketClosedCanonical(ticket)"));
   assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketAssignedCanonical(ticket)"));
-  assert.ok(reportSrc.includes("label: 'WO Selesai (Closed)'"));
+  assert.ok(reportSrc.includes("label: 'Closed (Approved)'"));
+  assert.ok(reportSrc.includes('title={tab.tooltip}'));
   assert.ok(reportSrc.includes("count: activeTickets.filter(isReportDataWoCompletedTicket).length"));
   assert.equal(reportSrc.includes("t.statusWOAgent !== 'Resolved'"), false, 'Internal Resolved mismatch must be removed');
 
   // Migrated in 4B-2a: ContractorAreaRecapView.tsx (isAssign, isCancel Option B, isComplete, !isExcludedTicketCanonical)
   const recapSrc = readSrc('src/components/reports/ContractorAreaRecapView.tsx');
   assert.ok(recapSrc.includes('export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketStatus'));
+  assert.ok(recapSrc.includes('Selesai Lapangan'));
+  assert.ok(recapSrc.includes('CONTRACTOR_RECAP_COMPLETE_TOOLTIP'));
   assert.ok(recapSrc.includes('const isAssign = isTicketAssignedCanonical(t);'));
   assert.ok(recapSrc.includes("classifyInstallerStatus(t) === 'cancel'"));
   assert.ok(recapSrc.includes("matchesKpiFilterCanonical(t, 'report_cancel')"));

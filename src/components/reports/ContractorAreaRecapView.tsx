@@ -100,6 +100,9 @@ export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketS
   };
 }
 
+export const CONTRACTOR_RECAP_COMPLETE_TOOLTIP =
+  'Selesai Lapangan (isWoCompletedOrClosedCanonical, di luar Cancel): menghitung WO non-Cancel dengan status teknisi Completed/Installed, status Agent Done/Resolved/Closed, atau sudah APPROVED Dispatch (tidak termasuk REJECTED/Revisi).';
+
 export const ContractorAreaRecapView: React.FC = () => {
   const { tickets, contractorsList, areasList, currentUser, todayWIB: contextTodayWIB } = useApp();
   const { isCompactUI } = useResponsiveViewport();
@@ -768,10 +771,16 @@ export const ContractorAreaRecapView: React.FC = () => {
           </div>
 
           {/* KPI 2: Complete */}
-          <div className="rounded-2xl p-4 bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#480123] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#7135B5]/50 shadow-sm dark:shadow-[0_10px_24px_-6px_rgba(53,16,94,0.45)] flex flex-col justify-between gap-2.5">
+          <div
+            className="rounded-2xl p-4 bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#480123] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#7135B5]/50 shadow-sm dark:shadow-[0_10px_24px_-6px_rgba(53,16,94,0.45)] flex flex-col justify-between gap-2.5"
+            title={CONTRACTOR_RECAP_COMPLETE_TOOLTIP}
+          >
             <div className="flex items-start justify-between gap-2">
-              <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                Total {KPI_DEFINITIONS.report_complete.shortLabel}
+              <span
+                className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] cursor-help underline decoration-dotted underline-offset-4"
+                title={CONTRACTOR_RECAP_COMPLETE_TOOLTIP}
+              >
+                Selesai Lapangan
               </span>
               <span className="w-7 h-7 rounded-lg bg-white/80 dark:bg-white/15 border border-[var(--theme-primary-border)] dark:border-white/20 text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1063,8 +1072,11 @@ export const ContractorAreaRecapView: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
-              <h2 className="text-sm font-display font-bold text-[var(--theme-text-primary)] dark:text-white">
-                WO Selesai Terakhir
+              <h2
+                className="text-sm font-display font-bold text-[var(--theme-text-primary)] dark:text-white cursor-help"
+                title={CONTRACTOR_RECAP_COMPLETE_TOOLTIP}
+              >
+                WO Selesai Lapangan Terakhir
               </h2>
             </div>
             <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
@@ -1074,7 +1086,7 @@ export const ContractorAreaRecapView: React.FC = () => {
 
           {recentCompletedTickets.length === 0 ? (
             <div className="py-8 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-              Belum ada WO berstatus Selesai (Completed) pada periode ini.
+              Belum ada WO berstatus Selesai Lapangan pada periode ini.
             </div>
           ) : (
             <div className="space-y-2.5">

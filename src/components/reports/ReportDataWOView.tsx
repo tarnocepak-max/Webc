@@ -75,7 +75,7 @@ export interface ReportDataWOViewProps {
 }
 
 /**
- * Acuan preset "WO Selesai (Closed)" di ReportDataWOView:
+ * Acuan preset "Closed (Approved)" di ReportDataWOView:
  * selaras dengan kartu KPI `Selesai Closed` (`counts.closed`) dan kriteria keluar antrean Verification Desk.
  */
 export function isReportDataWoCompletedTicket(ticket: Ticket): boolean {
@@ -531,12 +531,14 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
 
       {/* Report Types Tabs */}
       <div className="mj-tactile-tab-bar flex items-center gap-1.5 overflow-x-auto p-1.5 text-xs font-semibold no-scrollbar">
-        {[
+        {([
           { id: 'all_wo', label: 'Semua WO', count: activeTickets.length },
           { id: 'history_progress', label: 'History Progress Report', count: activeTickets.reduce((acc, t) => acc + (t.progressReports?.length || 0), 0) },
           {
             id: 'completed',
-            label: 'WO Selesai (Closed)',
+            label: 'Closed (Approved)',
+            tooltip:
+              'Closed (Approved) (isTicketClosedCanonical): hanya menghitung WO non-arsip/non-hapus dengan ticketResult=Closed, statusWOAgent=Closed, atau approvalStatus=APPROVED (selaras KPI Dashboard Selesai Closed).',
             count: activeTickets.filter(isReportDataWoCompletedTicket).length
           },
           {
@@ -553,10 +555,11 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
           { id: 'wo_installer', label: 'Kinerja Teknisi', count: activeTickets.filter(isReportDataWoInstallerTicket).length },
           { id: 'reassign_history', label: 'Riwayat Reassign', count: activeTickets.filter(t => t.assignmentHistory && t.assignmentHistory.length > 0).length },
           { id: 'incomplete_data', label: 'Data Tidak Lengkap', count: activeTickets.filter(t => !/^[0-9]{7}$/.test((t.idCustomer || '').trim()) || !t.appointmentDate).length }
-        ].map(tab => (
+        ] as Array<{ id: string; label: string; count: number; tooltip?: string }>).map(tab => (
           <button
             key={tab.id}
             type="button"
+            title={tab.tooltip}
             onClick={() => {
               setReportType(tab.id as any);
               setCurrentPage(1);

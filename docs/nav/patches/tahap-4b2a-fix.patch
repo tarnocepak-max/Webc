@@ -1,0 +1,177 @@
+diff --git a/src/components/reports/ContractorAreaRecapView.tsx b/src/components/reports/ContractorAreaRecapView.tsx
+index fe44b3f..0dd2ff4 100644
+--- a/src/components/reports/ContractorAreaRecapView.tsx
++++ b/src/components/reports/ContractorAreaRecapView.tsx
+@@ -100,6 +100,9 @@ export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketS
+   };
+ }
+ 
++export const CONTRACTOR_RECAP_COMPLETE_TOOLTIP =
++  'Selesai Lapangan (isWoCompletedOrClosedCanonical, di luar Cancel): menghitung WO non-Cancel dengan status teknisi Completed/Installed, status Agent Done/Resolved/Closed, atau sudah APPROVED Dispatch (tidak termasuk REJECTED/Revisi).';
++
+ export const ContractorAreaRecapView: React.FC = () => {
+   const { tickets, contractorsList, areasList, currentUser, todayWIB: contextTodayWIB } = useApp();
+   const { isCompactUI } = useResponsiveViewport();
+@@ -768,10 +771,16 @@ export const ContractorAreaRecapView: React.FC = () => {
+           </div>
+ 
+           {/* KPI 2: Complete */}
+-          <div className="rounded-2xl p-4 bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#480123] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#7135B5]/50 shadow-sm dark:shadow-[0_10px_24px_-6px_rgba(53,16,94,0.45)] flex flex-col justify-between gap-2.5">
++          <div
++            className="rounded-2xl p-4 bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#480123] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#7135B5]/50 shadow-sm dark:shadow-[0_10px_24px_-6px_rgba(53,16,94,0.45)] flex flex-col justify-between gap-2.5"
++            title={CONTRACTOR_RECAP_COMPLETE_TOOLTIP}
++          >
+             <div className="flex items-start justify-between gap-2">
+-              <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+-                Total {KPI_DEFINITIONS.report_complete.shortLabel}
++              <span
++                className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] cursor-help underline decoration-dotted underline-offset-4"
++                title={CONTRACTOR_RECAP_COMPLETE_TOOLTIP}
++              >
++                Selesai Lapangan
+               </span>
+               <span className="w-7 h-7 rounded-lg bg-white/80 dark:bg-white/15 border border-[var(--theme-primary-border)] dark:border-white/20 text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center shrink-0">
+                 <CheckCircle2 className="w-3.5 h-3.5" />
+@@ -1063,8 +1072,11 @@ export const ContractorAreaRecapView: React.FC = () => {
+           <div className="flex items-center justify-between gap-2">
+             <div className="flex items-center gap-2">
+               <CheckCircle2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
+-              <h2 className="text-sm font-display font-bold text-[var(--theme-text-primary)] dark:text-white">
+-                WO Selesai Terakhir
++              <h2
++                className="text-sm font-display font-bold text-[var(--theme-text-primary)] dark:text-white cursor-help"
++                title={CONTRACTOR_RECAP_COMPLETE_TOOLTIP}
++              >
++                WO Selesai Lapangan Terakhir
+               </h2>
+             </div>
+             <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+@@ -1074,7 +1086,7 @@ export const ContractorAreaRecapView: React.FC = () => {
+ 
+           {recentCompletedTickets.length === 0 ? (
+             <div className="py-8 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+-              Belum ada WO berstatus Selesai (Completed) pada periode ini.
++              Belum ada WO berstatus Selesai Lapangan pada periode ini.
+             </div>
+           ) : (
+             <div className="space-y-2.5">
+diff --git a/src/components/reports/ReportDataWOView.tsx b/src/components/reports/ReportDataWOView.tsx
+index 68d1b1a..3cf4923 100644
+--- a/src/components/reports/ReportDataWOView.tsx
++++ b/src/components/reports/ReportDataWOView.tsx
+@@ -75,7 +75,7 @@ export interface ReportDataWOViewProps {
+ }
+ 
+ /**
+- * Acuan preset "WO Selesai (Closed)" di ReportDataWOView:
++ * Acuan preset "Closed (Approved)" di ReportDataWOView:
+  * selaras dengan kartu KPI `Selesai Closed` (`counts.closed`) dan kriteria keluar antrean Verification Desk.
+  */
+ export function isReportDataWoCompletedTicket(ticket: Ticket): boolean {
+@@ -531,12 +531,14 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
+ 
+       {/* Report Types Tabs */}
+       <div className="mj-tactile-tab-bar flex items-center gap-1.5 overflow-x-auto p-1.5 text-xs font-semibold no-scrollbar">
+-        {[
++        {([
+           { id: 'all_wo', label: 'Semua WO', count: activeTickets.length },
+           { id: 'history_progress', label: 'History Progress Report', count: activeTickets.reduce((acc, t) => acc + (t.progressReports?.length || 0), 0) },
+           {
+             id: 'completed',
+-            label: 'WO Selesai (Closed)',
++            label: 'Closed (Approved)',
++            tooltip:
++              'Closed (Approved) (isTicketClosedCanonical): hanya menghitung WO non-arsip/non-hapus dengan ticketResult=Closed, statusWOAgent=Closed, atau approvalStatus=APPROVED (selaras KPI Dashboard Selesai Closed).',
+             count: activeTickets.filter(isReportDataWoCompletedTicket).length
+           },
+           {
+@@ -553,10 +555,11 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
+           { id: 'wo_installer', label: 'Kinerja Teknisi', count: activeTickets.filter(isReportDataWoInstallerTicket).length },
+           { id: 'reassign_history', label: 'Riwayat Reassign', count: activeTickets.filter(t => t.assignmentHistory && t.assignmentHistory.length > 0).length },
+           { id: 'incomplete_data', label: 'Data Tidak Lengkap', count: activeTickets.filter(t => !/^[0-9]{7}$/.test((t.idCustomer || '').trim()) || !t.appointmentDate).length }
+-        ].map(tab => (
++        ] as Array<{ id: string; label: string; count: number; tooltip?: string }>).map(tab => (
+           <button
+             key={tab.id}
+             type="button"
++            title={tab.tooltip}
+             onClick={() => {
+               setReportType(tab.id as any);
+               setCurrentPage(1);
+diff --git a/tests/woClassificationCharacterization.test.ts b/tests/woClassificationCharacterization.test.ts
+index 033c48d..56b5379 100644
+--- a/tests/woClassificationCharacterization.test.ts
++++ b/tests/woClassificationCharacterization.test.ts
+@@ -323,13 +323,16 @@ test('4B-2a guard: migrated display/report components use canonical predicates w
+   assert.ok(reportSrc.includes("export function isReportDataWoCompletedTicket(ticket: Ticket): boolean"));
+   assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketClosedCanonical(ticket)"));
+   assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketAssignedCanonical(ticket)"));
+-  assert.ok(reportSrc.includes("label: 'WO Selesai (Closed)'"));
++  assert.ok(reportSrc.includes("label: 'Closed (Approved)'"));
++  assert.ok(reportSrc.includes('title={tab.tooltip}'));
+   assert.ok(reportSrc.includes("count: activeTickets.filter(isReportDataWoCompletedTicket).length"));
+   assert.equal(reportSrc.includes("t.statusWOAgent !== 'Resolved'"), false, 'Internal Resolved mismatch must be removed');
+ 
+   // Migrated in 4B-2a: ContractorAreaRecapView.tsx (isAssign, isCancel Option B, isComplete, !isExcludedTicketCanonical)
+   const recapSrc = readSrc('src/components/reports/ContractorAreaRecapView.tsx');
+   assert.ok(recapSrc.includes('export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketStatus'));
++  assert.ok(recapSrc.includes('Selesai Lapangan'));
++  assert.ok(recapSrc.includes('CONTRACTOR_RECAP_COMPLETE_TOOLTIP'));
+   assert.ok(recapSrc.includes('const isAssign = isTicketAssignedCanonical(t);'));
+   assert.ok(recapSrc.includes("classifyInstallerStatus(t) === 'cancel'"));
+   assert.ok(recapSrc.includes("matchesKpiFilterCanonical(t, 'report_cancel')"));
+diff --git a/tests/woClassificationReconciliation.test.ts b/tests/woClassificationReconciliation.test.ts
+index 7bb04ec..e1dc94f 100644
+--- a/tests/woClassificationReconciliation.test.ts
++++ b/tests/woClassificationReconciliation.test.ts
+@@ -276,9 +276,13 @@ test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Das
+       })
+     );
+ 
+-    // Tab label explicitly names its reference metric ('Closed') and shows badge = 3
+-    const tabMatch = html.match(/<span>WO Selesai \(Closed\)<\/span><span[^>]*>(\d+)<\/span>/);
+-    assert.ok(tabMatch, `${role}: tab label "WO Selesai (Closed)" with numeric badge must render`);
++    // Tab label explicitly names Closed (Approved) with explanatory tooltip and shows badge = 3
++    const tabMatch = html.match(/<span>Closed \(Approved\)<\/span><span[^>]*>(\d+)<\/span>/);
++    assert.ok(tabMatch, `${role}: tab label "Closed (Approved)" with numeric badge must render`);
++    assert.ok(
++      html.includes('Closed (Approved) (isTicketClosedCanonical):'),
++      `${role}: Closed (Approved) tab must expose metric explanation tooltip`
++    );
+     const tabBadgeCount = Number(tabMatch[1]);
+ 
+     // Rendered list count banner ("Hasil Laporan: N Work Order")
+@@ -297,7 +301,7 @@ test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Das
+ 
+     // Verify exact WO numbers inside <tbody> (15, 16, 17 present; 18, 12, 13, 14, 19, 21, 22 absent)
+     for (const expectedWo of ['WO-CHAR-15', 'WO-CHAR-16', 'WO-CHAR-17']) {
+-      assert.ok(tbodyMatch[1].includes(expectedWo), `${role}: ${expectedWo} must render in WO Selesai (Closed)`);
++      assert.ok(tbodyMatch[1].includes(expectedWo), `${role}: ${expectedWo} must render in Closed (Approved)`);
+     }
+     for (const excludedWo of [
+       'WO-CHAR-12',
+@@ -311,17 +315,22 @@ test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Das
+       assert.equal(
+         tbodyMatch[1].includes(excludedWo),
+         false,
+-        `${role}: ${excludedWo} must NOT render in WO Selesai (Closed)`
++        `${role}: ${excludedWo} must NOT render in Closed (Approved)`
+       );
+     }
+ 
+-    // Smoke-verify ContractorAreaRecapView SSR renders cleanly for both roles with Grand Total matching todayActive (20)
++    // Smoke-verify ContractorAreaRecapView SSR renders cleanly for both roles with Selesai Lapangan label + tooltip
+     const recapHtml = buildMockProvidersAndRender(
+       role,
+       WO_CHARACTERIZATION_TICKETS,
+       React.createElement(ContractorAreaRecapView)
+     );
+     assert.ok(recapHtml.includes('Rekapitulasi'), `${role}: ContractorAreaRecapView must render`);
++    assert.ok(recapHtml.includes('Selesai Lapangan'), `${role}: ContractorAreaRecapView must label Selesai Lapangan`);
++    assert.ok(
++      recapHtml.includes('Selesai Lapangan (isWoCompletedOrClosedCanonical, di luar Cancel):'),
++      `${role}: Selesai Lapangan KPI card must expose metric explanation tooltip`
++    );
+     assert.ok(recapHtml.includes('GRAND TOTAL'), `${role}: ContractorAreaRecapView GRAND TOTAL must render`);
+   }
+ });

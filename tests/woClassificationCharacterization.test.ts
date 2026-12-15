@@ -303,15 +303,12 @@ export function computeAllCharacterizationDiffs(): CharacterizationDiffEntry[] {
   ];
 }
 
-test('4B-1 guard: source files still contain the exact legacy predicates being characterized', () => {
+test('4B-2a guard: migrated display/report components use canonical predicates while 4B-2b & KI-04 predicates stay untouched', () => {
+  // Deferred to 4B-2b (still legacy until 4B-2b client<=server refactor)
   const leaderReassignSrc = readSrc('src/components/portals/LeaderReassignView.tsx');
   assert.ok(leaderReassignSrc.includes('function isTicketCompletedOrClosed(t: Ticket): boolean'));
   assert.ok(leaderReassignSrc.includes("t.statusWOInstaller === 'Completed' ||\n    t.statusWOInstaller === 'Installed' ||\n    t.statusWOAgent === 'Closed' ||\n    t.statusWOAgent === 'Resolved'"));
   assert.ok(leaderReassignSrc.includes("t.statusWOInstaller !== 'On Site' &&\n          t.statusWOInstaller !== 'En Route' &&\n          t.statusWOAgent !== 'In Progress'"));
-
-  const reportSrc = readSrc('src/components/reports/ReportDataWOView.tsx');
-  assert.ok(reportSrc.includes("else if (reportType === 'completed')"));
-  assert.ok(reportSrc.includes("t.statusWOInstaller !== 'Completed' &&\n          t.statusWOAgent !== 'Done' &&\n          t.statusWOAgent !== 'Closed' &&\n          t.statusWOAgent !== 'Resolved'"));
 
   const leaderPortalSrc = readSrc('src/components/portals/LeaderPortal.tsx');
   assert.ok(leaderPortalSrc.includes("t.statusWOInstaller === 'Completed' ||\n          t.statusWOInstaller === 'Installed' ||\n          t.statusWOAgent === 'Closed'"));
@@ -321,10 +318,28 @@ test('4B-1 guard: source files still contain the exact legacy predicates being c
   const overdueSrc = readSrc('src/components/tickets/OverdueWorkOrdersView.tsx');
   assert.ok(overdueSrc.includes('Boolean(ticket.installerName) &&\n                    !isTicketClosed(ticket)'));
 
-  const recapSrc = readSrc('src/components/reports/ContractorAreaRecapView.tsx');
-  assert.ok(recapSrc.includes("const isAssign = Boolean(t.installerName && t.installerName.trim());"));
+  // Migrated in 4B-2a: ReportDataWOView.tsx (preset completed -> closed, wo_installer -> isTicketAssignedCanonical, Resolved mismatch removed)
+  const reportSrc = readSrc('src/components/reports/ReportDataWOView.tsx');
+  assert.ok(reportSrc.includes("export function isReportDataWoCompletedTicket(ticket: Ticket): boolean"));
+  assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketClosedCanonical(ticket)"));
+  assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketAssignedCanonical(ticket)"));
+  assert.ok(reportSrc.includes("label: 'WO Selesai (Closed)'"));
+  assert.ok(reportSrc.includes("count: activeTickets.filter(isReportDataWoCompletedTicket).length"));
+  assert.equal(reportSrc.includes("t.statusWOAgent !== 'Resolved'"), false, 'Internal Resolved mismatch must be removed');
 
+  // Migrated in 4B-2a: ContractorAreaRecapView.tsx (isAssign, isCancel Option B, isComplete, !isExcludedTicketCanonical)
+  const recapSrc = readSrc('src/components/reports/ContractorAreaRecapView.tsx');
+  assert.ok(recapSrc.includes('export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketStatus'));
+  assert.ok(recapSrc.includes('const isAssign = isTicketAssignedCanonical(t);'));
+  assert.ok(recapSrc.includes("classifyInstallerStatus(t) === 'cancel'"));
+  assert.ok(recapSrc.includes("matchesKpiFilterCanonical(t, 'report_cancel')"));
+  assert.ok(recapSrc.includes("matchesKpiFilterCanonical(t, 'approved_cancel')"));
+  assert.ok(recapSrc.includes('const isComplete = !isCancel && isWoCompletedOrClosedCanonical(t);'));
+  assert.equal(recapSrc.includes('const isAssign = Boolean(t.installerName && t.installerName.trim());'), false);
+
+  // Migrated in 4B-2a ONLY for CHAR-22 (isDeleted/isArchived via isExcludedTicketCanonical); KI-04 ASSIGNED/UNASSIGNED kept untouched
   const importerSrc = readSrc('src/components/textToTable/TextToTableImporter.tsx');
+  assert.ok(importerSrc.includes('let list = tickets.filter(t => !isExcludedTicketCanonical(t));'));
   assert.ok(importerSrc.includes("if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);"));
   assert.ok(importerSrc.includes("else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));"));
 });

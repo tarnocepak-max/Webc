@@ -251,6 +251,7 @@ test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navi
     [
       'work_order_ops',
       'contractor_field_ops',
+      'reports_analytics',
       'database_integrity',
       'system_admin',
       'custom_vendor_hub'
@@ -258,8 +259,9 @@ test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navi
   );
 
   const byId = Object.fromEntries(result.workspaceCategories.map(c => [c.id, c.submenus.map(s => s.id)]));
-  assert.deepEqual(byId.work_order_ops, ['report_data_wo', 'import']);
-  assert.deepEqual(byId.contractor_field_ops, ['leader_portal', 'installer_mgmt', 'wo_assignment', 'monitoring_maps']);
+  assert.deepEqual(byId.work_order_ops, ['leader_portal', 'wo_assignment', 'import']);
+  assert.deepEqual(byId.contractor_field_ops, ['installer_mgmt', 'monitoring_maps']);
+  assert.deepEqual(byId.reports_analytics, ['report_data_wo']);
   assert.deepEqual(byId.database_integrity, ['database_sync']);
   assert.deepEqual(byId.system_admin, ['users', 'setup']);
   assert.deepEqual(byId.custom_vendor_hub, ['custom_vendor_tool']);

@@ -13,8 +13,10 @@ import {
   ImportMode,
   ImportJobSummary,
   ImportRowErrorRecord,
-  ImportMergePreviewSummary
+  ImportMergePreviewSummary,
+  Ticket
 } from '../../types/index.ts';
+import { isExcludedTicketCanonical } from '../../../shared/woKpiEngine';
 import { MASTER_CANONICAL_FIELDS, isValidWoNumber } from '../../services/woFieldMappingEngine';
 import {
   ALLOWED_IMPORT_WHITELIST,
@@ -87,6 +89,27 @@ import { supabaseDb, type SoftDeleteOperationState } from '../../services/supaba
 
 interface TextToTableImporterProps {
   onImportSuccess: () => void;
+}
+
+/**
+ * Filter ekspor TextToTableImporter:
+ * - CHAR-22: mengecualikan tiket `isArchived || isDeleted` via `isExcludedTicketCanonical`
+ * - KI-04: filter ASSIGNED/UNASSIGNED tetap memakai `!t.installerName` / `Boolean(t.installerName)` hingga perbaikan engine diputuskan
+ */
+export function filterTicketsForTextToTableExport(
+  tickets: Ticket[],
+  { exportContractor, exportStatus }: { exportContractor: string; exportStatus: string }
+): Ticket[] {
+  let list = tickets.filter(t => !isExcludedTicketCanonical(t));
+  if (exportContractor !== 'ALL') {
+    list = list.filter(t => t.contactorName === exportContractor);
+  }
+  if (exportStatus !== 'ALL') {
+    if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);
+    else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));
+    else list = list.filter(t => t.statusWOAgent === exportStatus || t.statusWOInstaller === exportStatus);
+  }
+  return list;
 }
 
 export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImportSuccess }) => {
@@ -579,15 +602,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   };
 
   const handleExportFile = (fileType: 'xlsx' | 'csv') => {
-    let list = tickets.filter(t => !t.isArchived);
-    if (exportContractor !== 'ALL') {
-      list = list.filter(t => t.contactorName === exportContractor);
-    }
-    if (exportStatus !== 'ALL') {
-      if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);
-      else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));
-      else list = list.filter(t => t.statusWOAgent === exportStatus || t.statusWOInstaller === exportStatus);
-    }
+    const list = filterTicketsForTextToTableExport(tickets, { exportContractor, exportStatus });
 
     if (list.length === 0) {
       setExportNotice('Tidak ada data tiket yang cocok dengan filter untuk diekspor.');
@@ -3800,13 +3815,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       WO Siap Ekspor:{' '}
                       <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold">
                         {
-                          tickets.filter(t => {
-                            if (t.isArchived || t.isDeleted) return false;
-                            if (exportContractor !== 'ALL' && t.contactorName !== exportContractor) return false;
-                            if (exportStatus === 'UNASSIGNED' && t.installerName) return false;
-                            if (exportStatus === 'ASSIGNED' && !t.installerName) return false;
-                            if (exportStatus === 'Closed' && t.statusWOAgent !== 'Closed') return false;
-                            return true;
+                          filterTicketsForTextToTableExport(tickets, {
+                            exportContractor,
+                            exportStatus
                           }).length
                         }{' '}
                         data

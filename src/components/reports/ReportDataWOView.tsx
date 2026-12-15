@@ -21,6 +21,11 @@ import * as XLSX from 'xlsx';
 import { useToast } from '../../context/ToastContext';
 import { getJakartaDateString, parseAppointmentDate } from '../../services/appointmentDateParser';
 import { classifyWorkOrder } from '../../services/woClassificationService';
+import {
+  isExcludedTicketCanonical,
+  isTicketAssignedCanonical,
+  isTicketClosedCanonical
+} from '../../../shared/woKpiEngine';
 import { StatusAgentBadge, StatusInstallerBadge } from '../common/Badge';
 import { HistoryProgressReportView } from './HistoryProgressReportView';
 import {
@@ -52,29 +57,53 @@ const initialFilters: ColumnFilters = {
   remarks: ''
 };
 
-export const ReportDataWOView: React.FC = () => {
+export type ReportDataWoType =
+  | 'all_wo'
+  | 'history_progress'
+  | 'wo_agent'
+  | 'wo_installer'
+  | 'pending'
+  | 'completed'
+  | 'overdue'
+  | 'reassign_history'
+  | 'contractor_sla'
+  | 'incomplete_data';
+
+export interface ReportDataWOViewProps {
+  initialReportType?: ReportDataWoType;
+  initialExactAppointmentDate?: string;
+}
+
+/**
+ * Acuan preset "WO Selesai (Closed)" di ReportDataWOView:
+ * selaras dengan kartu KPI `Selesai Closed` (`counts.closed`) dan kriteria keluar antrean Verification Desk.
+ */
+export function isReportDataWoCompletedTicket(ticket: Ticket): boolean {
+  return !isExcludedTicketCanonical(ticket) && isTicketClosedCanonical(ticket);
+}
+
+/**
+ * Acuan preset "Kinerja Teknisi" (`wo_installer`) di ReportDataWOView.
+ */
+export function isReportDataWoInstallerTicket(ticket: Ticket): boolean {
+  return !isExcludedTicketCanonical(ticket) && isTicketAssignedCanonical(ticket);
+}
+
+export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
+  initialReportType = 'all_wo',
+  initialExactAppointmentDate = ''
+}) => {
   const { tickets, contractors } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const { toast } = useToast();
 
-  const [reportType, setReportType] = useState<
-    | 'all_wo'
-    | 'history_progress'
-    | 'wo_agent'
-    | 'wo_installer'
-    | 'pending'
-    | 'completed'
-    | 'overdue'
-    | 'reassign_history'
-    | 'contractor_sla'
-    | 'incomplete_data'
-  >('all_wo');
+  const [reportType, setReportType] = useState<ReportDataWoType>(initialReportType);
 
   const [contractorFilter, setContractorFilter] = useState('ALL');
   const [areaFilter, setAreaFilter] = useState('ALL');
   const [installerFilter, setInstallerFilter] = useState('ALL');
   const [statusInstallerFilter, setStatusInstallerFilter] = useState('ALL');
-  const [exactAppointmentDate, setExactAppointmentDate] = useState('');
+  const [exactAppointmentDate, setExactAppointmentDate] = useState(initialExactAppointmentDate);
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
@@ -98,7 +127,7 @@ export const ReportDataWOView: React.FC = () => {
   };
 
   // Base list
-  const activeTickets = useMemo(() => tickets.filter(t => !t.isArchived && !t.isDeleted), [tickets]);
+  const activeTickets = useMemo(() => tickets.filter(t => !isExcludedTicketCanonical(t)), [tickets]);
 
   const areaOptions = useMemo(() => {
     const set = new Set<string>();
@@ -134,7 +163,7 @@ export const ReportDataWOView: React.FC = () => {
       if (reportType === 'wo_agent') {
         if (!t.agentId && !t.remarksAgent) return false;
       } else if (reportType === 'wo_installer') {
-        if (!t.installerName) return false;
+        if (!isReportDataWoInstallerTicket(t)) return false;
       } else if (reportType === 'pending') {
         if (
           t.statusWOInstaller !== 'Pending Technical' &&
@@ -143,13 +172,7 @@ export const ReportDataWOView: React.FC = () => {
         )
           return false;
       } else if (reportType === 'completed') {
-        if (
-          t.statusWOInstaller !== 'Completed' &&
-          t.statusWOAgent !== 'Done' &&
-          t.statusWOAgent !== 'Closed' &&
-          t.statusWOAgent !== 'Resolved'
-        )
-          return false;
+        if (!isReportDataWoCompletedTicket(t)) return false;
       } else if (reportType === 'overdue') {
         if (!isOverdue(t)) return false;
       } else if (reportType === 'reassign_history') {
@@ -513,13 +536,8 @@ export const ReportDataWOView: React.FC = () => {
           { id: 'history_progress', label: 'History Progress Report', count: activeTickets.reduce((acc, t) => acc + (t.progressReports?.length || 0), 0) },
           {
             id: 'completed',
-            label: 'WO Selesai',
-            count: activeTickets.filter(
-              t =>
-                t.statusWOInstaller === 'Completed' ||
-                t.statusWOAgent === 'Done' ||
-                t.statusWOAgent === 'Closed'
-            ).length
+            label: 'WO Selesai (Closed)',
+            count: activeTickets.filter(isReportDataWoCompletedTicket).length
           },
           {
             id: 'pending',
@@ -532,7 +550,7 @@ export const ReportDataWOView: React.FC = () => {
             ).length
           },
           { id: 'overdue', label: 'Overdue (Terlewat)', count: activeTickets.filter(isOverdue).length },
-          { id: 'wo_installer', label: 'Kinerja Teknisi', count: activeTickets.filter(t => Boolean(t.installerName)).length },
+          { id: 'wo_installer', label: 'Kinerja Teknisi', count: activeTickets.filter(isReportDataWoInstallerTicket).length },
           { id: 'reassign_history', label: 'Riwayat Reassign', count: activeTickets.filter(t => t.assignmentHistory && t.assignmentHistory.length > 0).length },
           { id: 'incomplete_data', label: 'Data Tidak Lengkap', count: activeTickets.filter(t => !/^[0-9]{7}$/.test((t.idCustomer || '').trim()) || !t.appointmentDate).length }
         ].map(tab => (

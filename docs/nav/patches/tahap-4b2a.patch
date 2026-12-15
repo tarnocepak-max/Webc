@@ -1,0 +1,851 @@
+diff --git a/docs/nav/04B2a_REPORT.md b/docs/nav/04B2a_REPORT.md
+new file mode 100644
+index 0000000..732b3ba
+--- /dev/null
++++ b/docs/nav/04B2a_REPORT.md
+@@ -0,0 +1,56 @@
++# MoraJaws Commit 4B-2a — Migrasi Komponen Tampilan/Laporan & Rekonsiliasi KPI
++
++**Tanggal:** 2026-12-15  
++**Scope Commit 4B-2a:** Migrasi **HANYA** komponen tampilan/laporan sesuai keputusan PO atas `docs/nav/04B1b_FINDINGS.md`:
++1. `src/components/reports/ReportDataWOView.tsx`
++2. `src/components/reports/ContractorAreaRecapView.tsx`
++3. `src/components/textToTable/TextToTableImporter.tsx` (**hanya `CHAR-22`** untuk mengecualikan `isDeleted`/`isArchived` via `isExcludedTicketCanonical`; filter `KI-04` `installerName` dipertahankan)
++
++**Dikeluarkan / Tidak Diubah di 4B-2a:**
++- `shared/woKpiEngine.ts`, `server.ts`, `server/`, `api/`, `src/services/leaderQuotaService.ts`
++- 3 komponen `KI-04` placeholder `'-'` (`assignmentClientHelpers.ts`, `ticketMyRepublicHelpers.ts`, `TextToTableImporter.tsx` predikat `ASSIGNED`/`UNASSIGNED`)
++- Seluruh komponen kelayakan reassign **`4B-2b`** (`LeaderReassignView.tsx`, `LeaderPortal.tsx`, `OverdueWorkOrdersView.tsx`, `validateReassignPreconditions`)
++
++---
++
++## 1. Laporan Angka Sebelum / Sesudah per Komponen pada 22 Fixture
++
++Sumber dataset: `tests/fixtures/woClassificationCharacterizationFixture.ts` (`22` tiket `WO-CHAR-01` s.d. `WO-CHAR-22`; `activePool` = `21` non-deleted/non-archived; `todayActivePool` pada `CHAR_TODAY_WIB = '2026-12-14'` = `20`).
++
++| Komponen & Predikat | Pool (`n`) | Sebelum | Sesudah (4B-2a) | Delta | Hanya di Sebelum | Hanya di Sesudah | Catatan Keputusan PO |
++|---|---:|---:|---:|---:|---|---|---|
++| **`ReportDataWOView.tsx`** — Preset `completed` (`'WO Selesai (Closed)'`, tabel **dan** badge tab via `isReportDataWoCompletedTicket`) | `21` (`activePool`) | Tabel: `4`<br>Badge: `4` *(inkonsisten `'Resolved'`)* | Tabel: **`3`**<br>Badge: **`3`** | `-1` | `WO-CHAR-12`, `WO-CHAR-14`, `WO-CHAR-19`, `WO-CHAR-21` | `WO-CHAR-15`, `WO-CHAR-16`, `WO-CHAR-17` | Acuan = `isTicketClosedCanonical` (`counts.closed`); **`WO-CHAR-18` (`Failed / Cancelled` `BUTUH APPROVAL`) TIDAK terhitung**; selisih internal `'Resolved'` antara tabel (`:145-152`) & badge (`:515-523`) dihapus. |
++| **`ReportDataWOView.tsx`** — Preset `wo_installer` (`'Kinerja Teknisi'`, tabel **dan** badge tab via `isReportDataWoInstallerTicket`) | `21` (`activePool`) | `16` | **`18`** | `+2` | `—` | `WO-CHAR-04`, `WO-CHAR-05` | Memakai `!isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t)`. |
++| **`ContractorAreaRecapView.tsx`** — `isAssign` | `21` (`activePool`) | `16` | **`18`** | `+2` | `—` | `WO-CHAR-04`, `WO-CHAR-05` | Memakai `isTicketAssignedCanonical(t)`. |
++| **`ContractorAreaRecapView.tsx`** — `isCancel` (**Opsi B**) | `21` (`activePool`) | `2` | **`2`** | `0` | `—` | `—` | `WO-CHAR-17` & `WO-CHAR-18` tetap terpisah di kolom `Cancel` via `classifyInstallerStatus(t) === 'cancel' \|\| matchesKpiFilterCanonical(..., 'report_cancel') \|\| matchesKpiFilterCanonical(..., 'approved_cancel')`. |
++| **`ContractorAreaRecapView.tsx`** — `isComplete` | `21` (`activePool`) | `5` | **`6`** | `+1` | `WO-CHAR-19` (`REJECTED`) | `WO-CHAR-15` (`Closed`), `WO-CHAR-16` (`closedAt`/`APPROVED`) | Memakai `!isCancel && isWoCompletedOrClosedCanonical(t)`; `WO-CHAR-18` tidak bocor ke `Complete` (`todayActivePool`: `complete=5, cancel=2, uncomplete=13, total=20`). |
++| **`ContractorAreaRecapView.tsx`** — `isUncomplete` | `21` (`activePool`) | `14` | **`13`** | `-1` | `WO-CHAR-15`, `WO-CHAR-16` | `WO-CHAR-19` (`REJECTED`) | Partisi saling lepas: `6 + 2 + 13 = 21 === totalWO`. |
++| **`TextToTableImporter.tsx`** — Export `ALL` (`CHAR-22` saja) | `22` (`allTickets`) | `22` | **`21`** | `-1` | `WO-CHAR-22` (`isDeleted=true`) | `—` | `!isExcludedTicketCanonical(t)` diterapkan seragam pada `handleExportFile` & counter UI `"WO Siap Ekspor"`. |
++| **`TextToTableImporter.tsx`** — Export `ASSIGNED` (`CHAR-22` saja; `KI-04` tetap) | `22` (`allTickets`) | `17` | **`16`** | `-1` | `WO-CHAR-22` (`isDeleted=true`) | `—` | Predikat `UNASSIGNED`/`ASSIGNED` (`!t.installerName` / `Boolean(t.installerName)`) dipertahankan sesuai `KI-04`. |
++
++---
++
++## 2. Rekonsiliasi KPI Dashboard ↔ `ReportDataWOView` (`super_admin` & `dispatch`)
++
++Diverifikasi pada `tests/woClassificationReconciliation.test.ts` (baik selektor murni maupun render SSR `renderToStaticMarkup` dengan `initialReportType="completed"` & `initialExactAppointmentDate={CHAR_TODAY_WIB}`):
++
++- **`super_admin`:**
++  - `computeKpiSummaryCanonical(..., { dateWIB: CHAR_TODAY_WIB, scopeRole: 'super_admin' }).counts.closed` = **`3`** (`WO-CHAR-15, WO-CHAR-16, WO-CHAR-17`)
++  - Badge tab `'WO Selesai (Closed)'` = **`3`**
++  - Banner `'Hasil Laporan: 3 Work Order'` & jumlah baris `<tr>` ter-render = **`3`**
++  - `WO-CHAR-18` (`Failed / Cancelled`, `BUTUH APPROVAL`), `WO-CHAR-12/13/14/19/21`, & `WO-CHAR-22` (`isDeleted`) = **0 baris**
++- **`dispatch`:**
++  - `computeKpiSummaryCanonical(..., { dateWIB: CHAR_TODAY_WIB, scopeRole: 'dispatch' }).counts.closed` = **`3`**
++  - Badge tab `'WO Selesai (Closed)'` = **`3`**
++  - Banner `'Hasil Laporan: 3 Work Order'` & jumlah baris `<tr>` ter-render = **`3`**
++
++---
++
++## 3. Pencatatan `KI-05` & Cek Kecil `tests/backgroundOperations.test.ts` (`:324` vs `:286`)
++
++- **`KI-05` (`docs/nav/KNOWN_ISSUES.md`):** Cacat backend `server/supabaseAdapter.ts:7834-7849` (`WO_COMPLETED_OR_CLOSED`) dicatat tanpa mengubah backend, sebagai dasar aturan `client-eligible ⊆ server-eligible` untuk Commit **4B-2b**.
++- **Cek Kecil `backgroundOperations.test.ts` (`:286` vs `:324`):**
++  - File `tests/backgroundOperations.test.ts` dan `src/index.css` **tidak berubah** dan masih merupakan kegagalan baseline **KI-03** yang sama persis (`5 pass, 1 fail`).
++  - Runner `node:test` (`npx tsx --test`) mencetak dua nomor baris berbeda dalam laporan kegagalan yang sama:
++    - `location: '.../tests/backgroundOperations.test.ts:286:1'` → baris awal deklarasi `test('Architecture & UI invariants: ...')` (ringkasan test);
++    - `stack: at TestContext.<anonymous> (.../tests/backgroundOperations.test.ts:324:10)` → baris tepat assertion `assert.ok(cssSrc.includes('linear-gradient(90deg, #8d39ed, #6848ef, #35cfe6)'))`.
+diff --git a/docs/nav/KNOWN_ISSUES.md b/docs/nav/KNOWN_ISSUES.md
+index df05321..d9074c8 100644
+--- a/docs/nav/KNOWN_ISSUES.md
++++ b/docs/nav/KNOWN_ISSUES.md
+@@ -76,4 +76,19 @@
+   3. `src/components/textToTable/TextToTableImporter.tsx:587-588` (filter export `ASSIGNED` / `UNASSIGNED`)
+ - **Keputusan PO & Kebijakan Eksekusi (Commit 4B-1b):**
+   - `shared/woKpiEngine.ts` **TIDAK diubah** saat ini.
+-  - Migrasi ketiga komponen di atas ke `isTicketAssignedCanonical` **DITUNDA** dari Commit 4B-2 sampai PO mengambil keputusan terpisah atas perbaikan `isTicketAssignedCanonical`. *(Catatan: perbaikan `CHAR-22` untuk mengecualikan `isDeleted` dari export `TextToTableImporter.tsx` tetap dijadwalkan di 4B-2 tanpa menyentuh predikat nama teknisi).*
++  - Migrasi ketiga komponen di atas ke `isTicketAssignedCanonical` **DITUNDA** dari Commit 4B-2 sampai PO mengambil keputusan terpisah atas perbaikan `isTicketAssignedCanonical`. *(Catatan: perbaikan `CHAR-22` untuk mengecualikan `isDeleted` dari export `TextToTableImporter.tsx` tetap dijadwalkan di 4B-2a tanpa menyentuh predikat nama teknisi).*
++
++---
++
++## KI-05: Cacat Precondition Reassign Backend `WO_COMPLETED_OR_CLOSED` (`server/supabaseAdapter.ts:7834-7849`, `WO-CHAR-19`)
++
++- **Lokasi Server:** `server/supabaseAdapter.ts:7834-7849` (`reassignTicketInSupabase`)
++- **Perilaku Saat Ini di Backend:**
++  - Server menentukan `isCompletedOrClosed` dengan memeriksa `statusWOInstaller === 'Completed' || statusWOInstaller === 'Installed' || statusWOAgent === 'Done' || statusWOAgent === 'Closed' || ticketResult === 'Closed'` (case-sensitive), **tanpa** `REVISION` guard (`approvalStatus === 'REJECTED'` & `statusWOAgent === 'In Progress'`), dan **tanpa** memeriksa `approvalStatus === 'APPROVED'`, `closedAt`, `statusWOAgent === 'Resolved'`, maupun `statusWOInstaller === 'Failed / Cancelled'`.
++  - Akibatnya, pada `WO-CHAR-19` (laporan ditolak Dispatch: `approvalStatus: 'REJECTED'`, `statusWOAgent: 'In Progress'`, sementara `statusWOInstaller` tetap `'Completed'`), backend menolak reassign dengan HTTP `409 WO_COMPLETED_OR_CLOSED`.
++  - Sebaliknya, `WO-CHAR-14` (`Resolved`), `WO-CHAR-16` (`closedAt` terisi), `WO-CHAR-17` (`Failed / Cancelled` + `APPROVED`), dan `WO-CHAR-18` (`Failed / Cancelled` + `BUTUH APPROVAL`) tidak diblokir oleh check `WO_COMPLETED_OR_CLOSED` tersebut.
++- **Keputusan PO & Kebijakan Eksekusi (Commit 4B-2):**
++  - Backend `server/supabaseAdapter.ts` dan `server.ts` **TIDAK diubah** di Commit 4B-2.
++  - **Prinsip wajib:** client **TIDAK BOLEH** lebih longgar daripada server untuk kelayakan reassign (`client-eligible ⊆ server-eligible`). Persetujuan `CHAR-19` dicabut **khusus** untuk konteks reassign (`LeaderReassignView`, `LeaderPortal` eligible reassign, `OverdueWorkOrdersView` `canReassign`, `validateReassignPreconditions` di Commit 4B-2b): `WO-CHAR-19` tetap harus diblokir di client selama backend belum diperbaiki; `WO-CHAR-17` tetap terkunci; `WO-CHAR-18` tetap bisa di-reassign (Opsi B, selaras dengan server).
++  - Untuk konteks tampilan/laporan (`ReportDataWOView`, `ContractorAreaRecapView`, `isFinalized`), aturan kanonik (`isTicketClosedCanonical` / `isWoCompletedOrClosedCanonical`, termasuk `REVISION` guard `CHAR-19`) tetap dipakai.
++
+diff --git a/docs/nav/PROGRESS.md b/docs/nav/PROGRESS.md
+index 0524d07..fc95136 100644
+--- a/docs/nav/PROGRESS.md
++++ b/docs/nav/PROGRESS.md
+@@ -1,7 +1,7 @@
+ # MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
+ 
+ **Terakhir Diperbarui:** 2026-12-15  
+-**Status Saat Ini:** Tahap 4A & Commit 4B-1 disetujui PO dengan koreksi; **Commit 4B-1b (Perbaikan 2 Test Regresi + Investigasi Pra-4B-2 & `04B1b_FINDINGS.md`) SELESAI** tanpa perubahan kode produksi (`src/` non-test, `shared/`, `server.ts`, `server/`, `api/`). **STOP — menunggu keputusan PO atas `docs/nav/04B1b_FINDINGS.md` (KPI Selesai `ReportDataWOView`, Opsi A vs B `Failed / Cancelled` `CHAR-17/18`, serta catatan sinkronisasi backend `CHAR-19`) sebelum memulai Commit 4B-2.**
++**Status Saat Ini:** Keputusan PO atas `04B1b_FINDINGS.md` diterima (Preset WO Selesai = `closed`, `Failed / Cancelled` = Opsi B, prinsip reassign `client-eligible ⊆ server-eligible` / `KI-05`, pemecahan `4B-2a` & `4B-2b`). **Commit 4B-2a (komponen tampilan/laporan: `ReportDataWOView`, `ContractorAreaRecapView`, `TextToTableImporter` `CHAR-22`, `KI-05`, & test rekonsiliasi `super_admin`/`dispatch`) SELESAI. STOP setelah `4B-2a` sebelum memulai `4B-2b`.**
+ 
+ ---
+ 
+@@ -17,8 +17,9 @@
+ | **Tahap 3 — Commit 3b** | Test render SSR `dispatch` read-only/hidden pada `SetupHubView` (`droplists`, `workflows`, `sound`, `whatsapp`) sesuai `DEC-04` + pencatatan `DEC-10` (`staff_attendance`) & `KI-03` (`backgroundOperations.test.ts:324`) | **SELESAI** | `tests/dispatchSetupHubReadOnly.test.ts`, `docs/nav/patches/tahap-3-commit-3b-dispatch-setuphub-test.patch` |
+ | **Tahap 4A** | Audit & Desain WO Management Terpadu (tanpa perubahan kode runtime) | **SELESAI (DISETUJUI PO)** | `docs/nav/04A_WO_DESIGN.md` |
+ | **Tahap 4B — Commit 4B-1** | Test karakterisasi (22 fixture WO) & Laporan Selisih rumus lama vs kanonik `shared/woKpiEngine.ts` (tanpa mengubah komponen/perilaku/engine) | **SELESAI (DISETUJUI PO dengan koreksi)** | `tests/fixtures/woClassificationCharacterizationFixture.ts`, `tests/woClassificationCharacterization.test.ts`, `docs/nav/04B1_DIFF_REPORT.md`, `docs/nav/patches/tahap-4b1.patch` |
+-| **Tahap 4B — Commit 4B-1b** | Perbaikan ekspektasi 2 test regresi (`ticketMyRepublicHelpers.test.ts:461`, `uiLayoutHelpers.test.ts:183`), investigasi Dashboard KPI Selesai / Server Reassign Preconditions / `leaderQuotaService` / `KI-04` placeholder `'-'` / opsi `Failed / Cancelled` (`CHAR-17/18`), kebijakan regresi penuh (`tests/*.test.ts` + `src/**/*.test.ts`) | **SELESAI (STOP — Menunggu Keputusan PO)** | `src/services/ticketMyRepublicHelpers.test.ts`, `src/utils/uiLayoutHelpers.test.ts`, `docs/nav/04B1b_FINDINGS.md`, `docs/nav/KNOWN_ISSUES.md`, `docs/nav/patches/tahap-4b1b.patch` |
+-| **Tahap 4B-2 s.d. 4E** | Penggantian predikat yang disetujui (`CHAR-12/13/14/15/16/19/22/04/05`, mengeluarkan `leaderQuotaService` & menunda 3 komponen `KI-04`), shared dual-dimension filter + filter Leader, tab explorer WO & rekonsiliasi count, serta hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *Menunggu keputusan PO atas `docs/nav/04B1b_FINDINGS.md`* |
++| **Tahap 4B — Commit 4B-1b** | Perbaikan ekspektasi 2 test regresi (`ticketMyRepublicHelpers.test.ts:461`, `uiLayoutHelpers.test.ts:183`), investigasi Dashboard KPI Selesai / Server Reassign Preconditions / `leaderQuotaService` / `KI-04` placeholder `'-'` / opsi `Failed / Cancelled` (`CHAR-17/18`), kebijakan regresi penuh (`tests/*.test.ts` + `src/**/*.test.ts`) | **SELESAI (DISETUJUI PO)** | `src/services/ticketMyRepublicHelpers.test.ts`, `src/utils/uiLayoutHelpers.test.ts`, `docs/nav/04B1b_FINDINGS.md`, `docs/nav/KNOWN_ISSUES.md`, `docs/nav/patches/tahap-4b1b.patch` |
++| **Tahap 4B — Commit 4B-2a** | Migrasi komponen tampilan/laporan (`ReportDataWOView` preset `completed` = `closed` & `wo_installer`, `ContractorAreaRecapView` Opsi B Cancel terpisah, `TextToTableImporter` `CHAR-22` `isDeleted`), pencatatan `KI-05`, & test rekonsiliasi `super_admin`/`dispatch` (`WO Selesai (Closed)` = daftar = KPI `counts.closed`) | **SELESAI (STOP setelah 4B-2a)** | `src/components/reports/ReportDataWOView.tsx`, `src/components/reports/ContractorAreaRecapView.tsx`, `src/components/textToTable/TextToTableImporter.tsx`, `tests/woClassificationCharacterization.test.ts`, `tests/woClassificationReconciliation.test.ts`, `docs/nav/04B2a_REPORT.md`, `docs/nav/KNOWN_ISSUES.md`, `docs/nav/patches/tahap-4b2a.patch` |
++| **Tahap 4B — Commit 4B-2b s.d. 4E** | Komponen kelayakan reassign (`LeaderReassignView`, `LeaderPortal`, `Overdue canReassign`, `validateReassignPreconditions`) + test wajib `client-eligible ⊆ server-eligible`, shared dual-dimension filter + filter Leader, tab explorer WO, hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *STOP setelah 4B-2a — menunggu instruksi PO untuk 4B-2b* |
+ 
+ ---
+ 
+diff --git a/src/components/reports/ContractorAreaRecapView.tsx b/src/components/reports/ContractorAreaRecapView.tsx
+index 99f4718..fe44b3f 100644
+--- a/src/components/reports/ContractorAreaRecapView.tsx
++++ b/src/components/reports/ContractorAreaRecapView.tsx
+@@ -27,6 +27,13 @@ import {
+   getTicketAppointmentDate,
+   formatAppointmentDateDisplay
+ } from '../../services/appointmentDateParser';
++import { classifyInstallerStatus } from '../../services/woLifecycleService';
++import {
++  isExcludedTicketCanonical,
++  isTicketAssignedCanonical,
++  isWoCompletedOrClosedCanonical,
++  matchesKpiFilterCanonical
++} from '../../../shared/woKpiEngine';
+ import { useToast } from '../../context/ToastContext';
+ import { ResponsiveModal } from '../common/ResponsiveModal';
+ import {
+@@ -60,6 +67,39 @@ interface AreaGroupData {
+ 
+ type PeriodPreset = 'today' | 'week' | 'month' | 'custom';
+ 
++export interface ContractorRecapTicketStatus {
++  isAssign: boolean;
++  isComplete: boolean;
++  isCancel: boolean;
++  isUncomplete: boolean;
++}
++
++/**
++ * Klasifikasi operasional rekap kontraktor berbasis fungsi kanonik:
++ * - isAssign: `isTicketAssignedCanonical`
++ * - isCancel: terpisah dari Complete (Opsi B: mencakup status/report/approved cancel termasuk WO-CHAR-17 & WO-CHAR-18)
++ * - isComplete: `!isCancel && isWoCompletedOrClosedCanonical`
++ * - isUncomplete: `!isCancel && !isComplete`
++ */
++export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketStatus {
++  const isAssign = isTicketAssignedCanonical(t);
++
++  const isCancel =
++    classifyInstallerStatus(t) === 'cancel' ||
++    matchesKpiFilterCanonical(t, 'report_cancel') ||
++    matchesKpiFilterCanonical(t, 'approved_cancel');
++
++  const isComplete = !isCancel && isWoCompletedOrClosedCanonical(t);
++  const isUncomplete = !isCancel && !isComplete;
++
++  return {
++    isAssign,
++    isComplete,
++    isCancel,
++    isUncomplete
++  };
++}
++
+ export const ContractorAreaRecapView: React.FC = () => {
+   const { tickets, contractorsList, areasList, currentUser, todayWIB: contextTodayWIB } = useApp();
+   const { isCompactUI } = useResponsiveViewport();
+@@ -135,7 +175,7 @@ export const ContractorAreaRecapView: React.FC = () => {
+ 
+   // Base list of active, non-deleted tickets
+   const activeTickets = useMemo(() => {
+-    return tickets.filter(t => !t.isArchived && !t.isDeleted);
++    return tickets.filter(t => !isExcludedTicketCanonical(t));
+   }, [tickets]);
+ 
+   // Filtered tickets based on appointment date range, area, contractor & search
+@@ -172,37 +212,6 @@ export const ContractorAreaRecapView: React.FC = () => {
+     });
+   }, [activeTickets, startDate, endDate, selectedArea, selectedContractor, searchQuery]);
+ 
+-  // Helper to categorize ticket operational status
+-  const classifyTicketStatus = (t: Ticket): { isAssign: boolean; isComplete: boolean; isCancel: boolean; isUncomplete: boolean } => {
+-    const isAssign = Boolean(t.installerName && t.installerName.trim());
+-
+-    const isCancel =
+-      t.statusWOInstaller === 'Failed / Cancelled' ||
+-      t.statusWOAgent === 'Cancelled' ||
+-      (t as any).statusWOInstaller === 'Cancel' ||
+-      (t as any).statusWOAgent === 'Cancel' ||
+-      t.statusWhatsApp === 'cancelled';
+-
+-    const isComplete =
+-      !isCancel &&
+-      t.statusWOAgent !== 'Pending' &&
+-      t.statusWOAgent !== 'Reschedule' &&
+-      (t.statusWOAgent === 'Done' ||
+-        t.statusWOAgent === 'Resolved' ||
+-        t.statusWOAgent === 'Closed' ||
+-        t.statusWOInstaller === 'Completed' ||
+-        t.statusWOInstaller === 'Installed');
+-
+-    const isUncomplete = !isCancel && !isComplete;
+-
+-    return {
+-      isAssign,
+-      isComplete,
+-      isCancel,
+-      isUncomplete
+-    };
+-  };
+-
+   // Grouped data: Area (Tingkat 1) -> Contractor (Tingkat 2)
+   const groupedData = useMemo(() => {
+     const areaMap = new Map<string, Map<string, ContractorRowData>>();
+@@ -235,7 +244,7 @@ export const ContractorAreaRecapView: React.FC = () => {
+       }
+ 
+       const row = contractorsInArea.get(contractorKey)!;
+-      const { isAssign, isComplete, isCancel, isUncomplete } = classifyTicketStatus(t);
++      const { isAssign, isComplete, isCancel, isUncomplete } = classifyContractorRecapTicket(t);
+ 
+       row.totalWO += 1;
+       if (isAssign) row.assign += 1;
+@@ -378,7 +387,7 @@ export const ContractorAreaRecapView: React.FC = () => {
+   // Top 4 most recent completed / verified tickets from filteredTickets
+   const recentCompletedTickets = useMemo(() => {
+     return filteredTickets
+-      .filter(t => classifyTicketStatus(t).isComplete)
++      .filter(t => classifyContractorRecapTicket(t).isComplete)
+       .sort((a, b) => {
+         const timeA = new Date(a.checkOutAt || a.updatedAt || a.createdAt || 0).getTime();
+         const timeB = new Date(b.checkOutAt || b.updatedAt || b.createdAt || 0).getTime();
+@@ -433,7 +442,7 @@ export const ContractorAreaRecapView: React.FC = () => {
+ 
+       const bucket = dayMap.get(appt)!;
+       bucket.total += 1;
+-      if (classifyTicketStatus(t).isComplete) {
++      if (classifyContractorRecapTicket(t).isComplete) {
+         bucket.complete += 1;
+       }
+     });
+diff --git a/src/components/reports/ReportDataWOView.tsx b/src/components/reports/ReportDataWOView.tsx
+index f861707..68d1b1a 100644
+--- a/src/components/reports/ReportDataWOView.tsx
++++ b/src/components/reports/ReportDataWOView.tsx
+@@ -21,6 +21,11 @@ import * as XLSX from 'xlsx';
+ import { useToast } from '../../context/ToastContext';
+ import { getJakartaDateString, parseAppointmentDate } from '../../services/appointmentDateParser';
+ import { classifyWorkOrder } from '../../services/woClassificationService';
++import {
++  isExcludedTicketCanonical,
++  isTicketAssignedCanonical,
++  isTicketClosedCanonical
++} from '../../../shared/woKpiEngine';
+ import { StatusAgentBadge, StatusInstallerBadge } from '../common/Badge';
+ import { HistoryProgressReportView } from './HistoryProgressReportView';
+ import {
+@@ -52,29 +57,53 @@ const initialFilters: ColumnFilters = {
+   remarks: ''
+ };
+ 
+-export const ReportDataWOView: React.FC = () => {
++export type ReportDataWoType =
++  | 'all_wo'
++  | 'history_progress'
++  | 'wo_agent'
++  | 'wo_installer'
++  | 'pending'
++  | 'completed'
++  | 'overdue'
++  | 'reassign_history'
++  | 'contractor_sla'
++  | 'incomplete_data';
++
++export interface ReportDataWOViewProps {
++  initialReportType?: ReportDataWoType;
++  initialExactAppointmentDate?: string;
++}
++
++/**
++ * Acuan preset "WO Selesai (Closed)" di ReportDataWOView:
++ * selaras dengan kartu KPI `Selesai Closed` (`counts.closed`) dan kriteria keluar antrean Verification Desk.
++ */
++export function isReportDataWoCompletedTicket(ticket: Ticket): boolean {
++  return !isExcludedTicketCanonical(ticket) && isTicketClosedCanonical(ticket);
++}
++
++/**
++ * Acuan preset "Kinerja Teknisi" (`wo_installer`) di ReportDataWOView.
++ */
++export function isReportDataWoInstallerTicket(ticket: Ticket): boolean {
++  return !isExcludedTicketCanonical(ticket) && isTicketAssignedCanonical(ticket);
++}
++
++export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
++  initialReportType = 'all_wo',
++  initialExactAppointmentDate = ''
++}) => {
+   const { tickets, contractors } = useApp();
+   const { isCompactUI } = useResponsiveViewport();
+   const { toast } = useToast();
+ 
+-  const [reportType, setReportType] = useState<
+-    | 'all_wo'
+-    | 'history_progress'
+-    | 'wo_agent'
+-    | 'wo_installer'
+-    | 'pending'
+-    | 'completed'
+-    | 'overdue'
+-    | 'reassign_history'
+-    | 'contractor_sla'
+-    | 'incomplete_data'
+-  >('all_wo');
++  const [reportType, setReportType] = useState<ReportDataWoType>(initialReportType);
+ 
+   const [contractorFilter, setContractorFilter] = useState('ALL');
+   const [areaFilter, setAreaFilter] = useState('ALL');
+   const [installerFilter, setInstallerFilter] = useState('ALL');
+   const [statusInstallerFilter, setStatusInstallerFilter] = useState('ALL');
+-  const [exactAppointmentDate, setExactAppointmentDate] = useState('');
++  const [exactAppointmentDate, setExactAppointmentDate] = useState(initialExactAppointmentDate);
+   const [dateStart, setDateStart] = useState('');
+   const [dateEnd, setDateEnd] = useState('');
+   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
+@@ -98,7 +127,7 @@ export const ReportDataWOView: React.FC = () => {
+   };
+ 
+   // Base list
+-  const activeTickets = useMemo(() => tickets.filter(t => !t.isArchived && !t.isDeleted), [tickets]);
++  const activeTickets = useMemo(() => tickets.filter(t => !isExcludedTicketCanonical(t)), [tickets]);
+ 
+   const areaOptions = useMemo(() => {
+     const set = new Set<string>();
+@@ -134,7 +163,7 @@ export const ReportDataWOView: React.FC = () => {
+       if (reportType === 'wo_agent') {
+         if (!t.agentId && !t.remarksAgent) return false;
+       } else if (reportType === 'wo_installer') {
+-        if (!t.installerName) return false;
++        if (!isReportDataWoInstallerTicket(t)) return false;
+       } else if (reportType === 'pending') {
+         if (
+           t.statusWOInstaller !== 'Pending Technical' &&
+@@ -143,13 +172,7 @@ export const ReportDataWOView: React.FC = () => {
+         )
+           return false;
+       } else if (reportType === 'completed') {
+-        if (
+-          t.statusWOInstaller !== 'Completed' &&
+-          t.statusWOAgent !== 'Done' &&
+-          t.statusWOAgent !== 'Closed' &&
+-          t.statusWOAgent !== 'Resolved'
+-        )
+-          return false;
++        if (!isReportDataWoCompletedTicket(t)) return false;
+       } else if (reportType === 'overdue') {
+         if (!isOverdue(t)) return false;
+       } else if (reportType === 'reassign_history') {
+@@ -513,13 +536,8 @@ export const ReportDataWOView: React.FC = () => {
+           { id: 'history_progress', label: 'History Progress Report', count: activeTickets.reduce((acc, t) => acc + (t.progressReports?.length || 0), 0) },
+           {
+             id: 'completed',
+-            label: 'WO Selesai',
+-            count: activeTickets.filter(
+-              t =>
+-                t.statusWOInstaller === 'Completed' ||
+-                t.statusWOAgent === 'Done' ||
+-                t.statusWOAgent === 'Closed'
+-            ).length
++            label: 'WO Selesai (Closed)',
++            count: activeTickets.filter(isReportDataWoCompletedTicket).length
+           },
+           {
+             id: 'pending',
+@@ -532,7 +550,7 @@ export const ReportDataWOView: React.FC = () => {
+             ).length
+           },
+           { id: 'overdue', label: 'Overdue (Terlewat)', count: activeTickets.filter(isOverdue).length },
+-          { id: 'wo_installer', label: 'Kinerja Teknisi', count: activeTickets.filter(t => Boolean(t.installerName)).length },
++          { id: 'wo_installer', label: 'Kinerja Teknisi', count: activeTickets.filter(isReportDataWoInstallerTicket).length },
+           { id: 'reassign_history', label: 'Riwayat Reassign', count: activeTickets.filter(t => t.assignmentHistory && t.assignmentHistory.length > 0).length },
+           { id: 'incomplete_data', label: 'Data Tidak Lengkap', count: activeTickets.filter(t => !/^[0-9]{7}$/.test((t.idCustomer || '').trim()) || !t.appointmentDate).length }
+         ].map(tab => (
+diff --git a/src/components/textToTable/TextToTableImporter.tsx b/src/components/textToTable/TextToTableImporter.tsx
+index f79c7d5..72bde6e 100644
+--- a/src/components/textToTable/TextToTableImporter.tsx
++++ b/src/components/textToTable/TextToTableImporter.tsx
+@@ -13,8 +13,10 @@ import {
+   ImportMode,
+   ImportJobSummary,
+   ImportRowErrorRecord,
+-  ImportMergePreviewSummary
++  ImportMergePreviewSummary,
++  Ticket
+ } from '../../types/index.ts';
++import { isExcludedTicketCanonical } from '../../../shared/woKpiEngine';
+ import { MASTER_CANONICAL_FIELDS, isValidWoNumber } from '../../services/woFieldMappingEngine';
+ import {
+   ALLOWED_IMPORT_WHITELIST,
+@@ -89,6 +91,27 @@ interface TextToTableImporterProps {
+   onImportSuccess: () => void;
+ }
+ 
++/**
++ * Filter ekspor TextToTableImporter:
++ * - CHAR-22: mengecualikan tiket `isArchived || isDeleted` via `isExcludedTicketCanonical`
++ * - KI-04: filter ASSIGNED/UNASSIGNED tetap memakai `!t.installerName` / `Boolean(t.installerName)` hingga perbaikan engine diputuskan
++ */
++export function filterTicketsForTextToTableExport(
++  tickets: Ticket[],
++  { exportContractor, exportStatus }: { exportContractor: string; exportStatus: string }
++): Ticket[] {
++  let list = tickets.filter(t => !isExcludedTicketCanonical(t));
++  if (exportContractor !== 'ALL') {
++    list = list.filter(t => t.contactorName === exportContractor);
++  }
++  if (exportStatus !== 'ALL') {
++    if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);
++    else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));
++    else list = list.filter(t => t.statusWOAgent === exportStatus || t.statusWOInstaller === exportStatus);
++  }
++  return list;
++}
++
+ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImportSuccess }) => {
+   const { isCompactUI } = useResponsiveViewport();
+   const {
+@@ -579,15 +602,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
+   };
+ 
+   const handleExportFile = (fileType: 'xlsx' | 'csv') => {
+-    let list = tickets.filter(t => !t.isArchived);
+-    if (exportContractor !== 'ALL') {
+-      list = list.filter(t => t.contactorName === exportContractor);
+-    }
+-    if (exportStatus !== 'ALL') {
+-      if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);
+-      else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));
+-      else list = list.filter(t => t.statusWOAgent === exportStatus || t.statusWOInstaller === exportStatus);
+-    }
++    const list = filterTicketsForTextToTableExport(tickets, { exportContractor, exportStatus });
+ 
+     if (list.length === 0) {
+       setExportNotice('Tidak ada data tiket yang cocok dengan filter untuk diekspor.');
+@@ -3800,13 +3815,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
+                       WO Siap Ekspor:{' '}
+                       <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold">
+                         {
+-                          tickets.filter(t => {
+-                            if (t.isArchived || t.isDeleted) return false;
+-                            if (exportContractor !== 'ALL' && t.contactorName !== exportContractor) return false;
+-                            if (exportStatus === 'UNASSIGNED' && t.installerName) return false;
+-                            if (exportStatus === 'ASSIGNED' && !t.installerName) return false;
+-                            if (exportStatus === 'Closed' && t.statusWOAgent !== 'Closed') return false;
+-                            return true;
++                          filterTicketsForTextToTableExport(tickets, {
++                            exportContractor,
++                            exportStatus
+                           }).length
+                         }{' '}
+                         data
+diff --git a/tests/woClassificationCharacterization.test.ts b/tests/woClassificationCharacterization.test.ts
+index f3e7773..033c48d 100644
+--- a/tests/woClassificationCharacterization.test.ts
++++ b/tests/woClassificationCharacterization.test.ts
+@@ -303,16 +303,13 @@ export function computeAllCharacterizationDiffs(): CharacterizationDiffEntry[] {
+   ];
+ }
+ 
+-test('4B-1 guard: source files still contain the exact legacy predicates being characterized', () => {
++test('4B-2a guard: migrated display/report components use canonical predicates while 4B-2b & KI-04 predicates stay untouched', () => {
++  // Deferred to 4B-2b (still legacy until 4B-2b client<=server refactor)
+   const leaderReassignSrc = readSrc('src/components/portals/LeaderReassignView.tsx');
+   assert.ok(leaderReassignSrc.includes('function isTicketCompletedOrClosed(t: Ticket): boolean'));
+   assert.ok(leaderReassignSrc.includes("t.statusWOInstaller === 'Completed' ||\n    t.statusWOInstaller === 'Installed' ||\n    t.statusWOAgent === 'Closed' ||\n    t.statusWOAgent === 'Resolved'"));
+   assert.ok(leaderReassignSrc.includes("t.statusWOInstaller !== 'On Site' &&\n          t.statusWOInstaller !== 'En Route' &&\n          t.statusWOAgent !== 'In Progress'"));
+ 
+-  const reportSrc = readSrc('src/components/reports/ReportDataWOView.tsx');
+-  assert.ok(reportSrc.includes("else if (reportType === 'completed')"));
+-  assert.ok(reportSrc.includes("t.statusWOInstaller !== 'Completed' &&\n          t.statusWOAgent !== 'Done' &&\n          t.statusWOAgent !== 'Closed' &&\n          t.statusWOAgent !== 'Resolved'"));
+-
+   const leaderPortalSrc = readSrc('src/components/portals/LeaderPortal.tsx');
+   assert.ok(leaderPortalSrc.includes("t.statusWOInstaller === 'Completed' ||\n          t.statusWOInstaller === 'Installed' ||\n          t.statusWOAgent === 'Closed'"));
+   assert.ok(leaderPortalSrc.includes("Boolean(t.installerName) &&\n        t.statusWOInstaller !== 'Completed' &&\n        t.statusWOInstaller !== 'Installed' &&\n        t.statusWOAgent !== 'Closed'"));
+@@ -321,10 +318,28 @@ test('4B-1 guard: source files still contain the exact legacy predicates being c
+   const overdueSrc = readSrc('src/components/tickets/OverdueWorkOrdersView.tsx');
+   assert.ok(overdueSrc.includes('Boolean(ticket.installerName) &&\n                    !isTicketClosed(ticket)'));
+ 
++  // Migrated in 4B-2a: ReportDataWOView.tsx (preset completed -> closed, wo_installer -> isTicketAssignedCanonical, Resolved mismatch removed)
++  const reportSrc = readSrc('src/components/reports/ReportDataWOView.tsx');
++  assert.ok(reportSrc.includes("export function isReportDataWoCompletedTicket(ticket: Ticket): boolean"));
++  assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketClosedCanonical(ticket)"));
++  assert.ok(reportSrc.includes("!isExcludedTicketCanonical(ticket) && isTicketAssignedCanonical(ticket)"));
++  assert.ok(reportSrc.includes("label: 'WO Selesai (Closed)'"));
++  assert.ok(reportSrc.includes("count: activeTickets.filter(isReportDataWoCompletedTicket).length"));
++  assert.equal(reportSrc.includes("t.statusWOAgent !== 'Resolved'"), false, 'Internal Resolved mismatch must be removed');
++
++  // Migrated in 4B-2a: ContractorAreaRecapView.tsx (isAssign, isCancel Option B, isComplete, !isExcludedTicketCanonical)
+   const recapSrc = readSrc('src/components/reports/ContractorAreaRecapView.tsx');
+-  assert.ok(recapSrc.includes("const isAssign = Boolean(t.installerName && t.installerName.trim());"));
+-
++  assert.ok(recapSrc.includes('export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketStatus'));
++  assert.ok(recapSrc.includes('const isAssign = isTicketAssignedCanonical(t);'));
++  assert.ok(recapSrc.includes("classifyInstallerStatus(t) === 'cancel'"));
++  assert.ok(recapSrc.includes("matchesKpiFilterCanonical(t, 'report_cancel')"));
++  assert.ok(recapSrc.includes("matchesKpiFilterCanonical(t, 'approved_cancel')"));
++  assert.ok(recapSrc.includes('const isComplete = !isCancel && isWoCompletedOrClosedCanonical(t);'));
++  assert.equal(recapSrc.includes('const isAssign = Boolean(t.installerName && t.installerName.trim());'), false);
++
++  // Migrated in 4B-2a ONLY for CHAR-22 (isDeleted/isArchived via isExcludedTicketCanonical); KI-04 ASSIGNED/UNASSIGNED kept untouched
+   const importerSrc = readSrc('src/components/textToTable/TextToTableImporter.tsx');
++  assert.ok(importerSrc.includes('let list = tickets.filter(t => !isExcludedTicketCanonical(t));'));
+   assert.ok(importerSrc.includes("if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);"));
+   assert.ok(importerSrc.includes("else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));"));
+ });
+diff --git a/tests/woClassificationReconciliation.test.ts b/tests/woClassificationReconciliation.test.ts
+new file mode 100644
+index 0000000..7bb04ec
+--- /dev/null
++++ b/tests/woClassificationReconciliation.test.ts
+@@ -0,0 +1,327 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import {
++  computeKpiSummaryCanonical,
++  isExcludedTicketCanonical,
++  isTicketClosedCanonical,
++  matchesKpiFilterCanonical
++} from '../shared/woKpiEngine.ts';
++import {
++  ReportDataWOView,
++  isReportDataWoCompletedTicket,
++  isReportDataWoInstallerTicket
++} from '../src/components/reports/ReportDataWOView.tsx';
++import {
++  ContractorAreaRecapView,
++  classifyContractorRecapTicket
++} from '../src/components/reports/ContractorAreaRecapView.tsx';
++import { filterTicketsForTextToTableExport } from '../src/components/textToTable/TextToTableImporter.tsx';
++import { DEFAULT_NAVIGATION_DOC, DEFAULT_UI_CONFIG } from '../src/constants/defaultConfig.ts';
++import { DEFAULT_ROLE_PERMISSIONS, type Permission } from '../src/services/authService.ts';
++import { normalizeNavigationDoc } from '../src/utils/navigationDocSanitizer.ts';
++import { AppContext } from '../src/context/AppContext.tsx';
++import { UIConfigContext } from '../src/context/UIConfigContext.tsx';
++import { OfflineSyncProvider } from '../src/context/OfflineSyncContext.tsx';
++import { ToastProvider } from '../src/context/ToastContext.tsx';
++import { AnimationProvider } from '../src/context/AnimationContext.tsx';
++import { MoraJawsSoundProvider } from '../src/context/SoundContext.tsx';
++import type { Ticket, User, UserRole } from '../src/types/index.ts';
++import {
++  CHAR_TODAY_WIB,
++  WO_CHARACTERIZATION_TICKETS
++} from './fixtures/woClassificationCharacterizationFixture.ts';
++
++function buildMockProvidersAndRender(
++  role: Extract<UserRole, 'super_admin' | 'dispatch'>,
++  tickets: Ticket[],
++  node: React.ReactElement
++): string {
++  const perms = DEFAULT_ROLE_PERMISSIONS[role] || [];
++  const permSet = new Set<string>(perms);
++  const user: User = {
++    id: `usr_${role}_recon`,
++    name: `Mock ${role}`,
++    username: `mock_${role}`,
++    role,
++    active: true
++  };
++  const doc = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
++
++  const mockAppValue: any = {
++    currentUser: user,
++    users: [user],
++    contractors: [
++      { id: 'ctr_fm', name: 'PT Fiberindo Mitra' },
++      { id: 'ctr_nt', name: 'PT Nusa Telekom' }
++    ],
++    contractorsList: [
++      { id: 'ctr_fm', name: 'PT Fiberindo Mitra' },
++      { id: 'ctr_nt', name: 'PT Nusa Telekom' }
++    ],
++    coverageAreas: [
++      { id: 'area_jaksel', name: 'Jakarta Selatan' },
++      { id: 'area_bekasi', name: 'Bekasi Timur' }
++    ],
++    areasList: [
++      { id: 'area_jaksel', name: 'Jakarta Selatan' },
++      { id: 'area_bekasi', name: 'Bekasi Timur' }
++    ],
++    tickets,
++    scopedTickets: tickets,
++    todayWIB: CHAR_TODAY_WIB,
++    hasPermission: (p: Permission) => permSet.has(p),
++    rolePermissions: { ...DEFAULT_ROLE_PERMISSIONS, [role]: perms },
++    notifications: [],
++    unreadAlertsCount: 0
++  };
++
++  const mockUiConfigValue: any = {
++    isMobileView: false,
++    config: DEFAULT_UI_CONFIG,
++    setSidebarState: () => {},
++    displayMode: 'desktop',
++    canSwitchDisplayMode: false,
++    setDisplayMode: () => {},
++    navCategories: doc.categories,
++    standaloneMenus: doc.standaloneMenus,
++    submenuItems: doc.submenuItems,
++    accordionSettings: doc.accordionSettings,
++    lastCloudSyncTime: '2026-12-14T01:00:00.000Z'
++  };
++
++  return renderToStaticMarkup(
++    React.createElement(
++      ToastProvider,
++      null,
++      React.createElement(
++        AnimationProvider,
++        null,
++        React.createElement(
++          MoraJawsSoundProvider,
++          null,
++          React.createElement(
++            OfflineSyncProvider,
++            null,
++            React.createElement(
++              UIConfigContext.Provider,
++              { value: mockUiConfigValue },
++              React.createElement(AppContext.Provider, { value: mockAppValue }, node)
++            )
++          )
++        )
++      )
++    )
++  );
++}
++
++test('4B-2a fixture audit: ReportDataWOView preset completed uses closed, excludes unapproved Failed/Cancelled (WO-CHAR-18), and fixes Resolved mismatch', () => {
++  const activePool = WO_CHARACTERIZATION_TICKETS.filter(t => !isExcludedTicketCanonical(t));
++
++  // Old table filter had 4 (12, 14, 19, 21) including REJECTED WO-CHAR-19 and unapproved WO-CHAR-12/14/21
++  // New canonical closed filter matches only officially closed tickets: WO-CHAR-15, WO-CHAR-16, WO-CHAR-17 (3)
++  const completedWos = activePool.filter(isReportDataWoCompletedTicket).map(t => t.woNumber);
++  assert.deepEqual(completedWos, ['WO-CHAR-15', 'WO-CHAR-16', 'WO-CHAR-17']);
++  assert.equal(completedWos.length, 3);
++
++  // Proof via fixture: unapproved Failed / Cancelled (WO-CHAR-18) is NOT counted in "WO Selesai (Closed)"
++  const char18 = WO_CHARACTERIZATION_TICKETS.find(t => t.woNumber === 'WO-CHAR-18')!;
++  assert.equal(char18.statusWOInstaller, 'Failed / Cancelled');
++  assert.equal(char18.approvalStatus, 'BUTUH APPROVAL');
++  assert.equal(isReportDataWoCompletedTicket(char18), false);
++
++  // Proof: REJECTED WO-CHAR-19 and unapproved Completed/Installed/Resolved (12, 13, 14, 21) are NOT counted
++  for (const woNum of ['WO-CHAR-12', 'WO-CHAR-13', 'WO-CHAR-14', 'WO-CHAR-19', 'WO-CHAR-21', 'WO-CHAR-22']) {
++    const t = WO_CHARACTERIZATION_TICKETS.find(x => x.woNumber === woNum)!;
++    assert.equal(isReportDataWoCompletedTicket(t), false, `${woNum} must NOT count in WO Selesai (Closed)`);
++  }
++
++  // Proof: internal Resolved inconsistency is fixed because both table & badge call isReportDataWoCompletedTicket
++  const unapprovedResolved: Ticket = {
++    ...WO_CHARACTERIZATION_TICKETS[0],
++    id: 't_resolved_unapproved',
++    woNumber: 'WO-RESOLVED-OPEN',
++    statusWOAgent: 'Resolved',
++    statusWOInstaller: 'Pending Technical',
++    approvalStatus: 'BUTUH APPROVAL',
++    ticketResult: 'Open'
++  };
++  const approvedResolved: Ticket = {
++    ...unapprovedResolved,
++    id: 't_resolved_approved',
++    woNumber: 'WO-RESOLVED-APPROVED',
++    approvalStatus: 'APPROVED'
++  };
++  assert.equal(isReportDataWoCompletedTicket(unapprovedResolved), false);
++  assert.equal(isReportDataWoCompletedTicket(approvedResolved), true);
++
++  // Preset wo_installer ('Kinerja Teknisi'): 16 -> 18 (+WO-CHAR-04, +WO-CHAR-05)
++  const installerWos = activePool.filter(isReportDataWoInstallerTicket).map(t => t.woNumber);
++  assert.equal(installerWos.length, 18);
++  assert.ok(installerWos.includes('WO-CHAR-04'));
++  assert.ok(installerWos.includes('WO-CHAR-05'));
++  assert.equal(installerWos.includes('WO-CHAR-22'), false);
++});
++
++test('4B-2a fixture audit: ContractorAreaRecapView keeps Failed/Cancelled separated per Option B and excludes CHAR-19 from Complete', () => {
++  const activePool = WO_CHARACTERIZATION_TICKETS.filter(t => !isExcludedTicketCanonical(t));
++  assert.equal(activePool.length, 21);
++
++  const classified = activePool.map(t => ({
++    woNumber: t.woNumber,
++    ...classifyContractorRecapTicket(t)
++  }));
++
++  const assignWos = classified.filter(x => x.isAssign).map(x => x.woNumber);
++  const cancelWos = classified.filter(x => x.isCancel).map(x => x.woNumber);
++  const completeWos = classified.filter(x => x.isComplete).map(x => x.woNumber);
++  const uncompleteWos = classified.filter(x => x.isUncomplete).map(x => x.woNumber);
++
++  // Assign: 16 -> 18 (+WO-CHAR-04, +WO-CHAR-05)
++  assert.equal(assignWos.length, 18);
++
++  // Option B: Cancel stays separated from Complete (WO-CHAR-17 & WO-CHAR-18 both stay in Cancel)
++  assert.deepEqual(cancelWos, ['WO-CHAR-17', 'WO-CHAR-18']);
++  assert.equal(cancelWos.length, 2);
++
++  // Complete: 5 -> 6 (-WO-CHAR-19 REJECTED, +WO-CHAR-15 ticketResult=Closed, +WO-CHAR-16 closedAt/APPROVED)
++  assert.deepEqual(completeWos, [
++    'WO-CHAR-12',
++    'WO-CHAR-13',
++    'WO-CHAR-14',
++    'WO-CHAR-15',
++    'WO-CHAR-16',
++    'WO-CHAR-21'
++  ]);
++  assert.equal(completeWos.length, 6);
++
++  // Uncomplete: 14 -> 13; mutually exclusive & exhaustive partition (6 + 2 + 13 === 21)
++  assert.equal(uncompleteWos.length, 13);
++  assert.equal(completeWos.length + cancelWos.length + uncompleteWos.length, activePool.length);
++
++  // Today active pool (20): Assign=17, Unassign=3, Complete=5, Cancel=2, Uncomplete=13
++  const todayActive = activePool.filter(t => t.appointmentDate === CHAR_TODAY_WIB);
++  assert.equal(todayActive.length, 20);
++  assert.equal(todayActive.filter(t => classifyContractorRecapTicket(t).isComplete).length, 5);
++  assert.equal(todayActive.filter(t => classifyContractorRecapTicket(t).isCancel).length, 2);
++});
++
++test('4B-2a fixture audit: TextToTableImporter export excludes CHAR-22 (isDeleted) while preserving KI-04 installerName filters', () => {
++  // ALL: 22 -> 21 (WO-CHAR-22 excluded)
++  const allExport = filterTicketsForTextToTableExport(WO_CHARACTERIZATION_TICKETS, {
++    exportContractor: 'ALL',
++    exportStatus: 'ALL'
++  });
++  assert.equal(allExport.length, 21);
++  assert.equal(allExport.some(t => t.woNumber === 'WO-CHAR-22'), false);
++
++  // ASSIGNED: 17 -> 16 (WO-CHAR-22 excluded; KI-04 keeps WO-CHAR-07 & leaves WO-CHAR-04/05 out)
++  const assignedExport = filterTicketsForTextToTableExport(WO_CHARACTERIZATION_TICKETS, {
++    exportContractor: 'ALL',
++    exportStatus: 'ASSIGNED'
++  });
++  assert.equal(assignedExport.length, 16);
++  assert.equal(assignedExport.some(t => t.woNumber === 'WO-CHAR-22'), false);
++  assert.equal(assignedExport.some(t => t.woNumber === 'WO-CHAR-07'), true);
++  assert.equal(assignedExport.some(t => t.woNumber === 'WO-CHAR-04'), false);
++  assert.equal(assignedExport.some(t => t.woNumber === 'WO-CHAR-05'), false);
++
++  // UNASSIGNED: 5 (WO-CHAR-01..05)
++  const unassignedExport = filterTicketsForTextToTableExport(WO_CHARACTERIZATION_TICKETS, {
++    exportContractor: 'ALL',
++    exportStatus: 'UNASSIGNED'
++  });
++  assert.deepEqual(
++    unassignedExport.map(t => t.woNumber),
++    ['WO-CHAR-01', 'WO-CHAR-02', 'WO-CHAR-03', 'WO-CHAR-04', 'WO-CHAR-05']
++  );
++});
++
++test('4B-2a reconciliation: WO Selesai (Closed) tab badge === table rows === Dashboard KPI counts.closed for super_admin & dispatch', () => {
++  const roles: Array<Extract<UserRole, 'super_admin' | 'dispatch'>> = ['super_admin', 'dispatch'];
++
++  for (const role of roles) {
++    const kpiSummary = computeKpiSummaryCanonical(WO_CHARACTERIZATION_TICKETS, {
++      dateWIB: CHAR_TODAY_WIB,
++      scopeRole: role
++    });
++    const kpiClosedCount = kpiSummary.counts.closed;
++    assert.equal(kpiClosedCount, 3, `${role}: Dashboard KPI counts.closed must equal 3`);
++
++    // Pure selector verification matches matchesKpiFilterCanonical(..., 'closed') & isTicketClosedCanonical
++    const todayClosedByReportSelector = WO_CHARACTERIZATION_TICKETS.filter(
++      t => t.appointmentDate === CHAR_TODAY_WIB && isReportDataWoCompletedTicket(t)
++    );
++    const todayClosedByKpiFilter = WO_CHARACTERIZATION_TICKETS.filter(
++      t =>
++        !isExcludedTicketCanonical(t) &&
++        t.appointmentDate === CHAR_TODAY_WIB &&
++        matchesKpiFilterCanonical(t, 'closed')
++    );
++    assert.equal(todayClosedByReportSelector.length, kpiClosedCount);
++    assert.deepEqual(
++      todayClosedByReportSelector.map(t => t.woNumber),
++      todayClosedByKpiFilter.map(t => t.woNumber)
++    );
++    assert.ok(todayClosedByReportSelector.every(isTicketClosedCanonical));
++
++    // Full SSR render verification of ReportDataWOView under the role's AppContext
++    const html = buildMockProvidersAndRender(
++      role,
++      WO_CHARACTERIZATION_TICKETS,
++      React.createElement(ReportDataWOView, {
++        initialReportType: 'completed',
++        initialExactAppointmentDate: CHAR_TODAY_WIB
++      })
++    );
++
++    // Tab label explicitly names its reference metric ('Closed') and shows badge = 3
++    const tabMatch = html.match(/<span>WO Selesai \(Closed\)<\/span><span[^>]*>(\d+)<\/span>/);
++    assert.ok(tabMatch, `${role}: tab label "WO Selesai (Closed)" with numeric badge must render`);
++    const tabBadgeCount = Number(tabMatch[1]);
++
++    // Rendered list count banner ("Hasil Laporan: N Work Order")
++    const listCountMatch = html.match(/Hasil Laporan:\s*<span[^>]*>(\d+)<\/span>\s*Work Order/);
++    assert.ok(listCountMatch, `${role}: "Hasil Laporan: N Work Order" counter must render`);
++    const listCount = Number(listCountMatch[1]);
++
++    // Count actual rendered table rows inside <tbody>
++    const tbodyMatch = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/);
++    assert.ok(tbodyMatch, `${role}: report table <tbody> must render`);
++    const renderedRowsCount = (tbodyMatch[1].match(/<tr\b/g) || []).length;
++
++    assert.equal(tabBadgeCount, kpiClosedCount, `${role}: tab badge must equal KPI closed count`);
++    assert.equal(listCount, kpiClosedCount, `${role}: list summary count must equal KPI closed count`);
++    assert.equal(renderedRowsCount, kpiClosedCount, `${role}: rendered <tr> count must equal KPI closed count`);
++
++    // Verify exact WO numbers inside <tbody> (15, 16, 17 present; 18, 12, 13, 14, 19, 21, 22 absent)
++    for (const expectedWo of ['WO-CHAR-15', 'WO-CHAR-16', 'WO-CHAR-17']) {
++      assert.ok(tbodyMatch[1].includes(expectedWo), `${role}: ${expectedWo} must render in WO Selesai (Closed)`);
++    }
++    for (const excludedWo of [
++      'WO-CHAR-12',
++      'WO-CHAR-13',
++      'WO-CHAR-14',
++      'WO-CHAR-18',
++      'WO-CHAR-19',
++      'WO-CHAR-21',
++      'WO-CHAR-22'
++    ]) {
++      assert.equal(
++        tbodyMatch[1].includes(excludedWo),
++        false,
++        `${role}: ${excludedWo} must NOT render in WO Selesai (Closed)`
++      );
++    }
++
++    // Smoke-verify ContractorAreaRecapView SSR renders cleanly for both roles with Grand Total matching todayActive (20)
++    const recapHtml = buildMockProvidersAndRender(
++      role,
++      WO_CHARACTERIZATION_TICKETS,
++      React.createElement(ContractorAreaRecapView)
++    );
++    assert.ok(recapHtml.includes('Rekapitulasi'), `${role}: ContractorAreaRecapView must render`);
++    assert.ok(recapHtml.includes('GRAND TOTAL'), `${role}: ContractorAreaRecapView GRAND TOTAL must render`);
++  }
++});

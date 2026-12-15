@@ -463,6 +463,7 @@ test('Backend & routing RBAC contract: /api/work-orders/ticket-myrepublic restri
   const path = await import('node:path');
   const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
   const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const guardSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/routeAccessGuard.tsx'), 'utf8');
 
   const routeIdx = serverSrc.indexOf("app.get('/api/work-orders/ticket-myrepublic'");
   assert.ok(routeIdx !== -1, 'GET /api/work-orders/ticket-myrepublic route must exist in server.ts');
@@ -473,7 +474,20 @@ test('Backend & routing RBAC contract: /api/work-orders/ticket-myrepublic restri
   assert.ok(routeSlice.includes('buildTicketMyRepublicDailyMonitoringPayload'));
   assert.ok(routeSlice.includes('id: user.id'));
 
-  assert.ok(appSrc.includes('Akses Ditolak: Ticket MyRepublic'));
+  const ticketsCaseIdx = appSrc.indexOf("case 'tickets':");
+  assert.ok(ticketsCaseIdx !== -1, "case 'tickets': must exist in src/App.tsx");
+  const ticketsCaseSlice = appSrc.slice(ticketsCaseIdx, ticketsCaseIdx + 650);
+  assert.ok(ticketsCaseSlice.includes("case 'wo_management':"));
+  assert.ok(ticketsCaseSlice.includes('evaluateRouteAccess(activeTab, currentUser.role, hasPermission)'));
+  assert.ok(ticketsCaseSlice.includes('<RestrictedAccessView'));
+  assert.ok(ticketsCaseSlice.includes('Akses Dibatasi: Tiket WO'));
+
+  const guardIdx = guardSrc.indexOf("if (cleanRoute === 'tickets' || cleanRoute === 'wo_management')");
+  assert.ok(guardIdx !== -1, 'tickets/wo_management route guard must exist in src/utils/routeAccessGuard.tsx');
+  const guardSlice = guardSrc.slice(guardIdx, guardIdx + 450);
+  assert.ok(guardSlice.includes("normRole !== 'super_admin' && normRole !== 'dispatch'"));
+  assert.ok(guardSlice.includes('allowed: false'));
+  assert.ok(guardSlice.includes('Akses Dibatasi: Tiket WO'));
 });
 
 test('WO Assigned: includes only active WOs with valid technician/installer assignment and excludes Unassigned, deleted, archived', () => {

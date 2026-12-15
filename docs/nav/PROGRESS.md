@@ -1,7 +1,7 @@
 # MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
 
 **Terakhir Diperbarui:** 2026-12-15  
-**Status Saat Ini:** Tahap 4A disetujui PO; **Commit 4B-1 (Test Karakterisasi & Laporan Selisih) SELESAI** tanpa perubahan perilaku/komponen/engine. **STOP — menunggu persetujuan PO atas `docs/nav/04B1_DIFF_REPORT.md` sebelum memulai Commit 4B-2.**
+**Status Saat Ini:** Keputusan PO atas `04B1b_FINDINGS.md` diterima (Preset WO Selesai = `closed`, `Failed / Cancelled` = Opsi B, prinsip reassign `client-eligible ⊆ server-eligible` / `KI-05`, pemecahan `4B-2a` & `4B-2b`). **Commit 4B-2a (komponen tampilan/laporan: `ReportDataWOView`, `ContractorAreaRecapView`, `TextToTableImporter` `CHAR-22`, `KI-05`, & test rekonsiliasi `super_admin`/`dispatch`) SELESAI. STOP setelah `4B-2a` sebelum memulai `4B-2b`.**
 
 ---
 
@@ -16,8 +16,10 @@
 | **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, fix highlight/search `Sidebar.tsx` & `Header.tsx`, update snapshot | **SELESAI** | `docs/nav/patches/tahap-3-commit-3.patch` (inkremental di atas Commit 2) |
 | **Tahap 3 — Commit 3b** | Test render SSR `dispatch` read-only/hidden pada `SetupHubView` (`droplists`, `workflows`, `sound`, `whatsapp`) sesuai `DEC-04` + pencatatan `DEC-10` (`staff_attendance`) & `KI-03` (`backgroundOperations.test.ts:324`) | **SELESAI** | `tests/dispatchSetupHubReadOnly.test.ts`, `docs/nav/patches/tahap-3-commit-3b-dispatch-setuphub-test.patch` |
 | **Tahap 4A** | Audit & Desain WO Management Terpadu (tanpa perubahan kode runtime) | **SELESAI (DISETUJUI PO)** | `docs/nav/04A_WO_DESIGN.md` |
-| **Tahap 4B — Commit 4B-1** | Test karakterisasi (22 fixture WO) & Laporan Selisih rumus lama vs kanonik `shared/woKpiEngine.ts` (tanpa mengubah komponen/perilaku/engine) — **STOP menunggu persetujuan PO** | **SELESAI (Menunggu Persetujuan Laporan Selisih — STOP)** | `tests/fixtures/woClassificationCharacterizationFixture.ts`, `tests/woClassificationCharacterization.test.ts`, `docs/nav/04B1_DIFF_REPORT.md`, `docs/nav/patches/tahap-4b1.patch` |
-| **Tahap 4B-2 s.d. 4E** | Penggantian predikat ke fungsi kanonik, shared dual-dimension filter + filter Leader, tab explorer WO & rekonsiliasi count, serta hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *Menunggu persetujuan PO atas laporan selisih Commit 4B-1* |
+| **Tahap 4B — Commit 4B-1** | Test karakterisasi (22 fixture WO) & Laporan Selisih rumus lama vs kanonik `shared/woKpiEngine.ts` (tanpa mengubah komponen/perilaku/engine) | **SELESAI (DISETUJUI PO dengan koreksi)** | `tests/fixtures/woClassificationCharacterizationFixture.ts`, `tests/woClassificationCharacterization.test.ts`, `docs/nav/04B1_DIFF_REPORT.md`, `docs/nav/patches/tahap-4b1.patch` |
+| **Tahap 4B — Commit 4B-1b** | Perbaikan ekspektasi 2 test regresi (`ticketMyRepublicHelpers.test.ts:461`, `uiLayoutHelpers.test.ts:183`), investigasi Dashboard KPI Selesai / Server Reassign Preconditions / `leaderQuotaService` / `KI-04` placeholder `'-'` / opsi `Failed / Cancelled` (`CHAR-17/18`), kebijakan regresi penuh (`tests/*.test.ts` + `src/**/*.test.ts`) | **SELESAI (DISETUJUI PO)** | `src/services/ticketMyRepublicHelpers.test.ts`, `src/utils/uiLayoutHelpers.test.ts`, `docs/nav/04B1b_FINDINGS.md`, `docs/nav/KNOWN_ISSUES.md`, `docs/nav/patches/tahap-4b1b.patch` |
+| **Tahap 4B — Commit 4B-2a** | Migrasi komponen tampilan/laporan (`ReportDataWOView` preset `completed` = `closed` & `wo_installer`, `ContractorAreaRecapView` Opsi B Cancel terpisah, `TextToTableImporter` `CHAR-22` `isDeleted`), pencatatan `KI-05`, & test rekonsiliasi `super_admin`/`dispatch` (`WO Selesai (Closed)` = daftar = KPI `counts.closed`) | **SELESAI (STOP setelah 4B-2a)** | `src/components/reports/ReportDataWOView.tsx`, `src/components/reports/ContractorAreaRecapView.tsx`, `src/components/textToTable/TextToTableImporter.tsx`, `tests/woClassificationCharacterization.test.ts`, `tests/woClassificationReconciliation.test.ts`, `docs/nav/04B2a_REPORT.md`, `docs/nav/KNOWN_ISSUES.md`, `docs/nav/patches/tahap-4b2a.patch` |
+| **Tahap 4B — Commit 4B-2b s.d. 4E** | Komponen kelayakan reassign (`LeaderReassignView`, `LeaderPortal`, `Overdue canReassign`, `validateReassignPreconditions`) + test wajib `client-eligible ⊆ server-eligible`, shared dual-dimension filter + filter Leader, tab explorer WO, hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *STOP setelah 4B-2a — menunggu instruksi PO untuk 4B-2b* |
 
 ---
 
@@ -128,3 +130,19 @@
 - **Tahap 4A (`docs/nav/04A_WO_DESIGN.md`):**
   - Pemetaan 6 komponen WO + `LeaderPortal`/`LeaderReassignView`, audit fungsi klasifikasi & pembuktian rumus ganda, rancangan Saved Views 2-dimensi terpisah pada satu dataset kanonik, inventaris filter kurang (termasuk filter `Leader` yang hilang UI-nya di `OverdueWorkOrdersView`), checklist fitur lama, rencana Commit `4B`–`4E` + test rekonsiliasi, dan 5 keputusan PO.
   - **Status Eksekusi:** ZERO perubahan kode aplikasi (`src/`, `server.ts`, `shared/`). **STOP — menunggu persetujuan PO sebelum Commit 4B.**
+
+---
+
+## 6. Commit 4B-1 & Commit 4B-1b (Karakterisasi, Perbaikan Regresi Test, & Investigasi Pra-4B-2)
+
+- **Commit 4B-1 (`docs/nav/patches/tahap-4b1.patch`):**
+  - `tests/fixtures/woClassificationCharacterizationFixture.ts` (**BARU**): 22 fixture WO deterministik (`WO-CHAR-01` s.d. `WO-CHAR-22`).
+  - `tests/woClassificationCharacterization.test.ts` (**BARU**): test karakterisasi rumus lama vs kanonik `shared/woKpiEngine.ts`.
+  - `docs/nav/04B1_DIFF_REPORT.md` (**BARU**): laporan selisih per komponen dan item butuh konfirmasi PO.
+- **Commit 4B-1b (`docs/nav/patches/tahap-4b1b.patch` — ZERO perubahan kode produksi):**
+  - `src/services/ticketMyRepublicHelpers.test.ts:461-491` (**DIUBAH**): perbarui ekspektasi test regresi Commit 1 agar memverifikasi `evaluateRouteAccess` + `<RestrictedAccessView>` `'Akses Dibatasi: Tiket WO'` di `src/App.tsx` dan `src/utils/routeAccessGuard.tsx` tanpa melemahkan asersi `server.ts`.
+  - `src/utils/uiLayoutHelpers.test.ts:249-267` (**DIUBAH**): perbarui ekspektasi `workspaceCategories` dan `byId` ke 6 grup domain Commit 3 (`reports_analytics`, `work_order_ops`, dll.) tanpa melemahkan asersi immutability.
+  - `docs/nav/04B1b_FINDINGS.md` (**BARU**): hasil investigasi Dashboard KPI Selesai vs `ReportDataWOView` (+ rencana test rekonsiliasi), perbedaan server vs client reassign precondition (termasuk gap backend `CHAR-19`), dampak `leaderQuotaService.ts` (dikeluarkan dari 4B-2), penundaan 3 komponen `KI-04`, serta perbandingan Opsi A vs Opsi B untuk `Failed / Cancelled` (`CHAR-17/18`).
+  - `docs/nav/KNOWN_ISSUES.md` (**DIUBAH**): pencatatan **KI-04** (cacat placeholder `'-'` pada `isTicketAssignedCanonical` di `shared/woKpiEngine.ts:823-839`).
+  - **Kebijakan Regresi Baru:** Mulai Commit 4B-1b, setiap regresi penuh wajib mencakup **`tests/*.test.ts` DAN `src/**/*.test.ts`**.
+

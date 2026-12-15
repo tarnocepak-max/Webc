@@ -62,4 +62,33 @@
 - **Kebijakan Eksekusi:**
   - Bukan regresi konsolidasi navigasi; dicatat sebagai *known baseline issue* dan **TIDAK diubah** di branch konsolidasi navigasi (`feat/nav-consolidation`).
 
+---
+
+## KI-04: Cacat Mesin `isTicketAssignedCanonical` terhadap Placeholder `'-'` / `'Unassigned'` (`WO-CHAR-07`)
+
+- **Lokasi Engine:** `shared/woKpiEngine.ts:823-839` (`isTicketAssignedCanonical`)
+- **Akar Masalah Terverifikasi:**
+  - `isTicketAssignedCanonical(ticket)` hanya memeriksa `Boolean(String(ticket.installerName || '').trim())` dan `Boolean(String(ticket.installerId || ...).trim())`, tanpa menyaring token placeholder kotor seperti `'-'`, `'null'`, `'undefined'`, `'belum assign'`, `'none'`, atau `'n/a'`.
+  - Pada fixture `WO-CHAR-07` (`installerName: '-'`, `installerId: ''`, `statusWOInstaller: 'Unassigned'`), `hasInstallerName` bernilai `true` sehingga guard `if (st === 'unassigned' && !hasInstallerName) return false;` (`:837`) dilewati dan fungsi mengembalikan **`true`** (menganggap `'-'` sebagai teknisi terpasang).
+- **3 Komponen yang Terdampak & Ditunda:**
+  1. `src/services/assignmentClientHelpers.ts:99-102, 137-141` (`isTicketAssignedName`, `isTicketUnassignedForInitialAssign`)
+  2. `src/services/ticketMyRepublicHelpers.ts:712-757` (`cleanMeaningfulField`, `isTicketAssignedToTechnician`, dipakai oleh `WoAssignedTabView.tsx`)
+  3. `src/components/textToTable/TextToTableImporter.tsx:587-588` (filter export `ASSIGNED` / `UNASSIGNED`)
+- **Keputusan PO & Kebijakan Eksekusi (Commit 4B-1b):**
+  - `shared/woKpiEngine.ts` **TIDAK diubah** saat ini.
+  - Migrasi ketiga komponen di atas ke `isTicketAssignedCanonical` **DITUNDA** dari Commit 4B-2 sampai PO mengambil keputusan terpisah atas perbaikan `isTicketAssignedCanonical`. *(Catatan: perbaikan `CHAR-22` untuk mengecualikan `isDeleted` dari export `TextToTableImporter.tsx` tetap dijadwalkan di 4B-2a tanpa menyentuh predikat nama teknisi).*
+
+---
+
+## KI-05: Cacat Precondition Reassign Backend `WO_COMPLETED_OR_CLOSED` (`server/supabaseAdapter.ts:7834-7849`, `WO-CHAR-19`)
+
+- **Lokasi Server:** `server/supabaseAdapter.ts:7834-7849` (`reassignTicketInSupabase`)
+- **Perilaku Saat Ini di Backend:**
+  - Server menentukan `isCompletedOrClosed` dengan memeriksa `statusWOInstaller === 'Completed' || statusWOInstaller === 'Installed' || statusWOAgent === 'Done' || statusWOAgent === 'Closed' || ticketResult === 'Closed'` (case-sensitive), **tanpa** `REVISION` guard (`approvalStatus === 'REJECTED'` & `statusWOAgent === 'In Progress'`), dan **tanpa** memeriksa `approvalStatus === 'APPROVED'`, `closedAt`, `statusWOAgent === 'Resolved'`, maupun `statusWOInstaller === 'Failed / Cancelled'`.
+  - Akibatnya, pada `WO-CHAR-19` (laporan ditolak Dispatch: `approvalStatus: 'REJECTED'`, `statusWOAgent: 'In Progress'`, sementara `statusWOInstaller` tetap `'Completed'`), backend menolak reassign dengan HTTP `409 WO_COMPLETED_OR_CLOSED`.
+  - Sebaliknya, `WO-CHAR-14` (`Resolved`), `WO-CHAR-16` (`closedAt` terisi), `WO-CHAR-17` (`Failed / Cancelled` + `APPROVED`), dan `WO-CHAR-18` (`Failed / Cancelled` + `BUTUH APPROVAL`) tidak diblokir oleh check `WO_COMPLETED_OR_CLOSED` tersebut.
+- **Keputusan PO & Kebijakan Eksekusi (Commit 4B-2):**
+  - Backend `server/supabaseAdapter.ts` dan `server.ts` **TIDAK diubah** di Commit 4B-2.
+  - **Prinsip wajib:** client **TIDAK BOLEH** lebih longgar daripada server untuk kelayakan reassign (`client-eligible ⊆ server-eligible`). Persetujuan `CHAR-19` dicabut **khusus** untuk konteks reassign (`LeaderReassignView`, `LeaderPortal` eligible reassign, `OverdueWorkOrdersView` `canReassign`, `validateReassignPreconditions` di Commit 4B-2b): `WO-CHAR-19` tetap harus diblokir di client selama backend belum diperbaiki; `WO-CHAR-17` tetap terkunci; `WO-CHAR-18` tetap bisa di-reassign (Opsi B, selaras dengan server).
+  - Untuk konteks tampilan/laporan (`ReportDataWOView`, `ContractorAreaRecapView`, `isFinalized`), aturan kanonik (`isTicketClosedCanonical` / `isWoCompletedOrClosedCanonical`, termasuk `REVISION` guard `CHAR-19`) tetap dipakai.
 

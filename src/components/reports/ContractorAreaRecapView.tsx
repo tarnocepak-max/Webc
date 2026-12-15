@@ -27,6 +27,13 @@ import {
   getTicketAppointmentDate,
   formatAppointmentDateDisplay
 } from '../../services/appointmentDateParser';
+import { classifyInstallerStatus } from '../../services/woLifecycleService';
+import {
+  isExcludedTicketCanonical,
+  isTicketAssignedCanonical,
+  isWoCompletedOrClosedCanonical,
+  matchesKpiFilterCanonical
+} from '../../../shared/woKpiEngine';
 import { useToast } from '../../context/ToastContext';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import {
@@ -59,6 +66,39 @@ interface AreaGroupData {
 }
 
 type PeriodPreset = 'today' | 'week' | 'month' | 'custom';
+
+export interface ContractorRecapTicketStatus {
+  isAssign: boolean;
+  isComplete: boolean;
+  isCancel: boolean;
+  isUncomplete: boolean;
+}
+
+/**
+ * Klasifikasi operasional rekap kontraktor berbasis fungsi kanonik:
+ * - isAssign: `isTicketAssignedCanonical`
+ * - isCancel: terpisah dari Complete (Opsi B: mencakup status/report/approved cancel termasuk WO-CHAR-17 & WO-CHAR-18)
+ * - isComplete: `!isCancel && isWoCompletedOrClosedCanonical`
+ * - isUncomplete: `!isCancel && !isComplete`
+ */
+export function classifyContractorRecapTicket(t: Ticket): ContractorRecapTicketStatus {
+  const isAssign = isTicketAssignedCanonical(t);
+
+  const isCancel =
+    classifyInstallerStatus(t) === 'cancel' ||
+    matchesKpiFilterCanonical(t, 'report_cancel') ||
+    matchesKpiFilterCanonical(t, 'approved_cancel');
+
+  const isComplete = !isCancel && isWoCompletedOrClosedCanonical(t);
+  const isUncomplete = !isCancel && !isComplete;
+
+  return {
+    isAssign,
+    isComplete,
+    isCancel,
+    isUncomplete
+  };
+}
 
 export const ContractorAreaRecapView: React.FC = () => {
   const { tickets, contractorsList, areasList, currentUser, todayWIB: contextTodayWIB } = useApp();
@@ -135,7 +175,7 @@ export const ContractorAreaRecapView: React.FC = () => {
 
   // Base list of active, non-deleted tickets
   const activeTickets = useMemo(() => {
-    return tickets.filter(t => !t.isArchived && !t.isDeleted);
+    return tickets.filter(t => !isExcludedTicketCanonical(t));
   }, [tickets]);
 
   // Filtered tickets based on appointment date range, area, contractor & search
@@ -172,37 +212,6 @@ export const ContractorAreaRecapView: React.FC = () => {
     });
   }, [activeTickets, startDate, endDate, selectedArea, selectedContractor, searchQuery]);
 
-  // Helper to categorize ticket operational status
-  const classifyTicketStatus = (t: Ticket): { isAssign: boolean; isComplete: boolean; isCancel: boolean; isUncomplete: boolean } => {
-    const isAssign = Boolean(t.installerName && t.installerName.trim());
-
-    const isCancel =
-      t.statusWOInstaller === 'Failed / Cancelled' ||
-      t.statusWOAgent === 'Cancelled' ||
-      (t as any).statusWOInstaller === 'Cancel' ||
-      (t as any).statusWOAgent === 'Cancel' ||
-      t.statusWhatsApp === 'cancelled';
-
-    const isComplete =
-      !isCancel &&
-      t.statusWOAgent !== 'Pending' &&
-      t.statusWOAgent !== 'Reschedule' &&
-      (t.statusWOAgent === 'Done' ||
-        t.statusWOAgent === 'Resolved' ||
-        t.statusWOAgent === 'Closed' ||
-        t.statusWOInstaller === 'Completed' ||
-        t.statusWOInstaller === 'Installed');
-
-    const isUncomplete = !isCancel && !isComplete;
-
-    return {
-      isAssign,
-      isComplete,
-      isCancel,
-      isUncomplete
-    };
-  };
-
   // Grouped data: Area (Tingkat 1) -> Contractor (Tingkat 2)
   const groupedData = useMemo(() => {
     const areaMap = new Map<string, Map<string, ContractorRowData>>();
@@ -235,7 +244,7 @@ export const ContractorAreaRecapView: React.FC = () => {
       }
 
       const row = contractorsInArea.get(contractorKey)!;
-      const { isAssign, isComplete, isCancel, isUncomplete } = classifyTicketStatus(t);
+      const { isAssign, isComplete, isCancel, isUncomplete } = classifyContractorRecapTicket(t);
 
       row.totalWO += 1;
       if (isAssign) row.assign += 1;
@@ -378,7 +387,7 @@ export const ContractorAreaRecapView: React.FC = () => {
   // Top 4 most recent completed / verified tickets from filteredTickets
   const recentCompletedTickets = useMemo(() => {
     return filteredTickets
-      .filter(t => classifyTicketStatus(t).isComplete)
+      .filter(t => classifyContractorRecapTicket(t).isComplete)
       .sort((a, b) => {
         const timeA = new Date(a.checkOutAt || a.updatedAt || a.createdAt || 0).getTime();
         const timeB = new Date(b.checkOutAt || b.updatedAt || b.createdAt || 0).getTime();
@@ -433,7 +442,7 @@ export const ContractorAreaRecapView: React.FC = () => {
 
       const bucket = dayMap.get(appt)!;
       bucket.total += 1;
-      if (classifyTicketStatus(t).isComplete) {
+      if (classifyContractorRecapTicket(t).isComplete) {
         bucket.complete += 1;
       }
     });

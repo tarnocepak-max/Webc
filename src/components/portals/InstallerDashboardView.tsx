@@ -449,7 +449,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   };
 
   return (
-    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-6 pb-24 sm:pb-8">
+    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-4 sm:space-y-5 pb-24 sm:pb-8">
       {/* =============================================================== */}
       {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Purple + Lilac)      */}
       {/* =============================================================== */}
@@ -724,7 +724,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* =============================================================== */}
       {/* 4. RINGKASAN 4 KPI UTAMA + TAMPILAN LANJUTAN MATRIKS 6 STATUS   */}
       {/* =============================================================== */}
-      <section aria-label="Ringkasan KPI Teknisi dan Matriks 6 Status" className="space-y-4">
+      <section aria-label="Ringkasan KPI Teknisi dan Matriks 6 Status" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <h2 className="mj-headline-md text-[var(--mj-text-primary)] leading-tight">
@@ -782,7 +782,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         )}
 
         {/* 4 Primary KPIs (2 cols mobile, 4 cols desktop) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 items-stretch">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-stretch">
           {INSTALLER_PRIMARY_KPI_KEYS.map(item => {
             const IconComp = KPI_ICON_MAP[item.icon];
             const valueMap: Record<typeof item.id, number> = {
@@ -832,13 +832,13 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                     value={val}
                     isLoading={showSkeleton}
                     loadingPlaceholder={
-                      <span className="inline-block h-7 w-10 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <span className="inline-block h-5 sm:h-6 w-10 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
                     }
                   />
                 }
                 valueSuffix={
                   isActionAttention ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm">
                       Perlu Aksi
                     </span>
                   ) : (
@@ -853,12 +853,12 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         </div>
 
         {/* Collapsible Advanced Matrix: Field Dispatch 6-Status Matrix (Collapsed by default) */}
-        <div className="rounded-[16px] border border-[var(--mj-border-card)] border-b-2 bg-[var(--mj-surface-card)] shadow-[var(--mj-kpi-shadow-default)] overflow-hidden">
+        <div className="rounded-[14px] border border-[var(--mj-border-card)] border-b-2 bg-[var(--mj-surface-card)] shadow-[var(--mj-kpi-shadow-default)] overflow-hidden">
           <button
             type="button"
             onClick={() => setShowAdvancedFieldMatrix(prev => !prev)}
             aria-expanded={showAdvancedFieldMatrix}
-            className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--mj-surface-soft)] transition-colors"
+            className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--mj-surface-soft)] transition-colors"
           >
             <div className="min-w-0">
               <span className="mj-title-sm text-[var(--mj-text-primary)] block">
@@ -876,7 +876,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           </button>
 
           {showAdvancedFieldMatrix && (
-            <div className="p-4 pt-3 border-t border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)]/50 grid grid-cols-2 sm:grid-cols-3 gap-4 items-stretch">
+            <div className="p-3 pt-2.5 border-t border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)]/50 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 items-stretch">
               {INSTALLER_FIELD_MATRIX_KEYS.map(key => {
                 const def = KPI_DEFINITIONS[key];
                 const IconComp = KPI_ICON_MAP[def.icon];
@@ -929,7 +929,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         value={value}
                         isLoading={showSkeleton}
                         loadingPlaceholder={
-                          <span className="inline-block h-6 w-8 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                          <span className="inline-block h-5 sm:h-6 w-8 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
                         }
                       />
                     }

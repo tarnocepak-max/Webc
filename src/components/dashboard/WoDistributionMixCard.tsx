@@ -70,11 +70,11 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
   return (
     <div
       data-testid="wo-distribution-mix"
-      className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-4 sm:p-5 space-y-4 flex flex-col justify-between min-w-0"
+      className="card-3d-lavender rounded-[14px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-3.5 sm:p-4 space-y-2.5 sm:space-y-3 flex flex-col justify-between min-w-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-extrabold text-[var(--mj-text-primary)] leading-snug">
+          <h2 className="font-display text-sm sm:text-[15px] font-extrabold text-[var(--mj-text-primary)] leading-snug">
             WO Distribution Mix
           </h2>
           <p className="text-[11px] text-[var(--mj-text-secondary)] tabular-nums leading-snug">
@@ -97,13 +97,13 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             )}
           </p>
         </div>
-        <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] text-[10px] font-bold shrink-0 whitespace-nowrap">
+        <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] text-[10px] font-bold shrink-0 whitespace-nowrap">
           Today
         </span>
       </div>
 
-      <div className="flex flex-col items-center justify-center relative py-1">
-        <svg className="w-40 h-40 transform -rotate-90" viewBox="0 0 120 120" aria-label="WO Distribution Donut Chart">
+      <div className="flex flex-col items-center justify-center relative py-0.5">
+        <svg className="w-32 h-32 sm:w-36 sm:h-36 transform -rotate-90" viewBox="0 0 120 120" aria-label="WO Distribution Donut Chart">
           <circle
             cx="60"
             cy="60"
@@ -130,10 +130,10 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
               ) : null
             )}
         </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-3">
           {isError ? (
             <>
-              <span className="font-display text-2xl font-extrabold text-[var(--mj-text-secondary)] leading-none tabular-nums">
+              <span className="font-display text-xl sm:text-2xl font-extrabold text-[var(--mj-text-secondary)] leading-none tabular-nums">
                 —
               </span>
               <span className="text-[9.5px] font-bold text-[var(--mj-stitch-danger-fg)] uppercase tracking-wider mt-1">
@@ -145,10 +145,10 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
             </>
           ) : (
             <>
-              <span className="font-display text-2xl font-extrabold text-[var(--mj-text-primary)] leading-none tabular-nums">
+              <span className="font-display text-xl sm:text-2xl font-extrabold text-[var(--mj-text-primary)] leading-none tabular-nums">
                 <AnimatedCount value={counts.totalToday} isLoading={isLoading} />
               </span>
-              <span className="text-[9.5px] font-bold text-[var(--mj-text-secondary)] uppercase tracking-wider mt-1">
+              <span className="text-[9px] font-bold text-[var(--mj-text-secondary)] uppercase tracking-wider mt-1">
                 TOTAL WO
               </span>
               <span className="text-[10px] font-bold text-[var(--mj-stitch-ok-fg)] mt-0.5 tabular-nums">
@@ -195,7 +195,7 @@ export const WoDistributionMixCard: React.FC<WoDistributionMixCardProps> = ({
               aria-current={isSelected ? 'location' : undefined}
               data-selected={isSelected ? 'true' : undefined}
               onClick={() => onDrillDown(item.filter)}
-              className={`min-w-0 flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl transition-all text-left cursor-pointer disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+              className={`min-w-0 flex items-center justify-between gap-1.5 px-2.5 py-1.5 min-h-[40px] rounded-xl transition-all text-left cursor-pointer disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                 isSelected
                   ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                   : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)] active:translate-y-px'

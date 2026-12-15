@@ -783,82 +783,82 @@ html.dark .glass-pill {
 
 .mj-display-kpi {
   font-family: var(--font-display);
-  font-size: 36px;
-  line-height: 40px;
+  font-size: 22px;
+  line-height: 26px;
   font-weight: 700;
-  letter-spacing: -0.75px;
+  letter-spacing: -0.4px;
   font-variant-numeric: tabular-nums;
 }
 
 .mj-display-kpi-mobile {
   font-family: var(--font-display);
-  font-size: 28px;
-  line-height: 32px;
+  font-size: 20px;
+  line-height: 24px;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.35px;
   font-variant-numeric: tabular-nums;
 }
 
 .mj-headline-lg {
   font-family: var(--font-display);
-  font-size: 24px;
-  line-height: 32px;
+  font-size: 19px;
+  line-height: 25px;
   font-weight: 600;
   letter-spacing: -0.25px;
 }
 
 .mj-headline-md {
   font-family: var(--font-display);
-  font-size: 18px;
-  line-height: 24px;
+  font-size: 13.5px;
+  line-height: 18px;
   font-weight: 600;
   letter-spacing: -0.1px;
 }
 
 .mj-title-sm {
   font-family: var(--font-display);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 11.5px;
+  line-height: 15.5px;
   font-weight: 600;
   letter-spacing: 0;
 }
 
 .mj-body-md {
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 400;
   letter-spacing: 0;
 }
 
 .mj-body-sm {
   font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 10.5px;
+  line-height: 14px;
   font-weight: 400;
   letter-spacing: 0.1px;
 }
 
 .mj-label-lg {
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 11.5px;
+  line-height: 15px;
   font-weight: 700;
   letter-spacing: 0.2px;
 }
 
 .mj-label-sm {
   font-family: var(--font-sans);
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 10px;
+  line-height: 13px;
   font-weight: 700;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.35px;
 }
 
 .mj-mono-sm {
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 15px;
   font-weight: 500;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -866,10 +866,118 @@ html.dark .glass-pill {
 
 .mj-kpi-metric {
   font-family: var(--font-display);
-  font-size: 24px;
-  line-height: 32px;
+  font-size: 20px;
+  line-height: 24px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 768px) {
+  .mj-display-kpi {
+    font-size: 24px;
+    line-height: 28px;
+    letter-spacing: -0.5px;
+  }
+
+  .mj-display-kpi-mobile {
+    font-size: 22px;
+    line-height: 26px;
+    letter-spacing: -0.4px;
+  }
+
+  .mj-headline-lg {
+    font-size: 21px;
+    line-height: 27px;
+  }
+
+  .mj-headline-md {
+    font-size: 14px;
+    line-height: 19px;
+  }
+
+  .mj-title-sm {
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+
+  .mj-body-md {
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+
+  .mj-body-sm {
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  .mj-label-lg {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .mj-label-sm {
+    font-size: 10.5px;
+    line-height: 13px;
+  }
+
+  .mj-mono-sm {
+    font-size: 11.5px;
+    line-height: 15px;
+  }
+
+  .mj-kpi-metric {
+    font-size: 22px;
+    line-height: 26px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .mj-display-kpi {
+    font-size: 27px;
+    line-height: 31px;
+    letter-spacing: -0.6px;
+  }
+
+  .mj-display-kpi-mobile {
+    font-size: 24px;
+    line-height: 28px;
+    letter-spacing: -0.45px;
+  }
+
+  .mj-headline-lg {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .mj-headline-md {
+    font-size: 14.5px;
+    line-height: 20px;
+  }
+
+  .mj-title-sm {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .mj-body-sm {
+    font-size: 11.5px;
+    line-height: 15px;
+  }
+
+  .mj-label-lg {
+    font-size: 12.5px;
+    line-height: 16px;
+  }
+
+  .mj-label-sm {
+    font-size: 10.5px;
+    line-height: 14px;
+  }
+
+  .mj-kpi-metric {
+    font-size: 24px;
+    line-height: 28px;
+  }
 }
 
 .mj-code-mono {
@@ -1630,7 +1738,7 @@ html.dark .tactile-chip:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--mj-surface-card) 90%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-radius: 20px;
+  border-radius: 16px;
   border: 1px solid var(--mj-border-card);
   border-bottom-width: 2px;
   box-shadow: var(--mj-kpi-shadow-default);
@@ -1638,8 +1746,8 @@ html.dark .tactile-chip:hover:not(:disabled) {
 
 .mj-stitch-kpi-card {
   position: relative;
-  border-radius: 16px;
-  padding: 20px;
+  border-radius: 12px;
+  padding: 10px 12px;
   background-color: var(--mj-surface-card);
   border: 1px solid var(--mj-border-card);
   border-bottom-width: 2px;
@@ -1653,7 +1761,7 @@ html.dark .tactile-chip:hover:not(:disabled) {
 }
 
 .mj-stitch-kpi-card--compact {
-  padding: 16px;
+  padding: 10px 11px;
 }
 
 .mj-stitch-kpi-card--action-warn {
@@ -1685,14 +1793,56 @@ html.dark .tactile-chip:hover:not(:disabled) {
 }
 
 .mj-stitch-kpi-card--selected {
-  padding: 19px 19px 20px;
+  padding: 9px 11px 10px;
   background-color: var(--mj-surface-selected);
   border: 2px solid var(--mj-border-hover);
   box-shadow: var(--mj-kpi-shadow-selected);
 }
 
 .mj-stitch-kpi-card--compact.mj-stitch-kpi-card--selected {
-  padding: 15px 15px 16px;
+  padding: 9px 10px 10px;
+}
+
+@media (min-width: 768px) {
+  .mj-command-header {
+    border-radius: 18px;
+  }
+
+  .mj-stitch-kpi-card {
+    border-radius: 14px;
+    padding: 12px 14px;
+  }
+
+  .mj-stitch-kpi-card--compact {
+    padding: 11px 13px;
+  }
+
+  .mj-stitch-kpi-card--selected {
+    padding: 11px 13px 12px;
+  }
+
+  .mj-stitch-kpi-card--compact.mj-stitch-kpi-card--selected {
+    padding: 10px 12px 11px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .mj-stitch-kpi-card {
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+
+  .mj-stitch-kpi-card--compact {
+    padding: 12px 14px;
+  }
+
+  .mj-stitch-kpi-card--selected {
+    padding: 13px 15px 14px;
+  }
+
+  .mj-stitch-kpi-card--compact.mj-stitch-kpi-card--selected {
+    padding: 11px 13px 12px;
+  }
 }
 
 .mj-stitch-kpi-card--selected.mj-stitch-kpi-card--interactive:not(:disabled):not([aria-disabled="true"]):not(.mj-stitch-kpi-card--loading):hover {

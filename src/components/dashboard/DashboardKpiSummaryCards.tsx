@@ -499,10 +499,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     const unassignedTone = getKpiToneStyles(unassignedDef.tone, !isKpiHardError && c.unassigned > 0, unassignedDef.family || 'work');
 
     return (
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="w-1 h-4 rounded-full bg-[var(--mj-primary-interactive)]" />
+            <span className="w-1 h-3.5 rounded-full bg-[var(--mj-primary-interactive)]" />
             <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
               Ringkasan Utama Operasional
             </h3>
@@ -512,7 +512,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
           {/* Card 1: Total WO Hari Ini */}
           <KpiCard
             renderAs="div"
@@ -535,7 +535,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             ariaLabel={`${isInstaller ? 'Total WO Saya Hari Ini' : totalDef.label}: ${isKpiHardError ? '—' : c.totalToday} Work Order`}
             onClick={() => handleCardClick('total_today')}
             footerSlot={
-              <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex flex-wrap items-center gap-2 text-xs">
+              <div className="pt-2 mt-0.5 border-t border-[var(--mj-border-card)] flex flex-wrap items-center gap-1.5 text-[11px]">
                 {!isInstaller && (
                   <button
                     type="button"
@@ -544,14 +544,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       e.stopPropagation();
                       handleCardClick('assigned');
                     }}
-                    className={`px-2.5 py-1 min-h-[32px] rounded-lg font-medium transition-all cursor-pointer tabular-nums inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                    className={`px-2 py-0.5 min-h-[28px] rounded-lg font-medium transition-all cursor-pointer tabular-nums inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                       activeFilterKey === 'assigned'
                         ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-semibold'
                         : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)]'
                     }`}
                   >
                     {activeFilterKey === 'assigned' && (
-                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[12px] text-[var(--mj-primary-interactive)]">
                         check_circle
                       </span>
                     )}
@@ -559,7 +559,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       {KPI_DEFINITIONS.assigned.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.assigned} isLoading={showLoadingPlaceholder} /></strong>
                     </span>
                     {activeFilterKey === 'assigned' && (
-                      <span className="text-[10px] font-bold text-[var(--mj-primary-interactive)]">Dipilih</span>
+                      <span className="text-[9.5px] font-bold text-[var(--mj-primary-interactive)]">Dipilih</span>
                     )}
                   </button>
                 )}
@@ -570,14 +570,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     e.stopPropagation();
                     handleCardClick('not_checked_in');
                   }}
-                  className={`px-2.5 py-1 min-h-[32px] rounded-lg font-medium transition-all cursor-pointer tabular-nums inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                  className={`px-2 py-0.5 min-h-[28px] rounded-lg font-medium transition-all cursor-pointer tabular-nums inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                     activeFilterKey === 'not_checked_in'
                       ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-semibold'
                       : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] text-[var(--mj-text-secondary)] hover:border-[var(--mj-border-hover)] hover:text-[var(--mj-text-primary)]'
                   }`}
                 >
                   {activeFilterKey === 'not_checked_in' && (
-                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">
+                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[12px] text-[var(--mj-primary-interactive)]">
                       check_circle
                     </span>
                   )}
@@ -585,7 +585,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     {KPI_DEFINITIONS.not_checked_in.label}: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.notCheckedIn} isLoading={showLoadingPlaceholder} /></strong>
                   </span>
                   {activeFilterKey === 'not_checked_in' && (
-                    <span className="text-[10px] font-bold text-[var(--mj-primary-interactive)]">Dipilih</span>
+                    <span className="text-[9.5px] font-bold text-[var(--mj-primary-interactive)]">Dipilih</span>
                   )}
                 </button>
               </div>
@@ -630,7 +630,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             ariaLabel={`${approvalDef.label}: ${isKpiHardError ? '—' : c.butuhApproval} Work Order`}
             onClick={() => handleCardClick('butuh_approval')}
             footerSlot={
-              <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+              <div className="pt-2 mt-0.5 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
                 <span>Approval Rate: <strong className="mj-mono-sm text-[var(--mj-text-primary)]">{formatKpiMetricPct(approvalRateDisplay, { isError: isKpiHardError })}</strong></span>
                 <span className="font-semibold text-[var(--mj-primary-interactive)]">Buka</span>
               </div>
@@ -676,7 +676,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               ariaLabel={`${unassignedDef.label}: ${isKpiHardError ? '—' : c.unassigned} Work Order`}
               onClick={() => handleCardClick('unassigned')}
               footerSlot={
-                <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+                <div className="pt-2 mt-0.5 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
                   <span>Sudah Assign: <strong className="mj-mono-sm text-[var(--mj-text-primary)]">{formatKpiMetricPct(assignedPct, { isError: isKpiHardError })}</strong></span>
                   <span className="font-semibold text-[var(--mj-primary-interactive)]">Disposisi</span>
                 </div>
@@ -698,7 +698,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               ariaLabel={`${KPI_DEFINITIONS.checked_in_progress.label}: ${isKpiHardError ? '—' : c.checkedInProgress} Work Order`}
               onClick={() => handleCardClick('checked_in_progress')}
               footerSlot={
-                <div className="pt-2.5 mt-1 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
+                <div className="pt-2 mt-0.5 border-t border-[var(--mj-border-card)] flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
                   <span>Selesai Closed: <strong className="mj-mono-sm text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} /></strong></span>
                   <span className="font-semibold text-[var(--mj-primary-interactive)]">Detail</span>
                 </div>
@@ -1815,11 +1815,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   );
 
   return (
-    <section aria-label="WO Lifecycle KPI Summary" className="space-y-4">
+    <section aria-label="WO Lifecycle KPI Summary" className="space-y-3 sm:space-y-3.5">
       {sectionMode !== 'perspectives_only' && (
         <>
           {/* Position 1: KPI Monitoring Section Header & Filters */}
-          <div data-testid="dashboard-monitoring-operational" className="space-y-3.5">
+          <div data-testid="dashboard-monitoring-operational" className="space-y-2.5 sm:space-y-3">
             {sectionMode === 'unified_compact' ? (
               <div className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5 min-w-0">
@@ -2104,15 +2104,15 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 aria-current={activeFilterKey === 'unmapped_distribution' ? 'location' : undefined}
                 data-selected={activeFilterKey === 'unmapped_distribution' ? 'true' : undefined}
                 onClick={() => handleCardClick('unmapped_distribution')}
-                className={`w-full text-left rounded-xl px-4 py-3 flex items-center justify-between gap-3 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`w-full text-left rounded-xl px-3 py-2.5 flex items-center justify-between gap-2.5 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'unmapped_distribution'
                     ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                     : 'bg-[var(--mj-status-warning-surface)] border border-[var(--mj-status-warning-border)] hover:border-[var(--mj-border-hover)]'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-[10px] bg-[var(--mj-status-warning-bg)] text-[var(--mj-status-warning-text)] flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-4 h-4" />
                   </div>
                   <div>
                     <p className="text-xs font-semibold text-[var(--mj-status-warning-text)]">
@@ -2122,13 +2122,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {activeFilterKey === 'unmapped_distribution' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
-                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px]">check_circle</span>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">check_circle</span>
                       <span>Dipilih</span>
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--mj-status-warning-text)]">
-                    Lihat Antrean <ChevronRight className="w-4 h-4" />
+                    Lihat Antrean <ChevronRight className="w-3.5 h-3.5" />
                   </span>
                 </div>
               </button>
@@ -2136,28 +2136,28 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
             {/* Operational Status KPI Cards Grid (when operational_and_approval mode) */}
             {sectionMode === 'operational_and_approval' && (
-              <div className="space-y-8">
+              <div className="space-y-4 sm:space-y-5">
                 {renderTier1HeadlineGrid()}
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="w-1 h-4 rounded-full bg-[var(--mj-report-ok)]" />
+                    <span className="w-1 h-3.5 rounded-full bg-[var(--mj-report-ok)]" />
                     <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                       Report Teknisi
                     </h3>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                     {tier2ReportCards.map(renderKpiCardButton)}
                   </div>
                 </div>
                 {tier2WorkCards.length > 0 && (
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     <div className="flex items-center gap-2">
-                      <span className="w-1 h-4 rounded-full bg-[var(--mj-border-hover)]" />
+                      <span className="w-1 h-3.5 rounded-full bg-[var(--mj-border-hover)]" />
                       <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                         Lapangan
                       </h3>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 items-stretch">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                       {tier2WorkCards.map(renderKpiCardButton)}
                     </div>
                   </div>
@@ -2170,16 +2170,16 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'unified_compact' && (
             <div
               data-testid="dashboard-unified-kpi-group"
-              className="rounded-[20px] border border-[var(--mj-border-card)] border-b-2 bg-[var(--mj-surface-card)] shadow-[var(--mj-kpi-shadow-default)] p-5 sm:p-6 space-y-8"
+              className="rounded-[16px] border border-[var(--mj-border-card)] border-b-2 bg-[var(--mj-surface-card)] shadow-[var(--mj-kpi-shadow-default)] p-3.5 sm:p-4 space-y-4 sm:space-y-5"
             >
               {/* Tier 1: Headline (3 Large Cards) */}
               {renderTier1HeadlineGrid()}
 
               {/* Tier 2a: Report Teknisi */}
-              <div className="pt-6 border-t border-[var(--mj-border-card)] space-y-3">
+              <div className="pt-3.5 sm:pt-4 border-t border-[var(--mj-border-card)] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="w-1 h-4 rounded-full bg-[var(--mj-report-ok)]" />
+                    <span className="w-1 h-3.5 rounded-full bg-[var(--mj-report-ok)]" />
                     <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                       Report Teknisi
                     </h3>
@@ -2188,17 +2188,17 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     Output laporan lapangan sebelum/terlepas dari keputusan Dispatch
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                   {tier2ReportCards.map(renderCompactKpiTile)}
                 </div>
               </div>
 
               {/* Tier 2b: Lapangan */}
               {tier2WorkCards.length > 0 && (
-                <div className="pt-6 border-t border-[var(--mj-border-card)] space-y-3">
+                <div className="pt-3.5 sm:pt-4 border-t border-[var(--mj-border-card)] space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="w-1 h-4 rounded-full bg-[var(--mj-border-hover)]" />
+                      <span className="w-1 h-3.5 rounded-full bg-[var(--mj-border-hover)]" />
                       <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                         Lapangan
                       </h3>
@@ -2207,7 +2207,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       Status kerja aktif (bukan hasil laporan)
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 items-stretch">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                     {tier2WorkCards.map(renderCompactKpiTile)}
                   </div>
                 </div>
@@ -2216,11 +2216,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               {/* Tier 3: Verifikasi Dispatch (8 Cards, Collapsible & Closed by Default) */}
               <div
                 data-testid="dashboard-approval-work-order"
-                className="pt-6 border-t border-[var(--mj-border-card)] space-y-3"
+                className="pt-3.5 sm:pt-4 border-t border-[var(--mj-border-card)] space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-1 h-4 rounded-full bg-[var(--mj-verify-ok)]" />
+                    <span className="w-1 h-3.5 rounded-full bg-[var(--mj-verify-ok)]" />
                     <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                       Verifikasi Dispatch
                     </h3>
@@ -2228,7 +2228,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       · Approval Work Order
                     </span>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full mj-label-sm tabular-nums border ${
+                      className={`px-2 py-0.5 rounded-full mj-label-sm tabular-nums border ${
                         isKpiHardError
                           ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] border-transparent'
                           : c.butuhApproval > 0
@@ -2244,11 +2244,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleCardClick('butuh_approval')}
-                      className="btn-3d-lilac px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="btn-3d-lilac px-2.5 py-1.5 min-h-[40px] sm:min-h-[32px] rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       <span>Lihat Semua Antrean</span>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -2257,7 +2257,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       <button
                         type="button"
                         onClick={onOpenVerificationDesk}
-                        className="btn-3d-primary px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="btn-3d-primary px-2.5 py-1.5 min-h-[40px] sm:min-h-[32px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <ClipboardCheck className="w-3.5 h-3.5" />
                         <span>Buka Antrean Verifikasi QC</span>
@@ -2267,7 +2267,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       type="button"
                       aria-expanded={isApprovalSectionOpen}
                       onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                      className="px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl border border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:border-[var(--mj-border-hover)] transition-colors"
+                      className="px-2.5 py-1.5 min-h-[40px] sm:min-h-[32px] rounded-xl border border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap hover:border-[var(--mj-border-hover)] transition-colors"
                     >
                       <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                       {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -2276,7 +2276,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </div>
 
                 {isApprovalSectionOpen && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch pt-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch pt-1">
                     {approvalCards.map(renderCompactKpiTile)}
                   </div>
                 )}
@@ -2336,12 +2336,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'operational_and_approval' && (
             <div
               data-testid="dashboard-approval-work-order"
-              className="rounded-2xl p-4 sm:p-5 space-y-4 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]"
+              className="rounded-[16px] p-3.5 sm:p-4 space-y-3 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <div
-                    className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                    className={`w-8 h-8 rounded-[10px] border flex items-center justify-center shrink-0 ${
                       !isKpiHardError && c.butuhApproval > 0
                         ? 'bg-[var(--mj-status-warning-bg)] border-[var(--mj-status-warning-border)] text-[var(--mj-status-warning-text)]'
                         : 'bg-[var(--mj-brand-tint-bg)] border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)]'
@@ -2351,7 +2351,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[var(--mj-text-primary)]">
+                      <h2 className="font-display text-sm sm:text-base font-bold tracking-tight text-[var(--mj-text-primary)]">
                         Approval Work Order
                       </h2>
                       <span
@@ -2373,11 +2373,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleCardClick('butuh_approval')}
-                    className="btn-3d-lilac px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="btn-3d-lilac px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <span>Lihat Semua Antrean</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -2386,7 +2386,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={onOpenVerificationDesk}
-                      className="btn-3d-primary px-3.5 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="btn-3d-primary px-3 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <ClipboardCheck className="w-3.5 h-3.5" />
                       <span>Buka Antrean Verifikasi QC</span>
@@ -2396,7 +2396,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     type="button"
                     aria-expanded={isApprovalSectionOpen}
                     onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                    className="px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] hover:border-[var(--mj-border-accent)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                    className="px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl border border-[var(--mj-border-default)] bg-[var(--mj-surface-subtle)] hover:border-[var(--mj-border-accent)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                     {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -2405,7 +2405,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
 
               {isApprovalSectionOpen && (
-                <div className="pt-4 border-t border-[var(--mj-border-card)] grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
+                <div className="pt-3 border-t border-[var(--mj-border-card)] grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                   {approvalCards.map(renderKpiCardButton)}
                 </div>
               )}
@@ -2422,7 +2422,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
       {/* Perspective Switcher Bar (perspectives_only mode) */}
       {sectionMode === 'perspectives_only' && !isInstaller && !compact && (
-        <div className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="text-sm font-semibold text-[var(--mj-text-primary)]">
             Breakdown Operasional Berdasarkan Dimensi
           </div>
@@ -2435,7 +2435,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   key={tab.id}
                   type="button"
                   onClick={() => setPerspective(tab.id as any)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                     active
                       ? 'bg-[var(--mj-brand-primary)] text-white border-transparent'
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-secondary)] hover:bg-[var(--mj-surface-hover)] hover:text-[var(--mj-text-primary)] border-[var(--mj-border-subtle)]'
@@ -2452,39 +2452,39 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
       {/* Perspective: 3-Tier KPI Summary Cards (full mode) */}
       {sectionMode === 'full' && perspective === 'overview' && (
-        <div className="space-y-8">
+        <div className="space-y-4 sm:space-y-5">
           {renderTier1HeadlineGrid()}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2">
-              <span className="w-1 h-4 rounded-full bg-[var(--mj-report-ok)]" />
+              <span className="w-1 h-3.5 rounded-full bg-[var(--mj-report-ok)]" />
               <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                 Report Teknisi
               </h3>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
               {tier2ReportCards.map(renderKpiCardButton)}
             </div>
           </div>
           {tier2WorkCards.length > 0 && (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="flex items-center gap-2">
-                <span className="w-1 h-4 rounded-full bg-[var(--mj-border-hover)]" />
+                <span className="w-1 h-3.5 rounded-full bg-[var(--mj-border-hover)]" />
                 <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                   Lapangan
                 </h3>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5 items-stretch">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                 {tier2WorkCards.map(renderKpiCardButton)}
               </div>
             </div>
           )}
           <div
             data-testid="dashboard-approval-work-order"
-            className="rounded-[16px] p-5 space-y-4 bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]"
+            className="rounded-[14px] p-3.5 sm:p-4 space-y-3 bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-1 h-4 rounded-full bg-[var(--mj-verify-ok)]" />
+                <span className="w-1 h-3.5 rounded-full bg-[var(--mj-verify-ok)]" />
                 <h3 className="mj-headline-md text-[var(--mj-text-primary)]">
                   Verifikasi Dispatch
                 </h3>
@@ -2496,14 +2496,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 type="button"
                 aria-expanded={isApprovalSectionOpen}
                 onClick={() => setIsApprovalSectionOpen(prev => !prev)}
-                className="px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl border border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)] hover:border-[var(--mj-border-hover)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                className="px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl border border-[var(--mj-border-card)] bg-[var(--mj-surface-soft)] hover:border-[var(--mj-border-hover)] text-xs font-semibold text-[var(--mj-text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <span>{isApprovalSectionOpen ? 'Tutup Rincian' : `Tampilkan Rincian (${approvalCards.length})`}</span>
                 {isApprovalSectionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
             </div>
             {isApprovalSectionOpen && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 items-stretch">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                 {approvalCards.map(renderKpiCardButton)}
               </div>
             )}

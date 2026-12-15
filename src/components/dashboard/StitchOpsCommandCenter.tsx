@@ -609,7 +609,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* 1. Compact Leader Filter & Export Bar (Primary Import/Sync/Health controls live in DashboardCommandHub above) */}
       <div className="rounded-2xl bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -672,7 +672,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       </div>
 
       {/* 2. Unique Operational Highlights (Geotag Node Telemetry & Overdue Alert — non-duplicate KPIs) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 lg:gap-3.5">
         {(() => {
           const isGeoSelected = !showLoadingPlaceholder && activeFilterKey === 'checked_in_progress';
           return (
@@ -683,54 +683,54 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               aria-busy={showLoadingPlaceholder || undefined}
               data-selected={isGeoSelected ? 'true' : undefined}
               onClick={() => onDrillDown('checked_in_progress')}
-              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex items-center justify-between gap-4 cursor-pointer ${
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive text-left flex items-center justify-between gap-3 cursor-pointer ${
                 isGeoSelected ? 'mj-stitch-kpi-card--selected' : ''
               } ${showLoadingPlaceholder ? 'mj-stitch-kpi-card--loading' : ''}`}
             >
               <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`text-sm font-semibold ${isGeoSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-secondary)]'}`}>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`mj-title-sm leading-snug ${isGeoSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-secondary)]'}`}>
                     Geotag &amp; Optical Node Telemetry
                   </span>
                   {!isKpiHardError && (
                     <span
                       data-testid="ops-geotag-pct-badge"
-                      className="px-2 py-0.5 rounded-md bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)] text-[11px] font-semibold tabular-nums"
+                      className="px-1.5 py-0.5 rounded-md bg-[var(--mj-status-info-bg)] border border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)] text-[10.5px] font-semibold tabular-nums"
                     >
                       Geotag <AnimatedCount value={telemetry.geotagPct} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   )}
                   {isGeoSelected && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
-                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px]">check_circle</span>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">check_circle</span>
                       <span>Dipilih</span>
                     </span>
                   )}
                 </div>
                 <div className="flex items-baseline gap-2">
-                  <span className={`font-display text-2xl sm:text-[26px] leading-tight font-extrabold tabular-nums ${isGeoSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
+                  <span className={`font-display text-xl sm:text-[24px] leading-tight font-extrabold tabular-nums ${isGeoSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
                     <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
                   </span>
-                  <span className="text-xs font-medium text-[var(--mj-text-muted)]">
+                  <span className="mj-body-sm font-medium text-[var(--mj-text-muted)]">
                     {isKpiHardError ? 'valid GPS (data lokal)' : 'valid GPS'}
                   </span>
                 </div>
-                <div className="text-xs font-medium text-[var(--mj-text-secondary)] tabular-nums">
+                <div className="mj-body-sm font-medium text-[var(--mj-text-secondary)] tabular-nums">
                   <AnimatedCount value={telemetry.oltCount} suffix=" OLT" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={telemetry.fatCount} suffix=" FAT" isLoading={showLoadingPlaceholder} />
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <span
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] border flex items-center justify-center transition-colors ${
                     isGeoSelected
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : 'bg-[var(--mj-status-info-bg)] border-[var(--mj-status-info-border)] text-[var(--mj-status-info-text)]'
                   }`}
                 >
-                  <Camera className="w-5 h-5" />
+                  <Camera className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 </span>
                 {!isGeoSelected && (
-                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px]">
                     arrow_outward
                   </span>
                 )}
@@ -750,14 +750,14 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               onNavigate('overdue_wo');
             }
           }}
-          className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex items-center justify-between gap-4 cursor-pointer text-left ${
+          className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex items-center justify-between gap-3 cursor-pointer text-left ${
             overdueSummary.totalOverdue > 0
               ? 'bg-[var(--mj-status-danger-surface)] mj-stitch-kpi-card--action-danger'
               : ''
           }`}
         >
           <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--mj-text-secondary)]">
+            <div className="flex items-center gap-1.5 mj-title-sm text-[var(--mj-text-secondary)]">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   overdueSummary.totalOverdue > 0
@@ -768,13 +768,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               <span>Overdue WO Alert</span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-2xl sm:text-[26px] leading-tight font-extrabold text-[var(--mj-text-primary)] font-mono tabular-nums">
+              <span className="font-display text-xl sm:text-[24px] leading-tight font-extrabold text-[var(--mj-text-primary)] font-mono tabular-nums">
                 <AnimatedCount value={overdueSummary.totalOverdue} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-xs font-medium text-[var(--mj-text-muted)]">WO Overdue</span>
+              <span className="mj-body-sm font-medium text-[var(--mj-text-muted)]">WO Overdue</span>
             </div>
             <div
-              className={`text-xs font-medium tabular-nums ${
+              className={`mj-body-sm font-medium tabular-nums ${
                 overdueSummary.criticalOverdueGt7Days > 0
                   ? 'text-[var(--mj-status-danger-text)]'
                   : 'text-[var(--mj-text-muted)]'
@@ -789,7 +789,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               e.stopPropagation();
               onNavigate('overdue_wo');
             }}
-            className="btn-3d-crimson px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="btn-3d-crimson px-3 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             Filter Overdue
           </button>
@@ -797,11 +797,11 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       </div>
 
       {/* 4. Standard WO Lifecycle Pipeline (7-Stage Interactive Stepper) */}
-      <div className="relative rounded-2xl p-5 sm:p-6 overflow-hidden bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]">
-        <div className="flex flex-col md:flex-row md:items-center justify-between pb-5 gap-2">
+      <div className="relative rounded-2xl p-3.5 sm:p-4 overflow-hidden bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)]">
+        <div className="flex flex-col md:flex-row md:items-center justify-between pb-3 gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-display text-base font-extrabold text-[var(--mj-text-primary)]">
+              <span className="font-display text-sm sm:text-[15px] font-extrabold text-[var(--mj-text-primary)]">
                 Standard WO Lifecycle Pipeline
               </span>
             </div>
@@ -816,15 +816,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
           </div>
         </div>
 
-        <div className="relative py-3 px-2 overflow-x-auto">
-          <div className="min-w-[840px] relative">
+        <div className="relative py-2 px-1 overflow-x-auto">
+          <div className="min-w-[800px] relative">
             {/* Background Connecting Track */}
-            <div className="absolute top-7 left-12 right-12 h-1 bg-[var(--mj-surface-hover)] rounded-full z-0" />
+            <div className="absolute top-[22px] left-12 right-12 h-1 bg-[var(--mj-surface-hover)] rounded-full z-0" />
             {/* Active Progress Track */}
             {!isKpiHardError && pipelineFillPct > 0 && (
               <div
                 data-testid="ops-pipeline-progress-track"
-                className="absolute top-7 left-12 h-1 bg-[var(--mj-brand-primary)] rounded-full z-0 transition-all duration-300"
+                className="absolute top-[22px] left-12 h-1 bg-[var(--mj-brand-primary)] rounded-full z-0 transition-all duration-300"
                 style={{ width: `calc(${pipelineFillPct}% - 6rem)` }}
               />
             )}
@@ -835,12 +835,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'total_today' ? 'location' : undefined}
                 onClick={() => onDrillDown('total_today')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'total_today' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-colors ${
                     activeFilterKey === 'total_today'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : !isKpiHardError && c.totalToday > 0
@@ -848,15 +848,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <CloudDownload className="w-6 h-6" />
+                  <CloudDownload className="w-5 h-5" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   1. Import WO
                 </span>
-                <span className="text-xs font-bold tabular-nums text-[var(--mj-text-primary)]">
+                <span className="text-[11.5px] font-bold tabular-nums text-[var(--mj-text-primary)]">
                   <AnimatedCount value={isKpiHardError ? null : c.totalToday} suffix=" Ingested" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">{todayWIB}</span>
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">{todayWIB}</span>
               </button>
 
               {/* Stage 2: Distribusi Leader */}
@@ -864,12 +864,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'unmapped_distribution' ? 'location' : undefined}
                 onClick={() => onDrillDown('unmapped_distribution')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'unmapped_distribution' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-colors ${
                     activeFilterKey === 'unmapped_distribution'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : !isKpiHardError && telemetry.mappedCount > 0
@@ -877,15 +877,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <Users className="w-6 h-6" />
+                  <Users className="w-5 h-5" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   2. Auto Leader
                 </span>
-                <span className="text-xs font-bold tabular-nums text-[var(--mj-text-primary)]">
+                <span className="text-[11.5px] font-bold tabular-nums text-[var(--mj-text-primary)]">
                   <AnimatedCount value={isKpiHardError ? null : telemetry.mappedCount} suffix=" Mapped" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">
                   {isKpiHardError ? 'KPI tidak tersedia' : c.unmappedDistribution > 0 ? <><AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Unmapped</> : 'Vendor Routing'}
                 </span>
               </button>
@@ -895,12 +895,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
                 onClick={() => onDrillDown('assigned')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'assigned' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-colors ${
                     activeFilterKey === 'assigned'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : !isKpiHardError && c.assigned > 0
@@ -908,15 +908,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <UserCheck className="w-6 h-6" />
+                  <UserCheck className="w-5 h-5" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   3. Assignment
                 </span>
-                <span className="text-xs font-bold tabular-nums text-[var(--mj-text-primary)]">
+                <span className="text-[11.5px] font-bold tabular-nums text-[var(--mj-text-primary)]">
                   <AnimatedCount value={isKpiHardError ? null : c.assigned} suffix=" Assigned" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">
                   {isKpiHardError ? 'KPI tidak tersedia' : c.unassigned > 0 ? <><AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> Buffer</> : 'Penuh'}
                 </span>
               </button>
@@ -926,12 +926,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'checked_in_progress' ? 'location' : undefined}
                 onClick={() => onDrillDown('checked_in_progress')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'checked_in_progress' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`relative w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
+                  className={`relative w-11 h-11 rounded-xl flex items-center justify-center border transition-colors ${
                     activeFilterKey === 'checked_in_progress'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : !isKpiHardError && c.checkedInProgress > 0
@@ -939,20 +939,20 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <Camera className="w-6 h-6" />
+                  <Camera className="w-5 h-5" />
                   {!isKpiHardError && c.checkedInProgress > 0 && (
-                    <span className="absolute -top-2 -right-2 px-1.5 py-0.5 bg-[var(--mj-surface-elevated)] text-[var(--mj-status-info-text)] border border-[var(--mj-status-info-border)] text-[11px] leading-none font-bold rounded-full">
+                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 bg-[var(--mj-surface-elevated)] text-[var(--mj-status-info-text)] border border-[var(--mj-status-info-border)] text-[9.5px] leading-none font-bold rounded-full">
                       Aktif
                     </span>
                   )}
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   4. Check-in &amp; Geo
                 </span>
-                <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
+                <span className="text-[11.5px] text-[var(--mj-text-primary)] font-bold tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">
                   <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
@@ -962,12 +962,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'report_complete' ? 'location' : undefined}
                 onClick={() => onDrillDown('report_complete')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'report_complete' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-colors ${
                     activeFilterKey === 'report_complete'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : !isKpiHardError && telemetry.totalReported > 0
@@ -975,15 +975,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <FileCheck2 className="w-6 h-6" />
+                  <FileCheck2 className="w-5 h-5" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   5. Tech Report
                 </span>
-                <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
+                <span className="text-[11.5px] text-[var(--mj-text-primary)] font-bold tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : telemetry.totalReported} suffix=" Submitted" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">
                   Complete: <AnimatedCount value={isKpiHardError ? null : c.reportComplete} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
@@ -993,12 +993,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'butuh_approval' ? 'location' : undefined}
                 onClick={() => onDrillDown('butuh_approval')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'butuh_approval' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-xl flex items-center justify-center border transition-colors ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-colors ${
                     activeFilterKey === 'butuh_approval'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : !isKpiHardError && c.butuhApproval > 0
@@ -1006,15 +1006,15 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       : 'bg-[var(--mj-surface-subtle)] text-[var(--mj-text-muted)] border-[var(--mj-border-subtle)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <ShieldCheck className="w-6 h-6" />
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   6. Verification
                 </span>
-                <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
+                <span className="text-[11.5px] text-[var(--mj-text-primary)] font-bold tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} suffix=" Pending QA" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">Dispatch Review</span>
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">Dispatch Review</span>
               </button>
 
               {/* Stage 7: Terminal State */}
@@ -1022,26 +1022,26 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 type="button"
                 aria-current={activeFilterKey === 'closed' ? 'location' : undefined}
                 onClick={() => onDrillDown('closed')}
-                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1.5 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`flex flex-col items-center text-center group cursor-pointer rounded-xl p-1 transition-all focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'closed' ? 'bg-[var(--mj-surface-selected)] ring-2 ring-[var(--mj-border-hover)]' : ''
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-xl border flex items-center justify-center transition-colors ${
+                  className={`w-11 h-11 rounded-xl border flex items-center justify-center transition-colors ${
                     activeFilterKey === 'closed'
                       ? 'bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] border-transparent'
                       : 'bg-[var(--mj-status-closed-bg)] text-[var(--mj-status-closed-text)] border-[var(--mj-status-closed-border)]'
                   } group-hover:border-[var(--mj-border-accent)]`}
                 >
-                  <GitBranch className="w-6 h-6" />
+                  <GitBranch className="w-5 h-5" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
+                <span className="mt-2 text-[10.5px] font-bold text-[var(--mj-text-primary)] uppercase tracking-wider">
                   7. Terminal State
                 </span>
-                <span className="text-xs text-[var(--mj-text-primary)] font-bold tabular-nums">
+                <span className="text-[11.5px] text-[var(--mj-text-primary)] font-bold tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : c.approvedDone} suffix=" Done" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[11px] text-[var(--mj-text-muted)] mt-0.5">
+                <span className="text-[10.5px] text-[var(--mj-text-muted)] mt-0.5">
                   Closed: <AnimatedCount value={isKpiHardError ? null : c.closed} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
@@ -1051,25 +1051,25 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       </div>
 
       {/* 5. FTTH Node & Vendor Load */}
-      <div className="space-y-4">
-        <div className="rounded-2xl p-5 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] flex flex-col justify-between space-y-4">
+      <div className="space-y-3">
+        <div className="rounded-2xl p-3.5 sm:p-4 bg-[var(--mj-surface-card)] border border-[var(--mj-border-subtle)] shadow-[var(--mj-shadow-card)] flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-extrabold text-[var(--mj-text-primary)]">
+              <h2 className="font-display text-sm sm:text-[15px] font-extrabold text-[var(--mj-text-primary)]">
                 FTTH Node &amp; Vendor Load
               </h2>
-              <p className="text-xs text-[var(--mj-text-secondary)]">
+              <p className="text-[11px] text-[var(--mj-text-secondary)]">
                 Kapasitas node FAT/OLT &amp; beban mitra
               </p>
             </div>
-            <span className="px-2.5 py-0.5 rounded-lg bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[11px] font-bold">
+            <span className="px-2 py-0.5 rounded-lg bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[10.5px] font-bold">
               {isKpiHardError ? 'Mitra: Tidak tersedia' : <AnimatedCount value={effectiveSummary.byVendor.length} suffix=" Mitra" isLoading={showLoadingPlaceholder} />}
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] space-y-2">
+          <div className="p-3 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-display text-sm font-extrabold text-[var(--mj-text-primary)] truncate">
+              <span className="font-display text-xs sm:text-sm font-extrabold text-[var(--mj-text-primary)] truncate">
                 {isKpiHardError
                   ? 'Beban vendor live tidak tersedia (ERROR)'
                   : topVendorLoad
@@ -1077,12 +1077,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   : 'Belum ada beban vendor'}
               </span>
               {!isKpiHardError && (
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[11px] font-bold shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] border border-[var(--mj-brand-tint-border)] text-[var(--mj-brand-tint-text)] text-[10.5px] font-bold shrink-0">
                   Primary Vendor
                 </span>
               )}
             </div>
-            <div className="flex items-center justify-between text-xs text-[var(--mj-text-secondary)] tabular-nums">
+            <div className="flex items-center justify-between text-[11px] text-[var(--mj-text-secondary)] tabular-nums">
               <span>
                 Quota:{' '}
                 {isKpiHardError ? (
@@ -1097,7 +1097,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               </span>
               <span><AnimatedCount value={telemetry.fatCount} suffix=" FAT Mapped" isLoading={showLoadingPlaceholder} /></span>
             </div>
-            <div className="w-full bg-[var(--mj-surface-hover)] h-2 rounded-full overflow-hidden">
+            <div className="w-full bg-[var(--mj-surface-hover)] h-1.5 rounded-full overflow-hidden">
               {!isKpiHardError && vendorLoadPct !== null && (
                 <div
                   data-testid="ops-vendor-load-bar"
@@ -1108,37 +1108,37 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-center">
+          <div className="grid grid-cols-3 gap-2.5 text-center">
             <button
               type="button"
               onClick={() => onDrillDown('total_today')}
-              className="p-3 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer"
+              className="p-2.5 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer"
             >
-              <div className="text-[11px] font-bold uppercase text-[var(--mj-text-muted)]">ACTIVE FATS</div>
-              <div className="font-mono text-2xl font-extrabold text-[var(--mj-text-primary)] mt-1 tabular-nums">
+              <div className="text-[10px] font-bold uppercase text-[var(--mj-text-muted)]">ACTIVE FATS</div>
+              <div className="font-mono text-lg sm:text-xl font-extrabold text-[var(--mj-text-primary)] mt-0.5 tabular-nums">
                 <AnimatedCount value={telemetry.fatCount} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
             <button
               type="button"
               onClick={() => onDrillDown('checked_in_progress')}
-              className="p-3 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer"
+              className="p-2.5 rounded-xl bg-[var(--mj-surface-subtle)] border border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)] transition-colors cursor-pointer"
             >
-              <div className="text-[11px] font-bold uppercase text-[var(--mj-text-muted)]">OLT ACTIVE</div>
-              <div className="font-mono text-2xl font-extrabold text-[var(--mj-text-primary)] mt-1 tabular-nums">
+              <div className="text-[10px] font-bold uppercase text-[var(--mj-text-muted)]">OLT ACTIVE</div>
+              <div className="font-mono text-lg sm:text-xl font-extrabold text-[var(--mj-text-primary)] mt-0.5 tabular-nums">
                 <AnimatedCount value={telemetry.oltCount} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('overdue_wo')}
-              className={`p-3 rounded-xl border transition-colors cursor-pointer ${
+              className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
                 overdueSummary.totalOverdue > 0
                   ? 'bg-[var(--mj-status-danger-surface)] border-[var(--mj-status-danger-border)] hover:border-[var(--mj-status-danger-text)]'
                   : 'bg-[var(--mj-surface-subtle)] border-[var(--mj-border-subtle)] hover:border-[var(--mj-border-accent)]'
               }`}
             >
-              <div className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold uppercase text-[var(--mj-text-muted)]">
+              <div className="inline-flex items-center justify-center gap-1.5 text-[10px] font-bold uppercase text-[var(--mj-text-muted)]">
                 {overdueSummary.totalOverdue > 0 && (
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-danger-dot)]" />
                 )}
@@ -1146,20 +1146,20 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   OVERDUE SLA
                 </span>
               </div>
-              <div className="font-mono text-2xl font-extrabold text-[var(--mj-text-primary)] mt-1 tabular-nums">
+              <div className="font-mono text-lg sm:text-xl font-extrabold text-[var(--mj-text-primary)] mt-0.5 tabular-nums">
                 <AnimatedCount value={overdueSummary.totalOverdue} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
           </div>
 
-          <div className="pt-2.5 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs">
+          <div className="pt-2 border-t border-[var(--mj-border-subtle)] flex items-center justify-between text-xs">
             <span className="text-[var(--mj-text-secondary)] truncate">
               Tech Aktif: <AnimatedCount value={telemetry.activeInstallers} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={telemetry.totalInstallers || telemetry.activeInstallers} isLoading={showLoadingPlaceholder} />
             </span>
             <button
               type="button"
               onClick={() => onNavigate('sla_monitoring')}
-              className="min-h-[44px] sm:min-h-[32px] px-2 font-bold text-[var(--mj-brand-text)] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+              className="min-h-[40px] sm:min-h-[30px] px-2 font-bold text-[var(--mj-brand-text)] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               <span>Rebalance Load</span>
               <ArrowRight className="w-3.5 h-3.5" />

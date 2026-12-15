@@ -550,7 +550,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
 
       {/* TAB 2: LIVE QUEUE & DISPATCH TELEMETRY */}
       {activeView === 'queue' && (
-        <div className="space-y-8 animate-in fade-in duration-200">
+        <div className="space-y-4 sm:space-y-5 animate-in fade-in duration-200">
           {/* 3-Card Telemetry Row */}
           {(() => {
             const isTotalLoading = showLoadingPlaceholder || pendingCardKey === 'total_today';
@@ -561,7 +561,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             const isCheckInSelected = !isCheckInLoading && activeFilterKey === 'checked_in_progress';
 
             return (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
                 {/* Telemetry Card 1: Total Operational Today + SVG Sparkline */}
                 <div
                   role="button"
@@ -578,14 +578,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       triggerTelemetryDrillDown('total_today');
                     }
                   }}
-                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer text-left ${
                     isTotalSelected ? 'mj-stitch-kpi-card--selected' : ''
                   } ${isTotalLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
                 >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
                           isTotalLoading
                             ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
                             : isTotalSelected
@@ -594,18 +594,18 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         }`}
                       >
                         {isTotalLoading ? (
-                          <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span>
+                          <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px] animate-spin">progress_activity</span>
                         ) : (
-                          <span aria-hidden="true" className="material-symbols-outlined text-[20px]">assignment</span>
+                          <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px]">assignment</span>
                         )}
                       </div>
                       <span className={`mj-title-sm leading-snug break-words ${isTotalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
                         {KPI_DEFINITIONS.total_today.label}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <span
-                        className={`px-2 py-0.5 rounded-full mj-label-sm tabular-nums ${
+                        className={`px-1.5 py-0.5 rounded-full mj-label-sm tabular-nums ${
                           isKpiHardError
                             ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
                             : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
@@ -618,16 +618,16 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         )}
                       </span>
                       {isTotalLoading ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap">
                           Memuat...
                         </span>
                       ) : isTotalSelected ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
-                          <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">check_circle</span>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap">
+                          <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">check_circle</span>
                           <span>Dipilih</span>
                         </span>
                       ) : (
-                        <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                        <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px]">
                           arrow_outward
                         </span>
                       )}
@@ -635,9 +635,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   </div>
 
                   {isTotalLoading ? (
-                    <div className="space-y-2 py-0.5" aria-busy="true">
-                      <div className="h-9 w-28 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
-                      <div className="h-11 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="space-y-1.5 py-0.5" aria-busy="true">
+                      <div className="h-6 sm:h-7 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <div className="h-9 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
                     </div>
                   ) : (
                     <>
@@ -646,7 +646,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       </h2>
 
                       {sparklineData ? (
-                        <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
+                        <svg viewBox="0 0 200 42" className="w-full h-9 overflow-visible" aria-label="Pipeline WO Sparkline">
                           <defs>
                             <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
                               <stop offset="0%" stopColor="var(--mj-brand-primary)" stopOpacity="0.18" />
@@ -660,14 +660,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                           ))}
                         </svg>
                       ) : (
-                        <div className="h-11 rounded-lg bg-[var(--mj-surface-soft)] border border-dashed border-[var(--mj-border-card)] flex items-center justify-center px-2 mj-body-sm text-[var(--mj-text-secondary)]">
+                        <div className="h-9 rounded-lg bg-[var(--mj-surface-soft)] border border-dashed border-[var(--mj-border-card)] flex items-center justify-center px-2 mj-body-sm text-[var(--mj-text-secondary)]">
                           Grafik KPI live tidak tersedia (ERROR)
                         </div>
                       )}
                     </>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 mj-mono-sm text-[var(--mj-text-secondary)] tabular-nums pt-2.5 border-t border-[var(--mj-border-card)]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mj-mono-sm text-[var(--mj-text-secondary)] tabular-nums pt-2 border-t border-[var(--mj-border-card)]">
                     <button
                       type="button"
                       aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
@@ -675,14 +675,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         e.stopPropagation();
                         resolvedDrillDown('assigned');
                       }}
-                      className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                      className={`px-1.5 py-0.5 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                         activeFilterKey === 'assigned'
                           ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-bold'
                           : 'hover:underline hover:text-[var(--mj-primary-interactive)]'
                       }`}
                     >
                       {activeFilterKey === 'assigned' && (
-                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">check_circle</span>
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[12px] text-[var(--mj-primary-interactive)]">check_circle</span>
                       )}
                       <span>{KPI_DEFINITIONS.assigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.assigned} isLoading={showLoadingPlaceholder} /></span>
                     </button>
@@ -693,14 +693,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         e.stopPropagation();
                         resolvedDrillDown('unassigned');
                       }}
-                      className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                      className={`px-1.5 py-0.5 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                         activeFilterKey === 'unassigned'
                           ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)] font-bold'
                           : 'hover:underline hover:text-[var(--mj-primary-interactive)]'
                       }`}
                     >
                       {activeFilterKey === 'unassigned' && (
-                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">check_circle</span>
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[12px] text-[var(--mj-primary-interactive)]">check_circle</span>
                       )}
                       <span>{KPI_DEFINITIONS.unassigned.label}: <AnimatedCount value={isKpiHardError ? null : counts.unassigned} isLoading={showLoadingPlaceholder} /></span>
                     </button>
@@ -723,16 +723,16 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       triggerTelemetryDrillDown('butuh_approval');
                     }
                   }}
-                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer text-left ${
                     !isKpiHardError && counts.butuhApproval > 0 ? 'mj-stitch-kpi-card--action-warn' : ''
                   } ${isApprovalSelected ? 'mj-stitch-kpi-card--selected' : ''} ${
                     isApprovalLoading ? 'mj-stitch-kpi-card--loading' : ''
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
                           isApprovalLoading
                             ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
                             : isApprovalSelected
@@ -743,9 +743,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         }`}
                       >
                         {isApprovalLoading ? (
-                          <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span>
+                          <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px] animate-spin">progress_activity</span>
                         ) : (
-                          <ClipboardCheck className="w-[18px] h-[18px]" />
+                          <ClipboardCheck className="w-4 h-4 sm:w-[17px] sm:h-[17px]" />
                         )}
                       </span>
                       <span className={`mj-title-sm leading-snug break-words ${isApprovalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
@@ -753,25 +753,25 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       </span>
                     </div>
                     {isApprovalLoading ? (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap shrink-0">
                         Memuat...
                       </span>
                     ) : isApprovalSelected ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0">
-                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">check_circle</span>
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap shrink-0">
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">check_circle</span>
                         <span>Dipilih</span>
                       </span>
                     ) : (
-                      <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0 mt-0.5">
                         arrow_outward
                       </span>
                     )}
                   </div>
 
                   {isApprovalLoading ? (
-                    <div className="space-y-2 py-0.5" aria-busy="true">
-                      <div className="h-9 w-32 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
-                      <div className="h-6 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="space-y-1.5 py-0.5" aria-busy="true">
+                      <div className="h-6 sm:h-7 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <div className="h-5 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
                     </div>
                   ) : (
                     <>
@@ -779,7 +779,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         <AnimatedCount value={isKpiHardError ? null : counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
                       </h2>
 
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         <div className="flex items-center justify-between mj-body-sm">
                           <span className="text-[var(--mj-text-secondary)]">
                             {KPI_DEFINITIONS.approved_done.shortLabel} / {KPI_DEFINITIONS.closed.shortLabel} Dispatch
@@ -788,7 +788,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                             <AnimatedCount value={isKpiHardError ? null : completedCount} suffix={` ${KPI_DEFINITIONS.approved_done.shortLabel}`} isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={isKpiHardError ? null : counts.closed} suffix={` ${KPI_DEFINITIONS.closed.shortLabel}`} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={isKpiHardError ? null : counts.totalToday} isLoading={showLoadingPlaceholder} />
                           </span>
                         </div>
-                        <div className="h-2 w-full rounded-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] overflow-hidden">
+                        <div className="h-1.5 w-full rounded-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] overflow-hidden">
                           <div
                             className="h-full rounded-full bg-[var(--mj-primary-interactive)] transition-all duration-300"
                             style={{ width: `${completionPct ?? 0}%` }}
@@ -798,7 +798,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     </>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 mj-mono-sm tabular-nums pt-2.5 border-t border-[var(--mj-border-card)]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mj-mono-sm tabular-nums pt-2 border-t border-[var(--mj-border-card)]">
                     <button
                       type="button"
                       aria-current={activeFilterKey === 'approved' ? 'location' : undefined}
@@ -854,14 +854,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       triggerTelemetryDrillDown('checked_in_progress');
                     }
                   }}
-                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive mj-field-execution-card flex flex-col justify-between gap-3 cursor-pointer text-left ${
+                  className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive mj-field-execution-card flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer text-left ${
                     isCheckInSelected ? 'mj-stitch-kpi-card--selected' : ''
                   } ${isCheckInLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
                 >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
                           isCheckInLoading
                             ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
                             : isCheckInSelected
@@ -870,9 +870,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         }`}
                       >
                         {isCheckInLoading ? (
-                          <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span>
+                          <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px] animate-spin">progress_activity</span>
                         ) : (
-                          <span aria-hidden="true" className="material-symbols-outlined text-[20px]">engineering</span>
+                          <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px]">engineering</span>
                         )}
                       </div>
                       <span className={`mj-title-sm leading-snug break-words ${isCheckInSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'}`}>
@@ -880,25 +880,25 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       </span>
                     </div>
                     {isCheckInLoading ? (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap shrink-0">
                         Memuat...
                       </span>
                     ) : isCheckInSelected ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0">
-                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">check_circle</span>
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap shrink-0">
+                        <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">check_circle</span>
                         <span>Dipilih</span>
                       </span>
                     ) : (
-                      <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0 mt-0.5">
                         arrow_outward
                       </span>
                     )}
                   </div>
 
                   {isCheckInLoading ? (
-                    <div className="space-y-2 py-0.5" aria-busy="true">
-                      <div className="h-9 w-32 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
-                      <div className="h-9 w-full rounded-xl bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="space-y-1.5 py-0.5" aria-busy="true">
+                      <div className="h-6 sm:h-7 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                      <div className="h-8 w-full rounded-xl bg-[var(--mj-surface-soft)] animate-pulse" />
                     </div>
                   ) : (
                     <>
@@ -913,7 +913,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                           e.stopPropagation();
                           resolvedDrillDown('not_checked_in');
                         }}
-                        className={`w-full px-3 py-2 rounded-xl flex items-center justify-between mj-mono-sm tabular-nums transition-all cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                        className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between mj-mono-sm tabular-nums transition-all cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                           activeFilterKey === 'not_checked_in'
                             ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] text-[var(--mj-on-surface-selected)]'
                             : 'bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
@@ -924,7 +924,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                         </span>
                         <span className="inline-flex items-center gap-1.5 font-bold text-[var(--mj-text-primary)]">
                           {activeFilterKey === 'not_checked_in' ? (
-                            <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] text-[var(--mj-primary-interactive)]">check_circle</span>
+                            <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[12px] text-[var(--mj-primary-interactive)]">check_circle</span>
                           ) : !isKpiHardError && counts.notCheckedIn > 0 ? (
                             <span className="w-1.5 h-1.5 rounded-full bg-[var(--mj-status-warning-dot)] shrink-0" />
                           ) : null}
@@ -934,14 +934,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     </>
                   )}
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex items-center gap-1.5 pt-0.5">
                     <button
                       type="button"
                       onClick={e => {
                         e.stopPropagation();
                         onNavigate(roleActionTarget);
                       }}
-                      className="mj-tactile-btn-primary flex-1 px-3 py-2 min-h-[44px] sm:min-h-[38px] rounded-xl mj-label-lg inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="mj-tactile-btn-primary flex-1 px-2.5 py-1.5 min-h-[40px] sm:min-h-[34px] rounded-xl mj-label-lg inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <span>Buka Workspace WO</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -954,7 +954,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                       }}
                       disabled={isSyncingNow}
                       aria-label="Sinkronisasi data"
-                      className="mj-tactile-btn-secondary px-3 py-2 min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
+                      className="mj-tactile-btn-secondary px-2.5 py-1.5 min-h-[40px] min-w-[40px] sm:min-h-[34px] sm:min-w-[34px] rounded-xl text-xs inline-flex items-center justify-center cursor-pointer disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
                     </button>

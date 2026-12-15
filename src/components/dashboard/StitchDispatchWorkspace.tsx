@@ -267,18 +267,18 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       {/* 1. 4 Priority Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
         {/* Card 1: Urgent Overdue WO */}
-        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
-          <div className="space-y-2">
+        <div className="rounded-[14px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-3.5 sm:p-4 flex flex-col justify-between space-y-2.5">
+          <div className="space-y-1.5">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--mj-stitch-danger-fg)] mj-label-sm uppercase tracking-wider min-w-0">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+              <div className="flex items-center gap-1.5 text-[var(--mj-stitch-danger-fg)] mj-label-sm uppercase tracking-wider min-w-0">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span className="leading-tight">CRITICAL BREACH RISK</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={overdueSummary.totalOverdue} suffix=" Tiket" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
@@ -292,7 +292,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
           <button
             type="button"
             onClick={() => onNavigate('overdue_wo')}
-            className="btn-3d-amber w-full py-2.5 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-3d-amber w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Triage Overdue</span>
@@ -300,14 +300,14 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Card 2: Verification Desk */}
-        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
-          <div className="space-y-2">
+        <div className="rounded-[14px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-3.5 sm:p-4 flex flex-col justify-between space-y-2.5">
+          <div className="space-y-1.5">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--mj-stitch-assigned-fg)] mj-label-sm uppercase tracking-wider min-w-0">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
+              <div className="flex items-center gap-1.5 text-[var(--mj-stitch-assigned-fg)] mj-label-sm uppercase tracking-wider min-w-0">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span className="leading-tight">PHOTO QC STREAM</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={isKpiHardError ? null : c.butuhApproval} suffix=" Queue" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
@@ -324,7 +324,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
           <button
             type="button"
             onClick={() => onNavigate('verification_desk')}
-            className="btn-3d-emerald w-full py-2.5 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-3d-emerald w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ClipboardCheck className="w-3.5 h-3.5" />
             <span>Buka Antrean QA</span>
@@ -332,14 +332,14 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Card 3: Sameday Quick Entry */}
-        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
-          <div className="space-y-2">
+        <div className="rounded-[14px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-3.5 sm:p-4 flex flex-col justify-between space-y-2.5">
+          <div className="space-y-1.5">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--mj-text-secondary)] mj-label-sm uppercase tracking-wider min-w-0">
-                <Zap className="w-4 h-4 text-[var(--mj-stitch-warn-fg)] shrink-0" />
+              <div className="flex items-center gap-1.5 text-[var(--mj-text-secondary)] mj-label-sm uppercase tracking-wider min-w-0">
+                <Zap className="w-3.5 h-3.5 text-[var(--mj-stitch-warn-fg)] shrink-0" />
                 <span className="leading-tight">SINGLE TICKET INPUT</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] mj-label-sm shrink-0 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-stitch-info-bg)] text-[var(--mj-stitch-info-fg)] mj-label-sm shrink-0 whitespace-nowrap">
                 Express WIB
               </span>
             </div>
@@ -353,7 +353,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
           <button
             type="button"
             onClick={() => onNavigate('form_sameday')}
-            className="btn-3d-lilac w-full py-2.5 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-3d-lilac w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Zap className="w-3.5 h-3.5" />
             <span>+ Input Sameday WO</span>
@@ -361,14 +361,14 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Card 4: WhatsApp Dispatch */}
-        <div className="rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-5 flex flex-col justify-between space-y-3">
-          <div className="space-y-2">
+        <div className="rounded-[14px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)] p-3.5 sm:p-4 flex flex-col justify-between space-y-2.5">
+          <div className="space-y-1.5">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 text-[var(--mj-text-secondary)] mj-label-sm uppercase tracking-wider min-w-0">
-                <MessageCircle className="w-4 h-4 text-[var(--mj-stitch-ok-fg)] shrink-0" />
+              <div className="flex items-center gap-1.5 text-[var(--mj-text-secondary)] mj-label-sm uppercase tracking-wider min-w-0">
+                <MessageCircle className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
                 <span className="leading-tight">OUTREACH CENTER</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)] mj-label-sm tabular-nums shrink-0 whitespace-nowrap">
                 <AnimatedCount value={waQueueCount} suffix=" Ready" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
@@ -382,7 +382,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
           <button
             type="button"
             onClick={() => onNavigate('contact_centre')}
-            className="btn-3d-darkpurple w-full py-2.5 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-3d-darkpurple w-full py-2 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <MessageCircle className="w-3.5 h-3.5" />
             <span>Buka WhatsApp Center</span>
@@ -715,11 +715,11 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
         </div>
 
         {/* Right 4 Cols: Vendor Workload & Field Leaders Sidebar */}
-        <div className="xl:col-span-4 card-3d-lavender rounded-2xl p-5 space-y-5">
+        <div className="xl:col-span-4 card-3d-lavender rounded-2xl p-3.5 sm:p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
-              <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              <h2 className="font-display text-sm sm:text-[15px] font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                 Vendor Workload
               </h2>
             </div>
@@ -728,10 +728,10 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
             </span>
           </div>
 
-          <div className="p-4 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] space-y-3">
+          <div className="p-3 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                <div className="font-display text-xs sm:text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                   {isKpiHardError
                     ? 'Data Vendor KPI Tidak Tersedia'
                     : primaryVendor
@@ -745,19 +745,19 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
               <span className="w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#58149c] mt-1.5 shrink-0" />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center pt-1">
+            <div className="grid grid-cols-3 gap-1.5 text-center pt-0.5">
               <button
                 type="button"
                 aria-current={activeFilterKey === 'total_today' ? 'location' : undefined}
                 data-selected={activeFilterKey === 'total_today' ? 'true' : undefined}
                 onClick={() => onDrillDown('total_today', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
-                className={`p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'total_today'
                     ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                     : 'bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
                 }`}
               >
-                <div className="font-display text-lg font-extrabold text-[var(--mj-text-primary)] tabular-nums">
+                <div className="font-display text-base sm:text-lg font-extrabold text-[var(--mj-text-primary)] tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : primaryVendor ? primaryVendor.total : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--mj-text-secondary)]">Active WO</div>
@@ -767,13 +767,13 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 aria-current={activeFilterKey === 'assigned' ? 'location' : undefined}
                 data-selected={activeFilterKey === 'assigned' ? 'true' : undefined}
                 onClick={() => onDrillDown('assigned', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
-                className={`p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'assigned'
                     ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                     : 'bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
                 }`}
               >
-                <div className="font-display text-lg font-extrabold text-[var(--mj-brand-text)] tabular-nums">
+                <div className="font-display text-base sm:text-lg font-extrabold text-[var(--mj-brand-text)] tabular-nums">
                   <AnimatedCount value={isKpiHardError ? null : effectiveSummary.byLeader.length} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--mj-text-secondary)]">Leaders Duty</div>
@@ -783,13 +783,13 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 aria-current={activeFilterKey === 'checked_in_progress' ? 'location' : undefined}
                 data-selected={activeFilterKey === 'checked_in_progress' ? 'true' : undefined}
                 onClick={() => onDrillDown('checked_in_progress', !isKpiHardError && primaryVendor ? { contractor: primaryVendor.contractorName } : undefined)}
-                className={`p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`p-1.5 sm:p-2 rounded-lg transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   activeFilterKey === 'checked_in_progress'
                     ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                     : 'bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] hover:border-[var(--mj-border-hover)]'
                 }`}
               >
-                <div className="font-display text-lg font-extrabold text-[var(--mj-text-primary)] tabular-nums">
+                <div className="font-display text-base sm:text-lg font-extrabold text-[var(--mj-text-primary)] tabular-nums">
                   <AnimatedCount value={activeTechCount} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--mj-text-secondary)]">Techs Active</div>
@@ -869,17 +869,17 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
       </div>
 
       {/* 4. Bottom 7-Stage MoraJaws End-to-End Operational Lifecycle Bar */}
-      <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-3">
+      <div className="card-3d-lavender rounded-2xl p-3.5 sm:p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+          <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
             MORAJAWS END-TO-END OPERATIONAL LIFECYCLE
           </span>
-          <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+          <span className="text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
             Strict Dispatch Verification Scope
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2">
           {[
             {
               step: 1,
@@ -947,7 +947,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 aria-current={isSelected ? 'location' : undefined}
                 data-selected={isSelected ? 'true' : undefined}
                 onClick={() => onDrillDown(stage.filter)}
-                className={`min-w-0 p-3 rounded-xl text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
+                className={`min-w-0 p-2.5 rounded-xl text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--mj-primary-interactive)] focus-visible:outline-offset-2 ${
                   isSelected
                     ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                     : isHighlighted

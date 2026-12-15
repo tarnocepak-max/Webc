@@ -259,8 +259,8 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
   const isLivePulsing = statusIndicator?.status === 'LIVE' || statusIndicator?.status === 'ONLINE';
 
   return (
-    <div className="w-full max-w-full space-y-3 min-w-0">
-      {/* HeroSurface + Stitch Command Header (90% surface, blur, 20px radius, border-b-2) */}
+    <div className="w-full max-w-full space-y-2.5 min-w-0">
+      {/* HeroSurface + Stitch Command Header (90% surface, blur, 16/18px radius, border-b-2) */}
       <section
         data-testid="dashboard-command-hub"
         data-role-theme={theme.key}
@@ -271,9 +271,9 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
         {/* HeroGraphic: static masked SVG line motif anchored top-right */}
         <CommandHubGraphic variant={theme.graphic} />
 
-        <div className="relative z-10 p-5 sm:p-6 space-y-4 min-w-0">
-          {/* HeroHeader: uniform 46px Purple emblem + accent-container role pill + headline-lg + optional headerActionSlot */}
-          <div className="flex items-start gap-3.5 min-w-0">
+        <div className="relative z-10 p-3.5 sm:p-4 space-y-2.5 sm:space-y-3 min-w-0">
+          {/* HeroHeader: uniform Purple emblem + accent-container role pill + headline-lg + optional headerActionSlot */}
+          <div className="flex items-start gap-3 min-w-0">
             <div
               data-testid="command-hub-role-emblem"
               className={`flex items-center justify-center shrink-0 mt-0.5 ${theme.iconBoxClass}`}
@@ -490,7 +490,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                       )}
                     </span>
                     <strong
-                      className={`block text-xl sm:text-2xl font-extrabold tracking-tight leading-tight mt-1 font-display tabular-nums ${toneStyle.metricValueClass}`}
+                      className={`block text-lg sm:text-xl font-extrabold tracking-tight leading-tight mt-0.5 font-display tabular-nums ${toneStyle.metricValueClass}`}
                     >
                       {typeof metric.value === 'number' ? (
                         <AnimatedCount
@@ -506,7 +506,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                       )}
                     </strong>
                     {helper && (
-                      <em className="block not-italic text-xs leading-snug text-[var(--mj-text-secondary)] mt-0.5">
+                      <em className="block not-italic text-[11px] leading-snug text-[var(--mj-text-secondary)] mt-0.5">
                         {helper}
                       </em>
                     )}
@@ -521,7 +521,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                       data-testid={`command-hub-metric-${metric.id}`}
                       data-hub-tone={tone}
                       onClick={metric.onClick}
-                      className={`relative overflow-hidden min-w-0 pt-3 pb-2.5 px-3 rounded-xl border text-left transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${toneStyle.metricCardClass}`}
+                      className={`relative overflow-hidden min-w-0 pt-2.5 pb-2 px-2.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${toneStyle.metricCardClass}`}
                     >
                       {innerContent}
                     </button>
@@ -533,7 +533,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
                     key={metric.id}
                     data-testid={`command-hub-metric-${metric.id}`}
                     data-hub-tone={tone}
-                    className={`relative overflow-hidden min-w-0 pt-3 pb-2.5 px-3 rounded-xl border text-left ${toneStyle.metricCardClass}`}
+                    className={`relative overflow-hidden min-w-0 pt-2.5 pb-2 px-2.5 rounded-xl border text-left ${toneStyle.metricCardClass}`}
                   >
                     {innerContent}
                   </div>

@@ -587,14 +587,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   }
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       {/* Stitch Operational Command Header */}
-      <div className="mj-command-header p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="mj-command-header p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[var(--mj-accent-container)] text-[var(--mj-on-accent)] mj-label-sm uppercase tracking-[0.06em]">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-accent-container)] text-[var(--mj-on-accent)] mj-label-sm uppercase tracking-[0.06em]">
             PEMANTAUAN LAPANGAN
           </span>
-          <h1 className="mj-headline-lg text-[var(--mj-text-primary)] mt-1.5">
+          <h1 className="mj-headline-lg text-[var(--mj-text-primary)] mt-1">
             Status Pengerjaan WO
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 mj-body-md text-[var(--mj-text-secondary)]">
@@ -714,7 +714,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       )}
 
       {/* 6-Card Status KPI Grid sourced from shared KPI dictionary */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-5 items-stretch">
+      <div className="grid grid-cols-2 md:grid-cols-3 min-[1440px]:grid-cols-6 gap-2.5 sm:gap-3 items-stretch">
         {LEADER_PROGRESS_KPI_ITEMS.map(item => {
           const IconComp = KPI_ICON_MAP[item.icon];
           const countMap: Record<typeof item.category, number> = {

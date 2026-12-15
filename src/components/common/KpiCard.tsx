@@ -205,8 +205,8 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   };
 
   const rootClasses = [
-    'mj-stitch-kpi-card text-left flex flex-col justify-between gap-4 w-full min-w-0 h-full',
-    isCompact ? 'mj-stitch-kpi-card--compact gap-3' : '',
+    'mj-stitch-kpi-card text-left flex flex-col justify-between gap-2 sm:gap-2.5 w-full min-w-0 h-full',
+    isCompact ? 'mj-stitch-kpi-card--compact gap-1.5 sm:gap-2' : '',
     interactive ? 'mj-stitch-kpi-card--interactive' : '',
     interactive && !effectiveLoading && !disabled ? 'cursor-pointer' : '',
     showSelected ? 'mj-stitch-kpi-card--selected' : '',
@@ -221,7 +221,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       return (
         <span
           aria-hidden="true"
-          className="material-symbols-outlined text-[20px] animate-spin"
+          className="material-symbols-outlined text-[17px] sm:text-[18px] animate-spin"
         >
           progress_activity
         </span>
@@ -233,12 +233,12 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       }
       if (typeof icon === 'function' || (typeof icon === 'object' && icon !== null && '$$typeof' in icon)) {
         const IconComp = icon as LucideIcon;
-        return <IconComp className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />;
+        return <IconComp className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" aria-hidden="true" />;
       }
       return icon;
     }
     return (
-      <span aria-hidden="true" className="material-symbols-outlined text-[20px]">
+      <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[19px]">
         {materialIcon || 'monitoring'}
       </span>
     );
@@ -262,11 +262,11 @@ export const KpiCard: React.FC<KpiCardProps> = ({
 
   const cardInner = (
     <>
-      {/* Top Row: [Icon 36x36 rounded-[12px] + Title] / [arrow_outward, Dipilih pill, or Memuat badge] */}
-      <div className="flex items-start justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      {/* Top Row: [Icon 28/32px rounded-[10px] + Title] / [arrow_outward, Dipilih pill, or Memuat badge] */}
+      <div className="flex items-start justify-between gap-1.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div
-            className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors duration-150 ${iconContainerClass}`}
+            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors duration-150 ${iconContainerClass}`}
           >
             {renderIconNode()}
           </div>
@@ -286,17 +286,17 @@ export const KpiCard: React.FC<KpiCardProps> = ({
 
         {/* Top-right indicator: Loading pill, Dipilih pill, or arrow_outward affordance */}
         {effectiveLoading ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] text-[9.5px] sm:text-[10px] leading-tight font-bold whitespace-nowrap shrink-0">
             <span>Memuat...</span>
           </span>
         ) : showSelected ? (
           <span
             data-testid={testId ? `${testId}-selected-badge` : undefined}
-            className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] leading-tight font-bold whitespace-nowrap shrink-0"
           >
             <span
               aria-hidden="true"
-              className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]"
+              className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]"
             >
               check_circle
             </span>
@@ -305,7 +305,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
         ) : interactive ? (
           <span
             aria-hidden="true"
-            className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5"
+            className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] sm:text-[17px] shrink-0 mt-0.5"
           >
             arrow_outward
           </span>
@@ -313,17 +313,17 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       </div>
 
       {/* Bottom Row: [Display KPI number] + [1-line Context] (+ optional existing footer slot) */}
-      <div className="min-w-0 space-y-1">
+      <div className="min-w-0 space-y-0.5">
         {effectiveLoading ? (
-          <div className="space-y-1.5 py-0.5" aria-busy="true">
-            <div className={`${isCompact ? 'h-8' : 'h-10'} w-20 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse`} />
+          <div className="space-y-1 py-0.5" aria-busy="true">
+            <div className={`${isCompact ? 'h-5 sm:h-6' : 'h-6 sm:h-7'} w-16 rounded-md bg-[var(--mj-surface-soft)] animate-pulse`} />
             {context !== undefined && (
-              <div className="h-4 w-28 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+              <div className="h-3.5 w-24 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
             )}
           </div>
         ) : (
           <>
-            <div className="flex items-baseline justify-between gap-2 min-w-0">
+            <div className="flex items-baseline justify-between gap-1.5 min-w-0">
               <div
                 className={`${
                   isCompact ? 'mj-display-kpi-mobile' : 'mj-display-kpi'
@@ -346,8 +346,8 @@ export const KpiCard: React.FC<KpiCardProps> = ({
           </>
         )}
         {effectiveLoading && footerSlot ? (
-          <div className="pt-2 mt-1 opacity-40 pointer-events-none select-none" aria-hidden="true">
-            <div className="h-5 w-full rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+          <div className="pt-1.5 mt-0.5 opacity-40 pointer-events-none select-none" aria-hidden="true">
+            <div className="h-4 w-full rounded-md bg-[var(--mj-surface-soft)] animate-pulse" />
           </div>
         ) : !effectiveLoading ? (
           footerSlot

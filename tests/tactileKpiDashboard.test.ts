@@ -199,3 +199,39 @@ test('Role-specific KPI dashboards wire activeKpiDrilldown and keyboard/cyan-fre
     /targetTab === 'dashboard' \|\| targetTab === 'installer_dashboard'[\s\S]*?setActiveKpiDrilldown\(null\)/
   );
 });
+
+test('Compact responsive KPI refinement enforces proportional typography, zero-shift selected padding, and role grid breakpoints', () => {
+  const css = readText('src/index.css');
+  assert.match(css, /\.mj-display-kpi\s*\{[\s\S]*?font-size:\s*22px;/);
+  assert.match(css, /@media \(min-width:\s*768px\)[\s\S]*?\.mj-display-kpi\s*\{[\s\S]*?font-size:\s*24px;/);
+  assert.match(css, /@media \(min-width:\s*1280px\)[\s\S]*?\.mj-display-kpi\s*\{[\s\S]*?font-size:\s*27px;/);
+
+  assert.match(css, /\.mj-stitch-kpi-card\s*\{[\s\S]*?padding:\s*10px 12px;/);
+  assert.match(css, /\.mj-stitch-kpi-card--selected\s*\{[\s\S]*?padding:\s*9px 11px 10px;/);
+  assert.match(css, /@media \(min-width:\s*768px\)[\s\S]*?\.mj-stitch-kpi-card\s*\{[\s\S]*?padding:\s*12px 14px;/);
+  assert.match(css, /@media \(min-width:\s*768px\)[\s\S]*?\.mj-stitch-kpi-card--selected\s*\{[\s\S]*?padding:\s*11px 13px 12px;/);
+  assert.match(css, /@media \(min-width:\s*1280px\)[\s\S]*?\.mj-stitch-kpi-card\s*\{[\s\S]*?padding:\s*14px 16px;/);
+  assert.match(css, /@media \(min-width:\s*1280px\)[\s\S]*?\.mj-stitch-kpi-card--selected\s*\{[\s\S]*?padding:\s*13px 15px 14px;/);
+
+  const kpiCardSrc = readText('src/components/common/KpiCard.tsx');
+  assert.match(kpiCardSrc, /w-7 h-7 sm:w-8 sm:h-8 rounded-\[10px\]/);
+  assert.match(kpiCardSrc, /gap-2 sm:gap-2\.5/);
+  assert.match(kpiCardSrc, /gap-1\.5 sm:gap-2/);
+  assert.match(kpiCardSrc, /px-1\.5 py-0\.5 rounded-full[\s\S]*?text-\[9\.5px\] sm:text-\[10px\][\s\S]*?Dipilih/);
+
+  const leaderHub = readText('src/components/portals/StitchLeaderCommandHub.tsx');
+  assert.match(leaderHub, /grid-cols-2 md:grid-cols-3 min-\[1440px\]:grid-cols-6/);
+  assert.match(leaderHub, /grid-cols-1 sm:grid-cols-2 xl:grid-cols-4/);
+
+  const leaderProgress = readText('src/components/portals/LeaderProgressDashboardView.tsx');
+  assert.match(leaderProgress, /grid-cols-2 md:grid-cols-3 min-\[1440px\]:grid-cols-6/);
+
+  const installerView = readText('src/components/portals/InstallerDashboardView.tsx');
+  assert.match(installerView, /pb-24 sm:pb-8/);
+  assert.match(installerView, /grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3/);
+
+  const woMix = readText('src/components/dashboard/WoDistributionMixCard.tsx');
+  assert.match(woMix, /card-3d-lavender/);
+  assert.match(woMix, /min-h-\[40px\]/);
+});
+

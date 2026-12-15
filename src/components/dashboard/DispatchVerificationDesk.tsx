@@ -1158,12 +1158,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const selectedCheckOutTime = selectedCheckOutIso ? formatJakartaTimeOnly(selectedCheckOutIso) : null;
 
   return (
-    <section aria-label="Dispatch Verification Operations & QC Desk" className="space-y-6">
+    <section aria-label="Dispatch Verification Operations & QC Desk" className="space-y-4 sm:space-y-5">
       {/* 1. Command Hub Header Bar */}
-      <div className="w-full flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold tabular-nums">
+      <div className="w-full flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10px] sm:text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
             <KpiFreshnessBadge
@@ -1173,18 +1173,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               compact
             />
             {activeContractorFilter !== 'ALL' && (
-              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10px] sm:text-[10.5px] font-bold">
                 Vendor: {activeContractorFilter}
               </span>
             )}
             {activeAreaFilter !== 'ALL' && (
-              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10.5px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--mj-brand-tint-bg)] text-[var(--mj-brand-tint-text)] border border-[var(--mj-brand-tint-border)] font-mono text-[10px] sm:text-[10.5px] font-bold">
                 Area: {activeAreaFilter}
               </span>
             )}
           </div>
 
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight">
+          <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight">
             Dispatch Command — Verification Operations &amp; QC Desk
           </h1>
         </div>
@@ -1288,7 +1288,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         const hasApprovalAction = !isKpiHardError && counts.butuhApproval > 0;
         const hasRevisionAction = !isKpiHardError && counts.revisionRejected > 0;
         return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-stretch">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 lg:gap-3.5 items-stretch">
             {/* Card 1: Menunggu Verifikasi */}
             <button
               type="button"
@@ -1301,16 +1301,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 setQueueFilter('all');
                 handleJumpToHotDesk();
               }}
-              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer ${
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer ${
                 hasApprovalAction ? 'mj-stitch-kpi-card--action-warn' : ''
               } ${isApprovalSelected ? 'mj-stitch-kpi-card--selected' : ''} ${
                 showLoadingPlaceholder ? 'mj-stitch-kpi-card--loading' : ''
               }`}
             >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <div
-                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
                       showLoadingPlaceholder
                         ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
                         : isApprovalSelected
@@ -1321,11 +1321,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     }`}
                   >
                     {showLoadingPlaceholder ? (
-                      <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">
+                      <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px] animate-spin">
                         progress_activity
                       </span>
                     ) : (
-                      <span aria-hidden="true" className="material-symbols-outlined text-[20px]">
+                      <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px]">
                         pending_actions
                       </span>
                     )}
@@ -1338,7 +1338,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     {KPI_DEFINITIONS.butuh_approval.label}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <span
                     data-status-family="verification"
                     className={getBadgeFamilyClasses(
@@ -1351,33 +1351,33 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <span>{queueBuckets.pendingList.length > 0 ? 'Perlu Review' : 'Terkendali'}</span>
                   </span>
                   {showLoadingPlaceholder ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap">
                       Memuat...
                     </span>
                   ) : isApprovalSelected ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap">
-                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap">
+                      <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">
                         check_circle
                       </span>
                       <span>Dipilih</span>
                     </span>
                   ) : (
-                    <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px]">
+                    <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px]">
                       arrow_outward
                     </span>
                   )}
                 </div>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {showLoadingPlaceholder ? (
                   <div className="space-y-1.5 py-0.5" aria-busy="true">
-                    <div className="h-10 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
-                    <div className="h-4 w-44 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="h-6 sm:h-7 w-20 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="h-3.5 w-40 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex items-baseline gap-1.5">
                       <span
                         className={`mj-display-kpi tabular-nums ${
                           isApprovalSelected ? 'text-[var(--mj-on-surface-selected)]' : 'text-[var(--mj-text-primary)]'
@@ -1402,7 +1402,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 )}
               </div>
 
-              <div className="pt-1 flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
+              <div className="pt-0.5 flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate tabular-nums">
                   {queueBuckets.criticalQueue.length > 0
@@ -1423,16 +1423,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 setCriticalOnlyToggle(false);
                 setQueueFilter(prev => (prev === 'revision' && !criticalOnlyToggle ? 'all' : 'revision'));
               }}
-              className={`mj-stitch-kpi-card mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-4 cursor-pointer ${
+              className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer ${
                 hasRevisionAction ? 'mj-stitch-kpi-card--action-warn' : ''
               } ${isRevisionSelected ? 'mj-stitch-kpi-card--selected' : ''} ${
                 showLoadingPlaceholder ? 'mj-stitch-kpi-card--loading' : ''
               }`}
             >
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <div
-                    className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
                       showLoadingPlaceholder
                         ? 'bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)]'
                         : isRevisionSelected
@@ -1441,11 +1441,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     }`}
                   >
                     {showLoadingPlaceholder ? (
-                      <span aria-hidden="true" className="material-symbols-outlined text-[20px] animate-spin">
+                      <span aria-hidden="true" className="material-symbols-outlined text-[17px] sm:text-[18px] animate-spin">
                         progress_activity
                       </span>
                     ) : (
-                      <RotateCcw className="w-[18px] h-[18px]" />
+                      <RotateCcw className="w-4 h-4 sm:w-[17px] sm:h-[17px]" />
                     )}
                   </div>
                   <span
@@ -1457,32 +1457,32 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </span>
                 </div>
                 {showLoadingPlaceholder ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] mj-label-sm whitespace-nowrap shrink-0">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-surface-soft)] text-[var(--mj-primary-interactive)] border border-[var(--mj-border-card)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap shrink-0">
                     Memuat...
                   </span>
                 ) : isRevisionSelected ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] mj-label-sm whitespace-nowrap shrink-0">
-                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[13px] sm:text-[14px]">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--mj-primary-interactive)] text-[var(--mj-on-primary-interactive)] text-[9.5px] sm:text-[10px] font-bold whitespace-nowrap shrink-0">
+                    <span aria-hidden="true" className="material-symbols-outlined mj-ms-filled text-[11px] sm:text-[12px]">
                       check_circle
                     </span>
                     <span>Dipilih</span>
                   </span>
                 ) : (
-                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[18px] shrink-0 mt-0.5">
+                  <span aria-hidden="true" className="material-symbols-outlined mj-stitch-kpi-arrow text-[16px] shrink-0 mt-0.5">
                     arrow_outward
                   </span>
                 )}
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {showLoadingPlaceholder ? (
                   <div className="space-y-1.5 py-0.5" aria-busy="true">
-                    <div className="h-10 w-24 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
-                    <div className="h-4 w-44 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="h-6 sm:h-7 w-20 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
+                    <div className="h-3.5 w-40 max-w-full rounded bg-[var(--mj-surface-soft)] animate-pulse" />
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex items-baseline gap-1.5">
                       <span className="mj-display-kpi text-[var(--mj-stitch-warn-fg)] tabular-nums">
                         <AnimatedCount value={isKpiHardError ? null : counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
                       </span>
@@ -1502,7 +1502,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
+              <div className="pt-0.5 flex items-center gap-1.5 text-[var(--mj-stitch-warn-fg)] mj-body-sm font-semibold">
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                 <span>Dikembalikan ke teknisi</span>
               </div>
@@ -1512,7 +1512,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       })()}
 
       {/* 2B. Compact Outcome Summary Strip (Complete / Pending / Reschedule / Cancel) */}
-      <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 rounded-[16px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-[14px] bg-[var(--mj-surface-card)] border border-[var(--mj-border-card)] border-b-2 shadow-[var(--mj-kpi-shadow-default)]">
         {[
           { label: KPI_DEFINITIONS.approved_done.shortLabel, numValue: counts.approvedDone, icon: CheckCircle2, tone: 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]' },
           { label: KPI_DEFINITIONS.approved_pending.shortLabel, numValue: counts.approvedPending, icon: Clock, tone: 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]' },
@@ -1523,7 +1523,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           return (
             <div
               key={item.label}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full mj-label-lg tabular-nums ${item.tone}`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold tabular-nums ${item.tone}`}
             >
               <OutcomeIcon className="w-3.5 h-3.5 shrink-0" />
               <span>{item.label}:</span>

@@ -1,7 +1,7 @@
 # MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
 
-**Terakhir Diperbarui:** 2026-12-14  
-**Status Saat Ini:** Verifikasi bersyarat Commit 3 (`1–7`) + **Tahap 4A (`docs/nav/04A_WO_DESIGN.md`) SELESAI**. **STOP — menunggu persetujuan PO atas poin keputusan di `docs/nav/04A_WO_DESIGN.md` sebelum memulai Commit 4B.**
+**Terakhir Diperbarui:** 2026-12-15  
+**Status Saat Ini:** Tahap 4A disetujui PO; **Commit 4B-1 (Test Karakterisasi & Laporan Selisih) SELESAI** tanpa perubahan perilaku/komponen/engine. **STOP — menunggu persetujuan PO atas `docs/nav/04B1_DIFF_REPORT.md` sebelum memulai Commit 4B-2.**
 
 ---
 
@@ -15,8 +15,9 @@
 | **Tahap 3 — Commit 2** | Ekstraksi `QuotaSettingsView.tsx`, hapus sub-tab duplikat `LeaderPortal.tsx`, integrasi `Tim Teknisi` di `ManagementInstallerView.tsx`, + 7 poin verifikasi/perbaikan bersyarat | **SELESAI** | `docs/nav/patches/tahap-3-commit-2.patch` (inkremental di atas Commit 1) |
 | **Tahap 3 — Commit 3** | Konsolidasi Sidebar 7 Grup, hapus `form_sameday` dari `super_admin`, re-surface `management_data_portal`, `report_installer` → `contractor_recap`, mode RO `installer_mgmt` untuk `super_admin`, fix highlight/search `Sidebar.tsx` & `Header.tsx`, update snapshot | **SELESAI** | `docs/nav/patches/tahap-3-commit-3.patch` (inkremental di atas Commit 2) |
 | **Tahap 3 — Commit 3b** | Test render SSR `dispatch` read-only/hidden pada `SetupHubView` (`droplists`, `workflows`, `sound`, `whatsapp`) sesuai `DEC-04` + pencatatan `DEC-10` (`staff_attendance`) & `KI-03` (`backgroundOperations.test.ts:324`) | **SELESAI** | `tests/dispatchSetupHubReadOnly.test.ts`, `docs/nav/patches/tahap-3-commit-3b-dispatch-setuphub-test.patch` |
-| **Tahap 4A** | Audit & Desain WO Management Terpadu (tanpa perubahan kode runtime) — **STOP menunggu persetujuan PO** | **SELESAI (Menunggu Persetujuan PO — STOP)** | `docs/nav/04A_WO_DESIGN.md` |
-| **Tahap 4B–4E** | Unifikasi predikat klasifikasi, shared dual-dimension filter + filter Leader, tab explorer WO & rekonsiliasi count, serta hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *Menunggu persetujuan PO atas `docs/nav/04A_WO_DESIGN.md` sebelum Commit 4B* |
+| **Tahap 4A** | Audit & Desain WO Management Terpadu (tanpa perubahan kode runtime) | **SELESAI (DISETUJUI PO)** | `docs/nav/04A_WO_DESIGN.md` |
+| **Tahap 4B — Commit 4B-1** | Test karakterisasi (22 fixture WO) & Laporan Selisih rumus lama vs kanonik `shared/woKpiEngine.ts` (tanpa mengubah komponen/perilaku/engine) — **STOP menunggu persetujuan PO** | **SELESAI (Menunggu Persetujuan Laporan Selisih — STOP)** | `tests/fixtures/woClassificationCharacterizationFixture.ts`, `tests/woClassificationCharacterization.test.ts`, `docs/nav/04B1_DIFF_REPORT.md`, `docs/nav/patches/tahap-4b1.patch` |
+| **Tahap 4B-2 s.d. 4E** | Penggantian predikat ke fungsi kanonik, shared dual-dimension filter + filter Leader, tab explorer WO & rekonsiliasi count, serta hapus modul navigasi orphan (`DEC-07`) di akhir | **BELUM DIMULAI** | *Menunggu persetujuan PO atas laporan selisih Commit 4B-1* |
 
 ---
 

@@ -1,0 +1,1007 @@
+diff --git a/docs/nav/04B1_DIFF_REPORT.md b/docs/nav/04B1_DIFF_REPORT.md
+new file mode 100644
+index 0000000..9884589
+--- /dev/null
++++ b/docs/nav/04B1_DIFF_REPORT.md
+@@ -0,0 +1,69 @@
++# MoraJaws Commit 4B-1 — Laporan Selisih Predikat Lama vs Kanonik (`shared/woKpiEngine.ts`)
++
++**Tanggal:** 2026-12-15  
++**Scope Commit 4B-1:** Test karakterisasi (`tests/woClassificationCharacterization.test.ts`) + fixture deterministik (`tests/fixtures/woClassificationCharacterizationFixture.ts`, 22 baris WO) + laporan selisih ini.  
++**Status Kode Runtime:** **TIDAK DIUBAH** (`src/`, `shared/woKpiEngine.ts`, `server.ts` 0 perubahan). Menunggu persetujuan PO atas laporan selisih sebelum memulai **Commit 4B-2**.
++
++---
++
++## 1. Ringkasan Prinsip Opsi A (`shared/woKpiEngine.ts`)
++
++Sesuai keputusan PO #1 (Opsi A dengan syarat — tanpa mengubah `shared/woKpiEngine.ts` maupun menulis rumus baru):
++- **Selesai Pekerjaan Lapangan / Terkunci Operasional:** `isWoCompletedOrClosedCanonical(t)` (`shared/woKpiEngine.ts:984-1009`) — mencakup `ticketResult='closed'`, `approvalStatus='APPROVED'`, `closedAt`, `statusWOAgent ∈ {Done, Resolved, Closed, Cancel, Cancelled}`, `statusWOInstaller ∈ {Completed, Installed, Failed / Cancelled, Cancel, Cancelled}`, dengan **guard `REVISION`**: jika `approvalStatus ∈ {REJECTED, REVISI, REVISION}` dan `ticketResult !== 'closed'`, hasil = `false` (WO kembali terbuka untuk dikerjakan/di-reassign).
++- **Closed Resmi:** `isTicketClosedCanonical(t)` (`shared/woKpiEngine.ts:975-982`) — khusus gerbang keluar Antrean Verifikasi (`DispatchVerificationDesk`) & gerbang masuk `Approval Today` / `Re-open` (`ticketResult='closed' || statusWOAgent='closed' || approvalStatus='APPROVED'`).
++- **Assigned / Unassigned:** `isTicketAssignedCanonical(t)` (`shared/woKpiEngine.ts:823-839`) dan `!isExcludedTicketCanonical(t)` (`shared/woKpiEngine.ts:452-471`).
++- **In Progress (Checked-In):** `isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)` (`shared/woKpiEngine.ts:841-848`).
++
++---
++
++## 2. Tabel Rumus Lama vs Kanonik & Jumlah Selisih per Komponen
++
++| Komponen / Modul | Rumus Lama (`file:line`) | Fungsi Kanonik (`shared/woKpiEngine.ts`) | Pool Fixture | Lama | Kanonik | Delta | Jml Baris Berbeda | Hanya di Lama | Hanya di Kanonik |
++|---|---|---|---|---:|---:|---:|---:|---|---|
++| **`LeaderReassignView.tsx`**<br>`eligibleCount` (*Siap Reassign*) | `Boolean(t.installerName?.trim()) && !(Completed \| Installed \| Closed \| Resolved)` (`:106-117, 256, 277`) | `!isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)` | 20 *(today active)* | **12** | **10** | **-2** | **8** | `WO-CHAR-14, 15, 16, 17, 18` | `WO-CHAR-04, 05, 19` |
++| **`LeaderReassignView.tsx`**<br>`isTicketCompletedOrClosed` | `Completed \| Installed \| Closed \| Resolved` (`:106-113`) | `isWoCompletedOrClosedCanonical(t)` | 20 *(today active)* | **3** | **7** | **+4** | **6** | `WO-CHAR-19` | `WO-CHAR-14, 15, 16, 17, 18` |
++| **`LeaderReassignView.tsx`**<br>`statusFilter = 'in_progress'` | `installerName && (On Site \| En Route \| agent In Progress)` (`:292-299`) | `!isExcluded && isTicketAssignedCanonical(t) && isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)` | 20 *(today active)* | **6** | **3** | **-3** | **7** | `WO-CHAR-12, 13, 16, 19, 20` | `WO-CHAR-10, 11` |
++| **`LeaderReassignView.tsx`**<br>`statusFilter = 'waiting'` | `installerName && !oldCompleted && !(On Site \| En Route)` (`:300-307`) | `!isExcluded && isTicketAssignedCanonical(t) && !isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)` | 20 *(today active)* | **11** | **7** | **-4** | **10** | `WO-CHAR-10, 11, 14, 15, 16, 17, 18` | `WO-CHAR-04, 05, 19` |
++| **`ReportDataWOView.tsx`**<br>Preset `completed` | `Completed \| Done \| Closed \| Resolved` (`:145-152`) | `isWoCompletedOrClosedCanonical(t)` | 21 *(active)* | **4** | **8** | **+4** | **6** | `WO-CHAR-19` | `WO-CHAR-13, 15, 16, 17, 18` |
++| **`ReportDataWOView.tsx`**<br>Preset `wo_installer` | `Boolean(t.installerName)` (`:136-137`) | `isTicketAssignedCanonical(t)` | 21 *(active)* | **16** | **18** | **+2** | **2** | `—` | `WO-CHAR-04, 05` |
++| **`assignmentClientHelpers.ts`**<br>`isTicketUnassignedForInitialAssign` | `!deleted && !(Completed\|Installed\|Done\|Closed\|result=Closed) && !name && !id && (!status \|\| Unassigned)` (`:104-153`) | `!isExcluded && !isWoCompletedOrClosedCanonical(t) && !isTicketAssignedCanonical(t)` | 22 *(all)* | **2** | **3** | **+1** | **3** | `WO-CHAR-07` | `WO-CHAR-02, 03` |
++| **`assignmentClientHelpers.ts`**<br>`validateReassignPreconditions` | `!(Completed \| Installed \| Done \| Closed \| ticketResult=Closed)` (`:712-718`) | `!isExcluded && !isWoCompletedOrClosedCanonical(t)` | 22 *(all)* | **14** | **13** | **-1** | **3** | `WO-CHAR-16, 18` | `WO-CHAR-19` |
++| **`LeaderPortal.tsx`**<br>`isFinalized` | `isDeleted \|\| isArchived \|\| Completed \| Installed \| agent Closed` (`:2652-2656`) | `isExcludedTicketCanonical(t) \|\| isWoCompletedOrClosedCanonical(t)` | 22 *(all)* | **5** | **9** | **+4** | **6** | `WO-CHAR-19` | `WO-CHAR-14, 15, 16, 17, 18` |
++| **`LeaderPortal.tsx`**<br>`activeAssignedEligibleForReassign` | `Boolean(installerName) && !(Completed \| Installed \| agent Closed)` (`:2807, 2879-2887`) | `!isExcluded && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)` | 20 *(today active)* | **12** | **10** | **-2** | **8** | `WO-CHAR-14, 15, 16, 17, 18` | `WO-CHAR-04, 05, 19` |
++| **`LeaderPortal.tsx`**<br>`installerActiveTicketsMap` / beban aktif | `Boolean(installerName) && statusWOInstaller !== Completed && !== Failed / Cancelled` (`:923, 963`) | `!isExcluded && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)` | 20 *(today active)* | **11** | **10** | **-1** | **7** | `WO-CHAR-13, 14, 15, 16` | `WO-CHAR-04, 05, 19` |
++| **`OverdueWorkOrdersView.tsx`**<br>`canReassign` | `Boolean(installerName) && !isTicketClosed(t)` (`:1114-1115, 1367-1368`) | `isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)` | 21 *(active)* | **13** | **10** | **-3** | **7** | `WO-CHAR-12, 13, 14, 18, 21` | `WO-CHAR-04, 05` |
++| **`ticketMyRepublicHelpers.ts`**<br>`isTicketAssignedToTechnician` (`WoAssignedTabView`) | `!deleted && !(Unassigned\|Belum Assign) && cleanMeaningfulField(id\|name)` (`:735-757`) | `!isExcluded && isTicketAssignedCanonical(t)` | 22 *(all)* | **15** | **18** | **+3** | **3** | `—` | `WO-CHAR-05, 06, 07` |
++| **`ContractorAreaRecapView.tsx`**<br>`isComplete` | `!isCancel && !Pending && !Reschedule && (Done\|Resolved\|Closed\|Completed\|Installed)` (`:186-194`) | `isWoCompletedOrClosedCanonical(t)` | 21 *(active)* | **5** | **8** | **+3** | **5** | `WO-CHAR-19` | `WO-CHAR-15, 16, 17, 18` |
++| **`ContractorAreaRecapView.tsx`**<br>`isAssign` | `Boolean(t.installerName?.trim())` (`:177`) | `isTicketAssignedCanonical(t)` | 21 *(active)* | **16** | **18** | **+2** | **2** | `—` | `WO-CHAR-04, 05` |
++| **`TextToTableImporter.tsx`**<br>Export `ASSIGNED` | `!t.isArchived && Boolean(t.installerName)` (`:582-588`) | `!isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t)` | 22 *(all)* | **17** | **18** | **+1** | **3** | `WO-CHAR-22` | `WO-CHAR-04, 05` |
++| **`leaderQuotaService.ts`**<br>`completedCount` *(Budi Santoso)* | `Completed \| Installed \| Done \| Closed` (`:409-415`) | `isWoCompletedOrClosedCanonical(t)` *(dalam `instTickets`)* | 20 *(today active)* | **3** | **3** | **0** | **2** | `WO-CHAR-19` | `WO-CHAR-16` |
++
++---
++
++## 3. Contoh Baris Fixture yang Hasilnya Berbeda
++
++| No. WO Fixture | Kondisi / Atribut Kunci | Perbedaan Hasil (Rumus Lama vs Kanonik) | Dampak Operasional |
++|---|---|---|---|
++| **`WO-CHAR-02`** | `installerName=""`, `installerId=""`, `statusWOInstaller="Belum Assign"` | `isTicketUnassignedForInitialAssign`: **Lama = `false`** *(dianggap sudah assign)* → **Kanonik = `true`** *(unassigned)* | WO dengan status legacy `'Belum Assign'` kembali bisa di-assign Leader. |
++| **`WO-CHAR-04`** | `installerName=""`, `installerId="inst_budi_01"`, `statusWOInstaller="Assigned"` | `LeaderReassignView`, `LeaderPortal`, `ReportDataWOView`, `ContractorAreaRecapView`, `TextToTableImporter`: **Lama = `false`** → **Kanonik = `true`** | WO yang terpasang lewat `installerId` tetap terhitung di semua view & bisa di-reassign. |
++| **`WO-CHAR-05`** | `installerName=""`, `installerId="inst_andi_02"`, `statusWOInstaller="Belum Assign"` | `isTicketAssignedToTechnician` (`WoAssignedTabView`) & view lain: **Lama = `false`** → **Kanonik = `true`** | Menghilangkan selisih counter `WO Assigned` terhadap KPI Dashboard. |
++| **`WO-CHAR-07`** | `installerName="-"`, `installerId=""`, `statusWOInstaller="Unassigned"` | `isTicketAssignedToTechnician` & `isTicketAssignedName`: **`false`** *(tolak `'-'`)*, sedangkan **`isTicketAssignedCanonical`: `true`** *(hanya cek `.trim()` non-kosong)* | **Temuan edge case engine:** lihat Catatan PO #2 di bawah sebelum 4B-2. |
++| **`WO-CHAR-10`** | `statusWOInstaller="PROGRESS"`, `workSessionStatus="Sedang Dikerjakan"`, `checkInAt` terisi, `statusWOAgent="OPEN"` | `LeaderReassignView` `in_progress`: **Lama = `false`** *(masuk `waiting`)* → **Kanonik = `true`** | WO yang sudah check-in tidak lagi tersesat ke filter `Menunggu`. |
++| **`WO-CHAR-12` & `WO-CHAR-13`** | `statusWOInstaller="Completed"` (`12`) / `"Installed"` (`13`), `statusWOAgent="In Progress"`, `approvalStatus="BUTUH APPROVAL"` | `ReportDataWOView` `completed` melewatkan `WO-CHAR-13` (`Installed`); `Overdue` `canReassign` & `LeaderReassignView` `in_progress` meloloskan `12` & `13` → **Kanonik (Opsi A): terkunci dari Reassign & masuk `completed`, namun TETAP di `DispatchVerificationDesk`** (`isTicketClosedCanonical = false`). | Memisahkan selesai lapangan vs closed resmi sesuai Opsi A. |
++| **`WO-CHAR-14`** | `statusWOInstaller="Assigned"`, `statusWOAgent="Done"`, `approvalStatus="NONE"` | `LeaderReassignView` `eligibleCount` & `LeaderPortal`: **Lama = `true`** *(bisa reassign)* → **Kanonik = `false`** *(terkunci)* | Menghilangkan error selisih saat `LeaderReassignView` mengirim reassign yang ditolak backend. |
++| **`WO-CHAR-15`** | `statusWOInstaller="Assigned"`, `statusWOAgent="OPEN"`, `ticketResult="Closed"` | `LeaderReassignView`, `ReportDataWOView`, `LeaderPortal`, `ContractorAreaRecapView`: **Lama tidak menganggap Closed** → **Kanonik = `true` (Closed)** | Seluruh komponen konsisten menghormati `ticketResult === 'Closed'`. |
++| **`WO-CHAR-16`** | `statusWOInstaller="PROGRESS"`, `statusWOAgent="In Progress"`, `approvalStatus="APPROVED"`, `ticketResult="Open"` | `LeaderReassignView`, `assignmentClientHelpers`, `ReportDataWOView`, `LeaderPortal`, `leaderQuotaService`: **Lama masih menganggap aktif** → **Kanonik = Closed/Completed** | WO yang sudah di-approve Dispatch tidak lagi bisa di-reassign atau tertinggal dari laporan selesai. |
++| **`WO-CHAR-17` & `WO-CHAR-18`** | `statusWOInstaller="Failed / Cancelled"` (`17` `APPROVED`, `18` `BUTUH APPROVAL`) | `LeaderReassignView`, `assignmentClientHelpers` (`18`), `ReportDataWOView`: **Lama = masih aktif / belum selesai** → **`isWoCompletedOrClosedCanonical` = `true`** | Lihat Catatan PO #1 untuk `ReportDataWOView` preset `completed`. |
++| **`WO-CHAR-19`** | `statusWOInstaller="Completed"`, `approvalStatus="REJECTED"` (`REVISION`), `ticketResult="Open"` | **Semua rumus lama menganggap WO ini `Completed` (terkunci dari reassign)** → **`isWoCompletedOrClosedCanonical` = `false` (REVISION guard)** | Teknisi/Leader kini dapat memproses & me-reassign WO yang ditolak/revisi Dispatch. |
++| **`WO-CHAR-22`** | `isDeleted=true`, `installerName="Budi Santoso"`, `statusWOInstaller="Completed"` | `TextToTableImporter` export `ASSIGNED` (**Lama = `true`**, hanya cek `!isArchived`) → **Kanonik = `false`** | Ticket terhapus tidak ikut terekspor. |
++
++---
++
++## 4. Poin Catatan untuk Keputusan PO Sebelum Commit 4B-2
++
++1. **`ReportDataWOView.tsx` preset `completed` vs `Failed / Cancelled` (`WO-CHAR-17`, `WO-CHAR-18`):**
++   - `isWoCompletedOrClosedCanonical(t)` (fungsi kanonik eksisting di `shared/woKpiEngine.ts:984`) mengembalikan `true` untuk status terminal batal (`Failed / Cancelled`, `Cancel`, `Cancelled`) sebagaimana dipakai oleh `classifyWorkOrder` (Overdue) & Dashboard.
++   - Mohon konfirmasi PO pada 4B-2: apakah preset `completed` di `ReportDataWOView` memakai `isWoCompletedOrClosedCanonical(t)` secara langsung (hasil = **8**, mencakup seluruh status terminal selesai/batal), **atau** memfilter tambahan `!['cancel']` melalui `getCanonicalWoPrimaryStage(t) === 'complete_done'` (juga fungsi eksisting di `shared/woKpiEngine.ts:1079`)?
++2. **Placeholder `installerName: '-'` (`WO-CHAR-07`) pada `isTicketAssignedCanonical`:**
++   - `shared/woKpiEngine.ts:825` mengecek `Boolean(String(ticket.installerName || '').trim())` tanpa membersihkan token `'-'` / `'Unassigned'`, berbeda dengan `cleanMeaningfulField` di `ticketMyRepublicHelpers.ts:724` dan `isTicketAssignedName` di `assignmentClientHelpers.ts:99`.
++   - Sesuai arahan Commit 4B-1 (`JANGAN ubah engine`), `shared/woKpiEngine.ts` tidak disentuh. Pada Commit 4B-2, bila `WoAssignedTabView` dan `assignmentClientHelpers` diarahkan ke `isTicketAssignedCanonical(t)`, data kotor `installerName === '-'` akan ikut dianggap assigned (kecuali PO mengizinkan penyesuaian terpisah pada `WoAssignedTabView` atau `shared/woKpiEngine.ts` di luar ruang lingkup).
+diff --git a/docs/nav/PROGRESS.md b/docs/nav/PROGRESS.md
+index 1473847..6799940 100644
+--- a/docs/nav/PROGRESS.md
++++ b/docs/nav/PROGRESS.md
+@@ -1,7 +1,7 @@
+ # MoraJaws Navigation Consolidation (`feat/nav-consolidation`) — Progress Summary
+ 
+-**Terakhir Diperbarui:** 2026-12-14  
+-**Status Saat Ini:** Tahap 4A (Audit & Desain WO Management Terpadu) **SELESAI** tanpa perubahan kode aplikasi (`src/`, `server.ts`, `shared/`). **STOP — menunggu persetujuan PO sebelum memulai Commit 4B.**
++**Terakhir Diperbarui:** 2026-12-15  
++**Status Saat Ini:** Tahap 4A disetujui PO; **Commit 4B-1 (Test Karakterisasi & Laporan Selisih) SELESAI** tanpa perubahan perilaku/komponen/engine. **STOP — menunggu persetujuan PO atas `docs/nav/04B1_DIFF_REPORT.md` sebelum memulai Commit 4B-2.**
+ 
+ ---
+ 
+diff --git a/tests/fixtures/woClassificationCharacterizationFixture.ts b/tests/fixtures/woClassificationCharacterizationFixture.ts
+new file mode 100644
+index 0000000..cd63acf
+--- /dev/null
++++ b/tests/fixtures/woClassificationCharacterizationFixture.ts
+@@ -0,0 +1,355 @@
++import type { Ticket, User } from '../../src/types/index.ts';
++
++export const CHAR_TODAY_WIB = '2026-12-14';
++export const CHAR_PAST_WIB = '2026-12-12';
++
++export interface CharacterizationFixtureRow {
++  scenario: string;
++  ticket: Ticket;
++}
++
++export const CHAR_LEADER_USER: User = {
++  id: 'usr_leader_jaksel',
++  name: 'Leader Jaksel',
++  username: 'leader_jaksel',
++  role: 'leader',
++  contractor: 'PT Fiberindo Mitra',
++  contractorId: 'ctr_fm_01',
++  area: 'Jakarta Selatan',
++  active: true
++};
++
++export const CHAR_INSTALLER_USERS: User[] = [
++  {
++    id: 'inst_budi_01',
++    name: 'Budi Santoso',
++    username: 'budi_s',
++    role: 'installer',
++    contractor: 'PT Fiberindo Mitra',
++    contractorId: 'ctr_fm_01',
++    area: 'Jakarta Selatan',
++    active: true
++  },
++  {
++    id: 'inst_andi_02',
++    name: 'Andi Wijaya',
++    username: 'andi_w',
++    role: 'installer',
++    contractor: 'PT Fiberindo Mitra',
++    contractorId: 'ctr_fm_01',
++    area: 'Jakarta Selatan',
++    active: true
++  },
++  {
++    id: 'inst_candra_03',
++    name: 'Candra Putra',
++    username: 'candra_p',
++    role: 'installer',
++    contractor: 'PT Fiberindo Mitra',
++    contractorId: 'ctr_fm_01',
++    area: 'Jakarta Selatan',
++    active: true
++  }
++];
++
++function makeBaseTicket(
++  index: number,
++  overrides: Partial<Ticket> & Record<string, any> = {}
++): Ticket {
++  const num = String(index).padStart(2, '0');
++  return {
++    id: `t_char_${num}`,
++    woNumber: `WO-CHAR-${num}`,
++    idCustomer: `70000${num}`,
++    customerId: `70000${num}`,
++    ticketDate: CHAR_TODAY_WIB,
++    date: CHAR_TODAY_WIB,
++    dateUpload: CHAR_TODAY_WIB,
++    customerName: `Pelanggan Char ${num}`,
++    customerPhone: `081200000${num}`,
++    streetName: `Jl. Kemang No. ${num}`,
++    clusterName: 'Kemang Timur',
++    area: 'Jakarta Selatan',
++    appointmentDate: CHAR_TODAY_WIB,
++    slotTime: '09:00-11:00',
++    ticketCategory: 'IKR',
++    contactorName: 'PT Fiberindo Mitra',
++    contractorName: 'PT Fiberindo Mitra',
++    contractorId: 'ctr_fm_01',
++    leaderName: 'Leader Jaksel',
++    leaderId: 'usr_leader_jaksel',
++    statusWOAgent: 'OPEN',
++    statusWOInstaller: 'Unassigned',
++    statusWhatsApp: 'confirmed',
++    approvalStatus: 'NONE',
++    ticketResult: 'Open',
++    isArchived: false,
++    isDeleted: false,
++    createdAt: '2026-12-14T00:30:00.000Z',
++    updatedAt: '2026-12-14T01:00:00.000Z',
++    createdBy: 'System',
++    ...overrides
++  } as Ticket;
++}
++
++export const WO_CHARACTERIZATION_FIXTURE_ROWS: CharacterizationFixtureRow[] = [
++  {
++    scenario: 'Unassigned bersih (statusWOInstaller=Unassigned, tanpa nama/ID)',
++    ticket: makeBaseTicket(1, {
++      installerName: '',
++      installerId: '',
++      statusWOInstaller: 'Unassigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Unassigned legacy statusWOInstaller="Belum Assign" tanpa nama/ID',
++    ticket: makeBaseTicket(2, {
++      installerName: '',
++      installerId: '',
++      statusWOInstaller: 'Belum Assign' as any,
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Orphan statusWOInstaller="Assigned" dengan installerName & installerId kosong',
++    ticket: makeBaseTicket(3, {
++      installerName: '',
++      installerId: '',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Assigned hanya via installerId (installerName kosong)',
++    ticket: makeBaseTicket(4, {
++      installerName: '',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Assigned via installerId tetapi statusWOInstaller masih "Belum Assign"',
++    ticket: makeBaseTicket(5, {
++      installerName: '',
++      installerId: 'inst_andi_02',
++      statusWOInstaller: 'Belum Assign' as any,
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Assigned dengan installerName terisi tetapi statusWOInstaller stale "Unassigned"',
++    ticket: makeBaseTicket(6, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Unassigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Placeholder installerName="-" dengan statusWOInstaller="Unassigned" tanpa installerId',
++    ticket: makeBaseTicket(7, {
++      installerName: '-',
++      installerId: '',
++      statusWOInstaller: 'Unassigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Assigned menunggu pengerjaan (belum check-in)',
++    ticket: makeBaseTicket(8, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'In Progress normal (statusWOInstaller="On Site" + checkInAt)',
++    ticket: makeBaseTicket(9, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'On Site',
++      statusWOAgent: 'In Progress',
++      workSessionStatus: 'Sedang Dikerjakan',
++      checkInAt: '2026-12-14T02:00:00.000Z',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'In Progress dengan statusWOInstaller="PROGRESS" + checkInAt + statusWOAgent="OPEN"',
++    ticket: makeBaseTicket(10, {
++      installerName: 'Andi Wijaya',
++      installerId: 'inst_andi_02',
++      statusWOInstaller: 'PROGRESS',
++      statusWOAgent: 'OPEN',
++      workSessionStatus: 'Sedang Dikerjakan',
++      checkInAt: '2026-12-14T02:30:00.000Z',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Checked-in aktif (checkInAt terisi walau statusWOInstaller="Assigned")',
++    ticket: makeBaseTicket(11, {
++      installerName: 'Candra Putra',
++      installerId: 'inst_candra_03',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'OPEN',
++      checkInAt: '2026-12-14T03:00:00.000Z',
++      approvalStatus: 'NONE'
++    })
++  },
++  {
++    scenario: 'Lapangan Completed menunggu Approval Dispatch (BUTUH APPROVAL, statusWOAgent="In Progress")',
++    ticket: makeBaseTicket(12, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Completed',
++      statusWOAgent: 'In Progress',
++      approvalStatus: 'BUTUH APPROVAL',
++      ticketResult: 'Open',
++      checkInAt: '2026-12-14T01:30:00.000Z',
++      checkOutAt: '2026-12-14T02:45:00.000Z'
++    })
++  },
++  {
++    scenario: 'Lapangan Installed menunggu Approval Dispatch (BUTUH APPROVAL)',
++    ticket: makeBaseTicket(13, {
++      installerName: 'Andi Wijaya',
++      installerId: 'inst_andi_02',
++      statusWOInstaller: 'Installed',
++      statusWOAgent: 'In Progress',
++      approvalStatus: 'BUTUH APPROVAL',
++      ticketResult: 'Open',
++      checkInAt: '2026-12-14T01:45:00.000Z',
++      checkOutAt: '2026-12-14T03:00:00.000Z'
++    })
++  },
++  {
++    scenario: 'statusWOAgent="Done" dengan statusWOInstaller="Assigned" (belum APPROVED)',
++    ticket: makeBaseTicket(14, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'Done',
++      approvalStatus: 'NONE',
++      ticketResult: 'Open'
++    })
++  },
++  {
++    scenario: 'ticketResult="Closed" dengan statusWOInstaller="Assigned" & statusWOAgent="OPEN"',
++    ticket: makeBaseTicket(15, {
++      installerName: 'Candra Putra',
++      installerId: 'inst_candra_03',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'NONE',
++      ticketResult: 'Closed'
++    })
++  },
++  {
++    scenario: 'approvalStatus="APPROVED" namun statusWOAgent masih "In Progress" & statusWOInstaller="PROGRESS"',
++    ticket: makeBaseTicket(16, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'PROGRESS',
++      statusWOAgent: 'In Progress',
++      approvalStatus: 'APPROVED',
++      dispatchApprovalStatus: 'Approved - Done',
++      approvedAt: '2026-12-14T04:00:00.000Z',
++      approvedBy: 'Dispatch 1',
++      approvedById: 'usr_disp_1',
++      ticketResult: 'Open'
++    })
++  },
++  {
++    scenario: 'Approved Cancel (statusWOInstaller="Failed / Cancelled", statusWOAgent="Cancel", APPROVED)',
++    ticket: makeBaseTicket(17, {
++      installerName: 'Andi Wijaya',
++      installerId: 'inst_andi_02',
++      statusWOInstaller: 'Failed / Cancelled',
++      statusWOAgent: 'Cancel',
++      approvalStatus: 'APPROVED',
++      dispatchApprovalStatus: 'Approved - Cancel',
++      approvedAt: '2026-12-14T04:15:00.000Z',
++      approvedBy: 'Dispatch 1',
++      approvedById: 'usr_disp_1',
++      ticketResult: 'Closed'
++    })
++  },
++  {
++    scenario: 'Lapangan Failed / Cancelled menunggu Approval Dispatch (BUTUH APPROVAL)',
++    ticket: makeBaseTicket(18, {
++      installerName: 'Candra Putra',
++      installerId: 'inst_candra_03',
++      statusWOInstaller: 'Failed / Cancelled',
++      statusWOAgent: 'OPEN',
++      approvalStatus: 'BUTUH APPROVAL',
++      ticketResult: 'Open'
++    })
++  },
++  {
++    scenario: 'REVISION setelah sebelumnya Completed (approvalStatus="REJECTED", statusWOInstaller="Completed")',
++    ticket: makeBaseTicket(19, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Completed',
++      statusWOAgent: 'In Progress',
++      approvalStatus: 'REJECTED',
++      rejectedAt: '2026-12-14T04:30:00.000Z',
++      rejectedBy: 'Dispatch 1',
++      rejectionReason: 'Foto OPM kurang jelas',
++      ticketResult: 'Open'
++    })
++  },
++  {
++    scenario: 'Re-opened ticket aktif kembali (statusWOInstaller="Assigned", statusWOAgent="In Progress", reopenCount=1)',
++    ticket: makeBaseTicket(20, {
++      installerName: 'Andi Wijaya',
++      installerId: 'inst_andi_02',
++      statusWOInstaller: 'Assigned',
++      statusWOAgent: 'In Progress',
++      approvalStatus: 'NONE',
++      ticketResult: 'Open',
++      reopenCount: 1,
++      reopenedAt: '2026-12-14T05:00:00.000Z',
++      reopenReason: 'Pelanggan minta aktivasi ulang'
++    })
++  },
++  {
++    scenario: 'Appointment kemarin, lapangan Completed menunggu Approval (Opsi A: bukan Overdue, tetap Verification Queue)',
++    ticket: makeBaseTicket(21, {
++      appointmentDate: CHAR_PAST_WIB,
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Completed',
++      statusWOAgent: 'In Progress',
++      approvalStatus: 'BUTUH APPROVAL',
++      ticketResult: 'Open'
++    })
++  },
++  {
++    scenario: 'Ticket terhapus (isDeleted=true) walau memiliki installerName & status Completed/APPROVED',
++    ticket: makeBaseTicket(22, {
++      installerName: 'Budi Santoso',
++      installerId: 'inst_budi_01',
++      statusWOInstaller: 'Completed',
++      statusWOAgent: 'Closed',
++      approvalStatus: 'APPROVED',
++      ticketResult: 'Closed',
++      isDeleted: true,
++      deletedAt: '2026-12-14T05:30:00.000Z'
++    })
++  }
++];
++
++export const WO_CHARACTERIZATION_TICKETS: Ticket[] = WO_CHARACTERIZATION_FIXTURE_ROWS.map(r => r.ticket);
+diff --git a/tests/woClassificationCharacterization.test.ts b/tests/woClassificationCharacterization.test.ts
+new file mode 100644
+index 0000000..f3e7773
+--- /dev/null
++++ b/tests/woClassificationCharacterization.test.ts
+@@ -0,0 +1,551 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import type { Ticket } from '../src/types/index.ts';
++import {
++  isExcludedTicketCanonical,
++  isTicketAssignedCanonical,
++  isTicketCheckedInCanonical,
++  isTicketClosedCanonical,
++  isWoCompletedOrClosedCanonical
++} from '../shared/woKpiEngine.ts';
++import {
++  isTicketUnassignedForInitialAssign,
++  validateReassignPreconditions
++} from '../src/services/assignmentClientHelpers.ts';
++import {
++  isTicketAssignedToTechnician,
++  isEligibleForVerificationQueue
++} from '../src/services/ticketMyRepublicHelpers.ts';
++import {
++  buildTechnicianCapacitySummaries,
++  DEFAULT_LEADER_QUOTA_CONFIG
++} from '../src/services/leaderQuotaService.ts';
++import { classifyWorkOrder, isWoCompletedOrClosed } from '../src/services/woClassificationService.ts';
++import {
++  CHAR_INSTALLER_USERS,
++  CHAR_LEADER_USER,
++  CHAR_TODAY_WIB,
++  WO_CHARACTERIZATION_FIXTURE_ROWS,
++  WO_CHARACTERIZATION_TICKETS
++} from './fixtures/woClassificationCharacterizationFixture.ts';
++
++const ROOT = process.cwd();
++const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
++
++export interface CharacterizationDiffEntry {
++  key: string;
++  component: string;
++  oldRuleSummary: string;
++  canonicalRuleSummary: string;
++  poolSize: number;
++  oldWos: string[];
++  canonicalWos: string[];
++  onlyInOld: string[];
++  onlyInCanonical: string[];
++  diffCount: number;
++}
++
++function comparePredicate(
++  key: string,
++  component: string,
++  oldRuleSummary: string,
++  canonicalRuleSummary: string,
++  pool: Ticket[],
++  oldPred: (t: Ticket) => boolean,
++  canonicalPred: (t: Ticket) => boolean
++): CharacterizationDiffEntry {
++  const oldWos = pool.filter(oldPred).map(t => t.woNumber);
++  const canonicalWos = pool.filter(canonicalPred).map(t => t.woNumber);
++  const oldSet = new Set(oldWos);
++  const canSet = new Set(canonicalWos);
++  const onlyInOld = oldWos.filter(wo => !canSet.has(wo));
++  const onlyInCanonical = canonicalWos.filter(wo => !oldSet.has(wo));
++  return {
++    key,
++    component,
++    oldRuleSummary,
++    canonicalRuleSummary,
++    poolSize: pool.length,
++    oldWos,
++    canonicalWos,
++    onlyInOld,
++    onlyInCanonical,
++    diffCount: onlyInOld.length + onlyInCanonical.length
++  };
++}
++
++// Mirrors of component-inline predicates (verified against live source code by test #1 below)
++const oldLeaderReassignCompleted = (t: Ticket): boolean =>
++  t.statusWOInstaller === 'Completed' ||
++  t.statusWOInstaller === 'Installed' ||
++  t.statusWOAgent === 'Closed' ||
++  t.statusWOAgent === 'Resolved';
++
++const oldLeaderReassignAssigned = (t: Ticket): boolean =>
++  Boolean(t.installerName && t.installerName.trim());
++
++const oldLeaderReassignEligible = (t: Ticket): boolean =>
++  oldLeaderReassignAssigned(t) && !oldLeaderReassignCompleted(t);
++
++const oldLeaderReassignInProgress = (t: Ticket): boolean =>
++  oldLeaderReassignAssigned(t) &&
++  (t.statusWOInstaller === 'On Site' ||
++    t.statusWOInstaller === 'En Route' ||
++    t.statusWOAgent === 'In Progress');
++
++const oldLeaderReassignWaiting = (t: Ticket): boolean =>
++  oldLeaderReassignAssigned(t) &&
++  !oldLeaderReassignCompleted(t) &&
++  t.statusWOInstaller !== 'On Site' &&
++  t.statusWOInstaller !== 'En Route';
++
++const oldReportCompleted = (t: Ticket): boolean =>
++  t.statusWOInstaller === 'Completed' ||
++  t.statusWOAgent === 'Done' ||
++  t.statusWOAgent === 'Closed' ||
++  t.statusWOAgent === 'Resolved';
++
++const oldLeaderPortalFinalized = (t: Ticket): boolean =>
++  Boolean(t.isDeleted || t.isArchived) ||
++  t.statusWOInstaller === 'Completed' ||
++  t.statusWOInstaller === 'Installed' ||
++  t.statusWOAgent === 'Closed';
++
++const oldLeaderPortalEligibleReassign = (t: Ticket): boolean =>
++  Boolean(t.installerName) &&
++  t.statusWOInstaller !== 'Completed' &&
++  t.statusWOInstaller !== 'Installed' &&
++  t.statusWOAgent !== 'Closed';
++
++const oldContractorRecapCancel = (t: Ticket): boolean =>
++  t.statusWOInstaller === 'Failed / Cancelled' ||
++  t.statusWOAgent === 'Cancelled' ||
++  (t as any).statusWOInstaller === 'Cancel' ||
++  (t as any).statusWOAgent === 'Cancel' ||
++  t.statusWhatsApp === 'cancelled';
++
++const oldContractorRecapComplete = (t: Ticket): boolean =>
++  !oldContractorRecapCancel(t) &&
++  t.statusWOAgent !== 'Pending' &&
++  t.statusWOAgent !== 'Reschedule' &&
++  (t.statusWOAgent === 'Done' ||
++    t.statusWOAgent === 'Resolved' ||
++    t.statusWOAgent === 'Closed' ||
++    t.statusWOInstaller === 'Completed' ||
++    t.statusWOInstaller === 'Installed');
++
++export function computeAllCharacterizationDiffs(): CharacterizationDiffEntry[] {
++  const allTickets = WO_CHARACTERIZATION_TICKETS;
++  const activePool = allTickets.filter(t => !isExcludedTicketCanonical(t));
++  const todayActivePool = activePool.filter(t => t.appointmentDate === CHAR_TODAY_WIB);
++
++  return [
++    comparePredicate(
++      'leader_reassign_eligible',
++      'LeaderReassignView.tsx (eligibleCount / Siap Reassign)',
++      'Boolean(t.installerName?.trim()) && !(Completed|Installed|Closed|Resolved)',
++      '!isExcluded && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)',
++      todayActivePool,
++      oldLeaderReassignEligible,
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'leader_reassign_completed',
++      'LeaderReassignView.tsx (isTicketCompletedOrClosed)',
++      'Completed | Installed | Closed | Resolved',
++      'isWoCompletedOrClosedCanonical(t)',
++      todayActivePool,
++      oldLeaderReassignCompleted,
++      isWoCompletedOrClosedCanonical
++    ),
++    comparePredicate(
++      'leader_reassign_in_progress',
++      'LeaderReassignView.tsx (statusFilter=in_progress)',
++      'installerName && (On Site | En Route | agent In Progress)',
++      '!isExcluded && isTicketAssignedCanonical(t) && isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)',
++      todayActivePool,
++      oldLeaderReassignInProgress,
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t) && isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'leader_reassign_waiting',
++      'LeaderReassignView.tsx (statusFilter=waiting)',
++      'installerName && !oldCompleted && !(On Site | En Route)',
++      '!isExcluded && isTicketAssignedCanonical(t) && !isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)',
++      todayActivePool,
++      oldLeaderReassignWaiting,
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t) && !isTicketCheckedInCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'report_completed',
++      'ReportDataWOView.tsx (preset completed)',
++      'Completed | Done | Closed | Resolved',
++      'isWoCompletedOrClosedCanonical(t)',
++      activePool,
++      oldReportCompleted,
++      isWoCompletedOrClosedCanonical
++    ),
++    comparePredicate(
++      'report_wo_installer',
++      'ReportDataWOView.tsx (preset wo_installer)',
++      'Boolean(t.installerName)',
++      'isTicketAssignedCanonical(t)',
++      activePool,
++      t => Boolean(t.installerName),
++      isTicketAssignedCanonical
++    ),
++    comparePredicate(
++      'assign_initial_eligible',
++      'assignmentClientHelpers.ts (isTicketUnassignedForInitialAssign)',
++      '!deleted && !(Completed|Installed|Done|Closed|result=Closed) && !name && !id && (!status || Unassigned)',
++      '!isExcluded && !isWoCompletedOrClosedCanonical(t) && !isTicketAssignedCanonical(t)',
++      allTickets,
++      t => isTicketUnassignedForInitialAssign(t).unassigned,
++      t => !isExcludedTicketCanonical(t) && !isWoCompletedOrClosedCanonical(t) && !isTicketAssignedCanonical(t)
++    ),
++    comparePredicate(
++      'assign_reassign_allowed',
++      'assignmentClientHelpers.ts (validateReassignPreconditions)',
++      '!(Completed | Installed | Done | Closed | ticketResult=Closed)',
++      '!isExcluded && !isWoCompletedOrClosedCanonical(t)',
++      allTickets,
++      t => {
++        const switchToBudi =
++          t.installerId === 'inst_andi_02' || t.installerName === 'Andi Wijaya';
++        return validateReassignPreconditions({
++          ticket: t,
++          users: CHAR_INSTALLER_USERS,
++          leader: CHAR_LEADER_USER,
++          newInstallerName: switchToBudi ? 'Budi Santoso' : 'Andi Wijaya',
++          newInstallerId: switchToBudi ? 'inst_budi_01' : 'inst_andi_02',
++          reason: 'Teknisi berhalangan hadir'
++        }).valid;
++      },
++      t => !isExcludedTicketCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'leader_portal_finalized',
++      'LeaderPortal.tsx (isFinalized)',
++      'isDeleted || isArchived || Completed | Installed | agent Closed',
++      'isExcludedTicketCanonical(t) || isWoCompletedOrClosedCanonical(t)',
++      allTickets,
++      oldLeaderPortalFinalized,
++      t => isExcludedTicketCanonical(t) || isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'leader_portal_reassign_eligible',
++      'LeaderPortal.tsx (activeAssignedEligibleForReassign)',
++      'Boolean(installerName) && !(Completed | Installed | agent Closed)',
++      '!isExcluded && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)',
++      todayActivePool,
++      oldLeaderPortalEligibleReassign,
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'leader_portal_active_wo',
++      'LeaderPortal.tsx (installerActiveTicketsMap)',
++      'Boolean(installerName) && statusWOInstaller !== Completed && !== Failed / Cancelled',
++      '!isExcluded && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)',
++      todayActivePool,
++      t =>
++        Boolean(t.installerName) &&
++        t.statusWOInstaller !== 'Completed' &&
++        t.statusWOInstaller !== 'Failed / Cancelled',
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'overdue_can_reassign',
++      'OverdueWorkOrdersView.tsx (canReassign)',
++      'Boolean(installerName) && !isTicketClosedCanonical(t)',
++      'isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)',
++      activePool,
++      t => Boolean(t.installerName) && !isTicketClosedCanonical(t),
++      t => isTicketAssignedCanonical(t) && !isWoCompletedOrClosedCanonical(t)
++    ),
++    comparePredicate(
++      'wo_assigned_tab_pool',
++      'ticketMyRepublicHelpers.ts / WoAssignedTabView (isTicketAssignedToTechnician)',
++      '!deleted && !(Unassigned|Belum Assign) && cleanMeaningfulField(id|name)',
++      '!isExcluded && isTicketAssignedCanonical(t)',
++      allTickets,
++      isTicketAssignedToTechnician,
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t)
++    ),
++    comparePredicate(
++      'contractor_recap_complete',
++      'ContractorAreaRecapView.tsx (isComplete)',
++      '!isCancel && !Pending && !Reschedule && (Done|Resolved|Closed|Completed|Installed)',
++      'isWoCompletedOrClosedCanonical(t)',
++      activePool,
++      oldContractorRecapComplete,
++      isWoCompletedOrClosedCanonical
++    ),
++    comparePredicate(
++      'contractor_recap_assign',
++      'ContractorAreaRecapView.tsx (isAssign)',
++      'Boolean(t.installerName?.trim())',
++      'isTicketAssignedCanonical(t)',
++      activePool,
++      t => Boolean(t.installerName && t.installerName.trim()),
++      isTicketAssignedCanonical
++    ),
++    comparePredicate(
++      'importer_export_assigned',
++      'TextToTableImporter.tsx (exportStatus=ASSIGNED)',
++      '!t.isArchived && Boolean(t.installerName)',
++      '!isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t)',
++      allTickets,
++      t => !t.isArchived && Boolean(t.installerName),
++      t => !isExcludedTicketCanonical(t) && isTicketAssignedCanonical(t)
++    )
++  ];
++}
++
++test('4B-1 guard: source files still contain the exact legacy predicates being characterized', () => {
++  const leaderReassignSrc = readSrc('src/components/portals/LeaderReassignView.tsx');
++  assert.ok(leaderReassignSrc.includes('function isTicketCompletedOrClosed(t: Ticket): boolean'));
++  assert.ok(leaderReassignSrc.includes("t.statusWOInstaller === 'Completed' ||\n    t.statusWOInstaller === 'Installed' ||\n    t.statusWOAgent === 'Closed' ||\n    t.statusWOAgent === 'Resolved'"));
++  assert.ok(leaderReassignSrc.includes("t.statusWOInstaller !== 'On Site' &&\n          t.statusWOInstaller !== 'En Route' &&\n          t.statusWOAgent !== 'In Progress'"));
++
++  const reportSrc = readSrc('src/components/reports/ReportDataWOView.tsx');
++  assert.ok(reportSrc.includes("else if (reportType === 'completed')"));
++  assert.ok(reportSrc.includes("t.statusWOInstaller !== 'Completed' &&\n          t.statusWOAgent !== 'Done' &&\n          t.statusWOAgent !== 'Closed' &&\n          t.statusWOAgent !== 'Resolved'"));
++
++  const leaderPortalSrc = readSrc('src/components/portals/LeaderPortal.tsx');
++  assert.ok(leaderPortalSrc.includes("t.statusWOInstaller === 'Completed' ||\n          t.statusWOInstaller === 'Installed' ||\n          t.statusWOAgent === 'Closed'"));
++  assert.ok(leaderPortalSrc.includes("Boolean(t.installerName) &&\n        t.statusWOInstaller !== 'Completed' &&\n        t.statusWOInstaller !== 'Installed' &&\n        t.statusWOAgent !== 'Closed'"));
++  assert.ok(leaderPortalSrc.includes("if (t.installerName && t.statusWOInstaller !== 'Completed' && t.statusWOInstaller !== 'Failed / Cancelled')"));
++
++  const overdueSrc = readSrc('src/components/tickets/OverdueWorkOrdersView.tsx');
++  assert.ok(overdueSrc.includes('Boolean(ticket.installerName) &&\n                    !isTicketClosed(ticket)'));
++
++  const recapSrc = readSrc('src/components/reports/ContractorAreaRecapView.tsx');
++  assert.ok(recapSrc.includes("const isAssign = Boolean(t.installerName && t.installerName.trim());"));
++
++  const importerSrc = readSrc('src/components/textToTable/TextToTableImporter.tsx');
++  assert.ok(importerSrc.includes("if (exportStatus === 'UNASSIGNED') list = list.filter(t => !t.installerName);"));
++  assert.ok(importerSrc.includes("else if (exportStatus === 'ASSIGNED') list = list.filter(t => Boolean(t.installerName));"));
++});
++
++test('4B-1 characterization: records exact before/after counts & differing fixture rows across all components', () => {
++  const diffs = computeAllCharacterizationDiffs();
++  const byKey = new Map(diffs.map(d => [d.key, d]));
++
++  if (process.env.PRINT_DIFF_REPORT === '1') {
++    console.log(
++      JSON.stringify(
++        {
++          totalFixtureRows: WO_CHARACTERIZATION_FIXTURE_ROWS.length,
++          diffs: diffs.map(d => ({
++            key: d.key,
++            component: d.component,
++            poolSize: d.poolSize,
++            oldCount: d.oldWos.length,
++            canonicalCount: d.canonicalWos.length,
++            delta: d.canonicalWos.length - d.oldWos.length,
++            onlyInOld: d.onlyInOld,
++            onlyInCanonical: d.onlyInCanonical,
++            diffCount: d.diffCount
++          }))
++        },
++        null,
++        2
++      )
++    );
++  }
++
++  // 1. LeaderReassignView.tsx
++  assert.deepEqual(byKey.get('leader_reassign_eligible')!.onlyInOld, [
++    'WO-CHAR-14', // statusWOAgent='Done'
++    'WO-CHAR-15', // ticketResult='Closed'
++    'WO-CHAR-16', // approvalStatus='APPROVED'
++    'WO-CHAR-17', // Approved - Cancel + Closed
++    'WO-CHAR-18'  // Failed / Cancelled
++  ]);
++  assert.deepEqual(byKey.get('leader_reassign_eligible')!.onlyInCanonical, [
++    'WO-CHAR-04', // installerId without installerName
++    'WO-CHAR-05', // installerId + status 'Belum Assign'
++    'WO-CHAR-19'  // REVISION guard: previously Completed, now REJECTED
++  ]);
++  assert.equal(byKey.get('leader_reassign_eligible')!.oldWos.length, 12);
++  assert.equal(byKey.get('leader_reassign_eligible')!.canonicalWos.length, 10);
++
++  assert.deepEqual(byKey.get('leader_reassign_completed')!.onlyInOld, ['WO-CHAR-19']);
++  assert.deepEqual(byKey.get('leader_reassign_completed')!.onlyInCanonical, [
++    'WO-CHAR-14',
++    'WO-CHAR-15',
++    'WO-CHAR-16',
++    'WO-CHAR-17',
++    'WO-CHAR-18'
++  ]);
++  assert.equal(byKey.get('leader_reassign_completed')!.oldWos.length, 3);
++  assert.equal(byKey.get('leader_reassign_completed')!.canonicalWos.length, 7);
++
++  assert.deepEqual(byKey.get('leader_reassign_in_progress')!.onlyInOld, [
++    'WO-CHAR-12', // Completed + statusWOAgent='In Progress'
++    'WO-CHAR-13', // Installed + statusWOAgent='In Progress'
++    'WO-CHAR-16', // APPROVED + statusWOAgent='In Progress'
++    'WO-CHAR-19', // REVISION + statusWOAgent='In Progress'
++    'WO-CHAR-20'  // Re-opened Assigned + statusWOAgent='In Progress' (no check-in!)
++  ]);
++  assert.deepEqual(byKey.get('leader_reassign_in_progress')!.onlyInCanonical, [
++    'WO-CHAR-10', // statusWOInstaller='PROGRESS' + checkInAt
++    'WO-CHAR-11'  // statusWOInstaller='Assigned' + checkInAt
++  ]);
++
++  assert.deepEqual(byKey.get('leader_reassign_waiting')!.onlyInOld, [
++    'WO-CHAR-10',
++    'WO-CHAR-11',
++    'WO-CHAR-14',
++    'WO-CHAR-15',
++    'WO-CHAR-16',
++    'WO-CHAR-17',
++    'WO-CHAR-18'
++  ]);
++  assert.deepEqual(byKey.get('leader_reassign_waiting')!.onlyInCanonical, [
++    'WO-CHAR-04',
++    'WO-CHAR-05',
++    'WO-CHAR-19'
++  ]);
++
++  // 2. ReportDataWOView.tsx
++  assert.deepEqual(byKey.get('report_completed')!.onlyInOld, ['WO-CHAR-19']);
++  assert.deepEqual(byKey.get('report_completed')!.onlyInCanonical, [
++    'WO-CHAR-13', // Installed
++    'WO-CHAR-15', // ticketResult='Closed'
++    'WO-CHAR-16', // APPROVED
++    'WO-CHAR-17', // Approved - Cancel
++    'WO-CHAR-18'  // Failed / Cancelled
++  ]);
++  assert.equal(byKey.get('report_completed')!.oldWos.length, 4);
++  assert.equal(byKey.get('report_completed')!.canonicalWos.length, 8);
++
++  assert.deepEqual(byKey.get('report_wo_installer')!.onlyInOld, []);
++  assert.deepEqual(byKey.get('report_wo_installer')!.onlyInCanonical, ['WO-CHAR-04', 'WO-CHAR-05']);
++
++  // 3. assignmentClientHelpers.ts
++  assert.deepEqual(byKey.get('assign_initial_eligible')!.onlyInOld, ['WO-CHAR-07']);
++  assert.deepEqual(byKey.get('assign_initial_eligible')!.onlyInCanonical, [
++    'WO-CHAR-02', // Belum Assign without ID/Name
++    'WO-CHAR-03'  // Orphan status 'Assigned' without ID/Name
++  ]);
++
++  assert.deepEqual(byKey.get('assign_reassign_allowed')!.onlyInOld, [
++    'WO-CHAR-16', // APPROVED
++    'WO-CHAR-18'  // Failed / Cancelled
++  ]);
++  assert.deepEqual(byKey.get('assign_reassign_allowed')!.onlyInCanonical, [
++    'WO-CHAR-19'  // REVISION guard
++  ]);
++
++  // 4. LeaderPortal.tsx
++  assert.deepEqual(byKey.get('leader_portal_finalized')!.onlyInOld, ['WO-CHAR-19']);
++  assert.deepEqual(byKey.get('leader_portal_finalized')!.onlyInCanonical, [
++    'WO-CHAR-14',
++    'WO-CHAR-15',
++    'WO-CHAR-16',
++    'WO-CHAR-17',
++    'WO-CHAR-18'
++  ]);
++
++  assert.deepEqual(byKey.get('leader_portal_reassign_eligible')!.onlyInOld, [
++    'WO-CHAR-14',
++    'WO-CHAR-15',
++    'WO-CHAR-16',
++    'WO-CHAR-17',
++    'WO-CHAR-18'
++  ]);
++  assert.deepEqual(byKey.get('leader_portal_reassign_eligible')!.onlyInCanonical, [
++    'WO-CHAR-04',
++    'WO-CHAR-05',
++    'WO-CHAR-19'
++  ]);
++
++  assert.deepEqual(byKey.get('leader_portal_active_wo')!.onlyInOld, [
++    'WO-CHAR-13',
++    'WO-CHAR-14',
++    'WO-CHAR-15',
++    'WO-CHAR-16'
++  ]);
++  assert.deepEqual(byKey.get('leader_portal_active_wo')!.onlyInCanonical, [
++    'WO-CHAR-04',
++    'WO-CHAR-05',
++    'WO-CHAR-19'
++  ]);
++
++  // 5. OverdueWorkOrdersView.tsx
++  assert.deepEqual(byKey.get('overdue_can_reassign')!.onlyInOld, [
++    'WO-CHAR-12', // Completed, BUTUH APPROVAL
++    'WO-CHAR-13', // Installed, BUTUH APPROVAL
++    'WO-CHAR-14', // Done
++    'WO-CHAR-18', // Failed / Cancelled, BUTUH APPROVAL
++    'WO-CHAR-21'  // Yesterday Completed, BUTUH APPROVAL
++  ]);
++  assert.deepEqual(byKey.get('overdue_can_reassign')!.onlyInCanonical, [
++    'WO-CHAR-04',
++    'WO-CHAR-05'
++  ]);
++
++  // 6. ticketMyRepublicHelpers.ts / WoAssignedTabView
++  assert.deepEqual(byKey.get('wo_assigned_tab_pool')!.onlyInOld, []);
++  assert.deepEqual(byKey.get('wo_assigned_tab_pool')!.onlyInCanonical, [
++    'WO-CHAR-05', // installerId + status 'Belum Assign'
++    'WO-CHAR-06', // installerName + status 'Unassigned'
++    'WO-CHAR-07'  // installerName='-' placeholder accepted by isTicketAssignedCanonical
++  ]);
++
++  // 7. ContractorAreaRecapView.tsx
++  assert.deepEqual(byKey.get('contractor_recap_complete')!.onlyInOld, ['WO-CHAR-19']);
++  assert.deepEqual(byKey.get('contractor_recap_complete')!.onlyInCanonical, [
++    'WO-CHAR-15',
++    'WO-CHAR-16',
++    'WO-CHAR-17',
++    'WO-CHAR-18'
++  ]);
++  assert.deepEqual(byKey.get('contractor_recap_assign')!.onlyInOld, []);
++  assert.deepEqual(byKey.get('contractor_recap_assign')!.onlyInCanonical, [
++    'WO-CHAR-04',
++    'WO-CHAR-05'
++  ]);
++
++  // 8. TextToTableImporter.tsx
++  assert.deepEqual(byKey.get('importer_export_assigned')!.onlyInOld, ['WO-CHAR-22']); // isDeleted=true
++  assert.deepEqual(byKey.get('importer_export_assigned')!.onlyInCanonical, ['WO-CHAR-04', 'WO-CHAR-05']);
++
++  // 9. leaderQuotaService.ts completedCount
++  const allTickets = WO_CHARACTERIZATION_TICKETS;
++  const activePool = allTickets.filter(t => !isExcludedTicketCanonical(t));
++  const todayActivePool = activePool.filter(t => t.appointmentDate === CHAR_TODAY_WIB);
++  const techSummaries = buildTechnicianCapacitySummaries({
++    installers: CHAR_INSTALLER_USERS,
++    todayTickets: todayActivePool,
++    quotaConfig: DEFAULT_LEADER_QUOTA_CONFIG,
++    targetDate: CHAR_TODAY_WIB
++  });
++  const budiSummary = techSummaries.find(s => s.installer.id === 'inst_budi_01')!;
++  const budiCanonicalCompleted = todayActivePool.filter(
++    t =>
++      t.installerName === 'Budi Santoso' &&
++      t.statusWOInstaller !== 'Failed / Cancelled' &&
++      isWoCompletedOrClosedCanonical(t)
++  );
++  // Old counts WO-CHAR-12, 14, 19 (3); Canonical counts WO-CHAR-12, 14, 16 (3) — WO-CHAR-19 removed by REVISION guard, WO-CHAR-16 added by APPROVED
++  assert.equal(budiSummary.completedCount, 3);
++  assert.equal(budiCanonicalCompleted.length, 3);
++  assert.equal(
++    todayActivePool.some(t => t.woNumber === 'WO-CHAR-19' && t.installerName === 'Budi Santoso'),
++    true
++  );
++
++  // 10. Opsi A lifecycle separation invariants on WO-CHAR-12, 13, 18, 21
++  for (const woNum of ['WO-CHAR-12', 'WO-CHAR-13', 'WO-CHAR-18', 'WO-CHAR-21']) {
++    const t = allTickets.find(x => x.woNumber === woNum)!;
++    assert.equal(isWoCompletedOrClosedCanonical(t), true, `${woNum} must be field-done`);
++    assert.equal(isTicketClosedCanonical(t), false, `${woNum} must NOT be officially closed yet`);
++    assert.equal(isEligibleForVerificationQueue(t), true, `${woNum} must remain in Verification Queue`);
++    assert.equal(classifyWorkOrder(t, CHAR_TODAY_WIB).isOverdue, false, `${woNum} must NOT be Overdue`);
++    assert.equal(isWoCompletedOrClosed(t), true, `${woNum} matches woClassificationService`);
++  }
++});

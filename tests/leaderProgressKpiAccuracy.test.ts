@@ -1150,11 +1150,14 @@ test('Leader KPI drilldown navigation targets progress_dashboard in DashboardOve
   assert.match(navHelperSrc, /onSwitchLeaderTab\('progress_dashboard', leaderTabPreset\)/);
   assert.match(navHelperSrc, /onNavigate\('progress_dashboard'\)/);
 
-  // 3. Operational Assign WO / Reassign WO controls stay intact
-  assert.match(hubSrc, /label:\s*'Disposisi Instan WO'[\s\S]*?openQuickAssignModal\(\)/);
+  // 3. Operational Assign WO / Reassign WO controls stay intact (header quick actions + card buttons)
+  assert.doesNotMatch(hubSrc, /label:\s*'Disposisi Instan WO'/);
+  assert.match(hubSrc, /label:\s*'Monitoring Maps'[\s\S]*?onNavigate\('monitoring_maps'\)/);
+  assert.match(hubSrc, /label:\s*'Rekap Harian'[\s\S]*?handleExportDailyRecap/);
   assert.match(hubSrc, /label:\s*'Assign WO'[\s\S]*?wo_assignment/);
   assert.match(hubSrc, /label:\s*'Reassign'[\s\S]*?reassign_wo/);
-  assert.match(hubSrc, /Assign Sekarang/);
+  assert.doesNotMatch(hubSrc, /Assign Sekarang/);
+  assert.match(hubSrc, /Lihat Penugasan/);
   assert.match(hubSrc, /Buka Matriks Penugasan Assign WO/);
   assert.match(hubSrc, /Buka Reassign WO Sekarang/);
   assert.match(hubSrc, /Buka Matriks Assign WO/);
@@ -1430,5 +1433,187 @@ test('LeaderProgressDashboardView auto-scrolls directly to WO list section with 
   const paginatedUses = src.match(/paginatedTickets\.map\(/g) || [];
   assert.equal(paginatedUses.length, 2, 'Both mobile cards and desktop table must iterate paginatedTickets');
 });
+
+test('Leader Command Hub removes Disposisi Instan WO primaryAction and routes Belum Assign + Lihat Penugasan directly to Assign WO table', () => {
+  const hubPath = path.resolve(process.cwd(), 'src/components/portals/StitchLeaderCommandHub.tsx');
+  const hubSrc = fs.readFileSync(hubPath, 'utf8');
+
+  // 1. Header <DashboardCommandHub /> has no primaryAction & no Disposisi Instan WO button
+  const hubTagMatch = hubSrc.match(/<DashboardCommandHub[\s\S]*?\n      \/>/);
+  assert.ok(hubTagMatch, '<DashboardCommandHub /> must exist in StitchLeaderCommandHub.tsx');
+  assert.doesNotMatch(hubTagMatch[0], /primaryAction=/);
+  assert.doesNotMatch(hubTagMatch[0], /Disposisi Instan WO/);
+
+  // 2. Quick actions & operational modal function remain intact
+  assert.match(hubTagMatch[0], /id:\s*'leader_maps'/);
+  assert.match(hubTagMatch[0], /id:\s*'leader_recap'/);
+  assert.match(hubTagMatch[0], /id:\s*'leader_assign_page'/);
+  assert.match(hubTagMatch[0], /id:\s*'leader_reassign_page'/);
+  assert.match(hubSrc, /const openQuickAssignModal =/);
+
+  // 3. Single unified helper navigateToAssignWoUnassigned routes directly to wo_assignment + unassigned (never progress_dashboard / onDrillDown / Quick Assign modal)
+  const assignHelperMatch = hubSrc.match(/const navigateToAssignWoUnassigned = \(\) => \{[\s\S]*?\n  \};/);
+  assert.ok(assignHelperMatch, 'navigateToAssignWoUnassigned helper must exist');
+  const assignHelperSrc = assignHelperMatch[0];
+  assert.match(assignHelperSrc, /filterKey:\s*'unassigned'/);
+  assert.match(assignHelperSrc, /onSwitchLeaderTab\('wo_assignment',\s*'unassigned'\)/);
+  assert.match(assignHelperSrc, /onNavigate\('wo_assignment'\)/);
+  assert.doesNotMatch(assignHelperSrc, /progress_dashboard/);
+  assert.doesNotMatch(assignHelperSrc, /onDrillDown/);
+  assert.doesNotMatch(assignHelperSrc, /openQuickAssignModal/);
+
+  // 4. Card 2 (BELUM ASSIGN) click/keydown AND Lihat Penugasan button both invoke navigateToAssignWoUnassigned
+  const card2Match = hubSrc.match(/\{\/\* Card 2: BELUM ASSIGN[\s\S]*?\{\/\* Card 3: CHECK-IN \/ PROGRESS/);
+  assert.ok(card2Match, 'Card 2 BELUM ASSIGN block must exist');
+  const card2Src = card2Match[0];
+  assert.doesNotMatch(card2Src, /navigateWithDrilldown/);
+  assert.doesNotMatch(card2Src, /openQuickAssignModal/);
+  assert.doesNotMatch(card2Src, /Assign Sekarang/);
+  const calls = card2Src.match(/navigateToAssignWoUnassigned\(\)/g) || [];
+  assert.equal(calls.length, 3, 'Card 2 onClick, onKeyDown, and Lihat Penugasan button must share navigateToAssignWoUnassigned()');
+  assert.match(card2Src, /e\.stopPropagation\(\);\s*navigateToAssignWoUnassigned\(\);/);
+  assert.match(card2Src, />\s*Lihat Penugasan\s*<\/button>/);
+
+  // 5. Other KPI cards in StitchLeaderCommandHub still use navigateWithDrilldown
+  assert.match(hubSrc, /navigateWithDrilldown\('total_today',\s*'all'\)/);
+  assert.match(hubSrc, /navigateWithDrilldown\('checked_in_progress',\s*'in_progress'\)/);
+  assert.match(hubSrc, /navigateWithDrilldown\('butuh_approval',\s*'all'\)/);
+  assert.match(hubSrc, /navigateWithDrilldown\('approved_done',\s*'completed'\)/);
+  assert.match(hubSrc, /navigateWithDrilldown\('kendala_revisi',\s*'all'\)/);
+});
+
+test('LeaderPortal enforces eligible Unassigned filtering for Assign WO and auto-scrolls directly to table on desktop & mobile', async () => {
+  const {
+    filterLeaderUnsignWorkOrders,
+    isTicketEligibleUnassignedForAssignWo
+  } = await import('../src/services/assignmentClientHelpers.ts');
+
+  const portalPath = path.resolve(process.cwd(), 'src/components/portals/LeaderPortal.tsx');
+  const portalSrc = fs.readFileSync(portalPath, 'utf8');
+  const panelPath = path.resolve(process.cwd(), 'src/components/portals/LeaderAssignMatrixPanel.tsx');
+  const panelSrc = fs.readFileSync(panelPath, 'utf8');
+
+  // 1. Source wiring: LeaderPortal clears stale non-unassigned drilldowns on wo_assignment & enforces isTicketEligibleUnassignedForAssignWo
+  assert.match(
+    portalSrc,
+    /if \(activeTab === 'wo_assignment' && activeKpiDrilldown && activeKpiDrilldown\.filterKey !== 'unassigned'\)\s*\{\s*setActiveKpiDrilldown\(null\);\s*\}/
+  );
+  assert.match(
+    portalSrc,
+    /if \(activeTab === 'wo_assignment'\)\s*\{\s*if \(!isTicketEligibleUnassignedForAssignWo\(t\)\)\s*\{\s*return false;\s*\}/
+  );
+
+  // 2. Auto-scroll target and safe requestAnimationFrame effect exist without arbitrary setTimeout
+  assert.match(portalSrc, /const assignWoTableSectionRef = useRef<HTMLDivElement \| null>\(null\);/);
+  assert.match(
+    portalSrc,
+    /ref=\{assignWoTableSectionRef\}\s+data-testid="leader-assign-wo-table-section"/
+  );
+  const scrollEffectMatch = portalSrc.match(
+    /useEffect\(\(\) => \{\s*if \(!assignUnassignedDrilldownSignature\)[\s\S]*?\}, \[assignUnassignedDrilldownSignature, showLoadingPlaceholder\]\);/
+  );
+  assert.ok(scrollEffectMatch, 'Assign WO auto-scroll useEffect must exist');
+  assert.match(scrollEffectMatch[0], /requestAnimationFrame/);
+  assert.match(scrollEffectMatch[0], /scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
+  assert.doesNotMatch(scrollEffectMatch[0], /setTimeout/);
+
+  // 3. LeaderAssignMatrixPanel keeps Semua Unassigned chip active when statusFilter === 'unassigned' & renders both desktop table + mobile cards
+  assert.match(
+    panelSrc,
+    /\(statusFilter === 'all' \|\| statusFilter === 'unassigned'\) && categoryFilter === 'ALL'/
+  );
+  assert.match(panelSrc, /statusFilter !== 'all' && statusFilter !== 'unassigned'/);
+  const panelPaginatedUses = panelSrc.match(/paginatedTickets\.map\(/g) || [];
+  assert.equal(panelPaginatedUses.length, 2, 'Assign WO panel must serve filtered paginatedTickets to both mobile cards and desktop table');
+
+  // 4. Data accuracy: eligible unassigned vs excluded/assigned/other-scope/other-date WOs
+  const testTickets: Ticket[] = [
+    makeTicket({
+      id: 'UA_VALID_1',
+      woNumber: 'WO-UA-01',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Unassigned',
+      statusWOAgent: 'Pending',
+      appointmentDate: '2026-12-11',
+      date: '2026-12-11'
+    }),
+    makeTicket({
+      id: 'UA_VALID_2',
+      woNumber: 'WO-UA-02',
+      installerId: '',
+      installerName: 'Unassigned',
+      statusWOInstaller: 'Unassigned',
+      statusWOAgent: 'Pending',
+      appointmentDate: '2026-12-11',
+      date: '2026-12-11'
+    }),
+    makeTicket({
+      id: 'UA_ASSIGNED',
+      woNumber: 'WO-ASG-01',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Assigned',
+      statusWOAgent: 'Pending',
+      appointmentDate: '2026-12-11',
+      date: '2026-12-11'
+    }),
+    makeTicket({
+      id: 'UA_CANCELLED',
+      woNumber: 'WO-CNC-01',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Unassigned',
+      statusWOAgent: 'Cancelled',
+      appointmentDate: '2026-12-11',
+      date: '2026-12-11'
+    }),
+    makeTicket({
+      id: 'UA_COMPLETED',
+      woNumber: 'WO-CMP-01',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Completed',
+      statusWOAgent: 'Done',
+      ticketResult: 'Closed',
+      appointmentDate: '2026-12-11',
+      date: '2026-12-11'
+    }),
+    makeTicket({
+      id: 'UA_OTHER_AREA',
+      woNumber: 'WO-AREA-01',
+      area: 'Bekasi',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Unassigned',
+      statusWOAgent: 'Pending',
+      appointmentDate: '2026-12-11',
+      date: '2026-12-11'
+    }),
+    makeTicket({
+      id: 'UA_OTHER_DATE',
+      woNumber: 'WO-DATE-01',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Unassigned',
+      statusWOAgent: 'Pending',
+      appointmentDate: '2026-12-10',
+      date: '2026-12-10'
+    })
+  ];
+
+  assert.equal(isTicketEligibleUnassignedForAssignWo(testTickets[0]), true);
+  assert.equal(isTicketEligibleUnassignedForAssignWo(testTickets[1]), true);
+  assert.equal(isTicketEligibleUnassignedForAssignWo(testTickets[2]), false);
+  assert.equal(isTicketEligibleUnassignedForAssignWo(testTickets[3]), false);
+  assert.equal(isTicketEligibleUnassignedForAssignWo(testTickets[4]), false);
+
+  const scopedUnassigned = filterLeaderUnsignWorkOrders(testTickets, LEADER_USER, '2026-12-11');
+  assert.deepEqual(
+    scopedUnassigned.map(t => t.id),
+    ['UA_VALID_1', 'UA_VALID_2']
+  );
+});
+
 
 

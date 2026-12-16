@@ -94,7 +94,7 @@ export interface DashboardCommandHubProps {
   metadataItems: Array<CommandHubMetadataItem | null | undefined | false>;
   /** Inline freshness/connectivity dot + HH.mm merged directly into the metadata row (no separate chip). */
   statusIndicator?: CommandHubStatusIndicator;
-  primaryAction: CommandHubAction;
+  primaryAction?: CommandHubAction;
   quickActions?: CommandHubAction[];
   summaryMetrics?: CommandHubSummaryMetric[];
   /** Rendered outside and directly below the Hero card as a slim segmented control. */
@@ -379,33 +379,37 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
           </div>
 
           {/* PrimaryCTA: subtle vertical Purple gradient, inset white highlight, single icon, active scale 0.985 */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
-            {utilitySlot && <div className="shrink-0 w-full sm:w-auto">{utilitySlot}</div>}
+          {(utilitySlot || primaryAction) && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+              {utilitySlot && <div className="shrink-0 w-full sm:w-auto">{utilitySlot}</div>}
 
-            <button
-              type="button"
-              data-testid="command-hub-primary-cta"
-              onClick={primaryAction.onClick}
-              disabled={primaryAction.disabled || primaryAction.loading}
-              title={primaryAction.title}
-              className={`w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[14px] font-bold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${theme.primaryCtaClass}`}
-            >
-              {primaryAction.loading ? (
-                <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none shrink-0" />
-              ) : (
-                <span className="shrink-0">{primaryAction.icon}</span>
+              {primaryAction && (
+                <button
+                  type="button"
+                  data-testid="command-hub-primary-cta"
+                  onClick={primaryAction.onClick}
+                  disabled={primaryAction.disabled || primaryAction.loading}
+                  title={primaryAction.title}
+                  className={`w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[14px] font-bold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mj-brand-primary)] ${theme.primaryCtaClass}`}
+                >
+                  {primaryAction.loading ? (
+                    <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none shrink-0" />
+                  ) : (
+                    <span className="shrink-0">{primaryAction.icon}</span>
+                  )}
+                  <span className="truncate break-normal leading-snug">{primaryAction.label}</span>
+                  {typeof primaryAction.badgeCount === 'number' && (
+                    <span className="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[12px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0">
+                      <AnimatedCount
+                        value={primaryAction.badgeCount}
+                        suffix={primaryAction.badgeSuffix}
+                      />
+                    </span>
+                  )}
+                </button>
               )}
-              <span className="truncate break-normal leading-snug">{primaryAction.label}</span>
-              {typeof primaryAction.badgeCount === 'number' && (
-                <span className="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[12px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0">
-                  <AnimatedCount
-                    value={primaryAction.badgeCount}
-                    suffix={primaryAction.badgeSuffix}
-                  />
-                </span>
-              )}
-            </button>
-          </div>
+            </div>
+          )}
 
           {/* QuickActions: 2-column grid (last odd tile spans 2 columns), purple 32px icon chips, inline solid red numeric badge */}
           {visibleQuickActions.length > 0 && (

@@ -22,7 +22,6 @@ import {
   Navigation,
   Phone,
   PieChart,
-  Plus,
   Scale,
   Send,
   Sliders,
@@ -956,6 +955,37 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     }
   };
 
+  const navigateToAssignWoUnassigned = () => {
+    if (showLoadingPlaceholder || pendingCardKey === 'unassigned') return;
+    setPendingCardKey('unassigned');
+    if (typeof window !== 'undefined') {
+      if (pendingTimerRef.current !== null) window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = window.setTimeout(() => {
+        setPendingCardKey(null);
+      }, 320);
+    }
+    try {
+      if (leaderContractor) setKpiContractorFilter(leaderContractor);
+      if (leaderArea) setKpiAreaFilter(leaderArea);
+      setActiveKpiDrilldown({
+        filterKey: 'unassigned',
+        dateWIB: todayWIB,
+        contractor: leaderContractor || undefined,
+        area: leaderArea || undefined
+      });
+      if (onSwitchLeaderTab) {
+        onSwitchLeaderTab('wo_assignment', 'unassigned');
+        return;
+      }
+      onNavigate('wo_assignment');
+    } catch {
+      if (pendingTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(pendingTimerRef.current);
+      }
+      setPendingCardKey(null);
+    }
+  };
+
   const handleManualSync = async () => {
     if (isRefreshingNow) return;
     setIsRefreshingNow(true);
@@ -1228,12 +1258,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             : `Status KPI ${freshnessStatus}`,
           testId: `kpi-freshness-badge-${freshnessStatus.toLowerCase()}`
         }}
-        primaryAction={{
-          id: 'leader_quick_assign',
-          label: 'Disposisi Instan WO',
-          icon: <Plus className="w-4 h-4" />,
-          onClick: () => openQuickAssignModal()
-        }}
         quickActions={[
           {
             id: 'leader_maps',
@@ -1387,12 +1411,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
               aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${metrics.unassignedTickets.length} WO${isSelected ? ' (Dipilih)' : ''}`}
-              onClick={() => navigateWithDrilldown('unassigned', 'unassigned')}
+              onClick={() => navigateToAssignWoUnassigned()}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  navigateWithDrilldown('unassigned', 'unassigned');
+                  navigateToAssignWoUnassigned();
                 }
               }}
               className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-2 relative overflow-hidden cursor-pointer text-left ${
@@ -1459,11 +1483,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 disabled={isCardLoading}
                 onClick={e => {
                   e.stopPropagation();
-                  if (metrics.unassignedTickets.length > 0) {
-                    openQuickAssignModal();
-                  } else {
-                    navigateWithDrilldown('assigned', 'assigned');
-                  }
+                  navigateToAssignWoUnassigned();
                 }}
                 className={`w-full min-h-[34px] py-1 text-[11px] text-center cursor-pointer ${
                   metrics.unassignedTickets.length > 0
@@ -1471,7 +1491,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                     : 'mj-btn-leader-neutral mj-btn-xs'
                 }`}
               >
-                {metrics.unassignedTickets.length > 0 ? 'Assign Sekarang' : 'Lihat Penugasan'}
+                Lihat Penugasan
               </button>
             </div>
           );

@@ -227,9 +227,15 @@ test('DashboardCommandHub render: Slate surface, decorative aria-hidden SVG per 
       role: 'leader',
       headline: 'PT Infrastruktur Telekomunikasi Nusantara Wilayah Jabodetabek Selatan',
       metadataItems: ['7 area, Jakarta Selatan'],
-      primaryAction: { id: 'l', label: 'Disposisi Instan WO', icon: iconNode, onClick: noop }
+      quickActions: [
+        { id: 'leader_maps', label: 'Monitoring Maps', icon: iconNode, onClick: noop },
+        { id: 'leader_assign_page', label: 'Assign WO', icon: iconNode, onClick: noop }
+      ]
     })
   );
   assert.match(leaderHtml, /data-testid="command-hub-graphic-radar"[^>]*aria-hidden="true"/);
   assert.ok(leaderHtml.includes('PT Infrastruktur Telekomunikasi Nusantara Wilayah Jabodetabek Selatan'));
+  assert.equal(leaderHtml.includes('data-testid="command-hub-primary-cta"'), false);
+  assert.equal(leaderHtml.includes('sm:flex-row sm:items-center gap-2 min-w-0'), false);
+  assert.match(leaderHtml, /data-testid="command-hub-action-leader_assign_page"/);
 });

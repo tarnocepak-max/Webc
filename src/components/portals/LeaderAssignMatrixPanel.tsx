@@ -279,7 +279,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   const activeFilterCount =
     (searchQuery.trim() ? 1 : 0) +
     (slotFilter !== 'ALL' ? 1 : 0) +
-    (statusFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'all' && statusFilter !== 'unassigned' ? 1 : 0) +
     (categoryFilter !== 'ALL' ? 1 : 0) +
     (clusterFilter !== 'ALL' ? 1 : 0) +
     (installerFilter !== 'ALL' ? 1 : 0) +
@@ -322,7 +322,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
             if (onCategoryFilterChange) onCategoryFilterChange('ALL');
           }}
           className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap shrink-0 cursor-pointer ${
-            statusFilter === 'all' && categoryFilter === 'ALL'
+            (statusFilter === 'all' || statusFilter === 'unassigned') && categoryFilter === 'ALL'
               ? 'mj-btn-leader-secondary mj-btn-xs'
               : 'mj-btn-leader-neutral mj-btn-xs'
           }`}
@@ -330,7 +330,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
           <span>Semua Unassigned</span>
           <span
             className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
-              statusFilter === 'all' && categoryFilter === 'ALL'
+              (statusFilter === 'all' || statusFilter === 'unassigned') && categoryFilter === 'ALL'
                 ? 'bg-white/20 text-white'
                 : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
             }`}

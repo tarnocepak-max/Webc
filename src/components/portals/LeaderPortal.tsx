@@ -100,6 +100,7 @@ import {
   isContractorScopeMatchClient,
   isTicketAssignedName,
   isTicketCancelledOrExcludedForAssign,
+  isTicketEligibleUnassignedForAssignWo,
   isTicketInLeaderScope,
   isTicketUnassignedForInitialAssign,
   validateBulkAssignSelection
@@ -190,6 +191,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const { withFloatingLoading } = useAnimation();
   const assignInFlightRef = useRef(false);
   const bulkReassignInFlightRef = useRef(false);
+  const assignWoTableSectionRef = useRef<HTMLDivElement | null>(null);
+  const lastScrolledAssignDrilldownKeyRef = useRef<string | null>(null);
 
   // Navigation tab in portal: Assign WO & Reassign WO
   const normalizeLeaderTab = (tab?: string): LeaderPortalTab =>
@@ -507,6 +510,44 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setClusterFilter('ALL');
     setCurrentPage(1);
   }, [activeKpiDrilldown]);
+
+  useEffect(() => {
+    if (activeTab === 'wo_assignment' && activeKpiDrilldown && activeKpiDrilldown.filterKey !== 'unassigned') {
+      setActiveKpiDrilldown(null);
+    }
+  }, [activeTab, activeKpiDrilldown, setActiveKpiDrilldown]);
+
+  const assignUnassignedDrilldownSignature =
+    activeTab === 'wo_assignment' && activeKpiDrilldown?.filterKey === 'unassigned'
+      ? `${activeKpiDrilldown.filterKey}|${activeKpiDrilldown.dateWIB || ''}|${activeKpiDrilldown.contractor || ''}|${activeKpiDrilldown.area || ''}`
+      : '';
+
+  useEffect(() => {
+    if (!assignUnassignedDrilldownSignature) {
+      lastScrolledAssignDrilldownKeyRef.current = null;
+      return;
+    }
+    if (showLoadingPlaceholder) {
+      return;
+    }
+    if (lastScrolledAssignDrilldownKeyRef.current === assignUnassignedDrilldownSignature) {
+      return;
+    }
+    const targetEl = assignWoTableSectionRef.current;
+    if (!targetEl || typeof targetEl.scrollIntoView !== 'function') {
+      return;
+    }
+    lastScrolledAssignDrilldownKeyRef.current = assignUnassignedDrilldownSignature;
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      const rafId = window.requestAnimationFrame(() => {
+        assignWoTableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [assignUnassignedDrilldownSignature, showLoadingPlaceholder]);
 
   useEffect(() => {
     if (todayWIB) {
@@ -1156,14 +1197,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         const tInst = String(t.installerName || '').trim().toLowerCase();
         if (tInst !== activeKpiDrilldown.installerName.trim().toLowerCase()) return false;
       }
-      if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
+      if (activeTab === 'wo_assignment') {
+        if (!isTicketEligibleUnassignedForAssignWo(t)) {
+          return false;
+        }
+      } else if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) {
+        return false;
+      }
     } else if (activeTab === 'wo_assignment') {
       // Default Assign WO view strictly displays eligible unassigned WOs
-      if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
+      if (!isTicketEligibleUnassignedForAssignWo(t)) {
         return false;
       }
     } else {
-      if (statusFilter === 'unassigned' && (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned)) return false;
+      if (statusFilter === 'unassigned' && !isTicketEligibleUnassignedForAssignWo(t)) return false;
       if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
       if (statusFilter === 'waiting' && category !== 'waiting') return false;
       if (statusFilter === 'in_progress' && category !== 'in_progress') return false;
@@ -1188,13 +1235,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       if (tCat.toLowerCase() !== categoryFilter.toLowerCase()) return false;
     }
 
+    const targetTodayWIB = activeKpiDrilldown?.dateWIB || todayWIB;
     const ticketDate = getTicketAppointmentDate(t);
     if (activeTab === 'wo_assignment' && hasActiveAssignDateRange) {
       if (!ticketDate || !matchesWODateRange(ticketDate, appliedDateFrom, appliedDateTo)) return false;
     } else if (exactAppointmentDate || dateFrom || dateTo) {
       if (!ticketDate) return false;
     } else {
-      if (!ticketDate || ticketDate !== todayWIB) return false;
+      if (!ticketDate || ticketDate !== targetTodayWIB) return false;
     }
 
     if (exactAppointmentDate && ticketDate !== exactAppointmentDate) return false;
@@ -1400,14 +1448,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       const next = prev.filter(id => {
         const t = byId.get(id);
         if (!t) return false;
-        if (activeTab === 'wo_assignment' && !activeKpiDrilldown && isTicketAssigned(t)) {
+        if (activeTab === 'wo_assignment' && isTicketAssigned(t)) {
           return false;
         }
         return true;
       });
       return next.length === prev.length ? prev : next;
     });
-  }, [allAvailableScopedTickets, activeTab, activeKpiDrilldown, isSubmittingAssign]);
+  }, [allAvailableScopedTickets, activeTab, isSubmittingAssign]);
 
   // Checkbox selection helpers (Realtime "Selected Data: N")
   const isAllPageSelected =
@@ -1417,7 +1465,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
       const selectable =
-        activeTab === 'wo_assignment' && !activeKpiDrilldown
+        activeTab === 'wo_assignment'
           ? paginatedTickets.filter(t => !isTicketAssigned(t))
           : paginatedTickets;
       const pageIds = selectable.map(t => t.id);
@@ -3288,7 +3336,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {/* TAB 1: ASSIGN WO & SLOT MATRIX (STITCH 2-PANEL WORKSPACE)    */}
       {/* ============================================================ */}
       {activeTab === 'wo_assignment' && (
-        <div className="space-y-4">
+        <div
+          ref={assignWoTableSectionRef}
+          data-testid="leader-assign-wo-table-section"
+          className="space-y-4 scroll-mt-4"
+        >
           {activeKpiDrilldown && (
             <div className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-[#160D29] dark:from-[#160D29] dark:via-[#160D29] dark:to-[#160D29] text-[var(--theme-text-primary)] dark:text-white px-4 py-3 border border-[var(--theme-primary-border)] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">

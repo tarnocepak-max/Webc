@@ -215,6 +215,23 @@ export function isTicketCancelledOrExcludedForAssign(
   return false;
 }
 
+export function isTicketEligibleUnassignedForAssignWo(
+  ticket: Ticket | null | undefined
+): boolean {
+  if (!ticket) return false;
+  if (isTicketCancelledOrExcludedForAssign(ticket)) return false;
+
+  const unassignedCheck = isTicketUnassignedForInitialAssign(ticket);
+  if (!unassignedCheck.unassigned) return false;
+
+  const assignedToClean = String(ticket.assignedTo || '').trim().toLowerCase();
+  if (assignedToClean && !UNASSIGNED_LEGACY_PLACEHOLDERS.has(assignedToClean)) {
+    return false;
+  }
+
+  return true;
+}
+
 export type LeaderDateFilterOption = string | { startDate?: string; endDate?: string };
 
 /**
@@ -242,15 +259,7 @@ export function filterLeaderUnsignWorkOrders(
     if (!isTicketInLeaderScope(ticket, leader)) continue;
     if (singleDate && getTicketAppointmentDate(ticket) !== singleDate) continue;
     if ((rangeStart || rangeEnd) && !matchesWODateRange(ticket, rangeStart, rangeEnd)) continue;
-    if (isTicketCancelledOrExcludedForAssign(ticket)) continue;
-
-    const unassignedCheck = isTicketUnassignedForInitialAssign(ticket);
-    if (!unassignedCheck.unassigned) continue;
-
-    const assignedToClean = String(ticket.assignedTo || '').trim().toLowerCase();
-    if (assignedToClean && !UNASSIGNED_LEGACY_PLACEHOLDERS.has(assignedToClean)) {
-      continue;
-    }
+    if (!isTicketEligibleUnassignedForAssignWo(ticket)) continue;
 
     seenIds.add(uniqueKey);
     deduped.push(ticket);

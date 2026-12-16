@@ -844,6 +844,58 @@ export type LeaderProgressDistributionFilterKey =
   | LeaderProgressLifecycleCategoryKey;
 
 /**
+ * Maps Dashboard KPI drilldown keys (`WOKpiFilterKey`) to the exact 10 exclusive
+ * Leader Progress lifecycle categories (plus secondary `butuh_approval`).
+ * Returns `null` for non-exclusive aggregate keys (e.g. `total_today`, `kendala_revisi`, `assigned`).
+ */
+export function mapKpiDrilldownToLifecycleCategory(
+  filterKey?: WOKpiFilterKey | null
+): LeaderProgressDistributionFilterKey | null {
+  switch (filterKey) {
+    case 'unassigned':
+      return 'belum_assign';
+    case 'field_requested':
+      return 'tugas_baru';
+    case 'checked_in_progress':
+      return 'checkin_progress';
+    case 'report_complete':
+    case 'field_complete':
+      return 'report_complete';
+    case 'approved_done':
+      return 'wo_selesai';
+    case 'report_pending':
+    case 'field_pending':
+      return 'pending';
+    case 'report_reschedule':
+    case 'field_reschedule':
+      return 'reschedule';
+    case 'report_cancel':
+    case 'field_cancel':
+      return 'cancel';
+    case 'revision_rejected':
+      return 'perlu_revisi';
+    case 'unmapped_distribution':
+      return 'status_tidak_terpetakan';
+    case 'butuh_approval':
+      return 'butuh_approval';
+    default:
+      return null;
+  }
+}
+
+function matchesDistributionCategory(
+  ticket: Ticket,
+  category: LeaderProgressDistributionFilterKey
+): boolean {
+  if (category === 'all') return true;
+  const classification = classifyLeaderProgressLifecycle(ticket);
+  if (category === 'butuh_approval') {
+    return classification.isButuhApproval;
+  }
+  return classification.category === category;
+}
+
+/**
  * Single-source-of-truth drilldown filter for Leader Progress Exclusive Lifecycle Distribution.
  * Uses the exact same `classifyLeaderProgressLifecycle(t)` predicate used to compute category counts,
  * guaranteeing 1:1 count parity between KPI cards and drilldown results before search/sort/pagination.
@@ -877,6 +929,10 @@ export function filterLeaderProgressDistributionTickets(
     getWorkStatus
   } = options;
 
+  const mappedDrilldownCategory = activeKpiDrilldown
+    ? mapKpiDrilldownToLifecycleCategory(activeKpiDrilldown.filterKey)
+    : null;
+
   return dedupeTicketsByCanonicalId(baseLeaderTickets || []).filter(t => {
     if (activeKpiDrilldown) {
       if (
@@ -895,16 +951,15 @@ export function filterLeaderProgressDistributionTickets(
       ) {
         return false;
       }
-      if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
-    }
-
-    if (selectedCategory !== 'all') {
-      const classification = classifyLeaderProgressLifecycle(t);
-      if (selectedCategory === 'butuh_approval') {
-        if (!classification.isButuhApproval) return false;
-      } else if (classification.category !== selectedCategory) {
+      if (mappedDrilldownCategory) {
+        if (!matchesDistributionCategory(t, mappedDrilldownCategory)) return false;
+      } else if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) {
         return false;
       }
+    }
+
+    if (selectedCategory !== 'all' && !matchesDistributionCategory(t, selectedCategory)) {
+      return false;
     }
 
     if (installerFilter !== 'ALL') {

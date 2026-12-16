@@ -63,6 +63,7 @@ import {
   classifyLeaderProgressLifecycle,
   computeLeaderProgressDistribution,
   filterLeaderProgressDistributionTickets,
+  mapKpiDrilldownToLifecycleCategory,
   type LeaderProgressLifecycleCategoryKey,
   type LeaderProgressDistributionFilterKey
 } from '../../services/woLifecycleService';
@@ -155,6 +156,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const [rangeRefreshTick, setRangeRefreshTick] = useState<number>(0);
   const seenInLiveIdsRef = useRef<Set<string>>(new Set());
   const lastValidRangeSnapshotRef = useRef<{ key: string; tickets: Ticket[] } | null>(null);
+  const woListSectionRef = useRef<HTMLElement | null>(null);
+  const lastScrolledDrilldownKeyRef = useRef<string | null>(null);
 
   // Filter, UI, and pagination state
   const [searchQuery, setSearchQuery] = useState('');
@@ -162,7 +165,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const [installerFilter, setInstallerFilter] = useState<string>('ALL');
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
   const [workStatusFilter, setWorkStatusFilter] = useState<string>('ALL');
-  const [selectedCategory, setSelectedCategory] = useState<LeaderProgressDistributionFilterKey>('all');
+  const [selectedCategory, setSelectedCategory] = useState<LeaderProgressDistributionFilterKey>(() =>
+    mapKpiDrilldownToLifecycleCategory(activeKpiDrilldown?.filterKey) ?? 'all'
+  );
   const effectiveViewMode: 'cards' | 'table' = isCompactUI ? 'cards' : 'table';
   const [showLifecycleKpi, setShowLifecycleKpi] = useState(false);
   const [showMissingDateList, setShowMissingDateList] = useState(false);
@@ -193,6 +198,42 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const leaderContractor = String(currentUser?.contractor || '').trim();
   const leaderArea = String(currentUser?.area || '').trim();
 
+  const mappedDrilldownCategory = useMemo(
+    () => mapKpiDrilldownToLifecycleCategory(activeKpiDrilldown?.filterKey),
+    [activeKpiDrilldown?.filterKey]
+  );
+
+  const activeDrilldownLabel = useMemo(() => {
+    if (!activeKpiDrilldown) return '';
+    if (mappedDrilldownCategory && mappedDrilldownCategory !== 'all') {
+      if (mappedDrilldownCategory === 'butuh_approval') {
+        return KPI_FILTER_LABELS.butuh_approval;
+      }
+      const lifecycleItem = LEADER_PROGRESS_LIFECYCLE_ITEMS.find(
+        item => item.category === mappedDrilldownCategory
+      );
+      if (lifecycleItem) return lifecycleItem.label;
+    }
+    return KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey;
+  }, [activeKpiDrilldown, mappedDrilldownCategory]);
+
+  const drilldownSignature = useMemo(() => {
+    if (!activeKpiDrilldown) return null;
+    return [
+      activeKpiDrilldown.filterKey,
+      activeKpiDrilldown.dateWIB || '',
+      activeKpiDrilldown.contractor || '',
+      activeKpiDrilldown.area || '',
+      activeKpiDrilldown.installerName || ''
+    ].join('|');
+  }, [
+    activeKpiDrilldown?.filterKey,
+    activeKpiDrilldown?.dateWIB,
+    activeKpiDrilldown?.contractor,
+    activeKpiDrilldown?.area,
+    activeKpiDrilldown?.installerName
+  ]);
+
   // Keep default single-day selection aligned with todayJakarta if user has not picked a custom period
   useEffect(() => {
     if (!hasCustomPeriodSelection) {
@@ -200,6 +241,20 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       setEndDateInput(todayJakarta);
     }
   }, [todayJakarta, hasCustomPeriodSelection]);
+
+  // Sync activeKpiDrilldown into lifecycle filter & reset pagination to page 1
+  useEffect(() => {
+    if (!activeKpiDrilldown) return;
+    setSelectedCategory(mappedDrilldownCategory ?? 'all');
+    setCurrentPage(1);
+    const drillDate = String(activeKpiDrilldown.dateWIB || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(drillDate) && drillDate !== todayJakarta) {
+      setPeriodMode('single');
+      setStartDateInput(drillDate);
+      setEndDateInput(drillDate);
+      setHasCustomPeriodSelection(true);
+    }
+  }, [drilldownSignature, mappedDrilldownCategory, todayJakarta]);
 
   const effectiveStartDate = startDateInput || todayJakarta;
   const effectiveEndDate =
@@ -557,6 +612,40 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     const start = (currentPage - 1) * rowsPerPage;
     return displayTickets.slice(start, start + rowsPerPage);
   }, [displayTickets, currentPage, rowsPerPage]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  // Auto-scroll viewport directly to the filtered WO list section once data is ready
+  useEffect(() => {
+    if (!drilldownSignature) {
+      lastScrolledDrilldownKeyRef.current = null;
+      return;
+    }
+    if (showLoadingPlaceholder || (isCustomPeriod && isRangeLoading)) {
+      return;
+    }
+    if (lastScrolledDrilldownKeyRef.current === drilldownSignature) {
+      return;
+    }
+    const targetEl = woListSectionRef.current;
+    if (!targetEl || typeof targetEl.scrollIntoView !== 'function') {
+      return;
+    }
+    lastScrolledDrilldownKeyRef.current = drilldownSignature;
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      const rafId = window.requestAnimationFrame(() => {
+        woListSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [drilldownSignature, showLoadingPlaceholder, isCustomPeriod, isRangeLoading]);
 
   const toggleRowExpand = (id: string) => {
     setExpandedRowIds(prev => ({
@@ -935,38 +1024,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               contractor: filters?.contractor,
               area: filters?.area
             });
-            setSelectedCategory('all');
             setCurrentPage(1);
           }}
         />
-      )}
-
-      {/* Active KPI Filter Banner */}
-      {activeKpiDrilldown && (
-        <div className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#1f1638] text-[var(--theme-text-primary)] dark:text-white px-4 py-3 border border-[var(--theme-primary-border)] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
-              Filter KPI Dashboard
-            </span>
-            <span className="font-bold">
-              {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
-            </span>
-            <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] tabular-nums">
-              (<AnimatedCount value={displayTickets.length} suffix=" WO ditemukan" isLoading={showLoadingPlaceholder} />)
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveKpiDrilldown(null);
-              setCurrentPage(1);
-            }}
-            className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[var(--theme-text-primary)] dark:text-white text-xs cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Reset Filter KPI</span>
-          </button>
-        </div>
       )}
 
       {/* Primary Distribution Summary Bar + Secondary Butuh Approval Indicator */}
@@ -1108,6 +1168,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 <button
                   type="button"
                   onClick={() => {
+                    if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                     setSelectedCategory('status_tidak_terpetakan');
                     setCurrentPage(1);
                   }}
@@ -1339,6 +1400,44 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         </span>
       </section>
 
+      {/* Filtered WO List / Table Section (Scroll Target & Active KPI Banner) */}
+      <section
+        ref={woListSectionRef}
+        data-testid="leader-wo-list-section"
+        className="scroll-mt-4 space-y-3"
+      >
+        {/* Active KPI Filter Banner (Always visible directly at the WO List) */}
+        {activeKpiDrilldown && (
+          <div
+            data-testid="leader-active-kpi-banner"
+            className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#1f1638] text-[var(--theme-text-primary)] dark:text-white px-4 py-3 border border-[var(--theme-primary-border)] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
+                Filter KPI Dashboard
+              </span>
+              <span className="font-bold">
+                {activeDrilldownLabel}
+              </span>
+              <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] tabular-nums">
+                (<AnimatedCount value={displayTickets.length} suffix=" WO ditemukan" isLoading={showLoadingPlaceholder} />)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveKpiDrilldown(null);
+                setSelectedCategory('all');
+                setCurrentPage(1);
+              }}
+              className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[var(--theme-text-primary)] dark:text-white text-xs cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Reset Filter KPI</span>
+            </button>
+          </div>
+        )}
+
       {/* Compact All-Status Toggle + Secondary Filter Chip + Reset / Mobile Header Popovers */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1346,11 +1445,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             <button
               type="button"
               onClick={() => {
+                if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                 setSelectedCategory('all');
                 setCurrentPage(1);
               }}
               className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs cursor-pointer ${
-                selectedCategory === 'all'
+                selectedCategory === 'all' && !activeKpiDrilldown
                   ? 'mj-btn-leader-secondary mj-btn-xs'
                   : 'mj-btn-leader-neutral mj-btn-xs'
               }`}
@@ -1368,6 +1468,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 <button
                   type="button"
                   onClick={() => {
+                    if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                     setSelectedCategory('all');
                     setCurrentPage(1);
                   }}
@@ -2345,6 +2446,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           />
         </div>
       )}
+      </section>
 
       {/* Stitch Bottom Coordination Strip: Broadcast Panduan Lapangan */}
       <div className="bg-[var(--theme-primary-soft)] dark:bg-[#251545] rounded-2xl border border-[var(--theme-border)] dark:border-purple-800/60 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">

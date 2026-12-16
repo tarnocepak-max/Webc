@@ -29,6 +29,7 @@ import {
   getWibPeriodBoundsCanonical,
   isTicketVisibleToInstallerToday,
   LEADER_PROGRESS_LIFECYCLE_ORDER,
+  mapKpiDrilldownToLifecycleCategory,
   matchesKpiFilter,
   resolveKpiFreshnessStatus,
   resolveLeaderProgressDisplayState,
@@ -36,6 +37,7 @@ import {
   type LeaderProgressCategoryKey,
   type LeaderProgressLifecycleCategoryKey
 } from '../src/services/woLifecycleService.ts';
+import { sortDataArray } from '../src/utils/tableSorting.ts';
 import { getJakartaDateStringCanonical } from '../shared/woKpiEngine.ts';
 
 const TODAY_WIB = '2026-12-11';
@@ -1158,7 +1160,7 @@ test('Leader KPI drilldown navigation targets progress_dashboard in DashboardOve
   assert.match(hubSrc, /Buka Matriks Assign WO/);
 });
 
-test('filterLeaderProgressDistributionTickets preserves Leader activeKpiDrilldown filter, contractor, and area scope across KPI keys', () => {
+test('All 10 Leader KPIs enforce strict 1:1 lifecycle filter parity, scope, sorting, pagination, and reset without mixing Report Complete and WO Selesai', () => {
   const scopedPool: Ticket[] = [
     makeTicket({
       id: 'DR1',
@@ -1245,6 +1247,13 @@ test('filterLeaderProgressDistributionTickets preserves Leader activeKpiDrilldow
       reportStatusLabel: 'COMPLETE',
       approvalStatus: 'REJECTED'
     }),
+    makeTicket({
+      id: 'DR10',
+      woNumber: 'WO-DR-10',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Custom Unknown Status' as any
+    }),
     // Out-of-scope ticket for another contractor/area must never appear
     makeTicket({
       id: 'DR_OTHER',
@@ -1265,24 +1274,46 @@ test('filterLeaderProgressDistributionTickets preserves Leader activeKpiDrilldow
     startDateWIB: TODAY_WIB,
     endDateWIB: TODAY_WIB
   });
-  assert.equal(dist.totalDistinctWo, 9);
+  assert.equal(dist.totalDistinctWo, 10);
 
-  const cases: Array<{ filterKey: Parameters<typeof matchesKpiFilter>[1]; expectedIds: string[] }> = [
-    { filterKey: 'total_today', expectedIds: ['DR1', 'DR2', 'DR3', 'DR4', 'DR5', 'DR6', 'DR7', 'DR8', 'DR9'] },
-    { filterKey: 'unassigned', expectedIds: ['DR1'] },
-    { filterKey: 'field_requested', expectedIds: ['DR2'] },
-    { filterKey: 'checked_in_progress', expectedIds: ['DR3', 'DR4'] },
-    { filterKey: 'report_complete', expectedIds: ['DR4', 'DR5', 'DR9'] },
-    { filterKey: 'approved_done', expectedIds: ['DR5'] },
-    { filterKey: 'report_pending', expectedIds: ['DR6'] },
-    { filterKey: 'report_reschedule', expectedIds: ['DR7'] },
-    { filterKey: 'report_cancel', expectedIds: ['DR8'] },
-    { filterKey: 'revision_rejected', expectedIds: ['DR9'] },
-    { filterKey: 'butuh_approval', expectedIds: ['DR4', 'DR6', 'DR7', 'DR8'] }
+  const lifecycleCases: Array<{
+    filterKey: Parameters<typeof matchesKpiFilter>[1];
+    lifecycleCategory: LeaderProgressLifecycleCategoryKey;
+    expectedIds: string[];
+  }> = [
+    { filterKey: 'unassigned', lifecycleCategory: 'belum_assign', expectedIds: ['DR1'] },
+    { filterKey: 'field_requested', lifecycleCategory: 'tugas_baru', expectedIds: ['DR2'] },
+    { filterKey: 'checked_in_progress', lifecycleCategory: 'checkin_progress', expectedIds: ['DR3'] },
+    { filterKey: 'report_complete', lifecycleCategory: 'report_complete', expectedIds: ['DR4'] },
+    { filterKey: 'approved_done', lifecycleCategory: 'wo_selesai', expectedIds: ['DR5'] },
+    { filterKey: 'report_pending', lifecycleCategory: 'pending', expectedIds: ['DR6'] },
+    { filterKey: 'report_reschedule', lifecycleCategory: 'reschedule', expectedIds: ['DR7'] },
+    { filterKey: 'report_cancel', lifecycleCategory: 'cancel', expectedIds: ['DR8'] },
+    { filterKey: 'revision_rejected', lifecycleCategory: 'perlu_revisi', expectedIds: ['DR9'] },
+    { filterKey: 'unmapped_distribution', lifecycleCategory: 'status_tidak_terpetakan', expectedIds: ['DR10'] }
   ];
 
-  for (const c of cases) {
-    const filtered = filterLeaderProgressDistributionTickets(dist.baseTickets, {
+  for (const c of lifecycleCases) {
+    assert.equal(mapKpiDrilldownToLifecycleCategory(c.filterKey), c.lifecycleCategory);
+    assert.equal(dist.categoryCounts[c.lifecycleCategory], c.expectedIds.length);
+
+    // Filter when activeKpiDrilldown is set AND selectedCategory is synced (exact runtime behavior)
+    const filteredSynced = filterLeaderProgressDistributionTickets(dist.baseTickets, {
+      selectedCategory: c.lifecycleCategory,
+      activeKpiDrilldown: {
+        filterKey: c.filterKey,
+        contractor: LEADER_USER.contractor,
+        area: LEADER_USER.area
+      }
+    });
+    assert.deepEqual(
+      filteredSynced.map(t => t.id),
+      c.expectedIds,
+      `Synced drilldown mismatch for ${c.filterKey} (${c.lifecycleCategory})`
+    );
+
+    // Filter when only activeKpiDrilldown is passed (without selectedCategory)
+    const filteredByDrilldownOnly = filterLeaderProgressDistributionTickets(dist.baseTickets, {
       selectedCategory: 'all',
       activeKpiDrilldown: {
         filterKey: c.filterKey,
@@ -1291,10 +1322,113 @@ test('filterLeaderProgressDistributionTickets preserves Leader activeKpiDrilldow
       }
     });
     assert.deepEqual(
-      filtered.map(t => t.id).sort(),
-      [...c.expectedIds].sort(),
-      `Drilldown parity mismatch for ${c.filterKey}`
+      filteredByDrilldownOnly.map(t => t.id),
+      c.expectedIds,
+      `Drilldown-only mismatch for ${c.filterKey}`
     );
   }
+
+  // Secondary/aggregate KPI keys also behave cleanly
+  assert.deepEqual(
+    filterLeaderProgressDistributionTickets(dist.baseTickets, {
+      selectedCategory: 'all',
+      activeKpiDrilldown: { filterKey: 'total_today', contractor: LEADER_USER.contractor, area: LEADER_USER.area }
+    }).map(t => t.id),
+    ['DR1', 'DR2', 'DR3', 'DR4', 'DR5', 'DR6', 'DR7', 'DR8', 'DR9', 'DR10']
+  );
+  assert.deepEqual(
+    filterLeaderProgressDistributionTickets(dist.baseTickets, {
+      selectedCategory: 'butuh_approval',
+      activeKpiDrilldown: { filterKey: 'butuh_approval', contractor: LEADER_USER.contractor, area: LEADER_USER.area }
+    }).map(t => t.id),
+    ['DR4', 'DR6', 'DR7', 'DR8']
+  );
+
+  // Sorting & pagination over filtered category data (e.g. 12 Report Complete WOs, pageSize=10)
+  const manyReportComplete = Array.from({ length: 12 }, (_, idx) =>
+    makeTicket({
+      id: `RC_${idx + 1}`,
+      woNumber: `WO-RC-${String(12 - idx).padStart(2, '0')}`,
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Completed',
+      statusWOAgent: 'In Progress',
+      checkInAt: '2026-12-11T02:00:00Z',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'BUTUH APPROVAL'
+    })
+  );
+  const rcFiltered = filterLeaderProgressDistributionTickets([...manyReportComplete, ...dist.baseTickets], {
+    selectedCategory: 'report_complete',
+    activeKpiDrilldown: {
+      filterKey: 'report_complete',
+      contractor: LEADER_USER.contractor,
+      area: LEADER_USER.area
+    }
+  });
+  assert.equal(rcFiltered.length, 13); // 12 + DR4
+  const rcSortedAsc = sortDataArray(rcFiltered, { column: 'woNumber', direction: 'asc' }, (t, col) =>
+    col === 'woNumber' ? t.woNumber : ''
+  );
+  assert.equal(rcSortedAsc[0].woNumber, 'WO-DR-04');
+  assert.equal(rcSortedAsc[1].woNumber, 'WO-RC-01');
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(rcSortedAsc.length / pageSize));
+  assert.equal(totalPages, 2);
+  assert.equal(rcSortedAsc.slice(0, pageSize).length, 10);
+  assert.equal(rcSortedAsc.slice(pageSize, pageSize * 2).length, 3);
+
+  // Reset filter restores full scoped cohort
+  const resetFiltered = filterLeaderProgressDistributionTickets(dist.baseTickets, {
+    selectedCategory: 'all',
+    activeKpiDrilldown: null
+  });
+  assert.equal(resetFiltered.length, 10);
 });
+
+test('LeaderProgressDashboardView auto-scrolls directly to WO list section with KPI banner, resets page to 1, and serves filtered data to desktop table & mobile cards', () => {
+  const viewPath = path.resolve(process.cwd(), 'src/components/portals/LeaderProgressDashboardView.tsx');
+  const src = fs.readFileSync(viewPath, 'utf8');
+
+  // 1. Scroll target ref and data-testid on WO list section
+  assert.match(src, /const woListSectionRef = useRef<HTMLElement \| null>\(null\);/);
+  assert.match(src, /<section\s+ref=\{woListSectionRef\}\s+data-testid="leader-wo-list-section"/);
+
+  // 2. Active KPI Filter Banner lives inside leader-wo-list-section (after validation summary)
+  const validationIdx = src.indexOf('data-testid="leader-distribution-validation"');
+  const listSectionIdx = src.indexOf('data-testid="leader-wo-list-section"');
+  const bannerIdx = src.indexOf('data-testid="leader-active-kpi-banner"');
+  const mobileCardsIdx = src.indexOf("effectiveViewMode === 'cards'");
+  assert.ok(validationIdx !== -1 && listSectionIdx !== -1 && bannerIdx !== -1 && mobileCardsIdx !== -1);
+  assert.ok(validationIdx < listSectionIdx, 'WO list section must appear below validation summary');
+  assert.ok(listSectionIdx < bannerIdx, 'KPI banner must appear inside leader-wo-list-section');
+  assert.ok(bannerIdx < mobileCardsIdx, 'KPI banner must appear directly above the WO cards/table');
+
+  // 3. Auto-scroll uses useEffect + requestAnimationFrame + scrollIntoView (no arbitrary setTimeout)
+  const scrollEffectMatch = src.match(/useEffect\(\(\) => \{\s*if \(!drilldownSignature\)[\s\S]*?\}, \[drilldownSignature, showLoadingPlaceholder, isCustomPeriod, isRangeLoading\]\);/);
+  assert.ok(scrollEffectMatch, 'Auto-scroll useEffect must exist');
+  assert.match(scrollEffectMatch[0], /requestAnimationFrame/);
+  assert.match(scrollEffectMatch[0], /scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
+  assert.doesNotMatch(scrollEffectMatch[0], /setTimeout/);
+
+  // 4. Sync effect sets selectedCategory via mapKpiDrilldownToLifecycleCategory and resets currentPage(1)
+  assert.match(
+    src,
+    /useEffect\(\(\) => \{\s*if \(!activeKpiDrilldown\) return;\s*setSelectedCategory\(mappedDrilldownCategory \?\? 'all'\);\s*setCurrentPage\(1\);/
+  );
+
+  // 5. Reset Filter KPI & Semua Status clear both activeKpiDrilldown and selectedCategory('all')
+  assert.match(
+    src,
+    /onClick=\{\(\) => \{\s*setActiveKpiDrilldown\(null\);\s*setSelectedCategory\('all'\);\s*setCurrentPage\(1\);\s*\}\}[\s\S]*?Reset Filter KPI/
+  );
+  assert.match(
+    src,
+    /const effectiveViewMode: 'cards' \| 'table' = isCompactUI \? 'cards' : 'table';/
+  );
+  // Both mobile cards and desktop table render paginatedTickets
+  const paginatedUses = src.match(/paginatedTickets\.map\(/g) || [];
+  assert.equal(paginatedUses.length, 2, 'Both mobile cards and desktop table must iterate paginatedTickets');
+});
+
 

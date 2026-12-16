@@ -1654,6 +1654,143 @@ export interface BulkRescheduleResponse {
   oldTickets: Ticket[];
 }
 
+export type RescheduleJobStatus =
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'PARTIAL_FAILED'
+  | 'FAILED';
+
+export type RescheduleJobSource = 'bulk_selection' | 'superadmin_import';
+
+export type ImportValidationStatus =
+  | 'READY'
+  | 'INVALID_DATE'
+  | 'WO_NOT_FOUND'
+  | 'DUPLICATE_WO'
+  | 'NOT_OVERDUE'
+  | 'NOT_ELIGIBLE'
+  | 'DATA_CONFLICT'
+  | 'NO_CHANGE';
+
+export interface RescheduleImportParsedRowInput {
+  rowNumber: number;
+  woNumber: string;
+  woId?: string;
+  customerId?: string;
+  customerName?: string;
+  oldAppointmentDateRaw?: unknown;
+  newAppointmentDateRaw: unknown;
+  slotTime?: string;
+  reason?: string;
+}
+
+export interface RescheduleImportRowPreview {
+  rowNumber: number;
+  woNumber: string;
+  ticketId?: string;
+  customerId?: string;
+  customerName?: string;
+  oldAppointmentDate: string | null;
+  newAppointmentDate: string | null;
+  rawNewAppointmentDate: string;
+  slotTime?: string;
+  validationStatus: ImportValidationStatus;
+  reason: string;
+  eligibleForExecution: boolean;
+}
+
+export interface RescheduleImportPreviewSummary {
+  totalRows: number;
+  validWoCount: number;
+  readyCount: number;
+  notFoundCount: number;
+  duplicateCount: number;
+  notOverdueCount: number;
+  notEligibleCount: number;
+  invalidDateCount: number;
+  noChangeCount: number;
+  conflictCount: number;
+  skippedOrErrorCount: number;
+}
+
+export interface RescheduleImportPreviewResponse {
+  success: boolean;
+  operationalDateWIB: string;
+  fileName?: string;
+  summary: RescheduleImportPreviewSummary;
+  rows: RescheduleImportRowPreview[];
+}
+
+export interface RescheduleJobInputItem {
+  ticketId: string;
+  woNumber?: string;
+  customerName?: string;
+  oldAppointmentDate?: string | null;
+  newAppointmentDate: string;
+  slotTime?: string;
+  reason?: string;
+  rowNumber?: number;
+}
+
+export interface RescheduleJobItemResult {
+  ticketId: string;
+  rowNumber?: number;
+  woNumber?: string;
+  customerName?: string;
+  oldAppointmentDate?: string | null;
+  newAppointmentDate?: string | null;
+  slotTime?: string;
+  status: 'succeeded' | 'failed' | 'ineligible' | 'skipped';
+  code?: string;
+  error?: string;
+  newWoId?: string;
+  newWoNumber?: string;
+  idempotent?: boolean;
+  processedAt?: string;
+}
+
+export interface RescheduleJobState {
+  jobId: string;
+  fingerprint: string;
+  source: RescheduleJobSource;
+  status: RescheduleJobStatus;
+  stageLabel: string;
+  actorUserId: string;
+  actorName: string;
+  actorRole: string;
+  reason: string;
+  defaultAppointmentDate?: string;
+  slotTime?: string | null;
+  operationalDateWIB: string;
+  chunkSize: number;
+  totalItems: number;
+  nextIndex: number;
+  processedCount: number;
+  succeededCount: number;
+  failedCount: number;
+  ineligibleCount: number;
+  remainingCount: number;
+  progressPercent: number;
+  items: RescheduleJobInputItem[];
+  results: RescheduleJobItemResult[];
+  importMeta?: {
+    fileName?: string;
+    totalFileRows: number;
+    skippedOrErrorCount: number;
+    noChangeCount: number;
+    summary: RescheduleImportPreviewSummary;
+    skippedRows: RescheduleImportRowPreview[];
+  };
+  parentJobId?: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  lastError?: string | null;
+  auditLogged?: boolean;
+}
+
 // -------------------------------------------------------------
 // Automatic Installer Login & Live GPS Tracking Types
 // -------------------------------------------------------------

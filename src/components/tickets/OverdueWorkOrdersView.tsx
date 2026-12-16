@@ -20,9 +20,21 @@ import {
   Wrench,
   CheckCircle2,
   XCircle,
-  Ban
+  Ban,
+  Upload,
+  FileSpreadsheet,
+  Play,
+  Loader2
 } from 'lucide-react';
-import { BulkRescheduleResponse, OverdueDurationBucket, Ticket } from '../../types/index.ts';
+import {
+  BulkRescheduleResponse,
+  ImportValidationStatus,
+  OverdueDurationBucket,
+  RescheduleImportParsedRowInput,
+  RescheduleImportPreviewResponse,
+  RescheduleJobState,
+  Ticket
+} from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
@@ -77,6 +89,7 @@ import {
   toggleSingleSelectedId,
   validateBulkRescheduleInput
 } from '../../utils/overdueBulkRescheduleHelpers';
+import { parseOverdueExportWorksheetRows } from '../../utils/overdueImportHelpers';
 
 const BULK_RESCHEDULE_SLOT_OPTIONS = [
   '09:00 - 11:00 WIB',
@@ -185,6 +198,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     reassignTicketPersonnel,
     rescheduleOverdueAppointment,
     bulkRescheduleOverdueAppointments,
+    previewOverdueImportReschedule,
+    startOverdueImportReschedule,
+    resumeRescheduleJob,
+    retryFailedRescheduleJob,
+    fetchActiveRescheduleJobs,
     hasPermission,
     contractorsList,
     areasList
@@ -276,7 +294,30 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const [bulkIdempotencyKey, setBulkIdempotencyKey] = useState('');
   const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
   const [bulkResult, setBulkResult] = useState<BulkRescheduleResponse | null>(null);
+  const [bulkResultJob, setBulkResultJob] = useState<RescheduleJobState | null>(null);
   const [bulkResultFilter, setBulkResultFilter] = useState<'all' | 'issues' | 'succeeded'>('all');
+  const [bulkJobProgress, setBulkJobProgress] = useState<RescheduleJobState | null>(null);
+  const [resumableJobs, setResumableJobs] = useState<RescheduleJobState[]>([]);
+  const [isResumingJobId, setIsResumingJobId] = useState<string | null>(null);
+
+  // Superadmin Overdue Import Reschedule modal state
+  const isSuperAdmin = currentUser.role === 'super_admin';
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importStep, setImportStep] = useState<'upload' | 'preview' | 'executing' | 'result'>('upload');
+  const [importFileName, setImportFileName] = useState('');
+  const [importParsedRows, setImportParsedRows] = useState<RescheduleImportParsedRowInput[]>([]);
+  const [importPreview, setImportPreview] = useState<RescheduleImportPreviewResponse | null>(null);
+  const [importPreviewFilter, setImportPreviewFilter] = useState<'all' | 'ready' | 'issues'>('all');
+  const [importReason, setImportReason] = useState('');
+  const [importIdempotencyKey, setImportIdempotencyKey] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importIsParsing, setImportIsParsing] = useState(false);
+  const [importIsExecuting, setImportIsExecuting] = useState(false);
+  const [importJobState, setImportJobState] = useState<RescheduleJobState | null>(null);
+  const [importNeedsResume, setImportNeedsResume] = useState(false);
+  const [importResultFilter, setImportResultFilter] = useState<'all' | 'succeeded' | 'failed' | 'skipped'>('all');
+  const importFileInputRef = useRef<HTMLInputElement>(null);
+  const importInFlightRef = useRef(false);
 
   const boundLeaderContractor = String(currentUser.contractor || '').trim();
   const initialQuotaAccess = resolveLeaderQuotaAccess(currentUser);
@@ -304,10 +345,19 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       }
     };
     void verifyServerOverdue();
+    if (canRoleRescheduleOverdue) {
+      fetchActiveRescheduleJobs(true)
+        .then(jobs => {
+          if (active && Array.isArray(jobs)) {
+            setResumableJobs(jobs);
+          }
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
-  }, [todayWIB]);
+  }, [todayWIB, canRoleRescheduleOverdue]);
 
   useEffect(() => {
     if (!isLeaderRole) return;
@@ -891,35 +941,304 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
     bulkInFlightRef.current = true;
     setIsBulkSubmitting(true);
+    setBulkJobProgress(null);
     try {
-      await withFloatingLoading(
-        `overdue_bulk_reschedule_${targetIds.length}`,
-        `Memproses Bulk Reschedule (${targetIds.length} WO)...`,
-        async () => {
-          const res = await bulkRescheduleOverdueAppointments(targetIds, validation.normalizedDate!, {
-            reason: bulkReason,
-            slotTime: bulkSlotTime || undefined,
-            idempotencyKey: effectiveIdemKey
-          });
-          if (!res.success || !res.result) {
-            setBulkError(res.error || 'Gagal memproses Bulk Reschedule Overdue Work Order.');
-            return;
-          }
-          const resultData = res.result;
-          setBulkModalOpen(false);
-          setBulkError(null);
-          setBulkIdempotencyKey('');
-          setSelectedIds([]);
-          const hasIssues = resultData.failedCount > 0 || resultData.ineligibleCount > 0;
-          setBulkResultFilter(hasIssues ? 'issues' : 'all');
-          setBulkResult(resultData);
-          await refreshOverdueTickets().catch(() => {});
+      const res = await bulkRescheduleOverdueAppointments(targetIds, validation.normalizedDate!, {
+        reason: bulkReason,
+        slotTime: bulkSlotTime || undefined,
+        idempotencyKey: effectiveIdemKey,
+        onProgress: job => {
+          setBulkJobProgress(job);
         }
-      );
+      });
+      if (!res.success || !res.result) {
+        if (res.job) {
+          setBulkJobProgress(res.job);
+          if (res.needsResume) {
+            setResumableJobs(prev => [res.job!, ...prev.filter(j => j.jobId !== res.job!.jobId)]);
+          }
+        }
+        setBulkError(res.error || 'Gagal memproses Bulk Reschedule Overdue Work Order.');
+        return;
+      }
+      const resultData = res.result;
+      setBulkModalOpen(false);
+      setBulkError(null);
+      setBulkIdempotencyKey('');
+      setSelectedIds([]);
+      setBulkJobProgress(null);
+      setBulkResultJob(res.job || null);
+      if (res.job) {
+        setResumableJobs(prev => prev.filter(j => j.jobId !== res.job!.jobId));
+      }
+      const hasIssues = resultData.failedCount > 0 || resultData.ineligibleCount > 0;
+      setBulkResultFilter(hasIssues ? 'issues' : 'all');
+      setBulkResult(resultData);
+      await refreshOverdueTickets().catch(() => {});
     } finally {
       bulkInFlightRef.current = false;
       setIsBulkSubmitting(false);
     }
+  };
+
+  const handleResumeJobFromBanner = async (job: RescheduleJobState) => {
+    if (isResumingJobId || bulkInFlightRef.current) return;
+    setIsResumingJobId(job.jobId);
+    try {
+      if (job.source === 'superadmin_import' && isSuperAdmin) {
+        setImportModalOpen(true);
+        setImportStep('executing');
+        setImportJobState(job);
+        setImportNeedsResume(false);
+        setImportError(null);
+      }
+      const res = await resumeRescheduleJob(job.jobId, {
+        onProgress: updated => {
+          if (job.source === 'superadmin_import') {
+            setImportJobState(updated);
+          } else {
+            setBulkJobProgress(updated);
+          }
+        }
+      });
+      if (res.success && res.result) {
+        setResumableJobs(prev => prev.filter(j => j.jobId !== job.jobId));
+        if (job.source === 'superadmin_import' && isSuperAdmin) {
+          setImportJobState(res.job || null);
+          setImportStep('result');
+        } else {
+          setBulkJobProgress(null);
+          setBulkModalOpen(false);
+          setBulkResultJob(res.job || null);
+          setBulkResultFilter(
+            res.result.failedCount > 0 || res.result.ineligibleCount > 0 ? 'issues' : 'all'
+          );
+          setBulkResult(res.result);
+        }
+        await refreshOverdueTickets().catch(() => {});
+      } else if (res.job) {
+        if (job.source === 'superadmin_import') {
+          setImportJobState(res.job);
+          setImportNeedsResume(Boolean(res.needsResume));
+          setImportError(res.error || null);
+        } else {
+          setBulkJobProgress(res.job);
+        }
+      }
+    } finally {
+      setIsResumingJobId(null);
+    }
+  };
+
+  const handleRetryFailedBulkJob = async (jobId: string) => {
+    if (bulkInFlightRef.current || isBulkSubmitting) return;
+    bulkInFlightRef.current = true;
+    setIsBulkSubmitting(true);
+    try {
+      const res = await retryFailedRescheduleJob(jobId, {
+        onProgress: updated => setBulkJobProgress(updated)
+      });
+      if (res.success && res.result) {
+        setBulkResultJob(res.job || null);
+        setBulkResultFilter(
+          res.result.failedCount > 0 || res.result.ineligibleCount > 0 ? 'issues' : 'all'
+        );
+        setBulkResult(res.result);
+        await refreshOverdueTickets().catch(() => {});
+      }
+    } finally {
+      bulkInFlightRef.current = false;
+      setIsBulkSubmitting(false);
+    }
+  };
+
+  const handleOpenImportModal = () => {
+    if (!isSuperAdmin) return;
+    setImportModalOpen(true);
+    setImportStep('upload');
+    setImportFileName('');
+    setImportParsedRows([]);
+    setImportPreview(null);
+    setImportPreviewFilter('all');
+    setImportReason('');
+    setImportError(null);
+    setImportJobState(null);
+    setImportNeedsResume(false);
+    setImportResultFilter('all');
+    setImportIdempotencyKey(`imp_rs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`);
+  };
+
+  const handleImportFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !isSuperAdmin) return;
+    setImportError(null);
+    setImportIsParsing(true);
+    setImportFileName(file.name);
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+      const firstSheetName = workbook.SheetNames?.[0];
+      if (!firstSheetName) {
+        setImportError('File Excel tidak memiliki worksheet.');
+        return;
+      }
+      const sheet = workbook.Sheets[firstSheetName];
+      const rawJson = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' });
+      if (!rawJson || rawJson.length === 0) {
+        setImportError('File Excel kosong — tidak ditemukan baris data.');
+        return;
+      }
+      const parsed = parseOverdueExportWorksheetRows(rawJson);
+      if (!parsed.detectedColumns.hasWoNumber) {
+        setImportError('Kolom "WO Number" tidak ditemukan. Gunakan file hasil Export Excel dari menu Overdue WO.');
+        return;
+      }
+      if (!parsed.detectedColumns.hasAppointmentDate && !parsed.detectedColumns.hasExplicitNewDate) {
+        setImportError('Kolom "Appointment Date" (atau "New Appointment Date") tidak ditemukan pada file.');
+        return;
+      }
+      if (parsed.rows.length === 0) {
+        setImportError('Tidak ada baris data aktif yang dapat divalidasi pada worksheet.');
+        return;
+      }
+
+      setImportParsedRows(parsed.rows);
+      const previewRes = await previewOverdueImportReschedule({
+        fileName: file.name,
+        rows: parsed.rows
+      });
+      if (!previewRes.success || !previewRes.preview) {
+        setImportError(previewRes.error || 'Gagal memvalidasi isi file terhadap database.');
+        return;
+      }
+      setImportPreview(previewRes.preview);
+      setImportPreviewFilter(previewRes.preview.summary.skippedOrErrorCount > 0 ? 'all' : 'ready');
+      setImportStep('preview');
+    } catch (err: any) {
+      setImportError(err?.message || 'Gagal membaca file Excel. Pastikan format .xlsx, .xls, atau .csv valid.');
+    } finally {
+      setImportIsParsing(false);
+      if (importFileInputRef.current) {
+        importFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleExecuteImportReschedule = async () => {
+    if (!isSuperAdmin || importInFlightRef.current || importIsExecuting || !importPreview) return;
+    if (importPreview.summary.readyCount === 0 || importParsedRows.length === 0) {
+      setImportError('Tidak ada baris valid (READY) yang siap diproses.');
+      return;
+    }
+
+    importInFlightRef.current = true;
+    setImportIsExecuting(true);
+    setImportError(null);
+    setImportNeedsResume(false);
+    setImportStep('executing');
+
+    try {
+      const res = await startOverdueImportReschedule({
+        fileName: importFileName,
+        rows: importParsedRows,
+        reason: importReason.trim() || undefined,
+        idempotencyKey: importIdempotencyKey,
+        onProgress: job => {
+          setImportJobState(job);
+        }
+      });
+
+      if (!res.success) {
+        if (res.job) {
+          setImportJobState(res.job);
+          setImportNeedsResume(Boolean(res.needsResume));
+          if (res.needsResume) {
+            setResumableJobs(prev => [res.job!, ...prev.filter(j => j.jobId !== res.job!.jobId)]);
+          }
+        }
+        setImportError(res.error || 'Gagal menjalankan Import Reschedule Massal.');
+        return;
+      }
+
+      if (res.job) {
+        setImportJobState(res.job);
+        setResumableJobs(prev => prev.filter(j => j.jobId !== res.job!.jobId));
+      }
+      setImportStep('result');
+      setImportResultFilter(
+        (res.job?.failedCount || 0) > 0 ? 'failed' : 'all'
+      );
+      await refreshOverdueTickets().catch(() => {});
+    } finally {
+      importInFlightRef.current = false;
+      setImportIsExecuting(false);
+    }
+  };
+
+  const handleRetryFailedImportJob = async () => {
+    if (!importJobState || importInFlightRef.current || importIsExecuting) return;
+    importInFlightRef.current = true;
+    setImportIsExecuting(true);
+    setImportError(null);
+    setImportNeedsResume(false);
+    setImportStep('executing');
+    try {
+      const res = await retryFailedRescheduleJob(importJobState.jobId, {
+        onProgress: updated => setImportJobState(updated)
+      });
+      if (!res.success) {
+        if (res.job) {
+          setImportJobState(res.job);
+          setImportNeedsResume(Boolean(res.needsResume));
+        }
+        setImportError(res.error || 'Gagal mengulang baris yang gagal.');
+        return;
+      }
+      if (res.job) {
+        setImportJobState(res.job);
+      }
+      setImportStep('result');
+      await refreshOverdueTickets().catch(() => {});
+    } finally {
+      importInFlightRef.current = false;
+      setImportIsExecuting(false);
+    }
+  };
+
+  const handleExportImportResultExcel = () => {
+    if (!importJobState) return;
+    const executedRows = importJobState.results.map(r => ({
+      'Baris File': r.rowNumber ?? '-',
+      'WO Number': r.woNumber || r.ticketId,
+      Pelanggan: r.customerName || '-',
+      'Appointment Date Lama': r.oldAppointmentDate || '-',
+      'Appointment Date Baru': r.newAppointmentDate || '-',
+      'Status Pemrosesan':
+        r.status === 'succeeded'
+          ? 'Berhasil'
+          : r.status === 'ineligible'
+          ? 'Dilewati (Tidak Memenuhi Syarat)'
+          : 'Gagal',
+      'WO Baru (-RS)': r.newWoNumber || '-',
+      Keterangan: r.error || (r.status === 'succeeded' ? 'Berhasil membuat WO baru hasil reschedule' : '-')
+    }));
+    const skippedRows = (importJobState.importMeta?.skippedRows || []).map(sr => ({
+      'Baris File': sr.rowNumber,
+      'WO Number': sr.woNumber,
+      Pelanggan: sr.customerName || '-',
+      'Appointment Date Lama': sr.oldAppointmentDate || '-',
+      'Appointment Date Baru': sr.newAppointmentDate || sr.rawNewAppointmentDate || '-',
+      'Status Pemrosesan': `Dilewati (${sr.validationStatus})`,
+      'WO Baru (-RS)': '-',
+      Keterangan: sr.reason
+    }));
+    const combined = [...executedRows, ...skippedRows];
+    if (combined.length === 0) return;
+    const ws = XLSX.utils.json_to_sheet(combined);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Hasil Import Reschedule');
+    XLSX.writeFile(wb, `MoraJaws_Hasil_Import_Reschedule_${todayWIB}.xlsx`);
+    toast.success(`${combined.length} baris laporan hasil import diekspor ke Excel.`, 'Export Berhasil');
   };
 
   const renderRowActionMenu = (ticket: Ticket, canReassign: boolean) => {
@@ -1071,6 +1390,18 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             <span>{isSyncing ? 'Menyinkronkan...' : 'Refresh'}</span>
           </button>
 
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={handleOpenImportModal}
+              data-testid="overdue-import-reschedule-open"
+              className="btn-3d-secondary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border-[#8648F5]/40 dark:border-[#8648F5]/60 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import Reschedule</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportExcel}
@@ -1082,6 +1413,37 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </button>
         </div>
       </div>
+
+      {canRoleRescheduleOverdue && resumableJobs.length > 0 && (
+        <div
+          data-testid="overdue-resumable-job-banner"
+          className="rounded-xl bg-[#F3EAFF] dark:bg-[#241345] border border-[var(--theme-primary-border)] dark:border-[#58149C] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+        >
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <CalendarClock className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0">
+              <div className="font-bold text-[var(--theme-primary-deep)] dark:text-white">
+                Job {resumableJobs[0].source === 'superadmin_import' ? 'Import Reschedule' : 'Bulk Reschedule'} Tertunda ({resumableJobs[0].processedCount}/{resumableJobs[0].totalItems} WO diproses)
+              </div>
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                {resumableJobs[0].succeededCount} berhasil · {resumableJobs[0].remainingCount} belum diproses · Status: {resumableJobs[0].status}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isResumingJobId === resumableJobs[0].jobId}
+              onClick={() => handleResumeJobFromBanner(resumableJobs[0])}
+              data-testid="overdue-resume-job-btn"
+              className="btn-3d-primary px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Play className="w-3 h-3" />
+              <span>{isResumingJobId === resumableJobs[0].jobId ? 'Melanjutkan...' : 'Lanjutkan Job'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {serverError && (
         <div className="rounded-xl bg-[#FFF2D9] dark:bg-amber-950/50 border border-[#F2CF95] dark:border-amber-800 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-[#9D661F] dark:text-amber-200">
@@ -2215,6 +2577,47 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             />
           </div>
 
+          {isBulkSubmitting && bulkJobProgress && (
+            <div
+              data-testid="overdue-bulk-job-progress"
+              className="rounded-xl p-3.5 border border-[var(--theme-primary-border)] dark:border-[#8648F5]/50 bg-[#F5EEFF] dark:bg-[#231244] space-y-2.5 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>{bulkJobProgress.stageLabel || 'Memproses batch...'}</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  {bulkJobProgress.status} · {bulkJobProgress.progressPercent}%
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-white/80 dark:bg-[#160D29] overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#58149C] to-[#9333EA] transition-all duration-300"
+                  style={{ width: `${bulkJobProgress.progressPercent}%` }}
+                />
+              </div>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="rounded-lg p-1.5 bg-white/80 dark:bg-[#160D29]">
+                  <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Total</span>
+                  <strong className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">{bulkJobProgress.totalItems}</strong>
+                </div>
+                <div className="rounded-lg p-1.5 bg-white/80 dark:bg-[#160D29]">
+                  <span className="block text-[10px] text-[#218A63] dark:text-emerald-300">Berhasil</span>
+                  <strong className="font-mono text-xs text-[#218A63] dark:text-emerald-200 tabular-nums">{bulkJobProgress.succeededCount}</strong>
+                </div>
+                <div className="rounded-lg p-1.5 bg-white/80 dark:bg-[#160D29]">
+                  <span className="block text-[10px] text-[#9B2C37] dark:text-rose-300">Gagal</span>
+                  <strong className="font-mono text-xs text-[#9B2C37] dark:text-rose-200 tabular-nums">{bulkJobProgress.failedCount + bulkJobProgress.ineligibleCount}</strong>
+                </div>
+                <div className="rounded-lg p-1.5 bg-white/80 dark:bg-[#160D29]">
+                  <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Sisa</span>
+                  <strong className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-white tabular-nums">{bulkJobProgress.remainingCount}</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
           {(bulkError || (!bulkValidation.valid && bulkValidation.error)) && (
             <div
               role="alert"
@@ -2230,7 +2633,10 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       {/* Bulk Overdue Reschedule Result Modal */}
       <ResponsiveModal
         isOpen={Boolean(bulkResult)}
-        onClose={() => setBulkResult(null)}
+        onClose={() => {
+          setBulkResult(null);
+          setBulkResultJob(null);
+        }}
         title="Hasil Bulk Reschedule Overdue WO"
         subtitle={
           bulkResult
@@ -2248,12 +2654,25 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
               .map(r => r.ticketId);
             return (
               <>
-                {retryableFailedIds.length > 0 && (
+                {bulkResultJob && bulkResultJob.failedCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={isBulkSubmitting}
+                    onClick={() => handleRetryFailedBulkJob(bulkResultJob.jobId)}
+                    data-testid="overdue-bulk-retry-failed-job"
+                    className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry WO Gagal ({bulkResultJob.failedCount})</span>
+                  </button>
+                )}
+                {(!bulkResultJob || bulkResultJob.failedCount === 0) && retryableFailedIds.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedIds(retryableFailedIds);
                       setBulkResult(null);
+                      setBulkResultJob(null);
                     }}
                     className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
                   >
@@ -2262,7 +2681,10 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setBulkResult(null)}
+                  onClick={() => {
+                    setBulkResult(null);
+                    setBulkResultJob(null);
+                  }}
                   data-testid="overdue-bulk-result-close"
                   className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer"
                 >
@@ -2452,6 +2874,523 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           }
         }}
       />
+
+      {/* Superadmin Overdue Import Reschedule Modal */}
+      {isSuperAdmin && (
+        <ResponsiveModal
+          isOpen={importModalOpen}
+          onClose={() => {
+            if (!importIsExecuting && !importIsParsing) {
+              setImportModalOpen(false);
+            }
+          }}
+          title="Import Reschedule Massal (Superadmin)"
+          subtitle={
+            importStep === 'upload'
+              ? 'Upload file Excel hasil Export Overdue WO dengan Appointment Date baru'
+              : importStep === 'preview' && importPreview
+              ? `${importFileName} · ${importPreview.summary.readyCount} siap diproses dari ${importPreview.summary.totalRows} baris`
+              : importStep === 'executing'
+              ? `Memproses Import Reschedule · ${importFileName}`
+              : `Laporan Hasil Import Reschedule · ${importFileName}`
+          }
+          icon={<FileSpreadsheet className="w-4 h-4" />}
+          size="xl"
+          mobileVariant="sheet"
+          zIndexClass="z-70"
+          closeOnBackdropClick={!importIsExecuting && !importIsParsing}
+          footer={
+            <>
+              {importStep === 'upload' && (
+                <button
+                  type="button"
+                  disabled={importIsParsing}
+                  onClick={() => setImportModalOpen(false)}
+                  className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Tutup
+                </button>
+              )}
+
+              {importStep === 'preview' && importPreview && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportStep('upload');
+                      setImportPreview(null);
+                      setImportError(null);
+                    }}
+                    className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Pilih File Lain
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importPreview.summary.readyCount === 0 || importIsExecuting}
+                    onClick={handleExecuteImportReschedule}
+                    data-testid="overdue-import-execute-btn"
+                    className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Jalankan Reschedule Massal ({importPreview.summary.readyCount} WO)</span>
+                  </button>
+                </>
+              )}
+
+              {importStep === 'executing' && importJobState && importNeedsResume && (
+                <button
+                  type="button"
+                  onClick={() => handleResumeJobFromBanner(importJobState)}
+                  data-testid="overdue-import-resume-btn"
+                  className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Lanjutkan Sisa WO ({importJobState.remainingCount})</span>
+                </button>
+              )}
+
+              {importStep === 'result' && importJobState && (
+                <>
+                  {importJobState.failedCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={importIsExecuting}
+                      onClick={handleRetryFailedImportJob}
+                      data-testid="overdue-import-retry-failed-btn"
+                      className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Retry Baris Gagal ({importJobState.failedCount})</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportImportResultExcel}
+                    data-testid="overdue-import-export-result-btn"
+                    className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export Laporan Hasil (.xlsx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(false)}
+                    className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Selesai
+                  </button>
+                </>
+              )}
+            </>
+          }
+        >
+          <div className="space-y-4" data-testid="overdue-import-modal-body">
+            {importStep === 'upload' && (
+              <div className="space-y-4">
+                <div className="rounded-xl p-3.5 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75 text-xs space-y-2">
+                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                    Alur Import Reschedule Overdue WO:
+                  </div>
+                  <ol className="list-decimal list-inside space-y-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <li>Klik <strong>Export Excel</strong> pada menu Overdue WO untuk mengunduh daftar WO overdue.</li>
+                    <li>Ubah kolom <strong>Appointment Date</strong> pada baris WO yang akan dijadwalkan ulang (format <code>YYYY-MM-DD</code> atau tanggal Excel).</li>
+                    <li>Upload kembali file tersebut untuk preview validasi, konfirmasi, dan eksekusi massal bertahap.</li>
+                  </ol>
+                </div>
+
+                <label
+                  htmlFor="overdue-import-file-input"
+                  className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--theme-primary-border)] dark:border-[#58149C] bg-[var(--theme-primary-soft)]/40 dark:bg-[#1E1238] p-8 text-center cursor-pointer hover:border-[var(--theme-primary)] dark:hover:border-[#A78BFA] transition-colors"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-white dark:bg-[#2C1A4E] border border-[var(--theme-border)] dark:border-[#5424A8] flex items-center justify-center text-[var(--theme-primary)] dark:text-[#DAB9FF]">
+                    {importIsParsing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Upload className="w-5 h-5" />}
+                  </div>
+                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                    {importIsParsing ? 'Membaca & memvalidasi file Excel...' : 'Pilih File Excel Overdue WO (.xlsx / .xls / .csv)'}
+                  </div>
+                  <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                    Identitas WO dicocokkan berdasarkan WO Number (bukan urutan baris)
+                  </div>
+                  <input
+                    ref={importFileInputRef}
+                    id="overdue-import-file-input"
+                    data-testid="overdue-import-file-input"
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    disabled={importIsParsing}
+                    onChange={handleImportFileSelected}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+            )}
+
+            {importStep === 'preview' && importPreview && (() => {
+              const s = importPreview.summary;
+              const filteredPreviewRows = importPreview.rows.filter(r => {
+                if (importPreviewFilter === 'ready') return r.validationStatus === 'READY';
+                if (importPreviewFilter === 'issues') return r.validationStatus !== 'READY';
+                return true;
+              });
+              const badgeForStatus = (status: ImportValidationStatus) => {
+                if (status === 'READY') {
+                  return 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800';
+                }
+                if (status === 'NO_CHANGE' || status === 'NOT_OVERDUE') {
+                  return 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800';
+                }
+                return 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800';
+              };
+
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75">
+                      <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Total Baris</span>
+                      <strong className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">{s.totalRows}</strong>
+                    </div>
+                    <div className="rounded-xl p-3 border border-[#B7E4CC] dark:border-emerald-800 bg-[#E4F5EC]/70 dark:bg-emerald-950/40">
+                      <span className="block text-[10.5px] text-[#218A63] dark:text-emerald-300">Siap Diproses (READY)</span>
+                      <strong className="font-display text-lg font-extrabold text-[#218A63] dark:text-emerald-200 tabular-nums">{s.readyCount}</strong>
+                    </div>
+                    <div className="rounded-xl p-3 border border-[#F2CF95] dark:border-amber-800 bg-[#FFF2D9]/70 dark:bg-amber-950/40">
+                      <span className="block text-[10.5px] text-[#9D661F] dark:text-amber-300">Tidak Berubah</span>
+                      <strong className="font-display text-lg font-extrabold text-[#9D661F] dark:text-amber-200 tabular-nums">{s.noChangeCount}</strong>
+                    </div>
+                    <div className="rounded-xl p-3 border border-[#F3C5CA] dark:border-rose-800 bg-[#FCE9EB]/70 dark:bg-rose-950/40">
+                      <span className="block text-[10.5px] text-[#9B2C37] dark:text-rose-300">Error / Dilewati</span>
+                      <strong className="font-display text-lg font-extrabold text-[#9B2C37] dark:text-rose-200 tabular-nums">{s.skippedOrErrorCount - s.noChangeCount}</strong>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl px-3.5 py-2.5 border border-[var(--theme-primary-border)] dark:border-[#4B386B] bg-[var(--theme-primary-soft)]/50 dark:bg-[#261942] text-xs text-[var(--theme-text-primary)] dark:text-[#E9D5FF] font-semibold">
+                    Konfirmasi Eksekusi: <strong>{s.readyCount} WO valid</strong> akan dibuatkan WO baru (<code>-RS</code>) tanpa Installer untuk masing-masing tanggal baru; <strong>{s.skippedOrErrorCount} baris</strong> lainnya akan dilewati otomatis.
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="overdue-import-reason"
+                      className="block text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
+                    >
+                      Catatan / Alasan Import Reschedule (Opsional)
+                    </label>
+                    <input
+                      id="overdue-import-reason"
+                      type="text"
+                      maxLength={300}
+                      value={importReason}
+                      onChange={e => setImportReason(e.target.value)}
+                      placeholder="Contoh: Penjadwalan ulang mingguan Overdue oleh Superadmin"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white dark:bg-[#160D29] text-xs text-[var(--theme-text-primary)] dark:text-white"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setImportPreviewFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                        importPreviewFilter === 'all'
+                          ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)]'
+                          : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      Semua ({importPreview.rows.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportPreviewFilter('ready')}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                        importPreviewFilter === 'ready'
+                          ? 'bg-[#218A63] text-white border-[#218A63]'
+                          : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      Siap Diproses ({s.readyCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportPreviewFilter('issues')}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                        importPreviewFilter === 'issues'
+                          ? 'bg-[#9B2C37] text-white border-[#9B2C37]'
+                          : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      Dilewati / Error ({s.skippedOrErrorCount})
+                    </button>
+                  </div>
+
+                  <div className="max-h-72 overflow-auto rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="sticky top-0 bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] text-[10.5px] uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                        <tr>
+                          <th className="px-3 py-2">Baris</th>
+                          <th className="px-3 py-2">WO Number</th>
+                          <th className="px-3 py-2">Jadwal Lama</th>
+                          <th className="px-3 py-2">Jadwal Baru</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Keterangan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E]">
+                        {filteredPreviewRows.map((row, idx) => (
+                          <tr key={`${row.rowNumber}-${row.woNumber}-${idx}`} className="hover:bg-[var(--theme-primary-softer)]/40 dark:hover:bg-[#1E1238]/60">
+                            <td className="px-3 py-2 font-mono tabular-nums text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                              {row.rowNumber}
+                            </td>
+                            <td className="px-3 py-2 font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] whitespace-nowrap">
+                              {row.woNumber}
+                            </td>
+                            <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                              {row.oldAppointmentDate || '-'}
+                            </td>
+                            <td className="px-3 py-2 font-mono font-bold tabular-nums whitespace-nowrap text-[var(--theme-text-primary)] dark:text-white">
+                              {row.newAppointmentDate || row.rawNewAppointmentDate || '-'}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeForStatus(row.validationStatus)}`}>
+                                {row.validationStatus}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] min-w-[200px]">
+                              {row.reason}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {importStep === 'executing' && importJobState && (
+              <div className="space-y-4">
+                <div className="rounded-xl p-4 border border-[var(--theme-primary-border)] dark:border-[#8648F5]/50 bg-[#F5EEFF] dark:bg-[#231244] space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                      <Loader2 className={`w-4 h-4 ${importIsExecuting ? 'animate-spin' : ''}`} />
+                      <span>{importJobState.stageLabel}</span>
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                      {importJobState.status} · {importJobState.progressPercent}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-white/80 dark:bg-[#160D29] overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E]">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#58149C] to-[#9333EA] transition-all duration-300"
+                      style={{ width: `${importJobState.progressPercent}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className="rounded-lg p-2 bg-white/85 dark:bg-[#160D29]">
+                      <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Total WO Valid</span>
+                      <strong className="font-mono text-sm text-[var(--theme-text-primary)] dark:text-white tabular-nums">{importJobState.totalItems}</strong>
+                    </div>
+                    <div className="rounded-lg p-2 bg-white/85 dark:bg-[#160D29]">
+                      <span className="block text-[10px] text-[#218A63] dark:text-emerald-300">Berhasil</span>
+                      <strong className="font-mono text-sm text-[#218A63] dark:text-emerald-200 tabular-nums">{importJobState.succeededCount}</strong>
+                    </div>
+                    <div className="rounded-lg p-2 bg-white/85 dark:bg-[#160D29]">
+                      <span className="block text-[10px] text-[#9B2C37] dark:text-rose-300">Gagal</span>
+                      <strong className="font-mono text-sm text-[#9B2C37] dark:text-rose-200 tabular-nums">{importJobState.failedCount + importJobState.ineligibleCount}</strong>
+                    </div>
+                    <div className="rounded-lg p-2 bg-white/85 dark:bg-[#160D29]">
+                      <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Belum Diproses</span>
+                      <strong className="font-mono text-sm text-[var(--theme-text-primary)] dark:text-white tabular-nums">{importJobState.remainingCount}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {importStep === 'result' && importJobState && (() => {
+              const skippedRows = importJobState.importMeta?.skippedRows || [];
+              const combinedItems = [
+                ...importJobState.results.map(r => ({
+                  key: `exec_${r.ticketId}_${r.rowNumber || ''}`,
+                  rowNumber: r.rowNumber,
+                  woNumber: r.woNumber || r.ticketId,
+                  oldAppointmentDate: r.oldAppointmentDate || '-',
+                  newAppointmentDate: r.newAppointmentDate || '-',
+                  newWoNumber: r.newWoNumber || '-',
+                  kind: r.status === 'succeeded' ? ('succeeded' as const) : ('failed' as const),
+                  label:
+                    r.status === 'succeeded'
+                      ? 'Berhasil'
+                      : r.status === 'ineligible'
+                      ? 'Tidak Memenuhi Syarat'
+                      : 'Gagal',
+                  detail:
+                    r.error ||
+                    (r.status === 'succeeded'
+                      ? `WO baru ${r.newWoNumber || ''} dibuat (Unassigned)`
+                      : '-')
+                })),
+                ...skippedRows.map((sr, i) => ({
+                  key: `skip_${sr.rowNumber}_${i}`,
+                  rowNumber: sr.rowNumber,
+                  woNumber: sr.woNumber,
+                  oldAppointmentDate: sr.oldAppointmentDate || '-',
+                  newAppointmentDate: sr.newAppointmentDate || sr.rawNewAppointmentDate || '-',
+                  newWoNumber: '-',
+                  kind: 'skipped' as const,
+                  label: sr.validationStatus,
+                  detail: sr.reason
+                }))
+              ].filter(item => {
+                if (importResultFilter === 'succeeded') return item.kind === 'succeeded';
+                if (importResultFilter === 'failed') return item.kind === 'failed';
+                if (importResultFilter === 'skipped') return item.kind === 'skipped';
+                return true;
+              });
+
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                    <div className="rounded-xl p-2.5 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75">
+                      <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Total Baris</span>
+                      <strong className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                        {importJobState.importMeta?.totalFileRows ?? importJobState.totalItems}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl p-2.5 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75">
+                      <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Valid Dieksekusi</span>
+                      <strong className="font-display text-base font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                        {importJobState.totalItems}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl p-2.5 border border-[#B7E4CC] dark:border-emerald-800 bg-[#E4F5EC]/70 dark:bg-emerald-950/40">
+                      <span className="block text-[10px] text-[#218A63] dark:text-emerald-300">Berhasil</span>
+                      <strong className="font-display text-base font-extrabold text-[#218A63] dark:text-emerald-200 tabular-nums">
+                        {importJobState.succeededCount}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl p-2.5 border border-[#F3C5CA] dark:border-rose-800 bg-[#FCE9EB]/70 dark:bg-rose-950/40">
+                      <span className="block text-[10px] text-[#9B2C37] dark:text-rose-300">Gagal</span>
+                      <strong className="font-display text-base font-extrabold text-[#9B2C37] dark:text-rose-200 tabular-nums">
+                        {importJobState.failedCount + importJobState.ineligibleCount}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl p-2.5 border border-[#F2CF95] dark:border-amber-800 bg-[#FFF2D9]/70 dark:bg-amber-950/40">
+                      <span className="block text-[10px] text-[#9D661F] dark:text-amber-300">Dilewati / Tetap</span>
+                      <strong className="font-display text-base font-extrabold text-[#9D661F] dark:text-amber-200 tabular-nums">
+                        {importJobState.importMeta?.skippedOrErrorCount ?? 0}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setImportResultFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                        importResultFilter === 'all'
+                          ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)]'
+                          : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      Semua
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportResultFilter('succeeded')}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                        importResultFilter === 'succeeded'
+                          ? 'bg-[#218A63] text-white border-[#218A63]'
+                          : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      Berhasil ({importJobState.succeededCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportResultFilter('failed')}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                        importResultFilter === 'failed'
+                          ? 'bg-[#9B2C37] text-white border-[#9B2C37]'
+                          : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      Gagal ({importJobState.failedCount + importJobState.ineligibleCount})
+                    </button>
+                    {skippedRows.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setImportResultFilter('skipped')}
+                        className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border ${
+                          importResultFilter === 'skipped'
+                            ? 'bg-[#9D661F] text-white border-[#9D661F]'
+                            : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                        }`}
+                      >
+                        Dilewati ({skippedRows.length})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-72 overflow-auto rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="sticky top-0 bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] text-[10.5px] uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                        <tr>
+                          <th className="px-3 py-2">WO Number</th>
+                          <th className="px-3 py-2">Jadwal Lama → Baru</th>
+                          <th className="px-3 py-2">WO Baru</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Keterangan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E]">
+                        {combinedItems.map(item => (
+                          <tr key={item.key}>
+                            <td className="px-3 py-2 font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] whitespace-nowrap">
+                              {item.woNumber}
+                            </td>
+                            <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                              {item.oldAppointmentDate} → {item.newAppointmentDate}
+                            </td>
+                            <td className="px-3 py-2 font-mono font-bold text-[#218A63] dark:text-emerald-300 whitespace-nowrap">
+                              {item.newWoNumber}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  item.kind === 'succeeded'
+                                    ? 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800'
+                                    : item.kind === 'skipped'
+                                    ? 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800'
+                                    : 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800'
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] min-w-[200px]">
+                              {item.detail}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {importError && (
+              <div
+                role="alert"
+                data-testid="overdue-import-error"
+                className="rounded-xl px-3.5 py-2.5 bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-800 text-xs font-semibold text-[#9B2C37] dark:text-rose-200"
+              >
+                {importError}
+              </div>
+            )}
+          </div>
+        </ResponsiveModal>
+      )}
     </div>
   );
 };

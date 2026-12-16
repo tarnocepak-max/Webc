@@ -2995,6 +2995,82 @@ export async function getWorkOrderByIdOrWoNumberFromSupabase(
 }
 
 /**
+ * Batch fetches Work Orders by WO Numbers (and optional internal IDs) in chunked `.in(...)` queries
+ * to avoid N+1 Supabase roundtrips during Overdue Import validation and batch operations.
+ */
+export async function getWorkOrdersByWoNumbersInSupabase(
+  woNumbers: string[],
+  options: { includeDeleted?: boolean; woIds?: string[] } = {}
+): Promise<SupabaseOpResult<any[]>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+
+  const variantSet = new Set<string>();
+  for (const raw of woNumbers || []) {
+    const clean = normalizeWoNumber(raw);
+    if (!clean) continue;
+    variantSet.add(clean);
+    variantSet.add(clean.toUpperCase());
+    variantSet.add(clean.toLowerCase());
+  }
+
+  const idSet = new Set<string>();
+  for (const rawId of options.woIds || []) {
+    const cleanId = String(rawId || '').trim();
+    if (cleanId) idSet.add(cleanId);
+  }
+
+  if (variantSet.size === 0 && idSet.size === 0) {
+    return { success: true, data: [] };
+  }
+
+  try {
+    const byId = new Map<string, any>();
+    const variants = Array.from(variantSet);
+    const BATCH = 120;
+
+    for (let i = 0; i < variants.length; i += BATCH) {
+      const slice = variants.slice(i, i + BATCH);
+      let query = client.from('work_orders').select('*').in('wo_number', slice);
+      if (!options.includeDeleted) {
+        query = query.eq('is_deleted', false);
+      }
+      const { data, error } = await query;
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      for (const row of data || []) {
+        const ticket = postgresRowToTicket(row);
+        if (ticket?.id) byId.set(String(ticket.id), ticket);
+      }
+    }
+
+    const ids = Array.from(idSet);
+    for (let i = 0; i < ids.length; i += BATCH) {
+      const slice = ids.slice(i, i + BATCH);
+      let query = client.from('work_orders').select('*').in('id', slice);
+      if (!options.includeDeleted) {
+        query = query.eq('is_deleted', false);
+      }
+      const { data, error } = await query;
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      for (const row of data || []) {
+        const ticket = postgresRowToTicket(row);
+        if (ticket?.id) byId.set(String(ticket.id), ticket);
+      }
+    }
+
+    return { success: true, data: Array.from(byId.values()) };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+
+/**
  * Inserts a single Work Order into Supabase.
  */
 export async function insertWorkOrderToSupabase(ticket: any): Promise<SupabaseOpResult<any>> {

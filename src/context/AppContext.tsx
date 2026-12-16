@@ -35,7 +35,10 @@ import {
   RealtimeStatusInfo,
   UserPresenceInfo,
   TypingIndicatorInfo,
-  BulkRescheduleResponse
+  BulkRescheduleResponse,
+  RescheduleJobState,
+  RescheduleImportParsedRowInput,
+  RescheduleImportPreviewResponse
 } from '../types/index.ts';
 import type { StaffNotification } from '../types/staffLeave.ts';
 import {
@@ -630,13 +633,62 @@ interface AppContextType {
       reason?: string;
       slotTime?: string;
       idempotencyKey?: string;
+      onProgress?: (job: RescheduleJobState) => void;
     }
   ) => Promise<{
     success: boolean;
     result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
     error?: string;
     code?: string;
   }>;
+  previewOverdueImportReschedule: (payload: {
+    fileName?: string;
+    rows: RescheduleImportParsedRowInput[];
+  }) => Promise<{
+    success: boolean;
+    preview?: RescheduleImportPreviewResponse;
+    error?: string;
+    code?: string;
+  }>;
+  startOverdueImportReschedule: (payload: {
+    fileName?: string;
+    rows: RescheduleImportParsedRowInput[];
+    reason?: string;
+    idempotencyKey?: string;
+    onProgress?: (job: RescheduleJobState) => void;
+  }) => Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
+    error?: string;
+    code?: string;
+  }>;
+  resumeRescheduleJob: (
+    jobId: string,
+    options?: { onProgress?: (job: RescheduleJobState) => void }
+  ) => Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
+    error?: string;
+    code?: string;
+  }>;
+  retryFailedRescheduleJob: (
+    jobId: string,
+    options?: { onProgress?: (job: RescheduleJobState) => void }
+  ) => Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
+    error?: string;
+    code?: string;
+  }>;
+  fetchActiveRescheduleJobs: (onlyActive?: boolean) => Promise<RescheduleJobState[]>;
   updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => Promise<{ success: boolean; error?: string }>;
   reopenTicket: (
     ticketId: string,
@@ -8589,6 +8641,219 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const ACTIVE_RESCHEDULE_JOB_STORAGE_KEY = 'mj_active_reschedule_job_v1';
+
+  const saveActiveRescheduleJobToSession = (job: RescheduleJobState | null) => {
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      if (!job || job.status === 'COMPLETED' || job.status === 'PARTIAL_FAILED' || job.status === 'FAILED') {
+        sessionStorage.removeItem(ACTIVE_RESCHEDULE_JOB_STORAGE_KEY);
+      } else {
+        sessionStorage.setItem(
+          ACTIVE_RESCHEDULE_JOB_STORAGE_KEY,
+          JSON.stringify({ jobId: job.jobId, source: job.source, updatedAt: job.updatedAt })
+        );
+      }
+    } catch {}
+  };
+
+  const mergeRescheduleChunkTickets = (newList: Ticket[], oldList: Ticket[]) => {
+    if ((!Array.isArray(oldList) || oldList.length === 0) && (!Array.isArray(newList) || newList.length === 0)) {
+      return;
+    }
+    const oldById = new Map<string, Ticket>();
+    (oldList || []).forEach(t => {
+      if (t?.id) oldById.set(t.id, t);
+    });
+    setTickets(prev => {
+      let next = prev.map(t => (oldById.has(t.id) ? { ...t, ...oldById.get(t.id)! } : t));
+      const indexById = new Map<string, number>();
+      next.forEach((t, idx) => indexById.set(t.id, idx));
+      const prependList: Ticket[] = [];
+      for (const nt of newList || []) {
+        if (!nt?.id) continue;
+        const existingIdx = indexById.get(nt.id);
+        if (existingIdx !== undefined) {
+          next[existingIdx] = { ...next[existingIdx], ...nt };
+        } else {
+          prependList.push(nt);
+        }
+      }
+      if (prependList.length > 0) {
+        next = [...prependList, ...next];
+      }
+      return next;
+    });
+  };
+
+  const jobStateToBulkResponse = (job: RescheduleJobState): BulkRescheduleResponse => ({
+    success: job.status === 'COMPLETED',
+    allSucceeded: job.status === 'COMPLETED' && job.succeededCount > 0,
+    partialSuccess: job.status === 'PARTIAL_FAILED',
+    totalSelected: job.totalItems,
+    succeededCount: job.succeededCount,
+    failedCount: job.failedCount,
+    ineligibleCount: job.ineligibleCount,
+    newAppointmentDate: job.defaultAppointmentDate || job.items[0]?.newAppointmentDate || '',
+    slotTime: job.slotTime || null,
+    operationalDateWIB: job.operationalDateWIB,
+    results: job.results.map(r => ({
+      ticketId: r.ticketId,
+      woNumber: r.woNumber,
+      customerName: r.customerName,
+      oldAppointmentDate: r.oldAppointmentDate ?? null,
+      newAppointmentDate: r.newAppointmentDate ?? null,
+      status: r.status === 'skipped' ? 'ineligible' : r.status,
+      code: r.code,
+      error: r.error,
+      idempotent: r.idempotent,
+      newTicket: r.newWoId ? ({ id: r.newWoId, woNumber: r.newWoNumber || '' } as any) : undefined
+    })),
+    newTickets: [],
+    oldTickets: []
+  });
+
+  const runRescheduleJobExecutionLoop = async (
+    initialJob: RescheduleJobState,
+    options?: { onProgress?: (job: RescheduleJobState) => void }
+  ): Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
+    error?: string;
+    code?: string;
+  }> => {
+    let latestJob: RescheduleJobState = initialJob;
+    saveActiveRescheduleJobToSession(latestJob);
+    options?.onProgress?.(latestJob);
+    setSyncStatus('SYNCING');
+
+    let safetyLoops = 0;
+    const MAX_STEP_ITERATIONS = 300;
+    let consecutiveRecoveryFailures = 0;
+
+    while (
+      (latestJob.status === 'QUEUED' || latestJob.status === 'PROCESSING') &&
+      safetyLoops < MAX_STEP_ITERATIONS
+    ) {
+      safetyLoops++;
+      const stepRes = await supabaseDb.stepRescheduleJob(latestJob.jobId);
+
+      if (stepRes.success && stepRes.data) {
+        consecutiveRecoveryFailures = 0;
+        latestJob = stepRes.data.job;
+        saveActiveRescheduleJobToSession(latestJob);
+        options?.onProgress?.(latestJob);
+        mergeRescheduleChunkTickets(stepRes.data.chunkNewTickets, stepRes.data.chunkOldTickets);
+        if (!stepRes.data.inProgress) {
+          break;
+        }
+        continue;
+      }
+
+      if (stepRes.isTimeoutOrGateway) {
+        // Reconcile persisted job checkpoint before taking any retry decision
+        let reconciled: RescheduleJobState | null = null;
+        for (let poll = 0; poll < 3; poll++) {
+          await new Promise(resolve => setTimeout(resolve, 1000 * (poll + 1)));
+          const statusRes = await supabaseDb.getRescheduleJobStatus(latestJob.jobId);
+          if (statusRes.success && statusRes.data) {
+            reconciled = statusRes.data;
+            break;
+          }
+        }
+
+        if (reconciled) {
+          latestJob = reconciled;
+          saveActiveRescheduleJobToSession(latestJob);
+          options?.onProgress?.(latestJob);
+          if (latestJob.status === 'COMPLETED' || latestJob.status === 'PARTIAL_FAILED' || latestJob.status === 'FAILED') {
+            break;
+          }
+          consecutiveRecoveryFailures++;
+          if (consecutiveRecoveryFailures >= 3) {
+            const msg = `Koneksi ke gateway timeout berulang saat memproses sisa WO (${latestJob.processedCount}/${latestJob.totalItems} selesai). Klik Lanjutkan untuk melanjutkan sisa job.`;
+            setSyncStatus('ERROR');
+            toast.warning(msg, 'Job Dapat Dilanjutkan');
+            return {
+              success: false,
+              job: latestJob,
+              needsResume: true,
+              error: msg,
+              code: 'JOB_INTERRUPTED_RESUMABLE'
+            };
+          }
+          continue;
+        }
+
+        const msg = `Koneksi terputus saat memproses batch (${latestJob.processedCount}/${latestJob.totalItems} tercatat). Progress aman di server — gunakan Lanjutkan Job untuk menyambung sisa WO.`;
+        setSyncStatus('ERROR');
+        toast.warning(msg, 'Job Tersimpan & Dapat Dilanjutkan');
+        return {
+          success: false,
+          job: latestJob,
+          needsResume: true,
+          error: msg,
+          code: 'JOB_INTERRUPTED_RESUMABLE'
+        };
+      }
+
+      const errMsg = stepRes.error?.message || 'Gagal mengeksekusi batch Reschedule.';
+      setSyncStatus('ERROR');
+      toast.error(errMsg, 'Bulk Reschedule Gagal');
+      return {
+        success: false,
+        job: latestJob,
+        error: errMsg,
+        code: stepRes.error?.code
+      };
+    }
+
+    saveActiveRescheduleJobToSession(latestJob);
+    invalidateWoCache();
+
+    const bulkData = jobStateToBulkResponse(latestJob);
+
+    if (latestJob.succeededCount > 0) {
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog(
+        latestJob.source === 'superadmin_import' ? 'Overdue WO Import Rescheduled' : 'Overdue WO Bulk Rescheduled',
+        'ticket',
+        latestJob.jobId,
+        `${latestJob.source === 'superadmin_import' ? 'Import Reschedule' : 'Bulk Reschedule'} → ${latestJob.succeededCount}/${latestJob.totalItems} berhasil, ${latestJob.ineligibleCount} tidak memenuhi syarat, ${latestJob.failedCount} gagal.`
+      );
+      refreshKpiSummary().catch(() => {});
+      void refreshActiveTickets().catch(() => {});
+    } else {
+      setSyncStatus('ERROR');
+    }
+
+    if (latestJob.status === 'COMPLETED' && latestJob.succeededCount > 0) {
+      toast.success(
+        `${latestJob.succeededCount} WO baru hasil reschedule dibuat${latestJob.defaultAppointmentDate ? ` untuk ${latestJob.defaultAppointmentDate}` : ''} (Tanpa Installer).`,
+        latestJob.source === 'superadmin_import' ? 'Import Reschedule Selesai' : 'Bulk Reschedule Berhasil'
+      );
+    } else if (latestJob.status === 'PARTIAL_FAILED' || latestJob.succeededCount > 0) {
+      toast.warning(
+        `${latestJob.succeededCount} WO berhasil di-reschedule, ${latestJob.ineligibleCount} tidak memenuhi syarat, ${latestJob.failedCount} gagal.`,
+        'Reschedule Selesai Sebagian'
+      );
+    } else {
+      toast.error(
+        `Tidak ada WO yang berhasil di-reschedule (${latestJob.ineligibleCount} tidak memenuhi syarat, ${latestJob.failedCount} gagal).`,
+        'Reschedule Gagal'
+      );
+    }
+
+    return {
+      success: true,
+      result: bulkData,
+      job: latestJob
+    };
+  };
+
   const bulkRescheduleOverdueAppointments = async (
     ticketIds: string[],
     newAppointmentDate: string,
@@ -8596,10 +8861,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reason?: string;
       slotTime?: string;
       idempotencyKey?: string;
+      onProgress?: (job: RescheduleJobState) => void;
     }
   ): Promise<{
     success: boolean;
     result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
     error?: string;
     code?: string;
   }> => {
@@ -8636,7 +8904,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const effectiveIdemKey =
         options?.idempotencyKey?.trim() ||
         `bulk_rs_${cleanDate}_${cleanIds.length}_${Date.now().toString(36)}`;
-      const res = await supabaseDb.bulkRescheduleWorkOrderAppointments({
+      const startRes = await supabaseDb.startRescheduleJob({
         ticketIds: cleanIds,
         appointmentDate: cleanDate,
         reason: options?.reason?.trim() || '',
@@ -8644,83 +8912,126 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         idempotencyKey: effectiveIdemKey
       });
 
-      if (!res.success || !res.data) {
-        const errMsg = res.error?.message || 'Gagal memproses Bulk Reschedule Overdue Work Order.';
+      if (!startRes.success || !startRes.data?.job) {
+        const errMsg = startRes.error?.message || 'Gagal memulai job Bulk Reschedule Overdue Work Order.';
         setSyncStatus('ERROR');
         toast.error(errMsg, 'Bulk Reschedule Gagal');
-        return { success: false, error: errMsg, code: res.error?.code };
+        return { success: false, error: errMsg, code: startRes.error?.code };
       }
 
-      const bulkData = res.data;
-      const oldList = Array.isArray(bulkData.oldTickets) ? bulkData.oldTickets : [];
-      const newList = Array.isArray(bulkData.newTickets) ? bulkData.newTickets : [];
-
-      if (oldList.length > 0 || newList.length > 0) {
-        const oldById = new Map<string, Ticket>();
-        oldList.forEach(t => {
-          if (t?.id) oldById.set(t.id, t);
-        });
-        setTickets(prev => {
-          let next = prev.map(t => (oldById.has(t.id) ? { ...t, ...oldById.get(t.id)! } : t));
-          const indexById = new Map<string, number>();
-          next.forEach((t, idx) => indexById.set(t.id, idx));
-          const prependList: Ticket[] = [];
-          for (const nt of newList) {
-            if (!nt?.id) continue;
-            const existingIdx = indexById.get(nt.id);
-            if (existingIdx !== undefined) {
-              next[existingIdx] = { ...next[existingIdx], ...nt };
-            } else {
-              prependList.push(nt);
-            }
-          }
-          if (prependList.length > 0) {
-            next = [...prependList, ...next];
-          }
-          return next;
-        });
-        invalidateWoCache();
-      }
-
-      if (bulkData.succeededCount > 0) {
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        addAuditLog(
-          'Overdue WO Bulk Rescheduled',
-          'ticket',
-          `bulk_${bulkData.totalSelected}_wo`,
-          `Bulk Reschedule → ${bulkData.newAppointmentDate}: ${bulkData.succeededCount}/${bulkData.totalSelected} berhasil, ${bulkData.ineligibleCount} tidak memenuhi syarat, ${bulkData.failedCount} gagal.${options?.reason?.trim() ? ` | Alasan: ${options.reason.trim()}` : ''}`
-        );
-        refreshKpiSummary().catch(() => {});
-        void refreshActiveTickets().catch(() => {});
-      } else {
-        setSyncStatus('ERROR');
-      }
-
-      if (bulkData.allSucceeded && bulkData.succeededCount > 0) {
-        toast.success(
-          `${bulkData.succeededCount} WO baru hasil reschedule dibuat untuk ${bulkData.newAppointmentDate} (Tanpa Installer).`,
-          'Bulk Reschedule Berhasil'
-        );
-      } else if (bulkData.succeededCount > 0) {
-        toast.warning(
-          `${bulkData.succeededCount} WO berhasil di-reschedule, ${bulkData.ineligibleCount} tidak memenuhi syarat, ${bulkData.failedCount} gagal.`,
-          'Bulk Reschedule Selesai Sebagian'
-        );
-      } else {
-        toast.error(
-          `Tidak ada WO yang berhasil di-reschedule (${bulkData.ineligibleCount} tidak memenuhi syarat, ${bulkData.failedCount} gagal).`,
-          'Bulk Reschedule Gagal'
-        );
-      }
-
-      return { success: true, result: bulkData };
+      return await runRescheduleJobExecutionLoop(startRes.data.job, {
+        onProgress: options?.onProgress
+      });
     } catch (err: any) {
       const errMsg = err?.message || 'Gagal memproses Bulk Reschedule Overdue Work Order.';
       setSyncStatus('ERROR');
       toast.error(errMsg, 'Bulk Reschedule Gagal');
       return { success: false, error: errMsg };
     }
+  };
+
+  const previewOverdueImportReschedule = async (payload: {
+    fileName?: string;
+    rows: RescheduleImportParsedRowInput[];
+  }): Promise<{
+    success: boolean;
+    preview?: RescheduleImportPreviewResponse;
+    error?: string;
+    code?: string;
+  }> => {
+    if (currentUser.role !== 'super_admin') {
+      const msg = 'Akses Ditolak: Fitur Import Reschedule Massal khusus untuk Superadmin.';
+      toast.error(msg, 'Akses Ditolak');
+      return { success: false, error: msg, code: 'FORBIDDEN_ROLE' };
+    }
+    const res = await supabaseDb.previewOverdueImportReschedule(payload);
+    if (!res.success || !res.data) {
+      return {
+        success: false,
+        error: res.error?.message || 'Gagal memvalidasi file Import Reschedule.',
+        code: res.error?.code
+      };
+    }
+    return { success: true, preview: res.data };
+  };
+
+  const startOverdueImportReschedule = async (payload: {
+    fileName?: string;
+    rows: RescheduleImportParsedRowInput[];
+    reason?: string;
+    idempotencyKey?: string;
+    onProgress?: (job: RescheduleJobState) => void;
+  }): Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    job?: RescheduleJobState;
+    needsResume?: boolean;
+    error?: string;
+    code?: string;
+  }> => {
+    if (currentUser.role !== 'super_admin') {
+      const msg = 'Akses Ditolak: Fitur Import Reschedule Massal khusus untuk Superadmin.';
+      toast.error(msg, 'Akses Ditolak');
+      return { success: false, error: msg, code: 'FORBIDDEN_ROLE' };
+    }
+    setSyncStatus('SYNCING');
+    try {
+      const startRes = await supabaseDb.startOverdueImportReschedule({
+        fileName: payload.fileName,
+        rows: payload.rows,
+        reason: payload.reason,
+        idempotencyKey: payload.idempotencyKey
+      });
+      if (!startRes.success || !startRes.data?.job) {
+        const errMsg = startRes.error?.message || 'Gagal memulai Import Reschedule Massal.';
+        setSyncStatus('ERROR');
+        toast.error(errMsg, 'Import Reschedule Gagal');
+        return { success: false, error: errMsg, code: startRes.error?.code };
+      }
+      return await runRescheduleJobExecutionLoop(startRes.data.job, {
+        onProgress: payload.onProgress
+      });
+    } catch (err: any) {
+      const errMsg = err?.message || 'Gagal memproses Import Reschedule Massal.';
+      setSyncStatus('ERROR');
+      toast.error(errMsg, 'Import Reschedule Gagal');
+      return { success: false, error: errMsg };
+    }
+  };
+
+  const resumeRescheduleJob = async (
+    jobId: string,
+    options?: { onProgress?: (job: RescheduleJobState) => void }
+  ) => {
+    const statusRes = await supabaseDb.getRescheduleJobStatus(jobId);
+    if (!statusRes.success || !statusRes.data) {
+      const errMsg = statusRes.error?.message || 'Gagal memuat status job Reschedule untuk dilanjutkan.';
+      toast.error(errMsg, 'Gagal Melanjutkan Job');
+      return { success: false, error: errMsg, code: statusRes.error?.code };
+    }
+    return await runRescheduleJobExecutionLoop(statusRes.data, options);
+  };
+
+  const retryFailedRescheduleJob = async (
+    jobId: string,
+    options?: { onProgress?: (job: RescheduleJobState) => void }
+  ) => {
+    const retryStart = await supabaseDb.retryFailedRescheduleJob(jobId);
+    if (!retryStart.success || !retryStart.data?.job) {
+      const errMsg = retryStart.error?.message || 'Gagal menyiapkan retry WO yang gagal.';
+      toast.error(errMsg, 'Retry Gagal');
+      return { success: false, error: errMsg, code: retryStart.error?.code };
+    }
+    return await runRescheduleJobExecutionLoop(retryStart.data.job, options);
+  };
+
+  const fetchActiveRescheduleJobs = async (onlyActive: boolean = true): Promise<RescheduleJobState[]> => {
+    if (currentUser.role === 'installer') return [];
+    const res = await supabaseDb.listActiveRescheduleJobs(onlyActive);
+    if (res.success && Array.isArray(res.data)) {
+      return res.data;
+    }
+    return [];
   };
 
   const assignTicketPersonnel = async (
@@ -11413,6 +11724,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         reassignTicketPersonnel,
         rescheduleOverdueAppointment,
         bulkRescheduleOverdueAppointments,
+        previewOverdueImportReschedule,
+        startOverdueImportReschedule,
+        resumeRescheduleJob,
+        retryFailedRescheduleJob,
+        fetchActiveRescheduleJobs,
         updateTicketStatus,
         reopenTicket,
         archiveTicket,

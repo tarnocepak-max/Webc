@@ -1,4 +1,4 @@
-import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo, BulkRescheduleResponse } from '../types';
+import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo, BulkRescheduleResponse, RescheduleJobState, RescheduleImportParsedRowInput, RescheduleImportPreviewResponse } from '../types';
 import { authenticatedFetch, getAuthHeaders, getClientSessionIdentityKey, tryRefreshMoraJawsSession } from './authService';
 import type {
   TicketMyRepublicDailyMonitoringResult,
@@ -1702,6 +1702,234 @@ export class SupabaseRepository {
       success: true,
       partialSuccess: Boolean(responseData.partialSuccess),
       data: responseData
+    };
+  }
+
+  async startRescheduleJob(payload: {
+    ticketIds: string[];
+    appointmentDate: string;
+    reason?: string;
+    slotTime?: string;
+    idempotencyKey?: string;
+    jobId?: string;
+    chunkSize?: number;
+  }): Promise<SupabaseResponse<{ job: RescheduleJobState; reused?: boolean }>> {
+    const cleanTicketIds = Array.from(
+      new Set((payload.ticketIds || []).map(id => String(id || '').trim()).filter(Boolean))
+    );
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      '/api/work-orders/reschedule-jobs/start',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ticketIds: cleanTicketIds,
+          appointmentDate: payload.appointmentDate,
+          reason: payload.reason || '',
+          ...(payload.slotTime ? { slotTime: payload.slotTime } : {}),
+          ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {}),
+          ...(payload.jobId ? { jobId: payload.jobId } : {}),
+          ...(payload.chunkSize ? { chunkSize: payload.chunkSize } : {})
+        })
+      },
+      20_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'INSERT', 'reschedule_jobs', 'Gagal memulai job Bulk Reschedule')
+      };
+    }
+    return {
+      success: true,
+      data: { job: json.job as RescheduleJobState, reused: Boolean(json.reused) }
+    };
+  }
+
+  async stepRescheduleJob(
+    jobId: string,
+    options?: { chunkSize?: number }
+  ): Promise<
+    SupabaseResponse<{
+      job: RescheduleJobState;
+      inProgress: boolean;
+      chunkNewTickets: Ticket[];
+      chunkOldTickets: Ticket[];
+    }> & { isTimeoutOrGateway?: boolean; httpStatus?: number }
+  > {
+    const { ok, status, json, networkError, networkCode, timedOut } = await fetchJsonSafe(
+      `/api/work-orders/reschedule-jobs/${encodeURIComponent(jobId)}/step`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(options?.chunkSize ? { chunkSize: options.chunkSize } : {})
+        })
+      },
+      28_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError || status === 504 || status === 502 || status === 503) {
+      return {
+        success: false,
+        isTimeoutOrGateway: Boolean(timedOut || status === 504 || status === 502 || status === 503 || networkError),
+        httpStatus: status,
+        error: networkError
+          ? { code: timedOut ? 'REQUEST_TIMEOUT' : networkCode || 'NETWORK_ERROR', message: networkError, httpStatus: status }
+          : normalizeProxyError(status, json, 'UPDATE', 'reschedule_jobs', 'Koneksi batch terputus (HTTP ' + status + ')')
+      };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        httpStatus: status,
+        error: normalizeProxyError(status, json, 'UPDATE', 'reschedule_jobs', 'Gagal memproses batch Bulk Reschedule')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        job: json.job as RescheduleJobState,
+        inProgress: Boolean(json.inProgress),
+        chunkNewTickets: Array.isArray(json.chunkNewTickets) ? json.chunkNewTickets : [],
+        chunkOldTickets: Array.isArray(json.chunkOldTickets) ? json.chunkOldTickets : []
+      }
+    };
+  }
+
+  async getRescheduleJobStatus(jobId: string): Promise<SupabaseResponse<RescheduleJobState>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/reschedule-jobs/${encodeURIComponent(jobId)}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'reschedule_jobs', 'Gagal mengambil status job Bulk Reschedule')
+      };
+    }
+    return { success: true, data: json.job as RescheduleJobState };
+  }
+
+  async listActiveRescheduleJobs(onlyActive: boolean = true): Promise<SupabaseResponse<RescheduleJobState[]>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/reschedule-jobs/active?onlyActive=${onlyActive ? 'true' : 'false'}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'reschedule_jobs', 'Gagal memuat daftar Reschedule Job aktif')
+      };
+    }
+    return { success: true, data: Array.isArray(json.jobs) ? json.jobs : [] };
+  }
+
+  async retryFailedRescheduleJob(jobId: string): Promise<SupabaseResponse<{ job: RescheduleJobState; reused?: boolean }>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/reschedule-jobs/${encodeURIComponent(jobId)}/retry-failed`,
+      {
+        method: 'POST',
+        body: JSON.stringify({})
+      },
+      20_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'INSERT', 'reschedule_jobs', 'Gagal membuat job retry WO gagal')
+      };
+    }
+    return {
+      success: true,
+      data: { job: json.job as RescheduleJobState, reused: Boolean(json.reused) }
+    };
+  }
+
+  async previewOverdueImportReschedule(payload: {
+    fileName?: string;
+    rows: RescheduleImportParsedRowInput[];
+  }): Promise<SupabaseResponse<RescheduleImportPreviewResponse>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      '/api/work-orders/overdue-import/preview',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName: payload.fileName,
+          rows: payload.rows
+        })
+      },
+      25_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.summary) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memvalidasi file Import Reschedule')
+      };
+    }
+    return { success: true, data: json as RescheduleImportPreviewResponse };
+  }
+
+  async startOverdueImportReschedule(payload: {
+    fileName?: string;
+    rows: RescheduleImportParsedRowInput[];
+    reason?: string;
+    idempotencyKey?: string;
+    jobId?: string;
+    chunkSize?: number;
+  }): Promise<SupabaseResponse<{ job: RescheduleJobState; preview?: RescheduleImportPreviewResponse; reused?: boolean }>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      '/api/work-orders/overdue-import/start',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName: payload.fileName,
+          rows: payload.rows,
+          reason: payload.reason || '',
+          ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {}),
+          ...(payload.jobId ? { jobId: payload.jobId } : {}),
+          ...(payload.chunkSize ? { chunkSize: payload.chunkSize } : {})
+        })
+      },
+      25_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'INSERT', 'reschedule_jobs', 'Gagal memulai Import Reschedule Massal')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        job: json.job as RescheduleJobState,
+        preview: json.preview as RescheduleImportPreviewResponse | undefined,
+        reused: Boolean(json.reused)
+      }
     };
   }
 

@@ -164,15 +164,19 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   }, [counts, isKpiHardError]);
 
   // Active priority Work Orders from scopedTickets (strictly Today WIB + active filters)
+  const todayFilteredTickets = useMemo(() => {
+    return (scopedTickets || []).filter(
+      t =>
+        t &&
+        !t.isArchived &&
+        !t.isDeleted &&
+        getTicketAppointmentDate(t) === todayWIB &&
+        matchesContractorAndAreaFilterCanonical(t, kpiContractorFilter, kpiAreaFilter)
+    );
+  }, [scopedTickets, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+
   const priorityQueueTickets = useMemo(() => {
-    return scopedTickets
-      .filter(
-        t =>
-          !t.isArchived &&
-          !t.isDeleted &&
-          getTicketAppointmentDate(t) === todayWIB &&
-          matchesContractorAndAreaFilterCanonical(t, kpiContractorFilter, kpiAreaFilter)
-      )
+    return todayFilteredTickets
       .slice()
       .sort((a, b) => {
         const aNeed = a.approvalStatus === 'BUTUH APPROVAL' ? 0 : 1;
@@ -181,7 +185,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
       })
       .slice(0, 6);
-  }, [scopedTickets, todayWIB, kpiContractorFilter, kpiAreaFilter]);
+  }, [todayFilteredTickets]);
 
   const handleCloudSyncClick = async () => {
     if (isSyncingNow) return;
@@ -508,12 +512,13 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         </div>
       )}
 
-      {/* TAB 1: WO DISTRIBUTION MIX (SUPERADMIN), KPI CARDS, THEN ROLE-ADAPTIVE WORKSPACE */}
+      {/* TAB 1: WO DISTRIBUTION MIX (SUPERADMIN & DISPATCH), KPI CARDS, THEN ROLE-ADAPTIVE WORKSPACE */}
       {activeView === 'overview' && (
         <>
-          {currentUser.role === 'super_admin' && (
+          {(currentUser.role === 'super_admin' || currentUser.role === 'dispatch') && (
             <WoDistributionMixCard
               counts={counts}
+              tickets={todayFilteredTickets}
               freshnessStatus={freshnessStatus}
               isLoading={showLoadingPlaceholder}
               activeFilterKey={activeFilterKey ?? null}

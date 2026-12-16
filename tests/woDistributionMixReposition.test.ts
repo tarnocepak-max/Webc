@@ -102,10 +102,10 @@ test('Superadmin Dashboard order: DashboardCommandHub -> WoDistributionMixCard -
   assert.ok(posTopSlot < posDispatch, 'overviewTopSlot must appear before StitchDispatchWorkspace');
   assert.ok(posTopSlot < posCmdCenter, 'overviewTopSlot must appear before StitchOpsCommandCenter');
 
-  // Role restriction: WoDistributionMixCard gated strictly to super_admin
+  // Role scope: WoDistributionMixCard rendered for both super_admin and dispatch
   assert.match(
     heroSrc,
-    /currentUser\.role === 'super_admin' && \(\s*<WoDistributionMixCard/
+    /\(currentUser\.role === 'super_admin' \|\| currentUser\.role === 'dispatch'\) && \(\s*<WoDistributionMixCard/
   );
 
   // No duplicate WO Distribution Mix inside StitchOpsCommandCenter

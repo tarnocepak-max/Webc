@@ -75,6 +75,7 @@ import {
 } from '../common/SearchableInstallerSelect';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { DashboardCommandHub, formatWibHourMinute } from '../dashboard/DashboardCommandHub';
+import { TotalWoDonutIndicator } from '../dashboard/TotalWoDonutIndicator';
 import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal';
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
 import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
@@ -1314,7 +1315,21 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         </div>
       )}
 
-      {/* ==================================================================== */}
+      <TotalWoDonutIndicator
+        testId="leader-total-wo-donut"
+        title="WO Distribution Mix"
+        badgeLabel="Today"
+        scopeLabel={displayArea}
+        totalWo={metrics.total}
+        completedCount={metrics.complete}
+        tickets={todayTickets}
+        freshnessStatus={freshnessStatus}
+        isLoading={showLoadingPlaceholder}
+        onTotalClick={() => navigateWithDrilldown('total_today', 'all')}
+        isTotalSelected={activeFilterKey === 'total_today'}
+        showSegmentLegend
+      />
+
       {/* ==================================================================== */}
       {/* 2. PRIMARY KPI GRID (6 Operational Cards)                            */}
       {/* ==================================================================== */}

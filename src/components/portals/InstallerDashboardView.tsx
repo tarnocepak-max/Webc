@@ -20,12 +20,14 @@ import { ResponsiveModal } from '../common/ResponsiveModal';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
+import { TotalWoDonutIndicator } from '../dashboard/TotalWoDonutIndicator';
 import {
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
   isTicketCheckedIn,
   computeFieldDispatchCounts,
   computeInstallerPrimaryKpiCounts,
+  computeKpiCountsFromScopedTickets,
   isTicketVisibleToInstallerToday,
   isTicketInInstallerScopeCanonicalClient,
   dedupeTicketsByCanonicalId,
@@ -189,6 +191,13 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       return kpiSummary.fieldDispatchCounts;
     }
     return computeFieldDispatchCounts(todayTickets);
+  }, [isBackendSummaryMatched, kpiSummary, todayTickets]);
+
+  const installerKpiCounts = useMemo(() => {
+    if (isBackendSummaryMatched && kpiSummary?.counts) {
+      return kpiSummary.counts;
+    }
+    return computeKpiCountsFromScopedTickets(todayTickets);
   }, [isBackendSummaryMatched, kpiSummary, todayTickets]);
 
   const primaryKpiCounts = useMemo(
@@ -780,6 +789,26 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             </button>
           </div>
         )}
+
+        <TotalWoDonutIndicator
+          testId="installer-total-wo-donut"
+          title="WO Distribution Mix"
+          badgeLabel="Today"
+          scopeLabel={derivedArea}
+          totalWo={installerKpiCounts.totalToday}
+          completedCount={installerKpiCounts.approvedDone}
+          counts={installerKpiCounts}
+          tickets={
+            !isBackendSummaryMatched || todayTickets.length === installerKpiCounts.totalToday
+              ? todayTickets
+              : undefined
+          }
+          freshnessStatus={freshnessStatus}
+          isLoading={!kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0))}
+          onTotalClick={() => handleFieldKpiDrillDown('total_today')}
+          isTotalSelected={activeFilterKey === 'total_today'}
+          showSegmentLegend
+        />
 
         {/* 4 Primary KPIs (2 cols mobile, 4 cols desktop) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-stretch">

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useAnimation } from '../../context/AnimationContext';
@@ -11,6 +11,10 @@ import {
   formatJakartaTimeOnly,
   getTicketWorkStatus
 } from '../../services/workSessionService';
+import {
+  fetchLeaderWorkOrdersByDateRange,
+  reconcileDateRangeTickets
+} from '../../services/leaderQuotaService';
 import { buildWhatsAppClickToChatUrl, isValidPhoneNumber } from '../../services/whatsappService';
 import {
   Inbox,
@@ -38,7 +42,9 @@ import {
   Navigation,
   Phone,
   Send,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ShieldCheck,
+  ShieldAlert
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
@@ -49,18 +55,18 @@ import { PaginationBar } from '../common/PaginationBar';
 import {
   KPI_FILTER_LABELS,
   hasValidLeaderScope,
-  getCanonicalWoPrimaryStage,
   isKpiSummaryMatchedCanonical,
   doesContractorScopeMatchCanonical,
   doesAreaScopeMatchCanonical,
   resolveKpiFreshnessStatus,
-  computeLeaderProgressBaseTickets,
-  computeLeaderProgressStatCounts,
-  filterLeaderProgressTickets,
   resolveLeaderProgressDisplayState,
-  type LeaderProgressStatFilterKey
+  classifyLeaderProgressLifecycle,
+  computeLeaderProgressDistribution,
+  filterLeaderProgressDistributionTickets,
+  type LeaderProgressLifecycleCategoryKey,
+  type LeaderProgressDistributionFilterKey
 } from '../../services/woLifecycleService';
-import { KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../../constants/kpiDefinitions';
+import { LEADER_PROGRESS_LIFECYCLE_ITEMS } from '../../constants/kpiDefinitions';
 import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
@@ -88,6 +94,29 @@ interface EvidencePhotoItem {
   label: string;
 }
 
+const LIFECYCLE_BADGE_CLASS_MAP: Record<LeaderProgressLifecycleCategoryKey, string> = {
+  belum_assign:
+    'bg-[var(--theme-bg-secondary)] dark:bg-[#261942] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#3E246F]',
+  tugas_baru:
+    'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#5B35B1]',
+  checkin_progress:
+    'bg-[var(--mj-brand-tint-bg)] dark:bg-[#2E1B59] text-[var(--mj-brand-tint-text)] dark:text-[#DAB9FF] border-[var(--mj-brand-tint-border)] dark:border-[#5B35B1]',
+  report_complete:
+    'bg-[#EBF3FF] dark:bg-indigo-950/60 text-[#1D4ED8] dark:text-indigo-200 border-[#BFDBFE] dark:border-indigo-700/70',
+  wo_selesai:
+    'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-800',
+  pending:
+    'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800',
+  reschedule:
+    'bg-[var(--mj-brand-tint-bg)] dark:bg-[#2E1B59] text-[var(--mj-brand-tint-text)] dark:text-[#DAB9FF] border-[var(--mj-brand-tint-border)] dark:border-[#5B35B1]',
+  cancel:
+    'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800',
+  perlu_revisi:
+    'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800',
+  status_tidak_terpetakan:
+    'bg-[#FCE9EB] dark:bg-rose-950/80 text-[#9B2C37] dark:text-rose-200 border-[#F3C5CA] dark:border-rose-700'
+};
+
 export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewProps> = ({
   onSelectTicket,
   onOpenWhatsApp
@@ -111,14 +140,33 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const { isCompactUI } = useResponsiveViewport();
   const { triggerRefresh } = useAnimation();
 
+  const todayJakarta = todayWIB || getJakartaDateString(0);
+
+  // Appointment Date (WIB) Cohort Controls
+  const [periodMode, setPeriodMode] = useState<'single' | 'range'>('single');
+  const [startDateInput, setStartDateInput] = useState<string>(todayJakarta);
+  const [endDateInput, setEndDateInput] = useState<string>(todayJakarta);
+  const [hasCustomPeriodSelection, setHasCustomPeriodSelection] = useState<boolean>(false);
+
+  // Date-range server fetch & reconciliation state (preserves last valid snapshot on error)
+  const [customRangeTickets, setCustomRangeTickets] = useState<Ticket[] | null>(null);
+  const [isRangeLoading, setIsRangeLoading] = useState<boolean>(false);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const [rangeRefreshTick, setRangeRefreshTick] = useState<number>(0);
+  const seenInLiveIdsRef = useRef<Set<string>>(new Set());
+  const lastValidRangeSnapshotRef = useRef<{ key: string; tickets: Ticket[] } | null>(null);
+
+  // Filter, UI, and pagination state
   const [searchQuery, setSearchQuery] = useState('');
   const [woSearch, setWoSearch] = useState('');
   const [installerFilter, setInstallerFilter] = useState<string>('ALL');
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
   const [workStatusFilter, setWorkStatusFilter] = useState<string>('ALL');
-  const [selectedCategory, setSelectedCategory] = useState<LeaderProgressStatFilterKey>('all');
+  const [selectedCategory, setSelectedCategory] = useState<LeaderProgressDistributionFilterKey>('all');
   const effectiveViewMode: 'cards' | 'table' = isCompactUI ? 'cards' : 'table';
   const [showLifecycleKpi, setShowLifecycleKpi] = useState(false);
+  const [showMissingDateList, setShowMissingDateList] = useState(false);
+  const [showIntegrityDetails, setShowIntegrityDetails] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [sortState, setSortState] = useState<SortState>({ column: 'woNumber', direction: 'asc' });
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
@@ -141,10 +189,37 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   );
   const [broadcastCopied, setBroadcastCopied] = useState(false);
 
-  const todayJakarta = todayWIB || getJakartaDateString(0);
   const isLeaderScopeMissing = currentUser?.role === 'leader' && !hasValidLeaderScope(currentUser);
   const leaderContractor = String(currentUser?.contractor || '').trim();
   const leaderArea = String(currentUser?.area || '').trim();
+
+  // Keep default single-day selection aligned with todayJakarta if user has not picked a custom period
+  useEffect(() => {
+    if (!hasCustomPeriodSelection) {
+      setStartDateInput(todayJakarta);
+      setEndDateInput(todayJakarta);
+    }
+  }, [todayJakarta, hasCustomPeriodSelection]);
+
+  const effectiveStartDate = startDateInput || todayJakarta;
+  const effectiveEndDate =
+    periodMode === 'single'
+      ? effectiveStartDate
+      : endDateInput && endDateInput >= effectiveStartDate
+      ? endDateInput
+      : effectiveStartDate;
+  const isCustomPeriod =
+    effectiveStartDate !== todayJakarta || effectiveEndDate !== todayJakarta;
+  const activePeriodKey = `${effectiveStartDate}..${effectiveEndDate}`;
+
+  const handleResetToToday = useCallback(() => {
+    setPeriodMode('single');
+    setStartDateInput(todayJakarta);
+    setEndDateInput(todayJakarta);
+    setHasCustomPeriodSelection(false);
+    setRangeError(null);
+    setCurrentPage(1);
+  }, [todayJakarta]);
 
   const handleManualSync = async () => {
     setIsSyncing(true);
@@ -152,6 +227,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       await triggerRefresh(
         async () => {
           await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+          if (isCustomPeriod) {
+            setRangeRefreshTick(t => t + 1);
+          }
         },
         'Refreshing Leader Progress...',
         'Menyelaraskan progres tim lapangan dan status Work Order',
@@ -196,57 +274,169 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     return undefined;
   };
 
-  // Filter canonical scoped tickets & strict Appointment Date === todayJakarta (WIB)
-  const baseLeaderTickets = useMemo(
-    () =>
-      computeLeaderProgressBaseTickets({
-        tickets,
-        scopedTickets,
-        currentUser,
-        todayJakarta
-      }),
-    [tickets, scopedTickets, currentUser, todayJakarta]
+  const rawLivePool = useMemo(
+    () => (currentUser?.role === 'leader' ? (scopedTickets ?? tickets ?? []) : (tickets ?? [])),
+    [currentUser?.role, scopedTickets, tickets]
   );
+
+  // Fetch Appointment Date (WIB) period from Supabase-backed API when user selects non-today date or range
+  useEffect(() => {
+    if (!isCustomPeriod || isLeaderScopeMissing || !currentUser) {
+      setCustomRangeTickets(null);
+      setRangeError(null);
+      setIsRangeLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsRangeLoading(true);
+    setRangeError(null);
+
+    fetchLeaderWorkOrdersByDateRange({
+      startDate: effectiveStartDate,
+      endDate: effectiveEndDate,
+      signal: controller.signal
+    }).then(res => {
+      if (res.cancelled || controller.signal.aborted) return;
+      if (res.success) {
+        setCustomRangeTickets(res.tickets);
+        lastValidRangeSnapshotRef.current = { key: activePeriodKey, tickets: res.tickets };
+        setRangeError(null);
+      } else {
+        setRangeError(res.error || 'Gagal memuat data WO untuk periode tanggal yang dipilih.');
+        if (lastValidRangeSnapshotRef.current?.key === activePeriodKey) {
+          setCustomRangeTickets(lastValidRangeSnapshotRef.current.tickets);
+        }
+      }
+      setIsRangeLoading(false);
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    isCustomPeriod,
+    isLeaderScopeMissing,
+    currentUser,
+    effectiveStartDate,
+    effectiveEndDate,
+    activePeriodKey,
+    rangeRefreshTick
+  ]);
+
+  // Reconcile server-fetched range snapshot with live Global System Sync / SSE updates
+  const activePoolForPeriod = useMemo(() => {
+    if (!isCustomPeriod) {
+      return rawLivePool;
+    }
+    const baseSnapshot =
+      customRangeTickets ??
+      (lastValidRangeSnapshotRef.current?.key === activePeriodKey
+        ? lastValidRangeSnapshotRef.current.tickets
+        : null);
+    if (baseSnapshot === null) {
+      return rawLivePool;
+    }
+    return reconcileDateRangeTickets({
+      searchedTickets: baseSnapshot,
+      liveTickets: rawLivePool,
+      startDate: effectiveStartDate,
+      endDate: effectiveEndDate,
+      seenInLiveIds: seenInLiveIdsRef.current
+    });
+  }, [
+    isCustomPeriod,
+    rawLivePool,
+    customRangeTickets,
+    activePeriodKey,
+    effectiveStartDate,
+    effectiveEndDate
+  ]);
+
+  // Single authoritative Exclusive Lifecycle Distribution (100.0% across 10 categories)
+  const distribution = useMemo(
+    () =>
+      computeLeaderProgressDistribution({
+        tickets: activePoolForPeriod,
+        scopedTickets: activePoolForPeriod,
+        currentUser,
+        startDateWIB: effectiveStartDate,
+        endDateWIB: effectiveEndDate,
+        fallbackDateWIB: todayJakarta,
+        allScopedForMissingDate: rawLivePool
+      }),
+    [
+      activePoolForPeriod,
+      currentUser,
+      effectiveStartDate,
+      effectiveEndDate,
+      todayJakarta,
+      rawLivePool
+    ]
+  );
+
+  const baseLeaderTickets = distribution.baseTickets;
 
   const freshnessStatus = useMemo(
     () =>
       resolveKpiFreshnessStatus({
         kpiSummary,
-        kpiError,
-        isMatchedFilter: isKpiSummaryMatchedCanonical(kpiSummary, {
-          dateWIB: todayJakarta,
-          scopeRole: currentUser?.role,
-          scopeUserId: currentUser?.id,
-          scopeContractorId: currentUser?.contractorId,
-          scopeContractor: currentUser?.contractor,
-          scopeArea: currentUser?.area
-        }),
-        hasLocalTickets: baseLeaderTickets.length > 0
+        kpiError: isCustomPeriod ? rangeError : kpiError,
+        isMatchedFilter: isCustomPeriod
+          ? Boolean(customRangeTickets !== null && !rangeError)
+          : isKpiSummaryMatchedCanonical(kpiSummary, {
+              dateWIB: todayJakarta,
+              scopeRole: currentUser?.role,
+              scopeUserId: currentUser?.id,
+              scopeContractorId: currentUser?.contractorId,
+              scopeContractor: currentUser?.contractor,
+              scopeArea: currentUser?.area
+            }),
+        hasLocalTickets: baseLeaderTickets.length > 0 || (isCustomPeriod && customRangeTickets !== null)
       }),
-    [kpiSummary, kpiError, todayJakarta, currentUser?.role, currentUser?.id, currentUser?.contractorId, currentUser?.contractor, currentUser?.area, baseLeaderTickets.length]
+    [
+      kpiSummary,
+      kpiError,
+      rangeError,
+      isCustomPeriod,
+      customRangeTickets,
+      todayJakarta,
+      currentUser?.role,
+      currentUser?.id,
+      currentUser?.contractorId,
+      currentUser?.contractor,
+      currentUser?.area,
+      baseLeaderTickets.length
+    ]
   );
 
-  const activePoolLength = currentUser?.role === 'leader' ? (scopedTickets?.length || 0) : (tickets?.length || 0);
+  const activePoolLength = activePoolForPeriod.length;
   const displayState = useMemo(
     () =>
       resolveLeaderProgressDisplayState({
-        isDataLoading,
-        isKpiLoading,
-        hasKpiSummary: Boolean(kpiSummary),
-        kpiError,
+        isDataLoading: isDataLoading || (isCustomPeriod && isRangeLoading && customRangeTickets === null),
+        isKpiLoading: isCustomPeriod ? isRangeLoading : isKpiLoading,
+        hasKpiSummary: isCustomPeriod ? customRangeTickets !== null : Boolean(kpiSummary),
+        kpiError: isCustomPeriod ? rangeError : kpiError,
         activePoolLength,
-        baseLeaderTicketCount: baseLeaderTickets.length,
+        baseLeaderTicketCount: distribution.totalDistinctWo,
         freshnessStatus
       }),
-    [isDataLoading, isKpiLoading, kpiSummary, kpiError, activePoolLength, baseLeaderTickets.length, freshnessStatus]
+    [
+      isDataLoading,
+      isRangeLoading,
+      isCustomPeriod,
+      customRangeTickets,
+      isKpiLoading,
+      kpiSummary,
+      rangeError,
+      kpiError,
+      activePoolLength,
+      distribution.totalDistinctWo,
+      freshnessStatus
+    ]
   );
   const showLoadingPlaceholder = displayState.showLoadingPlaceholder;
-
-  // 6 Operational KPI Stat Counts calculated via canonical `matchesKpiFilter(t, item.kpiKey)`
-  const statCounts = useMemo(
-    () => computeLeaderProgressStatCounts(baseLeaderTickets),
-    [baseLeaderTickets]
-  );
 
   const scopedInstallerOptions = useMemo(() => {
     const set = new Set<string>();
@@ -275,10 +465,10 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [baseLeaderTickets]);
 
-  // Filtered Tickets using identical canonical predicate for KPI card drilldowns
+  // Filtered Tickets using identical canonical predicate (`classifyLeaderProgressLifecycle`)
   const filteredTickets = useMemo(
     () =>
-      filterLeaderProgressTickets(baseLeaderTickets, {
+      filterLeaderProgressDistributionTickets(baseLeaderTickets, {
         selectedCategory,
         activeKpiDrilldown,
         installerFilter,
@@ -375,12 +565,18 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     }));
   };
 
+  const exportFilePeriodTag =
+    effectiveStartDate === effectiveEndDate
+      ? effectiveStartDate
+      : `${effectiveStartDate}_sd_${effectiveEndDate}`;
+
   // Export functions
   const handleCopy = () => {
-    const textRows = displayTickets.map(t =>
-      `${t.idCustomer || '-'}\t${t.woNumber}\t${t.appointmentDate || '-'}\t${t.installerName || '-'}\t${t.statusWOInstaller || '-'}`
-    );
-    const header = 'ID Customer\tWO Number\tDate WO\tInstaller\tStatus Installer';
+    const textRows = displayTickets.map(t => {
+      const cls = classifyLeaderProgressLifecycle(t);
+      return `${t.idCustomer || '-'}\t${t.woNumber}\t${t.appointmentDate || '-'}\t${t.installerName || '-'}\t${cls.label}\t${cls.isButuhApproval ? 'Butuh Approval' : '-'}`;
+    });
+    const header = 'ID Customer\tWO Number\tDate WO\tInstaller\tKategori Lifecycle\tButuh Approval';
     navigator.clipboard.writeText([header, ...textRows].join('\n')).then(() => {
       setCopySuccess(true);
       setTimeout(() => setCopySuccess(false), 2000);
@@ -389,15 +585,18 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
   const handleExportCSV = () => {
     const csvRows = [
-      ['ID Customer', 'WO Number', 'Date WO', 'Installer', 'Slot Time', 'WO Agent', 'WO Reason Agent', 'WO Installer', 'WO Reason Installer', 'WO Remarks Installer']
+      ['ID Customer', 'WO Number', 'Date WO', 'Installer', 'Slot Time', 'Kategori Lifecycle', 'Butuh Approval', 'WO Agent', 'WO Reason Agent', 'WO Installer', 'WO Reason Installer', 'WO Remarks Installer']
     ];
     displayTickets.forEach(t => {
+      const cls = classifyLeaderProgressLifecycle(t);
       csvRows.push([
         t.idCustomer || '',
         t.woNumber || '',
         t.appointmentDate || '',
         t.installerName || '',
         t.slotTime || '',
+        cls.label,
+        cls.isButuhApproval ? 'Ya' : 'Tidak',
         t.statusWOAgent || '',
         (t as any).reasonWOAgent || '',
         t.statusWOInstaller || '',
@@ -409,29 +608,34 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Leader_Progress_WO_${todayJakarta}.csv`);
+    link.setAttribute('download', `Leader_Progress_WO_${exportFilePeriodTag}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
   const handleExportExcel = () => {
-    const data = displayTickets.map(t => ({
-      'ID Customer': t.idCustomer || '-',
-      'WO Number': t.woNumber,
-      'Date WO': t.appointmentDate || '-',
-      'Installer': t.installerName || 'Unassigned',
-      'Slot Time': t.slotTime || '-',
-      'WO Agent': t.statusWOAgent || '-',
-      'WO Reason Agent': (t as any).reasonWOAgent || '-',
-      'WO Installer': t.statusWOInstaller || '-',
-      'WO Reason Installer': (t as any).reasonWOInstaller || '-',
-      'WO Remarks Installer': t.remarksWOInstaller || '-'
-    }));
+    const data = displayTickets.map(t => {
+      const cls = classifyLeaderProgressLifecycle(t);
+      return {
+        'ID Customer': t.idCustomer || '-',
+        'WO Number': t.woNumber,
+        'Date WO': t.appointmentDate || '-',
+        'Installer': t.installerName || 'Unassigned',
+        'Slot Time': t.slotTime || '-',
+        'Kategori Lifecycle': cls.label,
+        'Butuh Approval': cls.isButuhApproval ? 'Ya' : 'Tidak',
+        'WO Agent': t.statusWOAgent || '-',
+        'WO Reason Agent': (t as any).reasonWOAgent || '-',
+        'WO Installer': t.statusWOInstaller || '-',
+        'WO Reason Installer': (t as any).reasonWOInstaller || '-',
+        'WO Remarks Installer': t.remarksWOInstaller || '-'
+      };
+    });
     const worksheet = XLSX.utils.json_to_sheet(data);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Progress WO');
-    XLSX.writeFile(workbook, `Leader_Progress_WO_${todayJakarta}.xlsx`);
+    XLSX.writeFile(workbook, `Leader_Progress_WO_${exportFilePeriodTag}.xlsx`);
   };
 
   const handlePrint = () => {
@@ -463,40 +667,47 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   };
 
   const getCardProgressMeta = (t: Ticket) => {
-    const stage = getCanonicalWoPrimaryStage(t);
-    if (stage === 'complete_done') {
-      return { percent: 100, barColor: 'bg-[#218A63] dark:bg-emerald-500', label: 'Pekerjaan Selesai / Terverifikasi Lapangan', badgeCls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-800', badgeText: 'Selesai' };
+    const cls = classifyLeaderProgressLifecycle(t);
+    const badgeCls = LIFECYCLE_BADGE_CLASS_MAP[cls.category];
+    switch (cls.category) {
+      case 'wo_selesai':
+        return { percent: 100, barColor: 'bg-[#218A63] dark:bg-emerald-500', label: 'WO Selesai — Approved - Done oleh Dispatch', badgeCls, badgeText: cls.label, cls };
+      case 'report_complete':
+        return { percent: 90, barColor: 'bg-indigo-500', label: 'Laporan COMPLETE dikirim — menunggu persetujuan akhir', badgeCls, badgeText: cls.label, cls };
+      case 'perlu_revisi':
+        return { percent: 55, barColor: 'bg-[#D45B66] dark:bg-rose-500', label: 'Perlu Revisi — dikembalikan oleh Dispatch', badgeCls, badgeText: cls.label, cls };
+      case 'pending':
+        return { percent: 45, barColor: 'bg-amber-500', label: t.statusWOInstaller || 'WO berstatus Pending', badgeCls, badgeText: cls.label, cls };
+      case 'reschedule':
+        return { percent: 40, barColor: 'bg-[var(--mj-primary-interactive)] dark:bg-[#7C3AED]', label: 'Jadwal Ulang / Reschedule', badgeCls, badgeText: cls.label, cls };
+      case 'cancel':
+        return { percent: 15, barColor: 'bg-[#D45B66] dark:bg-rose-500', label: 'Dibatalkan / Cancel', badgeCls, badgeText: cls.label, cls };
+      case 'checkin_progress': {
+        const ws = getTicketWorkStatus(t);
+        return {
+          percent: 70,
+          barColor: 'bg-[var(--mj-primary-interactive)] dark:bg-[#7C3AED]',
+          label: ws.status === 'Sedang Dikerjakan' ? 'Check-in / Sedang Dikerjakan' : t.statusWOInstaller || 'Check-in / Progress',
+          badgeCls,
+          badgeText: cls.label,
+          cls
+        };
+      }
+      case 'tugas_baru':
+        return { percent: 25, barColor: 'bg-[var(--theme-primary)] dark:bg-[#7135B5]', label: 'Tugas Baru — Sudah di-assign, belum check-in', badgeCls, badgeText: cls.label, cls };
+      case 'belum_assign':
+        return { percent: 0, barColor: 'bg-slate-300 dark:bg-slate-600', label: 'Belum memiliki assignment installer yang valid', badgeCls, badgeText: cls.label, cls };
+      case 'status_tidak_terpetakan':
+      default:
+        return {
+          percent: 0,
+          barColor: 'bg-[#D45B66] dark:bg-rose-500',
+          label: cls.unmappedReasons[0] || 'Status database belum memiliki pemetaan lifecycle tervalidasi',
+          badgeCls,
+          badgeText: cls.label,
+          cls
+        };
     }
-    if (stage === 'butuh_approval') {
-      return { percent: 90, barColor: 'bg-amber-500', label: 'Laporan Dikirim — Menunggu Approval Dispatch', badgeCls: 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800', badgeText: 'Butuh Approval' };
-    }
-    if (stage === 'revision') {
-      return { percent: 55, barColor: 'bg-[#D45B66] dark:bg-rose-500', label: 'Perlu Revisi — Dikembalikan oleh Dispatch', badgeCls: 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800', badgeText: 'Perlu Revisi' };
-    }
-    if (stage === 'pending_kendala') {
-      return { percent: 45, barColor: 'bg-amber-500', label: t.statusWOInstaller || 'Kendala Teknis / Pending', badgeCls: 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800', badgeText: 'Pending' };
-    }
-    if (stage === 'reschedule') {
-      return { percent: 40, barColor: 'bg-[var(--mj-primary-interactive)] dark:bg-[#7C3AED]', label: 'Jadwal Ulang / Reschedule', badgeCls: 'bg-[var(--mj-brand-tint-bg)] dark:bg-[#2E1B59] text-[var(--mj-brand-tint-text)] dark:text-[#DAB9FF] border-[var(--mj-brand-tint-border)] dark:border-[#5B35B1]', badgeText: 'Reschedule' };
-    }
-    if (stage === 'cancel') {
-      return { percent: 15, barColor: 'bg-[#D45B66] dark:bg-rose-500', label: 'Dibatalkan / Gagal', badgeCls: 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800', badgeText: 'Batal' };
-    }
-    if (stage === 'checked_in') {
-      const ws = getTicketWorkStatus(t);
-      const isOnSite = t.statusWOInstaller === 'On Site' || t.statusWOInstaller === 'In Progress' || t.statusWOInstaller === 'PROGRESS' || Boolean(t.checkInAt);
-      return {
-        percent: isOnSite ? 75 : 50,
-        barColor: 'bg-[var(--mj-primary-interactive)] dark:bg-[#7C3AED]',
-        label: ws.status === 'Sedang Dikerjakan' ? 'Sedang Dikerjakan (Checked-In)' : t.statusWOInstaller || 'Dalam Perjalanan / Proses',
-        badgeCls: 'bg-[var(--mj-brand-tint-bg)] dark:bg-[#2E1B59] text-[var(--mj-brand-tint-text)] dark:text-[#DAB9FF] border-[var(--mj-brand-tint-border)] dark:border-[#5B35B1]',
-        badgeText: isOnSite ? 'On Site' : 'Sedang Jalan'
-      };
-    }
-    if (stage === 'assigned_waiting') {
-      return { percent: 25, barColor: 'bg-[var(--theme-primary)] dark:bg-[#7135B5]', label: 'Ditugaskan — Menunggu Check-in Teknisi', badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#5B35B1]', badgeText: 'Menunggu' };
-    }
-    return { percent: 0, barColor: 'bg-slate-300 dark:bg-slate-600', label: 'Belum Di-assign ke Teknisi', badgeCls: 'bg-[var(--theme-bg-secondary)] dark:bg-[#261942] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#3E246F]', badgeText: 'Unassign' };
   };
 
   const handleCopyBroadcast = () => {
@@ -526,65 +737,170 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     );
   }
 
+  const periodDisplayLabel =
+    distribution.period.startDateWIB === distribution.period.endDateWIB
+      ? `${formatAppointmentDateDisplay(distribution.period.startDateWIB)} (${distribution.period.startDateWIB})`
+      : `${formatAppointmentDateDisplay(distribution.period.startDateWIB)} – ${formatAppointmentDateDisplay(distribution.period.endDateWIB)}`;
+  const activeErrorMessage = isCustomPeriod ? rangeError : kpiError;
+  const isDistributionValid = distribution.validation.isValid;
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Stitch Operational Command Header */}
-      <div className="mj-command-header p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div>
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-accent-container)] text-[var(--mj-on-accent)] mj-label-sm uppercase tracking-[0.06em]">
-            PEMANTAUAN LAPANGAN
-          </span>
-          <h1 className="mj-headline-lg text-[var(--mj-text-primary)] mt-1">
-            Status Pengerjaan WO
-          </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 mj-body-md text-[var(--mj-text-secondary)]">
-            <span className="font-semibold text-[var(--mj-on-surface-selected)] dark:text-[var(--mj-brand-lilac)]">
-              {leaderContractor || (currentUser?.role === 'leader' ? 'Kontraktor Belum Tersedia' : 'Semua Mitra')}
+      <div className="mj-command-header p-3.5 sm:p-4 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--mj-accent-container)] text-[var(--mj-on-accent)] mj-label-sm uppercase tracking-[0.06em]">
+              PEMANTAUAN LAPANGAN • DISTRIBUSI LIFECYCLE 100.0%
             </span>
-            {leaderArea && <span>• {leaderArea}</span>}
-            <span className="inline-flex items-center gap-1 mj-mono-sm">
-              <Calendar className="w-3.5 h-3.5 text-[var(--mj-primary-interactive)]" />
-              {formatAppointmentDateDisplay(todayJakarta)} ({todayJakarta})
-            </span>
+            <h1 className="mj-headline-lg text-[var(--mj-text-primary)] mt-1">
+              Status Pengerjaan WO
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 mj-body-md text-[var(--mj-text-secondary)]">
+              <span className="font-semibold text-[var(--mj-on-surface-selected)] dark:text-[var(--mj-brand-lilac)]">
+                {leaderContractor || (currentUser?.role === 'leader' ? 'Kontraktor Belum Tersedia' : 'Semua Mitra')}
+              </span>
+              {leaderArea && <span>• {leaderArea}</span>}
+              <span className="inline-flex items-center gap-1 mj-mono-sm">
+                <Calendar className="w-3.5 h-3.5 text-[var(--mj-primary-interactive)]" />
+                {periodDisplayLabel} (WIB)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <KpiFreshnessBadge
+              status={freshnessStatus}
+              lastUpdatedAt={lastKpiUpdatedAt}
+              errorMessage={activeErrorMessage}
+              compact
+            />
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={isSyncing}
+              className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[var(--theme-text-primary)] dark:text-purple-100 cursor-pointer ${
+                isSyncing ? 'mj-btn-loading' : ''
+              }`}
+              title="Muat ulang progres lapangan terbaru dari server"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Memuat...' : 'Refresh Data'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLifecycleKpi(prev => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer ${
+                showLifecycleKpi
+                  ? 'mj-btn-leader-primary'
+                  : 'mj-btn-leader-neutral text-[var(--theme-text-secondary)] dark:text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">KPI Lifecycle</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <KpiFreshnessBadge
-            status={freshnessStatus}
-            lastUpdatedAt={lastKpiUpdatedAt}
-            errorMessage={kpiError}
-            compact
-          />
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={isSyncing}
-            className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[var(--theme-text-primary)] dark:text-purple-100 cursor-pointer ${
-              isSyncing ? 'mj-btn-loading' : ''
-            }`}
-            title="Muat ulang progres lapangan terbaru dari server"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Memuat...' : 'Refresh Data'}</span>
-          </button>
+        {/* Appointment Date (WIB) Period Selector Bar */}
+        <div className="pt-2.5 border-t border-[var(--theme-border)] dark:border-purple-900/40 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl p-0.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-purple-900/60">
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriodMode('single');
+                  setEndDateInput(startDateInput || todayJakarta);
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  periodMode === 'single'
+                    ? 'bg-[var(--theme-primary)] text-white dark:bg-[#6D28D9]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-slate-300'
+                }`}
+              >
+                Satu Hari
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriodMode('range');
+                  setHasCustomPeriodSelection(true);
+                  if (!endDateInput || endDateInput < (startDateInput || todayJakarta)) {
+                    setEndDateInput(startDateInput || todayJakarta);
+                  }
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  periodMode === 'range'
+                    ? 'bg-[var(--theme-primary)] text-white dark:bg-[#6D28D9]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-slate-300'
+                }`}
+              >
+                Rentang Tanggal
+              </button>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => setShowLifecycleKpi(prev => !prev)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer ${
-              showLifecycleKpi
-                ? 'mj-btn-leader-primary'
-                : 'mj-btn-leader-neutral text-[var(--theme-text-secondary)] dark:text-slate-200'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">KPI Lifecycle</span>
-          </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <label className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-slate-300">
+                {periodMode === 'single' ? 'Appointment Date (WIB):' : 'Dari (WIB):'}
+              </label>
+              <input
+                type="date"
+                value={effectiveStartDate}
+                onChange={e => {
+                  const val = e.target.value || todayJakarta;
+                  setHasCustomPeriodSelection(true);
+                  setStartDateInput(val);
+                  if (periodMode === 'single' || !endDateInput || endDateInput < val) {
+                    setEndDateInput(val);
+                  }
+                  setCurrentPage(1);
+                }}
+                aria-label="Appointment Date mulai WIB"
+                className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-purple-800/70 text-[11px] font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]"
+              />
+
+              {periodMode === 'range' && (
+                <>
+                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-slate-400">s.d.</span>
+                  <input
+                    type="date"
+                    value={effectiveEndDate}
+                    min={effectiveStartDate}
+                    onChange={e => {
+                      const val = e.target.value || effectiveStartDate;
+                      setHasCustomPeriodSelection(true);
+                      setEndDateInput(val < effectiveStartDate ? effectiveStartDate : val);
+                      setCurrentPage(1);
+                    }}
+                    aria-label="Appointment Date akhir WIB"
+                    className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-purple-800/70 text-[11px] font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]"
+                  />
+                </>
+              )}
+
+              {isCustomPeriod && (
+                <button
+                  type="button"
+                  onClick={handleResetToToday}
+                  className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  Hari Ini (WIB)
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-slate-400">
+            Rentang WIB: [{distribution.period.startDateWIB} 00:00:00 – &lt; {distribution.period.endExclusiveDateWIB} 00:00:00]
+            {isRangeLoading && <span className="ml-2 font-sans font-semibold text-[var(--mj-primary-interactive)]">Memuat periode...</span>}
+          </div>
         </div>
       </div>
 
-      {kpiError && (
+      {activeErrorMessage && (
         <div
           role="status"
           className={`rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
@@ -595,8 +911,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         >
           <span className="font-semibold">
             {freshnessStatus === 'STALE'
-              ? `Menampilkan snapshot KPI terakhir (STALE) — gagal sinkronisasi: ${kpiError}`
-              : `Data KPI server gagal dimuat: ${kpiError}`}
+              ? `Menampilkan snapshot terakhir (STALE) — gagal sinkronisasi: ${activeErrorMessage}`
+              : `Data server gagal dimuat: ${activeErrorMessage}`}
           </span>
           <button
             type="button"
@@ -615,7 +931,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           onDrillDown={(filterKey, filters) => {
             setActiveKpiDrilldown({
               filterKey,
-              dateWIB: todayJakarta,
+              dateWIB: effectiveStartDate,
               contractor: filters?.contractor,
               area: filters?.area
             });
@@ -653,30 +969,252 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         </div>
       )}
 
-      {/* 6-Card Status KPI Grid sourced from shared KPI dictionary */}
-      <div className="grid grid-cols-2 md:grid-cols-3 min-[1440px]:grid-cols-6 gap-2.5 sm:gap-3 items-stretch">
-        {LEADER_PROGRESS_KPI_ITEMS.map(item => {
+      {/* Primary Distribution Summary Bar + Secondary Butuh Approval Indicator */}
+      <section
+        data-testid="leader-distribution-summary"
+        className="rounded-2xl bg-white dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-purple-900/60 p-3.5 sm:p-4 shadow-xs"
+      >
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
+          <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#231440] border border-[var(--theme-border)] dark:border-purple-900/50 p-3">
+            <div className="text-[10.5px] uppercase tracking-wider font-bold text-[var(--theme-text-muted)] dark:text-purple-200/80">
+              Total WO Denominator
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                <AnimatedCount value={displayState.isHardErrorNoData ? null : distribution.totalDistinctWo} isLoading={showLoadingPlaceholder} />
+              </span>
+              <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-slate-300">
+                WO unik
+              </span>
+            </div>
+            <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-slate-400 mt-0.5 truncate">
+              COUNT(DISTINCT canonical WO)
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#231440] border border-[var(--theme-border)] dark:border-purple-900/50 p-3">
+            <div className="text-[10.5px] uppercase tracking-wider font-bold text-[var(--theme-text-muted)] dark:text-purple-200/80">
+              Periode Appointment (WIB)
+            </div>
+            <div className="mt-1 text-sm font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug">
+              {periodDisplayLabel}
+            </div>
+            <div className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-slate-400 mt-0.5">
+              Basis cohort tanggal terkini
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#231440] border border-[var(--theme-border)] dark:border-purple-900/50 p-3">
+            <div className="text-[10.5px] uppercase tracking-wider font-bold text-[var(--theme-text-muted)] dark:text-purple-200/80">
+              Distribusi Keseluruhan
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span
+                className={`font-display text-2xl font-extrabold font-mono tabular-nums ${
+                  !isDistributionValid
+                    ? 'text-[#9B2C37] dark:text-rose-300'
+                    : distribution.totalDistinctWo > 0
+                    ? 'text-[#218A63] dark:text-emerald-300'
+                    : 'text-[var(--theme-text-secondary)] dark:text-slate-300'
+                }`}
+              >
+                {displayState.isHardErrorNoData || !isDistributionValid
+                  ? '—'
+                  : distribution.validation.percentageSumDisplay}
+              </span>
+              {isDistributionValid && distribution.totalDistinctWo > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#218A63] dark:text-emerald-300">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Tepat 100.0%
+                </span>
+              )}
+            </div>
+            <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-slate-400 mt-0.5">
+              10 kategori saling eksklusif
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (activeKpiDrilldown) setActiveKpiDrilldown(null);
+              setSelectedCategory(prev => (prev === 'butuh_approval' ? 'all' : 'butuh_approval'));
+              setCurrentPage(1);
+            }}
+            aria-pressed={selectedCategory === 'butuh_approval'}
+            className={`text-left rounded-xl border p-3 transition-all cursor-pointer ${
+              selectedCategory === 'butuh_approval'
+                ? 'bg-[#FFF2D9] dark:bg-amber-950/60 border-[#D97706] ring-2 ring-amber-400/40'
+                : 'bg-[var(--theme-bg)] dark:bg-[#231440] border-[var(--theme-border)] dark:border-purple-900/50 hover:border-amber-400/70'
+            }`}
+            title="Atribut verifikasi sekunder — sudah termasuk di kategori utama dan tidak dijumlahkan ke 100.0%"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10.5px] uppercase tracking-wider font-bold text-[#9D661F] dark:text-amber-300">
+                Butuh Approval (Sekunder)
+              </span>
+              <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-[#9D661F] dark:text-amber-300">
+                Non-Aditif
+              </span>
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                <AnimatedCount value={displayState.isHardErrorNoData ? null : distribution.butuhApprovalCount} isLoading={showLoadingPlaceholder} />
+              </span>
+              <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-slate-300">
+                menunggu Dispatch
+              </span>
+            </div>
+            <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-slate-400 mt-0.5 truncate">
+              Klik untuk lihat WO butuh approval
+            </div>
+          </button>
+        </div>
+      </section>
+
+      {/* Distribution Consistency Error Banner (Blocks displaying invalid numbers as valid) */}
+      {!isDistributionValid && (
+        <div
+          role="alert"
+          data-testid="leader-distribution-error"
+          className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-700 px-4 py-3 text-xs text-[#9B2C37] dark:text-rose-200 space-y-1"
+        >
+          <div className="flex items-center gap-2 font-extrabold">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>Kegagalan Validasi Distribusi Eksklusif</span>
+          </div>
+          <p className="leading-relaxed">
+            {distribution.validation.errors.join(' ')}
+          </p>
+        </div>
+      )}
+
+      {/* Data Quality Indicators (Unmapped Status, Missing Appointment Date, Conflicting Duplicates) */}
+      {(distribution.unmappedCount > 0 ||
+        distribution.missingAppointmentDateCount > 0 ||
+        distribution.integrityAnomalies.length > 0 ||
+        distribution.invalidIdentityCount > 0) && (
+        <section
+          data-testid="leader-data-quality-warnings"
+          className="rounded-xl bg-[#FFF2D9] dark:bg-amber-950/35 border border-[#F2CF95] dark:border-amber-800/70 px-3.5 py-3 text-xs text-[#7C4D12] dark:text-amber-200 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              <AlertTriangle className="w-4 h-4 text-[#D97706] dark:text-amber-400 shrink-0" />
+              <span>Indikator Kualitas Data</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {distribution.unmappedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('status_tidak_terpetakan');
+                    setCurrentPage(1);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#FCE9EB] dark:bg-rose-950/70 border border-[#F3C5CA] dark:border-rose-700 text-[#9B2C37] dark:text-rose-200 font-bold text-[11px] cursor-pointer"
+                >
+                  {distribution.unmappedCount} Status Tidak Terpetakan
+                </button>
+              )}
+              {distribution.missingAppointmentDateCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowMissingDateList(prev => !prev)}
+                  className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#231440] border border-[#F2CF95] dark:border-amber-700/70 font-bold text-[11px] cursor-pointer"
+                >
+                  {distribution.missingAppointmentDateCount} WO Tanpa Appointment Date {showMissingDateList ? '▲' : '▼'}
+                </button>
+              )}
+              {distribution.integrityAnomalies.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowIntegrityDetails(prev => !prev)}
+                  className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-[#231440] border border-[#F2CF95] dark:border-amber-700/70 font-bold text-[11px] cursor-pointer"
+                >
+                  {distribution.integrityAnomalies.length} Duplikat/Konflik WO {showIntegrityDetails ? '▲' : '▼'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <ul className="list-disc list-inside space-y-0.5 text-[11px] leading-relaxed">
+            {distribution.unmappedCount > 0 && (
+              <li>
+                <strong>{distribution.unmappedCount} WO</strong> memiliki status belum terpetakan atau konflik field dan diklasifikasikan ke <strong>Status Tidak Terpetakan</strong> (tidak dimasukkan ke Pending).
+              </li>
+            )}
+            {distribution.missingAppointmentDateCount > 0 && (
+              <li>
+                <strong>{distribution.missingAppointmentDateCount} WO</strong> dalam scope Anda tidak memiliki Appointment Date valid sehingga tidak dimasukkan ke denominator periode.
+              </li>
+            )}
+            {distribution.invalidIdentityCount > 0 && (
+              <li>
+                <strong>{distribution.invalidIdentityCount} record</strong> tidak memiliki canonical WO ID yang valid sehingga dikecualikan dari denominator.
+              </li>
+            )}
+            {distribution.integrityAnomalies.length > 0 && (
+              <li>
+                Terdeteksi <strong>{distribution.integrityAnomalies.length} WO</strong> dengan record ganda ({distribution.duplicateResolvedCount} baris duplikat disatukan ke 1 canonical WO ID).
+              </li>
+            )}
+          </ul>
+
+          {showMissingDateList && distribution.missingAppointmentDateTickets.length > 0 && (
+            <div className="pt-2 border-t border-[#F2CF95]/70 dark:border-amber-800/60 flex flex-wrap gap-1.5">
+              {distribution.missingAppointmentDateTickets.slice(0, 20).map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onSelectTicket(t)}
+                  className="px-2 py-0.5 rounded bg-white dark:bg-[#1A0E2E] border border-[#F2CF95] dark:border-amber-800 font-mono text-[10.5px] font-bold hover:underline cursor-pointer"
+                >
+                  #{t.woNumber || t.id} ({t.customerName || 'Pelanggan'})
+                </button>
+              ))}
+              {distribution.missingAppointmentDateTickets.length > 20 && (
+                <span className="text-[10.5px] font-semibold px-2 py-0.5">
+                  +{distribution.missingAppointmentDateTickets.length - 20} lainnya
+                </span>
+              )}
+            </div>
+          )}
+
+          {showIntegrityDetails && distribution.integrityAnomalies.length > 0 && (
+            <div className="pt-2 border-t border-[#F2CF95]/70 dark:border-amber-800/60 space-y-1 text-[11px]">
+              {distribution.integrityAnomalies.slice(0, 10).map(anom => (
+                <div key={anom.key} className="font-mono text-[10.5px]">
+                  • {anom.detail}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 10 Exclusive Lifecycle Category Cards Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-3 min-[1440px]:grid-cols-5 gap-2.5 sm:gap-3 items-stretch">
+        {LEADER_PROGRESS_LIFECYCLE_ITEMS.map(item => {
           const IconComp = KPI_ICON_MAP[item.icon];
-          const countMap: Record<typeof item.category, number> = {
-            unassign: statCounts.unassign,
-            untouch: statCounts.untouch,
-            assign: statCounts.assign,
-            complete: statCounts.complete,
-            uncomplete: statCounts.uncomplete,
-            cancel: statCounts.cancel
-          };
-          const count = countMap[item.category];
-          const pct: number | null =
-            statCounts.total > 0 ? Math.min(100, Math.round((count / statCounts.total) * 100)) : null;
-          const displayCount = displayState.isHardErrorNoData ? null : count;
-          const displayPct = displayState.isHardErrorNoData ? null : pct;
+          const count = distribution.categoryCounts[item.category];
+          const pct = distribution.categoryPercentages[item.category];
+          const displayCount = displayState.isHardErrorNoData || !isDistributionValid ? null : count;
+          const pctDisplay =
+            displayState.isHardErrorNoData || !isDistributionValid || pct === null
+              ? '—'
+              : `${pct.toFixed(1)}%`;
+          const barWidth =
+            displayState.isHardErrorNoData || !isDistributionValid || pct === null ? 0 : pct;
           const isActive = selectedCategory === item.category;
           const isActionAttention =
             !displayState.isHardErrorNoData &&
-            (item.category === 'unassign' || item.category === 'uncomplete' || item.category === 'cancel') &&
+            (item.category === 'belum_assign' ||
+              item.category === 'pending' ||
+              item.category === 'cancel' ||
+              item.category === 'perlu_revisi' ||
+              item.category === 'status_tidak_terpetakan') &&
             count > 0;
-          const itemFamily = KPI_DEFINITIONS[item.kpiKey]?.family || 'work';
-          const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
+          const toneStyle = getKpiToneStyles(item.tone, isActionAttention, item.family);
           const cardTone = mapKpiToneToCardTone(item.tone, isActionAttention);
           const actionBorderClass = isActionAttention
             ? cardTone === 'danger'
@@ -687,19 +1225,24 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           return (
             <KpiCard
               key={item.category}
+              testId={`leader-lifecycle-card-${item.category}`}
               size="compact"
               interactive
               selectable
               selectionMode="toggle"
               selected={isActive}
               isLoading={showLoadingPlaceholder}
-              kpiFamily={itemFamily}
+              kpiFamily={item.family}
               tone={cardTone}
               className={actionBorderClass}
               icon={IconComp}
-              title={item.label}
+              title={`${item.order}. ${item.label}`}
               familyTag={
-                toneStyle.cornerTag ? (
+                item.isException ? (
+                  <span className="inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none rounded bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 border border-[#F3C5CA] dark:border-rose-700">
+                    Kualitas Data
+                  </span>
+                ) : toneStyle.cornerTag ? (
                   <span className={`inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none ${toneStyle.cornerTagCls}`}>
                     {toneStyle.cornerTag}
                   </span>
@@ -707,19 +1250,19 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               }
               value={<AnimatedCount value={displayCount} isLoading={showLoadingPlaceholder} />}
               valueSuffix={
-                <span className={`mj-mono-sm font-bold ${toneStyle.sublabelText}`}>
-                  <AnimatedCount value={displayPct} suffix="%" isLoading={showLoadingPlaceholder} />
+                <span className={`mj-mono-sm font-bold tabular-nums ${toneStyle.sublabelText}`}>
+                  {showLoadingPlaceholder ? '—' : pctDisplay}
                 </span>
               }
               footerSlot={
                 <div className="mt-1.5 h-1.5 w-full rounded-full overflow-hidden bg-[var(--mj-surface-soft)]">
                   <div
                     className={`h-full rounded-full transition-all ${toneStyle.barColor}`}
-                    style={{ width: `${displayPct ?? 0}%` }}
+                    style={{ width: `${barWidth}%` }}
                   />
                 </div>
               }
-              ariaLabel={`${item.label}: ${displayCount !== null ? `${displayCount} WO` : '—'} (${displayPct !== null ? `${displayPct}%` : '—'})`}
+              ariaLabel={`${item.order}. ${item.label}: ${displayCount !== null ? `${displayCount} WO` : '—'} (${pctDisplay})`}
               onClick={() => {
                 if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                 setSelectedCategory(isActive ? 'all' : item.category);
@@ -730,7 +1273,73 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         })}
       </div>
 
-      {/* Compact All-Status Toggle + Reset / Mobile Header Popovers */}
+      {/* Distribution Validation Summary */}
+      <section
+        data-testid="leader-distribution-validation"
+        className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#170C2B] border border-[var(--theme-border)] dark:border-purple-900/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[11px]"
+      >
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <span>
+            <span className="text-[var(--theme-text-muted)] dark:text-slate-400">Total Distinct WO: </span>
+            <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+              {distribution.totalDistinctWo}
+            </strong>
+          </span>
+          <span>
+            <span className="text-[var(--theme-text-muted)] dark:text-slate-400">Terklasifikasi Normal: </span>
+            <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+              {distribution.normalClassifiedCount}
+            </strong>
+          </span>
+          <span>
+            <span className="text-[var(--theme-text-muted)] dark:text-slate-400">Status Tidak Terpetakan: </span>
+            <strong
+              className={`font-mono tabular-nums ${
+                distribution.unmappedCount > 0
+                  ? 'text-[#9B2C37] dark:text-rose-300'
+                  : 'text-[var(--theme-text-primary)] dark:text-white'
+              }`}
+            >
+              {distribution.unmappedCount}
+            </strong>
+          </span>
+          <span>
+            <span className="text-[var(--theme-text-muted)] dark:text-slate-400">Total Persentase: </span>
+            <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+              {isDistributionValid ? distribution.validation.percentageSumDisplay : '—'}
+            </strong>
+          </span>
+        </div>
+
+        <span
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-bold border ${
+            !isDistributionValid
+              ? 'bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 border-[#F3C5CA] dark:border-rose-700'
+              : distribution.totalDistinctWo === 0
+              ? 'bg-[var(--theme-bg-secondary)] dark:bg-[#251545] text-[var(--theme-text-secondary)] dark:text-slate-300 border-[var(--theme-border)] dark:border-purple-800'
+              : 'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-800'
+          }`}
+        >
+          {!isDistributionValid ? (
+            <>
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Validasi Gagal</span>
+            </>
+          ) : distribution.totalDistinctWo === 0 ? (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Denominator Kosong</span>
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Konsisten (100.0%)</span>
+            </>
+          )}
+        </span>
+      </section>
+
+      {/* Compact All-Status Toggle + Secondary Filter Chip + Reset / Mobile Header Popovers */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar flex-1 min-w-0">
@@ -746,8 +1355,29 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   : 'mj-btn-leader-neutral mj-btn-xs'
               }`}
             >
-              Semua Status (<AnimatedCount value={statCounts.total} isLoading={showLoadingPlaceholder} />)
+              Semua Status (<AnimatedCount value={distribution.totalDistinctWo} isLoading={showLoadingPlaceholder} />)
             </button>
+
+            {selectedCategory !== 'all' && (
+              <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-bold">
+                <span>
+                  {selectedCategory === 'butuh_approval'
+                    ? `Butuh Approval Sekunder (${distribution.butuhApprovalCount} WO)`
+                    : `${LEADER_PROGRESS_LIFECYCLE_ITEMS.find(i => i.category === selectedCategory)?.label || selectedCategory} (${distribution.categoryCounts[selectedCategory]} WO)`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Hapus filter kategori"
+                  className="hover:opacity-75 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
           </div>
 
           <TableResetFilterButton
@@ -819,27 +1449,23 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 Tidak Ada WO Pada Filter Ini
               </div>
               <p className="text-xs text-[var(--theme-text-secondary)] dark:text-slate-400 max-w-md mx-auto">
-                Tidak ditemukan Work Order hari ini ({todayJakarta} WIB) yang cocok dengan filter status atau kata kunci pencarian Anda.
+                Tidak ditemukan Work Order pada periode {periodDisplayLabel} WIB yang cocok dengan filter kategori atau kata kunci pencarian Anda.
               </p>
-              {(selectedCategory !== 'all' || searchQuery) && (
+              {(selectedCategory !== 'all' || searchQuery || woSearch) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    setSearchQuery('');
-                    setCurrentPage(1);
-                  }}
+                  onClick={handleResetFilters}
                   className="mj-btn-leader-primary px-4 py-2 text-xs cursor-pointer"
                 >
-                  Tampilkan Semua WO ({statCounts.total})
+                  Tampilkan Semua WO ({distribution.totalDistinctWo})
                 </button>
               )}
             </div>
           ) : (
             <div className={isCompactUI ? 'grid grid-cols-1 gap-3.5' : 'grid grid-cols-1 lg:grid-cols-2 gap-4'}>
               {paginatedTickets.map(t => {
-                const stage = getCanonicalWoPrimaryStage(t);
                 const meta = getCardProgressMeta(t);
+                const cls = meta.cls;
                 const workStatus = getTicketWorkStatus(t);
                 const installerUser = findInstallerUser(t);
                 const installerInitials = (t.installerName || 'UA')
@@ -862,14 +1488,20 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                     : { text: 'Rx Optimal', cls: 'bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-500/30' }
                   : { text: 'Terukur', cls: 'bg-[var(--theme-primary-soft)] dark:bg-purple-500/20 text-[var(--theme-primary-deep)] dark:text-purple-200 border-[var(--theme-border)] dark:border-purple-400/30' };
 
-                const hasObstacleCallout = stage === 'pending_kendala' || stage === 'cancel' || stage === 'revision';
+                const hasObstacleCallout =
+                  cls.category === 'pending' ||
+                  cls.category === 'cancel' ||
+                  cls.category === 'perlu_revisi' ||
+                  cls.category === 'status_tidak_terpetakan';
                 const issueReason = hasObstacleCallout
-                  ? ((stage === 'revision' ? t.rejectionReason : '') ||
-                      t.remarksWOInstaller ||
-                      (t as any).reasonWOInstaller ||
-                      t.technicalReport?.technicalDescription ||
-                      t.remarks ||
-                      `Status laporan: ${t.statusWOInstaller || stage}`)
+                  ? (cls.category === 'status_tidak_terpetakan'
+                      ? cls.unmappedReasons.join('; ') || `Status tidak terpetakan: ${t.statusWOInstaller || t.statusWOAgent || '-'}`
+                      : (cls.category === 'perlu_revisi' ? t.rejectionReason : '') ||
+                        t.remarksWOInstaller ||
+                        (t as any).reasonWOInstaller ||
+                        t.technicalReport?.technicalDescription ||
+                        t.remarks ||
+                        `Status laporan: ${t.statusWOInstaller || cls.label}`)
                   : '';
 
                 const photos = collectEvidencePhotos(t);
@@ -893,12 +1525,16 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                                   : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4B386B]'
                               }`}
                             >
-                              {stage === 'pending_kendala' || stage === 'revision' ? <AlertTriangle className="w-5 h-5" /> : installerInitials}
+                              {cls.category === 'pending' || cls.category === 'perlu_revisi' || cls.category === 'status_tidak_terpetakan' ? (
+                                <AlertTriangle className="w-5 h-5" />
+                              ) : (
+                                installerInitials
+                              )}
                             </div>
                             {t.installerName && (
                               <span
                                 className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#1A0E2E] ${
-                                  stage === 'complete_done'
+                                  cls.category === 'wo_selesai'
                                     ? 'bg-emerald-500'
                                     : hasObstacleCallout
                                     ? 'bg-amber-500'
@@ -929,9 +1565,16 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                           <div className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-purple-200">
                             #{t.woNumber}
                           </div>
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeCls}`}>
-                            {meta.badgeText}
-                          </span>
+                          <div className="flex flex-col items-end gap-1">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeCls}`}>
+                              {meta.badgeText}
+                            </span>
+                            {cls.isButuhApproval && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border border-[#F2CF95] dark:border-amber-800">
+                                Butuh Approval
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -1016,18 +1659,32 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                         </div>
                       )}
 
-                      {/* Real Field Obstacle Callout */}
+                      {/* Real Field Obstacle / Unmapped Data Callout */}
                       {issueReason && (
-                        <div className="rounded-xl bg-[#FFF2D9] dark:bg-amber-950/30 border border-[#F2CF95] dark:border-amber-800/60 p-3 space-y-1">
-                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#9D661F] dark:text-amber-300">
+                        <div
+                          className={`rounded-xl border p-3 space-y-1 ${
+                            cls.category === 'status_tidak_terpetakan'
+                              ? 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-800/70'
+                              : 'bg-[#FFF2D9] dark:bg-amber-950/30 border-[#F2CF95] dark:border-amber-800/60'
+                          }`}
+                        >
+                          <div
+                            className={`flex items-center justify-between text-[10px] font-bold uppercase tracking-wider ${
+                              cls.category === 'status_tidak_terpetakan'
+                                ? 'text-[#9B2C37] dark:text-rose-300'
+                                : 'text-[#9D661F] dark:text-amber-300'
+                            }`}
+                          >
                             <span>
-                              {stage === 'revision'
+                              {cls.category === 'status_tidak_terpetakan'
+                                ? 'PERINGATAN KUALITAS DATA'
+                                : cls.category === 'perlu_revisi'
                                 ? 'PERLU REVISI DISPATCH'
-                                : stage === 'cancel'
+                                : cls.category === 'cancel'
                                 ? 'PEMBATALAN WO'
                                 : 'HAMBATAN LAPANGAN'}
                             </span>
-                            <span>{t.statusWOInstaller || stage}</span>
+                            <span>{t.statusWOInstaller || cls.label}</span>
                           </div>
                           <p className="text-xs text-[var(--theme-text-primary)] dark:text-amber-100 leading-relaxed line-clamp-3">
                             {issueReason}
@@ -1235,7 +1892,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               <Radio className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
               <span>Monitoring Progress Live Installer</span>
               <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF] font-mono text-[10px]">
-                {statCounts.assign} Aktif
+                {distribution.categoryCounts.checkin_progress} Aktif
               </span>
             </div>
             <div className="flex items-center gap-3 text-[10.5px] font-semibold">
@@ -1356,6 +2013,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 ) : (
                   paginatedTickets.map(t => {
                     const isExpanded = !!expandedRowIds[t.id];
+                    const cls = classifyLeaderProgressLifecycle(t);
                     const workStatus = getTicketWorkStatus(t);
                     const contractorName = t.contractorName || t.contactorName || leaderContractor || '-';
                     const installerInitials = (t.installerName || 'UA')
@@ -1441,16 +2099,29 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             </div>
                           </td>
                           <td className="py-3 px-3 text-center whitespace-nowrap">
-                            <StatusBadge
-                              status={
-                                workStatus.status === 'Selesai'
-                                  ? 'CHECK-OUT'
-                                  : workStatus.status === 'Sedang Dikerjakan'
-                                  ? 'PROGRESS'
-                                  : 'BELUM CHECK-IN'
-                              }
-                              variant="checkin"
-                            />
+                            <div className="inline-flex flex-col items-center gap-1">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${LIFECYCLE_BADGE_CLASS_MAP[cls.category]}`}
+                                title={cls.unmappedReasons.length > 0 ? cls.unmappedReasons.join('; ') : undefined}
+                              >
+                                {cls.label}
+                              </span>
+                              {cls.isButuhApproval && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border border-[#F2CF95] dark:border-amber-800">
+                                  Butuh Approval
+                                </span>
+                              )}
+                              <StatusBadge
+                                status={
+                                  workStatus.status === 'Selesai'
+                                    ? 'CHECK-OUT'
+                                    : workStatus.status === 'Sedang Dikerjakan'
+                                    ? 'PROGRESS'
+                                    : 'BELUM CHECK-IN'
+                                }
+                                variant="checkin"
+                              />
+                            </div>
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap font-mono text-[10.5px] space-y-0.5">
                             <div className="text-[var(--theme-text-primary)] dark:text-slate-200 font-semibold">

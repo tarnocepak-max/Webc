@@ -4,23 +4,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { Ticket, User } from '../src/types/index.ts';
-import { KPI_DEFINITIONS, LEADER_PROGRESS_KPI_ITEMS } from '../src/constants/kpiDefinitions.ts';
 import {
+  KPI_DEFINITIONS,
+  LEADER_PROGRESS_KPI_ITEMS,
+  LEADER_PROGRESS_LIFECYCLE_ITEMS
+} from '../src/constants/kpiDefinitions.ts';
+import {
+  classifyLeaderProgressLifecycle,
   computeClientKpiSummary,
+  computeExclusivePercentagesLargestRemainder,
   computeFieldDispatchCounts,
   computeInstallerPrimaryKpiCounts,
   computeLeaderProgressBaseTickets,
+  computeLeaderProgressDistribution,
   computeLeaderProgressStatCounts,
   computeSharedOperationalMetrics,
   dedupeTicketsByCanonicalId,
+  filterLeaderProgressDistributionTickets,
   filterLeaderProgressTickets,
   getLeaderProgressKpiKeyForCategory,
+  getWibPeriodBoundsCanonical,
   isTicketVisibleToInstallerToday,
+  LEADER_PROGRESS_LIFECYCLE_ORDER,
   matchesKpiFilter,
   resolveKpiFreshnessStatus,
   resolveLeaderProgressDisplayState,
   scopeTicketsForRoleClient,
-  type LeaderProgressCategoryKey
+  type LeaderProgressCategoryKey,
+  type LeaderProgressLifecycleCategoryKey
 } from '../src/services/woLifecycleService.ts';
 import { getJakartaDateStringCanonical } from '../shared/woKpiEngine.ts';
 
@@ -599,14 +610,449 @@ test('Regression guard: Superadmin, Dispatch, and Installer canonical KPI behavi
   assert.match(getJakartaDateStringCanonical(new Date('2026-12-10T17:00:00Z')), /^2026-12-11$/);
 });
 
-test('LeaderProgressDashboardView uses canonical helpers and removes legacy getTicketCategory catch-all', () => {
+test('LeaderProgressDashboardView uses Exclusive Lifecycle Distribution 100.0% engine and removes legacy getTicketCategory', () => {
   const viewPath = path.resolve(process.cwd(), 'src/components/portals/LeaderProgressDashboardView.tsx');
   const src = fs.readFileSync(viewPath, 'utf8');
 
   assert.doesNotMatch(src, /const getTicketCategory\s*=/);
-  assert.match(src, /computeLeaderProgressBaseTickets/);
-  assert.match(src, /computeLeaderProgressStatCounts/);
-  assert.match(src, /filterLeaderProgressTickets/);
+  assert.doesNotMatch(src, /#2E7D8B/);
+  assert.match(src, /computeLeaderProgressDistribution/);
+  assert.match(src, /filterLeaderProgressDistributionTickets/);
+  assert.match(src, /classifyLeaderProgressLifecycle/);
   assert.match(src, /resolveLeaderProgressDisplayState/);
-  assert.match(src, /LEADER_PROGRESS_KPI_ITEMS/);
+  assert.match(src, /LEADER_PROGRESS_LIFECYCLE_ITEMS/);
+  assert.match(src, /fetchLeaderWorkOrdersByDateRange/);
+  assert.match(src, /reconcileDateRangeTickets/);
+  assert.match(src, /leader-distribution-summary/);
+  assert.match(src, /leader-distribution-validation/);
 });
+
+test('LEADER_PROGRESS_LIFECYCLE_ITEMS defines all 10 exclusive lifecycle categories in exact specification order', () => {
+  assert.equal(LEADER_PROGRESS_LIFECYCLE_ITEMS.length, 10);
+  assert.deepEqual(
+    LEADER_PROGRESS_LIFECYCLE_ITEMS.map(item => [item.order, item.category, item.label]),
+    [
+      [1, 'belum_assign', 'Belum Assign'],
+      [2, 'tugas_baru', 'Tugas Baru'],
+      [3, 'checkin_progress', 'Check-in / Progress'],
+      [4, 'report_complete', 'Report Complete'],
+      [5, 'wo_selesai', 'WO Selesai'],
+      [6, 'pending', 'Pending'],
+      [7, 'reschedule', 'Reschedule'],
+      [8, 'cancel', 'Cancel'],
+      [9, 'perlu_revisi', 'Perlu Revisi'],
+      [10, 'status_tidak_terpetakan', 'Status Tidak Terpetakan']
+    ]
+  );
+  assert.deepEqual([...LEADER_PROGRESS_LIFECYCLE_ORDER], LEADER_PROGRESS_LIFECYCLE_ITEMS.map(i => i.category));
+});
+
+test('Exclusive Lifecycle Distribution covers all 10 categories with 100.0% sum, separates Report Complete vs WO Selesai, keeps Butuh Approval secondary, and guarantees 1:1 drilldown parity', () => {
+  const fullPool: Ticket[] = [
+    // 1. Belum Assign (raw DB default statusWOAgent: 'Pending' must NOT leak into Pending!)
+    makeTicket({
+      id: 'EX01',
+      woNumber: 'WO-EX-001',
+      installerId: '',
+      installerName: '',
+      statusWOAgent: 'Pending',
+      statusWOInstaller: 'Unassigned'
+    }),
+    // 2. Tugas Baru (raw DB default statusWOAgent: 'Pending' with valid assignment, no check-in)
+    makeTicket({
+      id: 'EX02',
+      woNumber: 'WO-EX-002',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'Pending',
+      statusWOInstaller: 'Assigned'
+    }),
+    // 3. Check-in / Progress
+    makeTicket({
+      id: 'EX03',
+      woNumber: 'WO-EX-003',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'In Progress',
+      statusWOInstaller: 'On Site',
+      checkInAt: '2026-12-11T02:10:00Z'
+    }),
+    // 4. Report Complete (COMPLETE submitted, NOT Approved - Done -> secondary Butuh Approval)
+    makeTicket({
+      id: 'EX04',
+      woNumber: 'WO-EX-004',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOAgent: 'In Progress',
+      statusWOInstaller: 'Completed',
+      checkInAt: '2026-12-11T02:00:00Z',
+      checkOutAt: '2026-12-11T03:00:00Z',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'BUTUH APPROVAL'
+    }),
+    // 5. WO Selesai (Approved - Done & Closed -> must NEVER enter Report Complete or Butuh Approval)
+    makeTicket({
+      id: 'EX05',
+      woNumber: 'WO-EX-005',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'Done',
+      statusWOInstaller: 'Completed',
+      ticketResult: 'Closed',
+      checkInAt: '2026-12-11T02:00:00Z',
+      checkOutAt: '2026-12-11T03:20:00Z',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'APPROVED',
+      dispatchApprovalStatus: 'Approved - Done'
+    }),
+    // 6a. Pending (valid Pending report)
+    makeTicket({
+      id: 'EX06',
+      woNumber: 'WO-EX-006',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Pending Technical',
+      checkInAt: '2026-12-11T02:00:00Z',
+      reportStatusLabel: 'PENDING',
+      approvalStatus: 'BUTUH APPROVAL'
+    }),
+    // 6b. Pending (Approved - Pending)
+    makeTicket({
+      id: 'EX06B',
+      woNumber: 'WO-EX-006B',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'Pending',
+      statusWOInstaller: 'Pending Technical',
+      ticketResult: 'Closed',
+      reportStatusLabel: 'PENDING',
+      approvalStatus: 'APPROVED',
+      dispatchApprovalStatus: 'Approved - Pending'
+    }),
+    // 7. Reschedule
+    makeTicket({
+      id: 'EX07',
+      woNumber: 'WO-EX-007',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOAgent: 'Reschedule',
+      statusWOInstaller: 'Pending Technical',
+      ticketResult: 'Closed',
+      reportStatusLabel: 'RESCHEDULE',
+      approvalStatus: 'APPROVED',
+      dispatchApprovalStatus: 'Approved - Reschedule'
+    }),
+    // 8. Cancel
+    makeTicket({
+      id: 'EX08',
+      woNumber: 'WO-EX-008',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'Cancel',
+      statusWOInstaller: 'Failed / Cancelled',
+      ticketResult: 'Closed',
+      reportStatusLabel: 'CANCEL',
+      approvalStatus: 'APPROVED',
+      dispatchApprovalStatus: 'Approved - Cancel'
+    }),
+    // 9. Perlu Revisi
+    makeTicket({
+      id: 'EX09',
+      woNumber: 'WO-EX-009',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Completed',
+      checkInAt: '2026-12-11T02:00:00Z',
+      checkOutAt: '2026-12-11T02:50:00Z',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'REJECTED',
+      rejectionReason: 'Foto redaman buram'
+    }),
+    // 10a. Status Tidak Terpetakan (unknown status string -> NEVER silently into Pending)
+    makeTicket({
+      id: 'EX10',
+      woNumber: 'WO-EX-010',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'MYSTERY_LEGACY_STATUS',
+      statusWOInstaller: 'Assigned'
+    }),
+    // 10b. Status Tidak Terpetakan (conflicting Approved outcome vs Agent status)
+    makeTicket({
+      id: 'EX10B',
+      woNumber: 'WO-EX-010B',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOAgent: 'Cancel',
+      statusWOInstaller: 'Completed',
+      ticketResult: 'Closed',
+      approvalStatus: 'APPROVED',
+      dispatchApprovalStatus: 'Approved - Done'
+    }),
+    // 10c. Status Tidak Terpetakan (checked-in without installer assignment)
+    makeTicket({
+      id: 'EX10C',
+      woNumber: 'WO-EX-010C',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'On Site',
+      checkInAt: '2026-12-11T02:15:00Z'
+    }),
+    // Missing Appointment Date -> excluded from denominator, surfaced in missingAppointmentDateCount
+    makeTicket({
+      id: 'EX_NODATE',
+      woNumber: 'WO-EX-NODATE',
+      appointmentDate: '',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Assigned'
+    }),
+    // Duplicate conflicting record for WO-EX-003 -> counted ONCE, surfaced in integrityAnomalies
+    makeTicket({
+      id: 'EX03_DUP',
+      woNumber: 'WO-EX-003',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Assigned',
+      updatedAt: '2026-12-11T01:00:00Z'
+    }),
+    // Archived & Deleted -> excluded from denominator
+    makeTicket({
+      id: 'EX_ARCH',
+      woNumber: 'WO-EX-ARCH',
+      isArchived: true
+    }),
+    makeTicket({
+      id: 'EX_DEL',
+      woNumber: 'WO-EX-DEL',
+      isDeleted: true
+    }),
+    // Midnight WIB IN vs OUT
+    makeTicket({
+      id: 'EX_WIB_IN',
+      woNumber: 'WO-EX-WIB-IN',
+      appointmentDate: '2026-12-10T17:00:00Z',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Assigned'
+    }),
+    makeTicket({
+      id: 'EX_WIB_OUT',
+      woNumber: 'WO-EX-WIB-OUT',
+      appointmentDate: '2026-12-10T16:59:59Z',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Assigned'
+    })
+  ];
+
+  const dist = computeLeaderProgressDistribution({
+    tickets: fullPool,
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TODAY_WIB,
+    fallbackDateWIB: TODAY_WIB
+  });
+
+  // Denominator = 14 distinct active valid-date WOs (EX01..EX10C + EX_WIB_IN)
+  assert.equal(dist.totalDistinctWo, 14);
+  assert.equal(dist.validation.isValid, true);
+  assert.equal(dist.validation.countSum, 14);
+  assert.equal(dist.validation.percentageSumTenths, 1000);
+  assert.equal(dist.validation.percentageSumDisplay, '100.0%');
+
+  const expectedByCategory: Record<LeaderProgressLifecycleCategoryKey, string[]> = {
+    belum_assign: ['EX01'],
+    tugas_baru: ['EX02', 'EX_WIB_IN'],
+    checkin_progress: ['EX03'],
+    report_complete: ['EX04'],
+    wo_selesai: ['EX05'],
+    pending: ['EX06', 'EX06B'],
+    reschedule: ['EX07'],
+    cancel: ['EX08'],
+    perlu_revisi: ['EX09'],
+    status_tidak_terpetakan: ['EX10', 'EX10B', 'EX10C']
+  };
+
+  for (const cat of LEADER_PROGRESS_LIFECYCLE_ORDER) {
+    assert.equal(dist.categoryCounts[cat], expectedByCategory[cat].length, `Count mismatch for ${cat}`);
+    const drilldown = filterLeaderProgressDistributionTickets(dist.baseTickets, { selectedCategory: cat });
+    assert.equal(drilldown.length, dist.categoryCounts[cat], `1:1 drilldown mismatch for ${cat}`);
+    assert.deepEqual(
+      drilldown.map(t => t.id).sort(),
+      [...expectedByCategory[cat]].sort(),
+      `Drilldown IDs mismatch for ${cat}`
+    );
+  }
+
+  // Unmapped statuses NEVER leak into Pending
+  const pendingDrillIds = filterLeaderProgressDistributionTickets(dist.baseTickets, {
+    selectedCategory: 'pending'
+  }).map(t => t.id);
+  assert.equal(pendingDrillIds.includes('EX01'), false);
+  assert.equal(pendingDrillIds.includes('EX02'), false);
+  assert.equal(pendingDrillIds.includes('EX10'), false);
+  assert.equal(pendingDrillIds.includes('EX10B'), false);
+  assert.equal(pendingDrillIds.includes('EX10C'), false);
+
+  // Report Complete !== WO Selesai
+  assert.notEqual(
+    classifyLeaderProgressLifecycle(fullPool.find(t => t.id === 'EX04')!).category,
+    classifyLeaderProgressLifecycle(fullPool.find(t => t.id === 'EX05')!).category
+  );
+
+  // Butuh Approval is strictly secondary (EX04 + EX06 = 2) and NOT added to N_total or category sum
+  assert.equal(dist.butuhApprovalCount, 2);
+  const butuhApprovalDrill = filterLeaderProgressDistributionTickets(dist.baseTickets, {
+    selectedCategory: 'butuh_approval'
+  });
+  assert.deepEqual(butuhApprovalDrill.map(t => t.id).sort(), ['EX04', 'EX06']);
+
+  // Missing appointment date and duplicate integrity anomalies are surfaced cleanly
+  assert.equal(dist.missingAppointmentDateCount, 1);
+  assert.equal(dist.missingAppointmentDateTickets[0].id, 'EX_NODATE');
+  assert.equal(dist.integrityAnomalies.length, 1);
+  assert.equal(dist.integrityAnomalies[0].woNumber, 'WO-EX-003');
+  assert.equal(dist.integrityAnomalies[0].conflictType, 'conflicting_date_or_status');
+  assert.equal(dist.normalClassifiedCount, 11);
+  assert.equal(dist.unmappedCount, 3);
+});
+
+test('Largest Remainder (Hamilton) percentage allocation sums to exact 100.0% for odd denominators and returns empty state for N=0', () => {
+  const zeroCounts = Object.fromEntries(
+    LEADER_PROGRESS_LIFECYCLE_ORDER.map(k => [k, 0])
+  ) as Record<LeaderProgressLifecycleCategoryKey, number>;
+
+  // N = 3 (1, 1, 1) -> 33.4%, 33.3%, 33.3% = 100.0%
+  const n3 = { ...zeroCounts, belum_assign: 1, tugas_baru: 1, checkin_progress: 1 };
+  const res3 = computeExclusivePercentagesLargestRemainder(n3, 3);
+  assert.equal(res3.sumTenths, 1000);
+  assert.equal(res3.percentages.belum_assign, 33.4);
+  assert.equal(res3.percentages.tugas_baru, 33.3);
+  assert.equal(res3.percentages.checkin_progress, 33.3);
+
+  // N = 7 -> sum tenths must equal 1000
+  const n7 = {
+    ...zeroCounts,
+    belum_assign: 1,
+    tugas_baru: 2,
+    checkin_progress: 2,
+    report_complete: 1,
+    wo_selesai: 1
+  };
+  const res7 = computeExclusivePercentagesLargestRemainder(n7, 7);
+  assert.equal(res7.sumTenths, 1000);
+
+  // N = 13 across 7 categories -> sum tenths must equal 1000
+  const n13 = {
+    ...zeroCounts,
+    belum_assign: 2,
+    tugas_baru: 3,
+    checkin_progress: 2,
+    report_complete: 1,
+    wo_selesai: 2,
+    pending: 2,
+    cancel: 1
+  };
+  const res13 = computeExclusivePercentagesLargestRemainder(n13, 13);
+  assert.equal(res13.sumTenths, 1000);
+
+  // N = 0 -> null percentages (rendered as '—'), no NaN/Infinity
+  const res0 = computeExclusivePercentagesLargestRemainder(zeroCounts, 0);
+  assert.equal(res0.sumTenths, 0);
+  for (const key of LEADER_PROGRESS_LIFECYCLE_ORDER) {
+    assert.equal(res0.percentages[key], null);
+  }
+  const dist0 = computeLeaderProgressDistribution({
+    tickets: [],
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TODAY_WIB
+  });
+  assert.equal(dist0.totalDistinctWo, 0);
+  assert.equal(dist0.validation.isValid, true);
+  assert.equal(dist0.validation.percentageSumDisplay, '—');
+});
+
+test('Appointment Date (WIB) range bounds, reschedule cohort transitions, and post-appointment status updates keep exact consistency', () => {
+  const bounds = getWibPeriodBoundsCanonical('2026-12-10', '2026-12-12');
+  assert.equal(bounds.startDateWIB, '2026-12-10');
+  assert.equal(bounds.endDateWIB, '2026-12-12');
+  assert.equal(bounds.endExclusiveDateWIB, '2026-12-13');
+
+  const woMoved = makeTicket({
+    id: 'MV01',
+    woNumber: 'WO-MV-001',
+    appointmentDate: TODAY_WIB,
+    installerId: 'inst_a',
+    installerName: 'Teknisi Andi',
+    statusWOInstaller: 'Assigned'
+  });
+  const woOther = makeTicket({
+    id: 'MV02',
+    woNumber: 'WO-MV-002',
+    appointmentDate: TODAY_WIB,
+    installerId: 'inst_b',
+    installerName: 'Teknisi Budi',
+    statusWOInstaller: 'Completed',
+    reportStatusLabel: 'COMPLETE',
+    approvalStatus: 'BUTUH APPROVAL'
+  });
+
+  // Initial cohort on TODAY_WIB = 2 WOs
+  const day1Before = computeLeaderProgressDistribution({
+    tickets: [woMoved, woOther],
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TODAY_WIB
+  });
+  assert.equal(day1Before.totalDistinctWo, 2);
+  assert.equal(day1Before.categoryCounts.tugas_baru, 1);
+  assert.equal(day1Before.categoryCounts.report_complete, 1);
+
+  // Reschedule moves woMoved's appointmentDate to TOMORROW_WIB -> leaves TODAY_WIB and enters TOMORROW_WIB
+  const woMovedRescheduled = { ...woMoved, appointmentDate: TOMORROW_WIB };
+  const day1AfterResched = computeLeaderProgressDistribution({
+    tickets: [woMovedRescheduled, woOther],
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TODAY_WIB
+  });
+  const day2AfterResched = computeLeaderProgressDistribution({
+    tickets: [woMovedRescheduled, woOther],
+    currentUser: LEADER_USER,
+    startDateWIB: TOMORROW_WIB,
+    endDateWIB: TOMORROW_WIB
+  });
+  const twoDayRange = computeLeaderProgressDistribution({
+    tickets: [woMovedRescheduled, woOther],
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TOMORROW_WIB
+  });
+  assert.equal(day1AfterResched.totalDistinctWo, 1);
+  assert.equal(day2AfterResched.totalDistinctWo, 1);
+  assert.equal(twoDayRange.totalDistinctWo, 2);
+  assert.equal(twoDayRange.validation.percentageSumDisplay, '100.0%');
+
+  // Post-appointment status update: Dispatch approves woOther -> Report Complete (0) moves to WO Selesai (1), same denominator
+  const woOtherApproved: Ticket = {
+    ...woOther,
+    statusWOAgent: 'Done',
+    ticketResult: 'Closed',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done'
+  };
+  const day1Approved = computeLeaderProgressDistribution({
+    tickets: [woMovedRescheduled, woOtherApproved],
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TODAY_WIB
+  });
+  assert.equal(day1Approved.totalDistinctWo, 1);
+  assert.equal(day1Approved.categoryCounts.report_complete, 0);
+  assert.equal(day1Approved.categoryCounts.wo_selesai, 1);
+  assert.equal(day1Approved.butuhApprovalCount, 0);
+  assert.equal(day1Approved.validation.percentageSumDisplay, '100.0%');
+});
+

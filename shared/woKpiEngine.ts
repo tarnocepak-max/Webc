@@ -1827,3 +1827,851 @@ export function resolveKpiFreshnessStatus(params: {
   }
   return 'ESTIMASI';
 }
+
+// ============================================================================
+// 8. LEADER PROGRESS EXCLUSIVE LIFECYCLE DISTRIBUTION ENGINE (EXACT 100.0%)
+// ============================================================================
+
+export type LeaderProgressLifecycleCategoryKey =
+  | 'belum_assign'
+  | 'tugas_baru'
+  | 'checkin_progress'
+  | 'report_complete'
+  | 'wo_selesai'
+  | 'pending'
+  | 'reschedule'
+  | 'cancel'
+  | 'perlu_revisi'
+  | 'status_tidak_terpetakan';
+
+export const LEADER_PROGRESS_LIFECYCLE_ORDER: readonly LeaderProgressLifecycleCategoryKey[] = [
+  'belum_assign',
+  'tugas_baru',
+  'checkin_progress',
+  'report_complete',
+  'wo_selesai',
+  'pending',
+  'reschedule',
+  'cancel',
+  'perlu_revisi',
+  'status_tidak_terpetakan'
+] as const;
+
+export const LEADER_PROGRESS_LIFECYCLE_LABELS: Record<LeaderProgressLifecycleCategoryKey, string> = {
+  belum_assign: 'Belum Assign',
+  tugas_baru: 'Tugas Baru',
+  checkin_progress: 'Check-in / Progress',
+  report_complete: 'Report Complete',
+  wo_selesai: 'WO Selesai',
+  pending: 'Pending',
+  reschedule: 'Reschedule',
+  cancel: 'Cancel',
+  perlu_revisi: 'Perlu Revisi',
+  status_tidak_terpetakan: 'Status Tidak Terpetakan'
+};
+
+export interface LeaderProgressLifecycleClassification {
+  category: LeaderProgressLifecycleCategoryKey;
+  label: string;
+  isButuhApproval: boolean;
+  isUnmapped: boolean;
+  unmappedReasons: string[];
+  signals: {
+    hasValidAssignment: boolean;
+    isCheckedIn: boolean;
+    approvalToken: string;
+    dispatchOutcomeToken: string | null;
+    reportToken: string;
+    statusWOAgentToken: string;
+    statusWOInstallerToken: string;
+  };
+}
+
+export interface LeaderProgressIntegrityAnomaly {
+  key: string;
+  woNumber: string;
+  duplicateCount: number;
+  conflictType: 'duplicate_record' | 'conflicting_date_or_status';
+  detail: string;
+}
+
+export interface LeaderProgressDistributionValidation {
+  isValid: boolean;
+  expectedTotal: number;
+  countSum: number;
+  normalClassifiedCount: number;
+  unmappedCount: number;
+  percentageSumTenths: number;
+  percentageSumDisplay: string;
+  errors: string[];
+}
+
+export interface LeaderProgressDistributionResult<T = any> {
+  period: {
+    startDateWIB: string;
+    endDateWIB: string;
+    isSingleDay: boolean;
+    startInclusiveWibLabel: string;
+    endExclusiveDateWIB: string;
+    endExclusiveWibLabel: string;
+  };
+  totalDistinctWo: number;
+  categoryCounts: Record<LeaderProgressLifecycleCategoryKey, number>;
+  categoryPercentages: Record<LeaderProgressLifecycleCategoryKey, number | null>;
+  categoryPercentageTenths: Record<LeaderProgressLifecycleCategoryKey, number | null>;
+  normalClassifiedCount: number;
+  unmappedCount: number;
+  butuhApprovalCount: number;
+  butuhApprovalTickets: T[];
+  missingAppointmentDateCount: number;
+  missingAppointmentDateTickets: T[];
+  invalidIdentityCount: number;
+  duplicateResolvedCount: number;
+  integrityAnomalies: LeaderProgressIntegrityAnomaly[];
+  validation: LeaderProgressDistributionValidation;
+  baseTickets: T[];
+  classificationsByTicketId: Map<string, LeaderProgressLifecycleClassification>;
+}
+
+const INVALID_INSTALLER_NAME_TOKENS = new Set([
+  ...INVALID_IDENTIFIER_TOKENS,
+  'unassigned',
+  'belum assign',
+  'belum di-assign'
+]);
+
+function normExactToken(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  return String(raw).trim().toUpperCase().replace(/\s+/g, ' ');
+}
+
+function addDaysYmdWib(ymd: string, deltaDays: number): string {
+  const match = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return ymd;
+  const utc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays);
+  const dt = new Date(utc);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getWibPeriodBoundsCanonical(
+  startDateInput?: string | null,
+  endDateInput?: string | null,
+  fallbackDateWib: string = getJakartaDateStringCanonical()
+): {
+  startDateWIB: string;
+  endDateWIB: string;
+  isSingleDay: boolean;
+  startInclusiveWibLabel: string;
+  endExclusiveDateWIB: string;
+  endExclusiveWibLabel: string;
+} {
+  const safeFallback = normalizeStrictAppointmentDateCanonical(fallbackDateWib) || getJakartaDateStringCanonical();
+  let start = normalizeStrictAppointmentDateCanonical(startDateInput) || safeFallback;
+  let end = normalizeStrictAppointmentDateCanonical(endDateInput) || start;
+  if (end < start) {
+    const tmp = start;
+    start = end;
+    end = tmp;
+  }
+  const endExclusiveDateWIB = addDaysYmdWib(end, 1);
+  return {
+    startDateWIB: start,
+    endDateWIB: end,
+    isSingleDay: start === end,
+    startInclusiveWibLabel: `${start} 00:00:00 WIB`,
+    endExclusiveDateWIB,
+    endExclusiveWibLabel: `< ${endExclusiveDateWIB} 00:00:00 WIB`
+  };
+}
+
+export function isAppointmentDateInWibPeriodCanonical(
+  ticket: any,
+  startDateWIB: string,
+  endDateWIB: string
+): boolean {
+  const appDate = getStrictAppointmentDateCanonical(ticket);
+  if (!appDate) return false;
+  return appDate >= startDateWIB && appDate <= endDateWIB;
+}
+
+function hasValidLeaderAssignmentIdentity(ticket: any): boolean {
+  if (!ticket || typeof ticket !== 'object') return false;
+  const instName = normScope(ticket.installerName);
+  const hasValidName = Boolean(instName && !INVALID_INSTALLER_NAME_TOKENS.has(instName));
+  const rawIds = [
+    ticket.installerId,
+    ticket.installerUserId,
+    ticket.installerUid,
+    ticket.assignedToUid,
+    ticket.assignedToId
+  ];
+  const hasValidId = rawIds.some(v => Boolean(normalizeCanonicalRecordId(v)));
+  const assignedToNorm = normScope(ticket.assignedTo);
+  const hasValidAssignedTo = Boolean(assignedToNorm && !INVALID_INSTALLER_NAME_TOKENS.has(assignedToNorm));
+  return hasValidName || hasValidId || hasValidAssignedTo;
+}
+
+function pickLatestProgressReportEntry(ticket: any): any | null {
+  const list = Array.isArray(ticket?.progressReports) ? ticket.progressReports : [];
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0] || null;
+  let best = list[0];
+  let bestScore = (typeof best?.versionNumber === 'number' ? best.versionNumber : 0) * 1e13 + (parseEpochMsSafe(best?.timestamp) ?? 0);
+  for (let i = 1; i < list.length; i++) {
+    const item = list[i];
+    if (!item || typeof item !== 'object') continue;
+    const score =
+      (typeof item.versionNumber === 'number' ? item.versionNumber : 0) * 1e13 +
+      (parseEpochMsSafe(item.timestamp) ?? 0);
+    if (score > bestScore) {
+      best = item;
+      bestScore = score;
+    }
+  }
+  return best || null;
+}
+
+type ExactReportToken = 'NONE' | 'COMPLETE' | 'PENDING' | 'RESCHEDULE' | 'CANCEL' | 'UNMAPPED';
+
+function mapExactStructuredReportToken(raw: unknown): ExactReportToken {
+  const tok = normExactToken(raw);
+  if (!tok) return 'NONE';
+  if (tok === 'COMPLETE' || tok === 'COMPLETED' || tok === 'DONE' || tok === 'INSTALLED' || tok === 'BERHASIL') {
+    return 'COMPLETE';
+  }
+  if (tok === 'PENDING' || tok === 'TERTUNDA' || tok === 'KENDALA' || tok === 'PENDING TECHNICAL') {
+    return 'PENDING';
+  }
+  if (tok === 'RESCHEDULE' || tok === 'RESCHEDULED' || tok === 'RESCH') {
+    return 'RESCHEDULE';
+  }
+  if (
+    tok === 'CANCEL' ||
+    tok === 'CANCELLED' ||
+    tok === 'CANCELED' ||
+    tok === 'FAILED' ||
+    tok === 'FAILED / CANCELLED' ||
+    tok === 'BATAL' ||
+    tok === 'UNSUCCESS'
+  ) {
+    return 'CANCEL';
+  }
+  return 'UNMAPPED';
+}
+
+type ExactApprovalToken = 'NONE' | 'BUTUH_APPROVAL' | 'APPROVED' | 'REVISION' | 'UNMAPPED';
+
+function mapExactApprovalToken(raw: unknown): ExactApprovalToken {
+  const tok = normExactToken(raw);
+  if (!tok || tok === 'NONE') return 'NONE';
+  if (tok === 'BUTUH APPROVAL' || tok === 'WAITING APPROVAL' || tok === 'PENDING APPROVAL') {
+    return 'BUTUH_APPROVAL';
+  }
+  if (tok === 'APPROVED') return 'APPROVED';
+  if (tok === 'REJECTED' || tok === 'REVISI' || tok === 'REVISION' || tok === 'REVISION / REJECTED') {
+    return 'REVISION';
+  }
+  return 'UNMAPPED';
+}
+
+type ExactDispatchOutcomeToken = DispatchApprovalWoAgentStatus | 'NONE' | 'UNMAPPED';
+
+function mapExactDispatchOutcomeToken(raw: unknown): ExactDispatchOutcomeToken {
+  const tok = normExactToken(raw);
+  if (!tok) return 'NONE';
+  if (tok === 'APPROVED - DONE' || tok === 'DONE' || tok === 'COMPLETE' || tok === 'COMPLETED' || tok === 'RESOLVED') {
+    return 'Done';
+  }
+  if (tok === 'APPROVED - PENDING' || tok === 'PENDING' || tok === 'PENDING TECHNICAL' || tok === 'TERTUNDA') {
+    return 'Pending';
+  }
+  if (tok === 'APPROVED - RESCHEDULE' || tok === 'RESCHEDULE' || tok === 'RESCHEDULED') {
+    return 'Reschedule';
+  }
+  if (tok === 'APPROVED - CANCEL' || tok === 'CANCEL' || tok === 'CANCELLED' || tok === 'CANCELED' || tok === 'BATAL') {
+    return 'Cancel';
+  }
+  return 'UNMAPPED';
+}
+
+type ExactAgentToken = 'EMPTY' | 'OPEN_PENDING_DEFAULT' | 'OPEN_ACTIVE' | 'DONE' | 'CLOSED' | 'RESCHEDULE' | 'CANCEL' | 'UNMAPPED';
+
+function mapExactAgentStatusToken(raw: unknown): ExactAgentToken {
+  const tok = normExactToken(raw);
+  if (!tok) return 'EMPTY';
+  if (tok === 'PENDING') return 'OPEN_PENDING_DEFAULT';
+  if (tok === 'ASSIGNED' || tok === 'IN PROGRESS' || tok === 'PROGRESS' || tok === 'OPEN') return 'OPEN_ACTIVE';
+  if (tok === 'DONE' || tok === 'COMPLETE' || tok === 'COMPLETED' || tok === 'RESOLVED') return 'DONE';
+  if (tok === 'CLOSED') return 'CLOSED';
+  if (tok === 'RESCHEDULE' || tok === 'RESCHEDULED') return 'RESCHEDULE';
+  if (tok === 'CANCEL' || tok === 'CANCELLED' || tok === 'CANCELED' || tok === 'BATAL') return 'CANCEL';
+  return 'UNMAPPED';
+}
+
+type ExactInstallerToken =
+  | 'UNASSIGNED'
+  | 'ASSIGNED'
+  | 'ACTIVE_PROGRESS'
+  | 'COMPLETED'
+  | 'PENDING_TECHNICAL'
+  | 'RESCHEDULE'
+  | 'CANCEL'
+  | 'UNMAPPED';
+
+function mapExactInstallerStatusToken(raw: unknown): ExactInstallerToken {
+  const tok = normExactToken(raw);
+  if (!tok || tok === 'UNASSIGNED') return 'UNASSIGNED';
+  if (tok === 'ASSIGNED') return 'ASSIGNED';
+  if (
+    tok === 'EN ROUTE' ||
+    tok === 'ON SITE' ||
+    tok === 'IN PROGRESS' ||
+    tok === 'PROGRESS' ||
+    tok === 'SEDANG DIKERJAKAN'
+  ) {
+    return 'ACTIVE_PROGRESS';
+  }
+  if (tok === 'COMPLETED' || tok === 'COMPLETE' || tok === 'INSTALLED') return 'COMPLETED';
+  if (tok === 'PENDING TECHNICAL' || tok === 'PENDING') return 'PENDING_TECHNICAL';
+  if (tok === 'RESCHEDULE' || tok === 'RESCHEDULED') return 'RESCHEDULE';
+  if (tok === 'FAILED / CANCELLED' || tok === 'CANCEL' || tok === 'CANCELLED' || tok === 'CANCELED') {
+    return 'CANCEL';
+  }
+  return 'UNMAPPED';
+}
+
+/**
+ * Deterministic single-source-of-truth Exclusive Lifecycle Classifier for Leader Progress.
+ *
+ * Guarantees:
+ * - Every WO maps to EXACTLY ONE of the 10 primary categories.
+ * - `Report Complete` (submitted COMPLETE awaiting final approval) and `WO Selesai` (`Approved - Done`) are strictly separated.
+ * - `Butuh Approval` is returned solely as secondary verification flag (`isButuhApproval`), NEVER as a primary category.
+ * - Unrecognized, unmapped, or contradictory statuses map strictly to `status_tidak_terpetakan` (NEVER silently to `Pending`).
+ * - Exact token matching only (no substring matching that could misclassify unknown/custom strings).
+ */
+export function classifyLeaderProgressLifecycle(ticket: any): LeaderProgressLifecycleClassification {
+  const unmappedReasons: string[] = [];
+
+  if (!ticket || typeof ticket !== 'object') {
+    return {
+      category: 'status_tidak_terpetakan',
+      label: LEADER_PROGRESS_LIFECYCLE_LABELS.status_tidak_terpetakan,
+      isButuhApproval: false,
+      isUnmapped: true,
+      unmappedReasons: ['Objek WO tidak valid'],
+      signals: {
+        hasValidAssignment: false,
+        isCheckedIn: false,
+        approvalToken: 'NONE',
+        dispatchOutcomeToken: null,
+        reportToken: 'NONE',
+        statusWOAgentToken: 'EMPTY',
+        statusWOInstallerToken: 'UNASSIGNED'
+      }
+    };
+  }
+
+  const approvalRaw = ticket.approvalStatus;
+  const dispatchOutcomeRaw = ticket.dispatchApprovalStatus;
+  const ticketResultRaw = normExactToken(ticket.ticketResult);
+  const agentRaw = ticket.statusWOAgent ?? ticket.status_wo_agent;
+  const installerRaw = ticket.statusWOInstaller ?? ticket.status_wo_installer;
+  const waStatusRaw = normExactToken(ticket.statusWhatsApp ?? ticket.status_whatsapp);
+
+  const latestReport = pickLatestProgressReportEntry(ticket);
+  const structuredReportRawCandidates = [
+    latestReport?.reportStatusLabel,
+    latestReport?.reportStatus,
+    ticket.reportStatusLabel
+  ];
+  const fallbackTechCandidates = [
+    ticket.technicalReport?.mainCategory,
+    ticket.technicalReport?.workResult
+  ];
+
+  const approvalToken = mapExactApprovalToken(approvalRaw);
+  const dispatchOutcomeToken = mapExactDispatchOutcomeToken(dispatchOutcomeRaw);
+  const agentToken = mapExactAgentStatusToken(agentRaw);
+  const installerToken = mapExactInstallerStatusToken(installerRaw);
+
+  let reportToken: ExactReportToken = 'NONE';
+  for (const cand of structuredReportRawCandidates) {
+    const t = mapExactStructuredReportToken(cand);
+    if (t === 'UNMAPPED') {
+      unmappedReasons.push(`Status laporan "${String(cand).trim()}" belum terpetakan`);
+      reportToken = 'UNMAPPED';
+      break;
+    }
+    if (t !== 'NONE') {
+      reportToken = t;
+      break;
+    }
+  }
+  if (reportToken === 'NONE') {
+    for (const cand of fallbackTechCandidates) {
+      const t = mapExactStructuredReportToken(cand);
+      if (t !== 'NONE' && t !== 'UNMAPPED') {
+        reportToken = t;
+        break;
+      }
+    }
+  }
+
+  if (approvalToken === 'UNMAPPED') {
+    unmappedReasons.push(`approvalStatus "${String(approvalRaw).trim()}" belum terpetakan`);
+  }
+  if (dispatchOutcomeToken === 'UNMAPPED') {
+    unmappedReasons.push(`dispatchApprovalStatus "${String(dispatchOutcomeRaw).trim()}" belum terpetakan`);
+  }
+  if (ticketResultRaw && ticketResultRaw !== 'OPEN' && ticketResultRaw !== 'CLOSED') {
+    unmappedReasons.push(`ticketResult "${String(ticket.ticketResult).trim()}" belum terpetakan`);
+  }
+  if (agentToken === 'UNMAPPED') {
+    unmappedReasons.push(`statusWOAgent "${String(agentRaw).trim()}" belum terpetakan`);
+  }
+  if (installerToken === 'UNMAPPED') {
+    unmappedReasons.push(`statusWOInstaller "${String(installerRaw).trim()}" belum terpetakan`);
+  }
+
+  const isButuhApproval = approvalToken === 'BUTUH_APPROVAL';
+  const hasValidAssignment = hasValidLeaderAssignmentIdentity(ticket);
+  const wsToken = normExactToken(ticket.workSessionStatus ?? ticket.work_session_status);
+  const isCheckedIn =
+    Boolean(ticket.checkInAt && String(ticket.checkInAt).trim()) ||
+    Boolean(ticket.workStartedAt && String(ticket.workStartedAt).trim()) ||
+    wsToken === 'SEDANG DIKERJAKAN' ||
+    wsToken === 'SELESAI' ||
+    installerToken === 'ACTIVE_PROGRESS';
+
+  const makeResult = (
+    category: LeaderProgressLifecycleCategoryKey,
+    extraReasons: string[] = []
+  ): LeaderProgressLifecycleClassification => {
+    const mergedReasons = [...unmappedReasons, ...extraReasons];
+    return {
+      category,
+      label: LEADER_PROGRESS_LIFECYCLE_LABELS[category],
+      isButuhApproval,
+      isUnmapped: category === 'status_tidak_terpetakan',
+      unmappedReasons: mergedReasons,
+      signals: {
+        hasValidAssignment,
+        isCheckedIn,
+        approvalToken,
+        dispatchOutcomeToken: dispatchOutcomeToken === 'NONE' ? null : String(dispatchOutcomeToken),
+        reportToken,
+        statusWOAgentToken: agentToken,
+        statusWOInstallerToken: installerToken
+      }
+    };
+  };
+
+  if (unmappedReasons.length > 0) {
+    return makeResult('status_tidak_terpetakan');
+  }
+
+  const isClosed = ticketResultRaw === 'CLOSED' || agentToken === 'CLOSED';
+
+  // Rule 1: Perlu Revisi (returned by Dispatch for technician revision)
+  if (approvalToken === 'REVISION') {
+    if (isClosed) {
+      return makeResult('status_tidak_terpetakan', ['Konflik: status revisi namun ticketResult Closed']);
+    }
+    return makeResult('perlu_revisi');
+  }
+
+  // Rule 2: Approved / Closed Final Dispatch Outcomes
+  if (approvalToken === 'APPROVED' || isClosed) {
+    let agentOutcome: DispatchApprovalWoAgentStatus | null = null;
+    if (agentToken === 'DONE' || agentToken === 'CLOSED') agentOutcome = 'Done';
+    else if (agentToken === 'OPEN_PENDING_DEFAULT') agentOutcome = 'Pending';
+    else if (agentToken === 'RESCHEDULE') agentOutcome = 'Reschedule';
+    else if (agentToken === 'CANCEL') agentOutcome = 'Cancel';
+
+    const dispatchOutcome: DispatchApprovalWoAgentStatus | null =
+      dispatchOutcomeToken !== 'NONE' && dispatchOutcomeToken !== 'UNMAPPED' ? dispatchOutcomeToken : null;
+
+    if (dispatchOutcome && agentOutcome && dispatchOutcome !== agentOutcome) {
+      return makeResult('status_tidak_terpetakan', [
+        `Konflik hasil final: dispatchApprovalStatus (${dispatchOutcome}) vs statusWOAgent (${agentOutcome})`
+      ]);
+    }
+
+    const resolvedFinal = dispatchOutcome || agentOutcome || (
+      reportToken === 'COMPLETE'
+        ? 'Done'
+        : reportToken === 'PENDING'
+        ? 'Pending'
+        : reportToken === 'RESCHEDULE'
+        ? 'Reschedule'
+        : reportToken === 'CANCEL'
+        ? 'Cancel'
+        : null
+    );
+
+    if (resolvedFinal === 'Done') return makeResult('wo_selesai');
+    if (resolvedFinal === 'Pending') return makeResult('pending');
+    if (resolvedFinal === 'Reschedule') return makeResult('reschedule');
+    if (resolvedFinal === 'Cancel') return makeResult('cancel');
+
+    return makeResult('status_tidak_terpetakan', ['WO Approved/Closed tanpa outcome final yang tervalidasi']);
+  }
+
+  // Rule 3: Reschedule (open / superseded / report RESCHEDULE)
+  const isReschedule =
+    Boolean(ticket.isRescheduledSuperseded) ||
+    Boolean(ticket.rescheduledToWoId && String(ticket.rescheduledToWoId).trim()) ||
+    agentToken === 'RESCHEDULE' ||
+    reportToken === 'RESCHEDULE' ||
+    installerToken === 'RESCHEDULE' ||
+    waStatusRaw === 'RESCHEDULE_REQUESTED';
+
+  if (isReschedule) {
+    return makeResult('reschedule');
+  }
+
+  // Rule 4: Cancel (open cancel report / installer Failed / Agent Cancel)
+  const isCancel =
+    agentToken === 'CANCEL' ||
+    reportToken === 'CANCEL' ||
+    installerToken === 'CANCEL' ||
+    waStatusRaw === 'CANCELLED';
+
+  if (isCancel) {
+    return makeResult('cancel');
+  }
+
+  // Rule 5: Report Complete (submitted COMPLETE awaiting final approval, NOT yet Approved - Done)
+  const isReportComplete =
+    reportToken === 'COMPLETE' ||
+    installerToken === 'COMPLETED' ||
+    agentToken === 'DONE';
+
+  if (isReportComplete) {
+    return makeResult('report_complete');
+  }
+
+  // Rule 6: Pending (valid technical Pending report / Pending Technical state — NEVER raw default statusWOAgent='Pending' alone!)
+  const hasKendalaPending =
+    Array.isArray(ticket.kendalaReports) &&
+    ticket.kendalaReports.length > 0 &&
+    installerToken !== 'ACTIVE_PROGRESS';
+  const isPending =
+    reportToken === 'PENDING' ||
+    installerToken === 'PENDING_TECHNICAL' ||
+    hasKendalaPending;
+
+  if (isPending) {
+    return makeResult('pending');
+  }
+
+  // Consistency check: BUTUH APPROVAL without any recognized submitted outcome
+  if (isButuhApproval) {
+    return makeResult('status_tidak_terpetakan', [
+      'approvalStatus BUTUH APPROVAL tanpa status laporan yang terpetakan'
+    ]);
+  }
+
+  // Rule 7: Belum Assign (missing valid installer identity)
+  if (!hasValidAssignment) {
+    if (isCheckedIn) {
+      return makeResult('status_tidak_terpetakan', [
+        'WO berstatus check-in/progress namun belum memiliki assignment installer yang valid'
+      ]);
+    }
+    return makeResult('belum_assign');
+  }
+
+  // Rule 8: Check-in / Progress (valid assignment + checked in / active progress)
+  if (isCheckedIn) {
+    return makeResult('checkin_progress');
+  }
+
+  // Rule 9: Tugas Baru (valid assignment, not yet checked in)
+  return makeResult('tugas_baru');
+}
+
+/**
+ * Largest Remainder Method (Hamilton apportionment) at 0.1% precision (tenths of a percent)
+ * so displayed 1-decimal percentages sum to EXACTLY 100.0% whenever N_total > 0.
+ */
+export function computeExclusivePercentagesLargestRemainder(
+  counts: Record<LeaderProgressLifecycleCategoryKey, number>,
+  total: number
+): {
+  percentages: Record<LeaderProgressLifecycleCategoryKey, number | null>;
+  tenths: Record<LeaderProgressLifecycleCategoryKey, number | null>;
+  sumTenths: number;
+} {
+  const percentages = {} as Record<LeaderProgressLifecycleCategoryKey, number | null>;
+  const tenths = {} as Record<LeaderProgressLifecycleCategoryKey, number | null>;
+
+  if (!Number.isFinite(total) || total <= 0) {
+    for (const key of LEADER_PROGRESS_LIFECYCLE_ORDER) {
+      percentages[key] = null;
+      tenths[key] = null;
+    }
+    return { percentages, tenths, sumTenths: 0 };
+  }
+
+  const items = LEADER_PROGRESS_LIFECYCLE_ORDER.map((key, idx) => {
+    const count = Math.max(0, Math.trunc(counts[key] || 0));
+    const numerator = count * 1000;
+    const floorVal = Math.floor(numerator / total);
+    const remainder = numerator % total;
+    return { key, idx, count, floorVal, remainder };
+  });
+
+  const allocated = items.map(it => it.floorVal);
+  const floorSum = allocated.reduce((acc, v) => acc + v, 0);
+  const deficit = 1000 - floorSum;
+
+  if (deficit > 0) {
+    const eligible = items
+      .filter(it => it.count > 0)
+      .sort((a, b) => {
+        if (b.remainder !== a.remainder) return b.remainder - a.remainder;
+        return a.idx - b.idx;
+      });
+    for (let i = 0; i < deficit && i < eligible.length; i++) {
+      allocated[eligible[i].idx] += 1;
+    }
+  }
+
+  let sumTenths = 0;
+  for (let i = 0; i < items.length; i++) {
+    const tVal = allocated[i];
+    sumTenths += tVal;
+    tenths[items[i].key] = tVal;
+    percentages[items[i].key] = tVal / 10;
+  }
+
+  return { percentages, tenths, sumTenths };
+}
+
+function detectIntegrityAnomaliesInPool<T extends Record<string, any>>(
+  activeScopedTickets: T[],
+  dedupedTickets: T[]
+): LeaderProgressIntegrityAnomaly[] {
+  const anomalies: LeaderProgressIntegrityAnomaly[] = [];
+  const winnerById = new Map<string, T>();
+  const winnerByWo = new Map<string, T>();
+
+  for (const w of dedupedTickets) {
+    const id = normalizeCanonicalRecordId(w.id);
+    const wo = normalizeCanonicalWoNumber(w.woNumber || w.wo_number);
+    if (id) winnerById.set(id, w);
+    if (wo) winnerByWo.set(wo, w);
+  }
+
+  const groupedByCanonical = new Map<string, { winner: T; twins: T[]; woNumber: string }>();
+
+  for (const raw of activeScopedTickets) {
+    if (!raw || isExcludedTicketCanonical(raw)) continue;
+    const id = normalizeCanonicalRecordId(raw.id);
+    const wo = normalizeCanonicalWoNumber(raw.woNumber || raw.wo_number);
+    if (!id && !wo) continue;
+    const winner = (id && winnerById.get(id)) || (wo && winnerByWo.get(wo));
+    if (!winner) continue;
+    const groupKey = normalizeCanonicalRecordId(winner.id) || normalizeCanonicalWoNumber(winner.woNumber || winner.wo_number);
+    if (!groupKey) continue;
+    if (!groupedByCanonical.has(groupKey)) {
+      groupedByCanonical.set(groupKey, {
+        winner,
+        twins: [],
+        woNumber: String(winner.woNumber || raw.woNumber || groupKey)
+      });
+    }
+    groupedByCanonical.get(groupKey)!.twins.push(raw);
+  }
+
+  for (const [key, group] of groupedByCanonical.entries()) {
+    if (group.twins.length <= 1) continue;
+    const winnerDate = getStrictAppointmentDateCanonical(group.winner) || 'MISSING';
+    const winnerStage = classifyLeaderProgressLifecycle(group.winner).category;
+    let hasConflict = false;
+    const conflictDetails: string[] = [];
+
+    for (const twin of group.twins) {
+      if (twin === group.winner) continue;
+      const twinDate = getStrictAppointmentDateCanonical(twin) || 'MISSING';
+      const twinStage = classifyLeaderProgressLifecycle(twin).category;
+      const twinId = normalizeCanonicalRecordId(twin.id);
+      const winnerId = normalizeCanonicalRecordId(group.winner.id);
+      if (twinId && winnerId && twinId !== winnerId) {
+        hasConflict = true;
+        conflictDetails.push(`ID berbeda (${twin.id} vs ${group.winner.id})`);
+      }
+      if (twinDate !== winnerDate) {
+        hasConflict = true;
+        conflictDetails.push(`tanggal berbeda (${twinDate} vs ${winnerDate})`);
+      }
+      if (twinStage !== winnerStage) {
+        hasConflict = true;
+        conflictDetails.push(`status berbeda (${twinStage} vs ${winnerStage})`);
+      }
+    }
+
+    anomalies.push({
+      key,
+      woNumber: group.woNumber,
+      duplicateCount: group.twins.length,
+      conflictType: hasConflict ? 'conflicting_date_or_status' : 'duplicate_record',
+      detail: hasConflict
+        ? `${group.twins.length} record untuk ${group.woNumber} memiliki konflik (${Array.from(new Set(conflictDetails)).join('; ')}); resolusi memakai record terbaru (${group.winner.id}).`
+        : `${group.twins.length} salinan identik untuk ${group.woNumber} digabung menjadi 1 WO kanonis.`
+    });
+  }
+
+  return anomalies;
+}
+
+/**
+ * Single authoritative calculation entry point for Leader Progress Exclusive Lifecycle Distribution.
+ */
+export function computeLeaderProgressDistribution<T extends Record<string, any>>(params: {
+  tickets: T[];
+  scopedTickets?: T[];
+  currentUser: {
+    id?: string | null;
+    firebaseUid?: string | null;
+    role?: string;
+    contractorId?: string | null;
+    contractor?: string | null;
+    area?: string | null;
+  } | null | undefined;
+  startDateWIB?: string | null;
+  endDateWIB?: string | null;
+  fallbackDateWIB?: string;
+  allScopedForMissingDate?: T[];
+}): LeaderProgressDistributionResult<T> {
+  const {
+    tickets,
+    scopedTickets,
+    currentUser,
+    startDateWIB,
+    endDateWIB,
+    fallbackDateWIB = getJakartaDateStringCanonical(),
+    allScopedForMissingDate
+  } = params;
+
+  const period = getWibPeriodBoundsCanonical(startDateWIB, endDateWIB, fallbackDateWIB);
+
+  const emptyCounts = {} as Record<LeaderProgressLifecycleCategoryKey, number>;
+  for (const key of LEADER_PROGRESS_LIFECYCLE_ORDER) {
+    emptyCounts[key] = 0;
+  }
+
+  const role = String(currentUser?.role || '').trim().toLowerCase();
+  if (!currentUser || (role === 'leader' && !hasValidLeaderScopeCanonical(currentUser))) {
+    const emptyPct = computeExclusivePercentagesLargestRemainder(emptyCounts, 0);
+    return {
+      period,
+      totalDistinctWo: 0,
+      categoryCounts: emptyCounts,
+      categoryPercentages: emptyPct.percentages,
+      categoryPercentageTenths: emptyPct.tenths,
+      normalClassifiedCount: 0,
+      unmappedCount: 0,
+      butuhApprovalCount: 0,
+      butuhApprovalTickets: [],
+      missingAppointmentDateCount: 0,
+      missingAppointmentDateTickets: [],
+      invalidIdentityCount: 0,
+      duplicateResolvedCount: 0,
+      integrityAnomalies: [],
+      validation: {
+        isValid: true,
+        expectedTotal: 0,
+        countSum: 0,
+        normalClassifiedCount: 0,
+        unmappedCount: 0,
+        percentageSumTenths: 0,
+        percentageSumDisplay: '—',
+        errors: []
+      },
+      baseTickets: [],
+      classificationsByTicketId: new Map()
+    };
+  }
+
+  const rawPool = role === 'leader' ? (scopedTickets ?? tickets ?? []) : (tickets ?? []);
+  const scopedActive = scopeTicketsCanonical(rawPool, currentUser);
+  const { tickets: dedupedScoped, stats } = dedupeTicketsWithDiagnosticsCanonical(scopedActive);
+  const integrityAnomalies = detectIntegrityAnomaliesInPool(scopedActive, dedupedScoped);
+
+  // Detect WOs without valid Appointment Date (from broader scoped pool if provided, else dedupedScoped)
+  const missingDateSource = allScopedForMissingDate
+    ? dedupeTicketsByCanonicalIdCanonical(scopeTicketsCanonical(allScopedForMissingDate, currentUser))
+    : dedupedScoped;
+  const missingAppointmentDateTickets = missingDateSource.filter(
+    t => !isExcludedTicketCanonical(t) && !getStrictAppointmentDateCanonical(t)
+  );
+
+  // Filter strictly to WIB Appointment Date period [startDateWIB, endDateWIB]
+  const baseTickets = dedupedScoped.filter(
+    t => !isExcludedTicketCanonical(t) && isAppointmentDateInWibPeriodCanonical(t, period.startDateWIB, period.endDateWIB)
+  );
+
+  const categoryCounts = { ...emptyCounts };
+  const classificationsByTicketId = new Map<string, LeaderProgressLifecycleClassification>();
+  const butuhApprovalTickets: T[] = [];
+
+  for (const t of baseTickets) {
+    const res = classifyLeaderProgressLifecycle(t);
+    const key = String(t.id || normalizeCanonicalWoNumber(t.woNumber || t.wo_number));
+    classificationsByTicketId.set(key, res);
+    categoryCounts[res.category] += 1;
+    if (res.isButuhApproval) {
+      butuhApprovalTickets.push(t);
+    }
+  }
+
+  const totalDistinctWo = baseTickets.length;
+  const pctRes = computeExclusivePercentagesLargestRemainder(categoryCounts, totalDistinctWo);
+  const countSum = LEADER_PROGRESS_LIFECYCLE_ORDER.reduce((acc, k) => acc + categoryCounts[k], 0);
+  const unmappedCount = categoryCounts.status_tidak_terpetakan;
+  const normalClassifiedCount = Math.max(0, countSum - unmappedCount);
+
+  const errors: string[] = [];
+  if (countSum !== totalDistinctWo) {
+    errors.push(`Total seluruh kategori (${countSum}) tidak sama dengan denominator (${totalDistinctWo}).`);
+  }
+  if (totalDistinctWo > 0 && pctRes.sumTenths !== 1000) {
+    errors.push(`Total persentase distribusi (${(pctRes.sumTenths / 10).toFixed(1)}%) tidak sama dengan 100.0%.`);
+  }
+
+  return {
+    period,
+    totalDistinctWo,
+    categoryCounts,
+    categoryPercentages: pctRes.percentages,
+    categoryPercentageTenths: pctRes.tenths,
+    normalClassifiedCount,
+    unmappedCount,
+    butuhApprovalCount: butuhApprovalTickets.length,
+    butuhApprovalTickets,
+    missingAppointmentDateCount: missingAppointmentDateTickets.length,
+    missingAppointmentDateTickets,
+    invalidIdentityCount: stats.invalidKeyCount,
+    duplicateResolvedCount: stats.duplicateIdCount + stats.duplicateWoNumberCount,
+    integrityAnomalies,
+    validation: {
+      isValid: errors.length === 0,
+      expectedTotal: totalDistinctWo,
+      countSum,
+      normalClassifiedCount,
+      unmappedCount,
+      percentageSumTenths: pctRes.sumTenths,
+      percentageSumDisplay: totalDistinctWo > 0 ? `${(pctRes.sumTenths / 10).toFixed(1)}%` : '—',
+      errors
+    },
+    baseTickets,
+    classificationsByTicketId
+  };
+}
+

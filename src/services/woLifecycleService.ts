@@ -54,7 +54,19 @@ import {
   doesAreaScopeMatchCanonical,
   matchesContractorAndAreaFilterCanonical,
   filterTicketsForKpiDrilldownCanonical,
-  KPI_FIELD_METRIC_SEMANTICS
+  KPI_FIELD_METRIC_SEMANTICS,
+  type LeaderProgressLifecycleCategoryKey,
+  type LeaderProgressLifecycleClassification,
+  type LeaderProgressIntegrityAnomaly,
+  type LeaderProgressDistributionValidation,
+  type LeaderProgressDistributionResult,
+  LEADER_PROGRESS_LIFECYCLE_ORDER,
+  LEADER_PROGRESS_LIFECYCLE_LABELS,
+  getWibPeriodBoundsCanonical,
+  isAppointmentDateInWibPeriodCanonical,
+  classifyLeaderProgressLifecycle,
+  computeExclusivePercentagesLargestRemainder,
+  computeLeaderProgressDistribution
 } from '../../shared/woKpiEngine.ts';
 
 export {
@@ -70,14 +82,26 @@ export {
   doesContractorScopeMatchCanonical,
   doesAreaScopeMatchCanonical,
   matchesContractorAndAreaFilterCanonical,
-  filterTicketsForKpiDrilldownCanonical
+  filterTicketsForKpiDrilldownCanonical,
+  LEADER_PROGRESS_LIFECYCLE_ORDER,
+  LEADER_PROGRESS_LIFECYCLE_LABELS,
+  getWibPeriodBoundsCanonical,
+  isAppointmentDateInWibPeriodCanonical,
+  classifyLeaderProgressLifecycle,
+  computeExclusivePercentagesLargestRemainder,
+  computeLeaderProgressDistribution
 };
 
 export type {
   CanonicalReportStatus,
   CanonicalApprovalStatus,
   CanonicalWoPrimaryStage,
-  KpiFreshnessStatus
+  KpiFreshnessStatus,
+  LeaderProgressLifecycleCategoryKey,
+  LeaderProgressLifecycleClassification,
+  LeaderProgressIntegrityAnomaly,
+  LeaderProgressDistributionValidation,
+  LeaderProgressDistributionResult
 };
 
 export interface DispatchApprovalOption {
@@ -766,6 +790,121 @@ export function filterLeaderProgressTickets(
 
     if (selectedKpiKey && !matchesKpiFilter(t, selectedKpiKey)) {
       return false;
+    }
+
+    if (installerFilter !== 'ALL') {
+      if (String(t.installerName || '').trim().toLowerCase() !== installerFilter.trim().toLowerCase()) {
+        return false;
+      }
+    }
+
+    if (areaFilter !== 'ALL') {
+      if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) {
+        return false;
+      }
+    }
+
+    if (workStatusFilter !== 'ALL' && getWorkStatus) {
+      if (getWorkStatus(t) !== workStatusFilter) return false;
+    }
+
+    if (woSearch.trim()) {
+      const q = woSearch.trim().toLowerCase();
+      const hay = `${t.woNumber || ''} ${t.idCustomer || ''} ${t.customerName || ''} ${t.clusterName || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const wo = (t.woNumber || '').toLowerCase();
+      const cid = (t.idCustomer || '').toLowerCase();
+      const cname = (t.customerName || '').toLowerCase();
+      const inst = (t.installerName || '').toLowerCase();
+      const addr = (t.address || t.streetName || '').toLowerCase();
+      const cluster = (t.clusterName || (t as any).cluster || '').toLowerCase();
+      const fdt = `${t.fdtCode || ''} ${t.fatCode || ''}`.toLowerCase();
+      return (
+        wo.includes(q) ||
+        cid.includes(q) ||
+        cname.includes(q) ||
+        inst.includes(q) ||
+        addr.includes(q) ||
+        cluster.includes(q) ||
+        fdt.includes(q)
+      );
+    }
+
+    return true;
+  });
+}
+
+export type LeaderProgressDistributionFilterKey =
+  | 'all'
+  | 'butuh_approval'
+  | LeaderProgressLifecycleCategoryKey;
+
+/**
+ * Single-source-of-truth drilldown filter for Leader Progress Exclusive Lifecycle Distribution.
+ * Uses the exact same `classifyLeaderProgressLifecycle(t)` predicate used to compute category counts,
+ * guaranteeing 1:1 count parity between KPI cards and drilldown results before search/sort/pagination.
+ */
+export function filterLeaderProgressDistributionTickets(
+  baseLeaderTickets: Ticket[],
+  options: {
+    selectedCategory?: LeaderProgressDistributionFilterKey;
+    activeKpiDrilldown?: {
+      filterKey: WOKpiFilterKey;
+      contractor?: string;
+      area?: string;
+      installerName?: string;
+    } | null;
+    installerFilter?: string;
+    areaFilter?: string;
+    workStatusFilter?: string;
+    woSearch?: string;
+    searchQuery?: string;
+    getWorkStatus?: (t: Ticket) => string;
+  } = {}
+): Ticket[] {
+  const {
+    selectedCategory = 'all',
+    activeKpiDrilldown = null,
+    installerFilter = 'ALL',
+    areaFilter = 'ALL',
+    workStatusFilter = 'ALL',
+    woSearch = '',
+    searchQuery = '',
+    getWorkStatus
+  } = options;
+
+  return dedupeTicketsByCanonicalId(baseLeaderTickets || []).filter(t => {
+    if (activeKpiDrilldown) {
+      if (
+        !matchesContractorAndAreaFilterCanonical(
+          t,
+          activeKpiDrilldown.contractor || 'ALL',
+          activeKpiDrilldown.area || 'ALL'
+        )
+      ) {
+        return false;
+      }
+      if (
+        activeKpiDrilldown.installerName &&
+        String(t.installerName || '').trim().toLowerCase() !==
+          activeKpiDrilldown.installerName.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
+    }
+
+    if (selectedCategory !== 'all') {
+      const classification = classifyLeaderProgressLifecycle(t);
+      if (selectedCategory === 'butuh_approval') {
+        if (!classification.isButuhApproval) return false;
+      } else if (classification.category !== selectedCategory) {
+        return false;
+      }
     }
 
     if (installerFilter !== 'ALL') {

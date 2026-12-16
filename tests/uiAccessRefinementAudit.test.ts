@@ -539,9 +539,9 @@ test('UI Audit #6: UI Duplication Cleanup removes redundant KPIs, duplicate stat
   assert.match(ticketsSrc, /renderActualStatusBlock\(row\)/);
   assert.match(mobileCardSrc, /String\(ticket\.ticketResult \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'closed' && ticket\.statusWOAgent !== 'Closed'/);
 
-  // LeaderProgressDashboardView: no duplicate 6-chip strip below 6-card Status KPI grid
+  // LeaderProgressDashboardView: no duplicate filter chip strip below lifecycle KPI grid
   assert.doesNotMatch(leaderProgSrc, /filterChips\.map/);
-  assert.match(leaderProgSrc, /Semua Status \(<AnimatedCount value=\{statCounts\.total\}/);
+  assert.match(leaderProgSrc, /Semua Status \(<AnimatedCount value=\{distribution\.totalDistinctWo\}/);
 
   // InstallerDashboardView: no duplicate Progress Pekerjaan Hari Ini bar in Section 5
   assert.doesNotMatch(installerDashSrc, /Progress Pekerjaan Hari Ini/);

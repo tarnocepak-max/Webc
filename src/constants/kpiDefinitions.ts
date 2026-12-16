@@ -476,3 +476,135 @@ export const LEADER_PROGRESS_KPI_ITEMS = [
     icon: 'x_circle' as KpiIconName
   }
 ];
+
+export type LeaderProgressLifecycleCategoryId =
+  | 'belum_assign'
+  | 'tugas_baru'
+  | 'checkin_progress'
+  | 'report_complete'
+  | 'wo_selesai'
+  | 'pending'
+  | 'reschedule'
+  | 'cancel'
+  | 'perlu_revisi'
+  | 'status_tidak_terpetakan';
+
+export interface LeaderProgressLifecycleItemDef {
+  order: number;
+  category: LeaderProgressLifecycleCategoryId;
+  label: string;
+  description: string;
+  tone: KpiTone;
+  family: StatusFamily;
+  icon: KpiIconName;
+  isException?: boolean;
+}
+
+/**
+ * 10 Kategori Lifecycle Utama Leader Progress (Exclusive Lifecycle Distribution — 100.0%).
+ * Urutan dan definisi mengacu persis pada spesifikasi arsitektur Leader Progress:
+ * 1. Belum Assign
+ * 2. Tugas Baru
+ * 3. Check-in / Progress
+ * 4. Report Complete
+ * 5. WO Selesai
+ * 6. Pending
+ * 7. Reschedule
+ * 8. Cancel
+ * 9. Perlu Revisi
+ * 10. Status Tidak Terpetakan (kategori pengecualian kualitas data)
+ */
+export const LEADER_PROGRESS_LIFECYCLE_ITEMS: readonly LeaderProgressLifecycleItemDef[] = [
+  {
+    order: 1,
+    category: 'belum_assign',
+    label: 'Belum Assign',
+    description: 'WO belum memiliki assignment installer yang valid',
+    tone: 'warning',
+    family: 'work',
+    icon: 'user_x'
+  },
+  {
+    order: 2,
+    category: 'tugas_baru',
+    label: 'Tugas Baru',
+    description: 'WO sudah di-assign, belum check-in',
+    tone: 'neutral',
+    family: 'work',
+    icon: 'clipboard_list'
+  },
+  {
+    order: 3,
+    category: 'checkin_progress',
+    label: 'Check-in / Progress',
+    description: 'WO sudah check-in dan dalam proses pengerjaan',
+    tone: 'info',
+    family: 'work',
+    icon: 'activity'
+  },
+  {
+    order: 4,
+    category: 'report_complete',
+    label: 'Report Complete',
+    description: 'Laporan COMPLETE dikirim, menunggu persetujuan akhir',
+    tone: 'info',
+    family: 'report',
+    icon: 'clipboard_check'
+  },
+  {
+    order: 5,
+    category: 'wo_selesai',
+    label: 'WO Selesai',
+    description: 'Disetujui Dispatch (Approved - Done)',
+    tone: 'success',
+    family: 'verification',
+    icon: 'check_circle'
+  },
+  {
+    order: 6,
+    category: 'pending',
+    label: 'Pending',
+    description: 'WO berada pada status Pending yang valid',
+    tone: 'warning',
+    family: 'report',
+    icon: 'hourglass'
+  },
+  {
+    order: 7,
+    category: 'reschedule',
+    label: 'Reschedule',
+    description: 'WO berada pada status Reschedule yang valid',
+    tone: 'info',
+    family: 'report',
+    icon: 'calendar_clock'
+  },
+  {
+    order: 8,
+    category: 'cancel',
+    label: 'Cancel',
+    description: 'WO berada pada status Cancel yang valid',
+    tone: 'danger',
+    family: 'report',
+    icon: 'x_circle'
+  },
+  {
+    order: 9,
+    category: 'perlu_revisi',
+    label: 'Perlu Revisi',
+    description: 'Laporan / pekerjaan dikembalikan untuk revisi',
+    tone: 'danger',
+    family: 'verification',
+    icon: 'rotate_ccw'
+  },
+  {
+    order: 10,
+    category: 'status_tidak_terpetakan',
+    label: 'Status Tidak Terpetakan',
+    description: 'Status database belum memiliki pemetaan lifecycle tervalidasi',
+    tone: 'danger',
+    family: 'work',
+    icon: 'alert_triangle',
+    isException: true
+  }
+];
+

@@ -376,5 +376,5 @@ test('UI KPI Components follow single-source dictionary, 3-tier collapse, grid c
   assert.match(installerSrc, /useState\(false\)/);
 
   const leaderProgSrc = readWorkspaceFile('src/components/portals/LeaderProgressDashboardView.tsx');
-  assert.match(leaderProgSrc, /LEADER_PROGRESS_KPI_ITEMS/);
+  assert.match(leaderProgSrc, /LEADER_PROGRESS_LIFECYCLE_ITEMS/);
 });

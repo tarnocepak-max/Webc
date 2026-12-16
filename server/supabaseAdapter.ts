@@ -2428,7 +2428,7 @@ export function stripHeavyFieldsForCriticalPhase(ticket: any): any {
     locationHistory: undefined,
     workSessions: undefined,
     progressReports: Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0
-      ? [ticket.progressReports[ticket.progressReports.length - 1]]
+      ? [ticket.progressReports[0]]
       : [],
     payload: undefined,
     _isCriticalPartial: true

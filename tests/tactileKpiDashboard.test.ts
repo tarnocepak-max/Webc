@@ -224,7 +224,7 @@ test('Compact responsive KPI refinement enforces proportional typography, zero-s
   assert.match(leaderHub, /grid-cols-1 sm:grid-cols-2 xl:grid-cols-4/);
 
   const leaderProgress = readText('src/components/portals/LeaderProgressDashboardView.tsx');
-  assert.match(leaderProgress, /grid-cols-2 md:grid-cols-3 min-\[1440px\]:grid-cols-6/);
+  assert.match(leaderProgress, /grid-cols-2 md:grid-cols-3 min-\[1440px\]:grid-cols-5/);
 
   const installerView = readText('src/components/portals/InstallerDashboardView.tsx');
   assert.match(installerView, /pb-24 sm:pb-8/);

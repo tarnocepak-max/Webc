@@ -7137,6 +7137,7 @@ export async function createExpressApp(options?: {
     newWoNumber: string;
     newAppointmentDate: string;
     reason: string;
+    slotTimeOverride?: string;
     actor: ServerUser;
     nowIso: string;
     authUsers: any[];
@@ -7148,11 +7149,14 @@ export async function createExpressApp(options?: {
       newWoNumber,
       newAppointmentDate,
       reason,
+      slotTimeOverride,
       actor,
       nowIso,
       authUsers,
       authContractors
     } = params;
+
+    const cleanSlotTimeOverride = slotTimeOverride ? String(slotTimeOverride).trim().slice(0, 60) : '';
 
     const baseCandidate = {
       id: newWoId,
@@ -7189,7 +7193,7 @@ export async function createExpressApp(options?: {
       distanceKm: existing.distanceKm,
 
       appointmentType: existing.appointmentType,
-      slotTime: existing.slotTime || '',
+      slotTime: cleanSlotTimeOverride || existing.slotTime || '',
       ticketCategory: existing.ticketCategory || '',
       initialTicketCategory: existing.initialTicketCategory || existing.ticketCategory,
 
@@ -7361,6 +7365,549 @@ export async function createExpressApp(options?: {
     };
   };
 
+  type SingleRescheduleExecResult =
+    | {
+        success: true;
+        status: 200;
+        idempotent?: boolean;
+        responsePayload: {
+          success: true;
+          ticket: any;
+          data: any;
+          newTicket: any;
+          oldTicket: any;
+          oldAppointmentDate: string | null;
+          newAppointmentDate: string;
+          operationalDateWIB: string;
+          idempotent?: boolean;
+        };
+      }
+    | {
+        success: false;
+        status: number;
+        code: string;
+        error: string;
+        ticketMeta?: {
+          ticketId: string;
+          woNumber?: string;
+          customerName?: string;
+          oldAppointmentDate?: string | null;
+        };
+      };
+
+  const executeSingleRescheduleAppointmentServer = async (params: {
+    cleanId: string;
+    user: ServerUser;
+    normalizedNewDate: string;
+    reason: string;
+    slotTimeOverride?: string;
+    rawIdemKey?: string;
+    extraReservedUpper?: Set<string>;
+    preloadedAuthUsers?: any[];
+    preloadedAuthContractors?: any[];
+    forceInsertFailure?: boolean;
+    forceOldUpdateFailure?: boolean;
+    auditSource?: string;
+  }): Promise<SingleRescheduleExecResult> => {
+    const {
+      cleanId,
+      user,
+      normalizedNewDate,
+      reason,
+      slotTimeOverride,
+      rawIdemKey = '',
+      extraReservedUpper = new Set<string>(),
+      preloadedAuthUsers,
+      preloadedAuthContractors,
+      forceInsertFailure = false,
+      forceOldUpdateFailure = false,
+      auditSource = 'reschedule_appointment_endpoint'
+    } = params;
+
+    if (!cleanId) {
+      return { success: false, status: 400, code: 'INVALID_ID', error: 'ID Work Order wajib disertakan.' };
+    }
+
+    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
+      return {
+        success: false,
+        status: 403,
+        code: 'PROTECTED_RECORD',
+        error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.',
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+
+    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        status: 503,
+        code: 'SUPABASE_NOT_CONFIGURED',
+        error: 'Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.',
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+
+    const fetchAuthoritativeTicket = async () => {
+      let found: any = null;
+      let idx = -1;
+      if (isSupabaseMode()) {
+        const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+        if (supaGet.success && supaGet.data) {
+          found = supaGet.data;
+        } else {
+          const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+          if (supaByWo.success && supaByWo.data) {
+            found = supaByWo.data;
+          } else if (!isLocalJsonModeAllowed() && !supaGet.error?.isNotFound && !supaByWo.error?.isNotFound) {
+            return {
+              errorStatus: 503,
+              errorCode: 'DATABASE_UNAVAILABLE',
+              errorMessage: 'Database authoritative Supabase tidak dapat diakses.'
+            };
+          }
+        }
+      }
+      if (!found && isLocalJsonModeAllowed()) {
+        idx = db.tickets.findIndex(t => t.id === cleanId);
+        if (idx === -1) idx = db.tickets.findIndex(t => !t.isDeleted && t.woNumber === cleanId);
+        if (idx === -1) idx = db.tickets.findIndex(t => t.woNumber === cleanId);
+        if (idx !== -1) found = db.tickets[idx];
+      }
+      return { ticket: found, localIndex: idx };
+    };
+
+    const initialLookup = await fetchAuthoritativeTicket();
+    if (initialLookup.errorStatus) {
+      return {
+        success: false,
+        status: initialLookup.errorStatus,
+        code: initialLookup.errorCode || 'DATABASE_UNAVAILABLE',
+        error: initialLookup.errorMessage || 'Database authoritative Supabase tidak dapat diakses.',
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+
+    const initialExisting = initialLookup.ticket;
+    if (!initialExisting) {
+      return {
+        success: false,
+        status: 404,
+        code: 'NOT_FOUND',
+        error: 'Work Order tidak ditemukan.',
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+
+    const initOldDate =
+      getStrictAppointmentDateServer(initialExisting) ||
+      (initialExisting.appointmentDate ? String(initialExisting.appointmentDate).trim() : null);
+
+    const buildMeta = (t: any, oldDt?: string | null) => ({
+      ticketId: t?.id || cleanId,
+      woNumber: t?.woNumber || undefined,
+      customerName: t?.customerName || undefined,
+      oldAppointmentDate: oldDt !== undefined ? oldDt : initOldDate
+    });
+
+    const permCheck = await canUserRescheduleAppointmentServer(user, initialExisting);
+    if (!permCheck.allowed) {
+      await logServerAuditAsync(
+        'Access Denied (Overdue Reschedule)',
+        'rbac',
+        initialExisting.woNumber || initialExisting.id,
+        `User ${user.name} (${user.role}) ditolak menjadwalkan ulang WO ${initialExisting.woNumber || initialExisting.id}: ${permCheck.message}`,
+        user
+      );
+      return {
+        success: false,
+        status: permCheck.status,
+        code: permCheck.code || 'FORBIDDEN',
+        error: permCheck.message || 'Akses ditolak untuk menjadwalkan ulang Work Order.',
+        ticketMeta: buildMeta(initialExisting)
+      };
+    }
+
+    if (initOldDate && initOldDate === normalizedNewDate) {
+      return {
+        success: false,
+        status: 400,
+        code: 'SAME_APPOINTMENT_DATE',
+        error: `Appointment Date baru (${normalizedNewDate}) sama dengan Appointment Date WO lama. Pilih tanggal berbeda untuk membuat WO hasil reschedule.`,
+        ticketMeta: buildMeta(initialExisting)
+      };
+    }
+
+    const cacheKey = rawIdemKey ? `${initialExisting.id}::${rawIdemKey}` : '';
+    const lockKey = initialExisting.id;
+
+    // Serialize concurrent requests targeting the same Overdue WO
+    const prevLock = inFlightRescheduleLocks.get(lockKey);
+    if (prevLock) {
+      await prevLock.catch(() => {});
+    }
+
+    let releaseLock!: () => void;
+    const currentLockPromise = new Promise<void>(resolve => {
+      releaseLock = resolve;
+    });
+    inFlightRescheduleLocks.set(lockKey, currentLockPromise);
+
+    try {
+      const nowMs = Date.now();
+      for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
+        if (nowMs - v.ts > 5 * 60 * 1000) recentRescheduleIdempotencyCache.delete(k);
+      }
+
+      if (cacheKey && recentRescheduleIdempotencyCache.has(cacheKey)) {
+        const cached = recentRescheduleIdempotencyCache.get(cacheKey)!;
+        return {
+          success: true,
+          status: 200,
+          idempotent: true,
+          responsePayload: { ...cached.response, idempotent: true }
+        };
+      }
+
+      // Re-verify authoritative state inside lock to prevent duplicate reschedule on double-click / race
+      const freshLookup = await fetchAuthoritativeTicket();
+      if (freshLookup.errorStatus) {
+        return {
+          success: false,
+          status: freshLookup.errorStatus,
+          code: freshLookup.errorCode || 'DATABASE_UNAVAILABLE',
+          error: freshLookup.errorMessage || 'Database authoritative Supabase tidak dapat diakses.',
+          ticketMeta: buildMeta(initialExisting)
+        };
+      }
+      const existing = freshLookup.ticket || initialExisting;
+      const oldAppointmentDate =
+        getStrictAppointmentDateServer(existing) ||
+        (existing.appointmentDate ? String(existing.appointmentDate).trim() : null);
+
+      const freshTargetCheck = validateRescheduleTargetTicketServer(existing);
+      if (!freshTargetCheck.valid) {
+        return {
+          success: false,
+          status: freshTargetCheck.status,
+          code: freshTargetCheck.code || 'INVALID_TARGET',
+          error: freshTargetCheck.message || 'Work Order tidak memenuhi syarat reschedule.',
+          ticketMeta: buildMeta(existing, oldAppointmentDate)
+        };
+      }
+
+      if (oldAppointmentDate && oldAppointmentDate === normalizedNewDate) {
+        return {
+          success: false,
+          status: 400,
+          code: 'SAME_APPOINTMENT_DATE',
+          error: `Appointment Date baru (${normalizedNewDate}) sama dengan Appointment Date WO lama. Pilih tanggal berbeda untuk membuat WO hasil reschedule.`,
+          ticketMeta: buildMeta(existing, oldAppointmentDate)
+        };
+      }
+
+      let existingReplacement: any = null;
+      if (isSupabaseMode()) {
+        const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
+        if (replRes.success && replRes.data) existingReplacement = replRes.data;
+      }
+      if (!existingReplacement) {
+        existingReplacement =
+          (db.tickets || []).find(t => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || null;
+      }
+      if (existingReplacement) {
+        return {
+          success: false,
+          status: 409,
+          code: 'WO_ALREADY_RESCHEDULED',
+          error: `Work Order ${existing.woNumber || existing.id} sudah di-reschedule menjadi WO ${existingReplacement.woNumber || existingReplacement.id}.`,
+          ticketMeta: buildMeta(existing, oldAppointmentDate)
+        };
+      }
+
+      const nowIso = getNow().toISOString();
+      const todayWIB = getJakartaDateStringServer(getNow());
+
+      let authUsers: any[] = preloadedAuthUsers || db.users || [];
+      let authContractors: any[] = preloadedAuthContractors || db.contractors || [];
+      if (!preloadedAuthUsers && isSupabaseMode()) {
+        try {
+          const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
+          if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
+          if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
+        } catch {}
+      }
+
+      let savedNewTicket: any = null;
+      let savedOldTicket: any = null;
+
+      if (isSupabaseMode()) {
+        let insertErr: any = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
+            existing.woNumber,
+            db.tickets,
+            extraReservedUpper
+          );
+          extraReservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
+          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+          const candidateNewTicket = buildRescheduledReplacementTicket({
+            existing,
+            newWoId: candidateId,
+            newWoNumber: candidateWoNumber,
+            newAppointmentDate: normalizedNewDate,
+            reason,
+            slotTimeOverride,
+            actor: user,
+            nowIso,
+            authUsers,
+            authContractors
+          });
+
+          if (forceInsertFailure && process.env.NODE_ENV === 'test') {
+            insertErr = { code: 'TEST_INSERT_FAIL', message: 'Simulasi gagal insert WO baru', isUnavailable: true };
+            break;
+          }
+
+          const insRes = await insertWorkOrderToSupabase(candidateNewTicket);
+          if (insRes.success && insRes.data) {
+            savedNewTicket = insRes.data;
+            insertErr = null;
+            break;
+          }
+          insertErr = insRes.error;
+          if (!insRes.error?.isDuplicate) {
+            break;
+          }
+        }
+
+        if (!savedNewTicket) {
+          const statusCode = insertErr?.isUnavailable ? 503 : insertErr?.isDuplicate ? 409 : 400;
+          return {
+            success: false,
+            status: statusCode,
+            code: insertErr?.code || 'SUPABASE_INSERT_ERROR',
+            error: insertErr?.message || 'Gagal membuat Work Order baru hasil reschedule di Supabase.',
+            ticketMeta: buildMeta(existing, oldAppointmentDate)
+          };
+        }
+
+        const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${savedNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ''}`;
+        const oldWoUpdates: Record<string, any> = {
+          statusWOAgent: 'Reschedule',
+          ticketResult: 'Closed',
+          closedAt: nowIso,
+          closedBy: user.name,
+          closedById: user.id,
+          closeNotes: oldCloseNote,
+          rescheduledToWoId: savedNewTicket.id,
+          rescheduledToWoNumber: savedNewTicket.woNumber,
+          rescheduledAt: nowIso,
+          rescheduledBy: user.name,
+          rescheduledById: user.id,
+          rescheduleReason: reason || undefined,
+          isRescheduledSuperseded: true,
+          updatedBy: user.name
+        };
+
+        const updOldRes =
+          forceOldUpdateFailure && process.env.NODE_ENV === 'test'
+            ? { success: false, error: { code: 'TEST_OLD_UPDATE_FAIL', message: 'Simulasi gagal update WO lama', isUnavailable: true } }
+            : await updateWorkOrderInSupabase(existing.id, oldWoUpdates);
+
+        if (!updOldRes.success || !updOldRes.data) {
+          await rollbackRescheduleCreatedWorkOrderInSupabase(savedNewTicket.id, existing.id).catch(() => {});
+          const statusCode = updOldRes.error?.isUnavailable ? 503 : 500;
+          return {
+            success: false,
+            status: statusCode,
+            code: updOldRes.error?.code || 'RESCHEDULE_OLD_UPDATE_FAILED',
+            error: updOldRes.error?.message || 'Gagal memperbarui histori WO lama; pembuatan WO baru telah di-rollback.',
+            ticketMeta: buildMeta(existing, oldAppointmentDate)
+          };
+        }
+        savedOldTicket = updOldRes.data;
+      } else {
+        const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
+          existing.woNumber,
+          db.tickets,
+          extraReservedUpper
+        );
+        extraReservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
+        const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+        const candidateNewTicket = buildRescheduledReplacementTicket({
+          existing,
+          newWoId: candidateId,
+          newWoNumber: candidateWoNumber,
+          newAppointmentDate: normalizedNewDate,
+          reason,
+          slotTimeOverride,
+          actor: user,
+          nowIso,
+          authUsers,
+          authContractors
+        });
+
+        const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${candidateNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ''}`;
+        const updatedOldTicket = {
+          ...existing,
+          statusWOAgent: 'Reschedule',
+          ticketResult: 'Closed',
+          closedAt: nowIso,
+          closedBy: user.name,
+          closedById: user.id,
+          closeNotes: oldCloseNote,
+          rescheduledToWoId: candidateNewTicket.id,
+          rescheduledToWoNumber: candidateNewTicket.woNumber,
+          rescheduledAt: nowIso,
+          rescheduledBy: user.name,
+          rescheduledById: user.id,
+          rescheduleReason: reason || undefined,
+          isRescheduledSuperseded: true,
+          updatedAt: nowIso,
+          updatedBy: user.name
+        };
+
+        const targetIdx = db.tickets.findIndex(t => t.id === existing.id);
+        const prevSnapshot = targetIdx >= 0 ? { ...db.tickets[targetIdx] } : null;
+
+        try {
+          if (forceInsertFailure && process.env.NODE_ENV === 'test') {
+            throw new Error('Simulasi gagal membuat WO baru pada step 1.');
+          }
+          db.tickets.unshift(candidateNewTicket);
+          const refreshedOldIdx = db.tickets.findIndex(t => t.id === existing.id);
+          if (forceOldUpdateFailure && process.env.NODE_ENV === 'test') {
+            throw new Error('Simulasi gagal memperbarui histori WO lama pada step 2.');
+          }
+          if (refreshedOldIdx >= 0) {
+            db.tickets[refreshedOldIdx] = updatedOldTicket;
+          }
+          saveDatabaseToDisk();
+          savedNewTicket = candidateNewTicket;
+          savedOldTicket = updatedOldTicket;
+        } catch (txErr: any) {
+          const orphanIdx = db.tickets.findIndex(t => t.id === candidateNewTicket.id);
+          if (orphanIdx >= 0) db.tickets.splice(orphanIdx, 1);
+          if (prevSnapshot) {
+            const restoreIdx = db.tickets.findIndex(t => t.id === prevSnapshot.id);
+            if (restoreIdx >= 0) db.tickets[restoreIdx] = prevSnapshot;
+          }
+          return {
+            success: false,
+            status: 500,
+            code: 'RESCHEDULE_TRANSACTION_FAILED',
+            error: txErr?.message || 'Gagal memproses reschedule Overdue WO secara atomik.',
+            ticketMeta: buildMeta(existing, oldAppointmentDate)
+          };
+        }
+      }
+
+      if (isSupabaseMode()) {
+        const oldIdx = db.tickets.findIndex(t => t.id === savedOldTicket.id);
+        if (oldIdx >= 0) db.tickets[oldIdx] = savedOldTicket;
+        const newIdx = db.tickets.findIndex(t => t.id === savedNewTicket.id);
+        if (newIdx >= 0) db.tickets[newIdx] = savedNewTicket;
+        else db.tickets.unshift(savedNewTicket);
+        if (isLocalJsonModeAllowed()) {
+          saveDatabaseToDisk();
+        }
+      }
+
+      const enrichedNew = attachClassificationMetadata(savedNewTicket, todayWIB);
+      const enrichedOld = attachClassificationMetadata(savedOldTicket, todayWIB);
+
+      if (isSupabaseMode()) {
+        void appendDistributionLogToSupabase({
+          id: `dlog_rs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          woNumber: savedNewTicket.woNumber,
+          contractorId: savedNewTicket.contractorId,
+          contractorName: savedNewTicket.contactorName || savedNewTicket.contractorName,
+          area: savedNewTicket.area,
+          leaderId: savedNewTicket.leaderId,
+          leaderName: savedNewTicket.leaderName,
+          distributionStatus: savedNewTicket.distributionStatus || 'pending',
+          distributionNotes: savedNewTicket.distributionNotes || `Reschedule dari ${existing.woNumber}`,
+          distributedAt: savedNewTicket.distributedAt || nowIso,
+          distributedBy: user.name
+        }).catch(() => {});
+      }
+      if (savedNewTicket.leaderName) {
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }),
+          'RescheduleNewWoLeaderNotification'
+        );
+      }
+
+      broadcastSupabaseChange('work_orders', 'INSERT', enrichedNew);
+      broadcastSupabaseChange('work_orders', 'UPDATE', enrichedOld, { previousRecord: existing });
+
+      await logServerAuditAsync(
+        'Overdue WO Rescheduled',
+        'work_order',
+        existing.woNumber || existing.id,
+        `WO Overdue ${existing.woNumber} (${oldAppointmentDate || '-'}) di-reschedule oleh ${user.name} (${user.role}) → WO Baru ${savedNewTicket.woNumber} (${normalizedNewDate}, Tanpa Installer)${reason ? ` | Alasan: ${reason}` : ''}`,
+        user,
+        {
+          previousState: {
+            woId: existing.id,
+            woNumber: existing.woNumber,
+            appointmentDate: oldAppointmentDate,
+            installerName: existing.installerName || null,
+            statusWOAgent: existing.statusWOAgent
+          },
+          newState: {
+            oldWoId: savedOldTicket.id,
+            oldWoStatus: savedOldTicket.statusWOAgent,
+            oldTicketResult: savedOldTicket.ticketResult,
+            newWoId: savedNewTicket.id,
+            newWoNumber: savedNewTicket.woNumber,
+            appointmentDate: normalizedNewDate,
+            installerName: null,
+            statusWOInstaller: savedNewTicket.statusWOInstaller
+          },
+          metadata: {
+            source: auditSource,
+            oldWoId: existing.id,
+            oldWoNumber: existing.woNumber,
+            newWoId: savedNewTicket.id,
+            newWoNumber: savedNewTicket.woNumber,
+            oldAppointmentDate,
+            newAppointmentDate: normalizedNewDate,
+            slotTime: savedNewTicket.slotTime || null,
+            reason: reason || null
+          }
+        }
+      );
+
+      const responsePayload = {
+        success: true as const,
+        ticket: enrichedNew,
+        data: enrichedNew,
+        newTicket: enrichedNew,
+        oldTicket: enrichedOld,
+        oldAppointmentDate,
+        newAppointmentDate: normalizedNewDate,
+        operationalDateWIB: todayWIB
+      };
+
+      if (cacheKey) {
+        recentRescheduleIdempotencyCache.set(cacheKey, { ts: Date.now(), response: responsePayload });
+      }
+
+      return {
+        success: true,
+        status: 200,
+        responsePayload
+      };
+    } finally {
+      if (inFlightRescheduleLocks.get(lockKey) === currentLockPromise) {
+        inFlightRescheduleLocks.delete(lockKey);
+      }
+      releaseLock();
+    }
+  };
+
   // Reschedule Overdue WO -> Creates a NEW Unassigned Work Order and preserves Old WO as history
   app.post('/api/work-orders/:id/reschedule-appointment', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -7374,12 +7921,136 @@ export async function createExpressApp(options?: {
         });
       }
 
-      if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
+      const rawNewDate = req.body?.appointmentDate ?? req.body?.newAppointmentDate;
+      const newDateStr = rawNewDate === null || rawNewDate === undefined ? '' : String(rawNewDate).trim();
+      if (!newDateStr) {
+        if (user.role === 'installer') {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_RESCHEDULE_INSTALLER',
+            error: 'Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date.'
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_DATE_FORMAT',
+          error: 'Tanggal Schedule Appointment baru wajib diisi.'
+        });
+      }
+
+      const normalizedNewDate = normalizeAppointmentDate(newDateStr);
+      if (!normalizedNewDate) {
+        if (user.role === 'installer') {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_RESCHEDULE_INSTALLER',
+            error: 'Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date.'
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_DATE_FORMAT',
+          error: `Format tanggal appointment "${newDateStr}" tidak valid menurut kalender masehi.`
+        });
+      }
+
+      const reason = String(req.body?.reason || '').trim().slice(0, 500);
+      const rawSlotTime =
+        req.body?.slotTime !== undefined && req.body?.slotTime !== null
+          ? String(req.body.slotTime).trim().slice(0, 60)
+          : '';
+      const rawIdemKey = String(req.body?.idempotencyKey || req.headers['x-idempotency-key'] || '').trim();
+
+      const execRes = await executeSingleRescheduleAppointmentServer({
+        cleanId,
+        user,
+        normalizedNewDate,
+        reason,
+        slotTimeOverride: rawSlotTime || undefined,
+        rawIdemKey,
+        forceInsertFailure: req.body?.__testForceInsertFailure === true,
+        forceOldUpdateFailure: req.body?.__testForceOldUpdateFailure === true,
+        auditSource: 'reschedule_appointment_endpoint'
+      });
+
+      if (!('responsePayload' in execRes)) {
+        return res.status(execRes.status).json({
+          success: false,
+          code: execRes.code,
+          error: execRes.error
+        });
+      }
+
+      return res.json(execRes.responsePayload);
+    } catch (err: any) {
+      console.error('[API /api/work-orders/:id/reschedule-appointment] Error:', err);
+      return res.status(500).json({
+        success: false,
+        code: 'INTERNAL_ERROR',
+        error: err?.message || 'Terjadi kesalahan saat memproses reschedule Overdue WO.'
+      });
+    }
+  });
+
+  // Bulk Reschedule Overdue WOs -> Reuses exact single-WO reschedule business logic safely per WO
+  const MAX_BULK_RESCHEDULE_BATCH = 200;
+  const INELIGIBLE_RESCHEDULE_CODES = new Set([
+    'WO_ACTIVE_CHECKIN',
+    'WO_ALREADY_COMPLETED',
+    'WO_ALREADY_RESCHEDULED',
+    'WO_SOFT_DELETED',
+    'WO_ARCHIVED',
+    'PROTECTED_RECORD',
+    'SAME_APPOINTMENT_DATE',
+    'FORBIDDEN_SCOPE'
+  ]);
+
+  app.post('/api/work-orders/bulk-reschedule-appointment', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+
+      if (user.role === 'installer') {
+        await logServerAuditAsync(
+          'Access Denied (Bulk Overdue Reschedule)',
+          'rbac',
+          'bulk_reschedule',
+          `Teknisi ${user.name} (${user.id}) ditolak mengakses Bulk Reschedule Overdue WO`,
+          user
+        );
         return res.status(403).json({
           success: false,
-          code: 'PROTECTED_RECORD',
-          error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.'
+          code: 'FORBIDDEN_RESCHEDULE_INSTALLER',
+          error: 'Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date.'
         });
+      }
+
+      if (!(VALID_SYSTEM_ROLES as readonly string[]).includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: 'FORBIDDEN_ROLE',
+          error: 'Akses Ditolak: Role Anda tidak memiliki wewenang melakukan Bulk Reschedule.'
+        });
+      }
+
+      if (user.role !== 'super_admin') {
+        const [canEditWo, canManageSchedule] = await Promise.all([
+          hasDynamicPermission(user.role, 'edit_wo_data'),
+          hasDynamicPermission(user.role, 'manage_leader_schedule')
+        ]);
+        if (!canEditWo && !canManageSchedule) {
+          await logServerAuditAsync(
+            'Access Denied (Bulk Overdue Reschedule)',
+            'rbac',
+            'bulk_reschedule',
+            `User ${user.name} (${user.role}) ditolak melakukan Bulk Reschedule tanpa izin RBAC`,
+            user
+          );
+          return res.status(403).json({
+            success: false,
+            code: 'DYNAMIC_PERMISSION_DENIED',
+            error: `Akses Ditolak: Role ${user.role} tidak memiliki izin perubahan jadwal WO sesuai konfigurasi RBAC aktif.`
+          });
+        }
       }
 
       if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
@@ -7390,62 +8061,30 @@ export async function createExpressApp(options?: {
         });
       }
 
-      const fetchAuthoritativeTicket = async () => {
-        let found: any = null;
-        let idx = -1;
-        if (isSupabaseMode()) {
-          const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
-          if (supaGet.success && supaGet.data) {
-            found = supaGet.data;
-          } else {
-            const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
-            if (supaByWo.success && supaByWo.data) {
-              found = supaByWo.data;
-            } else if (!isLocalJsonModeAllowed() && !supaGet.error?.isNotFound && !supaByWo.error?.isNotFound) {
-              return { errorStatus: 503, errorCode: 'DATABASE_UNAVAILABLE', errorMessage: 'Database authoritative Supabase tidak dapat diakses.' };
-            }
-          }
+      const rawIds = Array.isArray(req.body?.ticketIds) ? req.body.ticketIds : [];
+      const uniqueIds: string[] = [];
+      const seenIds = new Set<string>();
+      for (const raw of rawIds) {
+        const clean = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+        if (clean && !seenIds.has(clean)) {
+          seenIds.add(clean);
+          uniqueIds.push(clean);
         }
-        if (!found && isLocalJsonModeAllowed()) {
-          idx = db.tickets.findIndex(t => t.id === cleanId);
-          if (idx === -1) idx = db.tickets.findIndex(t => !t.isDeleted && t.woNumber === cleanId);
-          if (idx === -1) idx = db.tickets.findIndex(t => t.woNumber === cleanId);
-          if (idx !== -1) found = db.tickets[idx];
-        }
-        return { ticket: found, localIndex: idx };
-      };
+      }
 
-      const initialLookup = await fetchAuthoritativeTicket();
-      if (initialLookup.errorStatus) {
-        return res.status(initialLookup.errorStatus).json({
+      if (uniqueIds.length === 0) {
+        return res.status(400).json({
           success: false,
-          code: initialLookup.errorCode,
-          error: initialLookup.errorMessage
+          code: 'EMPTY_TICKET_IDS',
+          error: 'Pilih minimal 1 Work Order untuk diproses Bulk Reschedule.'
         });
       }
 
-      const initialExisting = initialLookup.ticket;
-      if (!initialExisting) {
-        return res.status(404).json({
+      if (uniqueIds.length > MAX_BULK_RESCHEDULE_BATCH) {
+        return res.status(400).json({
           success: false,
-          code: 'NOT_FOUND',
-          error: 'Work Order tidak ditemukan.'
-        });
-      }
-
-      const permCheck = await canUserRescheduleAppointmentServer(user, initialExisting);
-      if (!permCheck.allowed) {
-        await logServerAuditAsync(
-          'Access Denied (Overdue Reschedule)',
-          'rbac',
-          initialExisting.woNumber || initialExisting.id,
-          `User ${user.name} (${user.role}) ditolak menjadwalkan ulang WO ${initialExisting.woNumber || initialExisting.id}: ${permCheck.message}`,
-          user
-        );
-        return res.status(permCheck.status).json({
-          success: false,
-          code: permCheck.code,
-          error: permCheck.message
+          code: 'BATCH_LIMIT_EXCEEDED',
+          error: `Maksimal ${MAX_BULK_RESCHEDULE_BATCH} Work Order per batch Bulk Reschedule.`
         });
       }
 
@@ -7468,361 +8107,173 @@ export async function createExpressApp(options?: {
         });
       }
 
-      const oldAppointmentDateInit =
-        getStrictAppointmentDateServer(initialExisting) ||
-        (initialExisting.appointmentDate ? String(initialExisting.appointmentDate).trim() : null);
+      const reason = String(req.body?.reason || '').trim().slice(0, 500);
+      const rawSlotTime =
+        req.body?.slotTime !== undefined && req.body?.slotTime !== null
+          ? String(req.body.slotTime).trim().slice(0, 60)
+          : '';
+      const rawBulkIdemKey = String(req.body?.idempotencyKey || req.headers['x-idempotency-key'] || '').trim();
+      const bulkCacheKey = rawBulkIdemKey ? `${user.id}::bulk::${rawBulkIdemKey}` : '';
 
-      if (oldAppointmentDateInit && oldAppointmentDateInit === normalizedNewDate) {
-        return res.status(400).json({
-          success: false,
-          code: 'SAME_APPOINTMENT_DATE',
-          error: `Appointment Date baru (${normalizedNewDate}) sama dengan Appointment Date WO lama. Pilih tanggal berbeda untuk membuat WO hasil reschedule.`
-        });
+      const nowMs = Date.now();
+      for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
+        if (nowMs - v.ts > 5 * 60 * 1000) recentRescheduleIdempotencyCache.delete(k);
       }
 
-      const rawIdemKey = String(req.body?.idempotencyKey || req.headers['x-idempotency-key'] || '').trim();
-      const cacheKey = rawIdemKey ? `${initialExisting.id}::${rawIdemKey}` : '';
-      const lockKey = initialExisting.id;
-
-      // Serialize concurrent requests targeting the same Overdue WO
-      const prevLock = inFlightRescheduleLocks.get(lockKey);
-      if (prevLock) {
-        await prevLock.catch(() => {});
+      if (bulkCacheKey && recentRescheduleIdempotencyCache.has(bulkCacheKey)) {
+        const cached = recentRescheduleIdempotencyCache.get(bulkCacheKey)!;
+        return res.json({ ...cached.response, idempotent: true });
       }
 
-      let releaseLock!: () => void;
-      const currentLockPromise = new Promise<void>(resolve => {
-        releaseLock = resolve;
-      });
-      inFlightRescheduleLocks.set(lockKey, currentLockPromise);
+      let authUsers: any[] = db.users || [];
+      let authContractors: any[] = db.contractors || [];
+      if (isSupabaseMode()) {
+        try {
+          const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
+          if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
+          if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
+        } catch {}
+      }
 
-      try {
-        // Prune expired idempotency cache entries (> 5 min)
-        const nowMs = Date.now();
-        for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
-          if (nowMs - v.ts > 5 * 60 * 1000) recentRescheduleIdempotencyCache.delete(k);
-        }
+      const forceInsertFailIds = new Set<string>(
+        process.env.NODE_ENV === 'test' && Array.isArray(req.body?.__testForceInsertFailureTicketIds)
+          ? req.body.__testForceInsertFailureTicketIds.map((x: any) => String(x))
+          : []
+      );
+      const forceOldUpdateFailIds = new Set<string>(
+        process.env.NODE_ENV === 'test' && Array.isArray(req.body?.__testForceOldUpdateFailureTicketIds)
+          ? req.body.__testForceOldUpdateFailureTicketIds.map((x: any) => String(x))
+          : []
+      );
 
-        if (cacheKey && recentRescheduleIdempotencyCache.has(cacheKey)) {
-          const cached = recentRescheduleIdempotencyCache.get(cacheKey)!;
-          return res.json({ ...cached.response, idempotent: true });
-        }
+      const batchReservedUpper = new Set<string>();
+      const results: Array<{
+        ticketId: string;
+        woNumber?: string;
+        customerName?: string;
+        oldAppointmentDate?: string | null;
+        newAppointmentDate?: string | null;
+        status: 'succeeded' | 'failed' | 'ineligible';
+        code?: string;
+        error?: string;
+        idempotent?: boolean;
+        newTicket?: any;
+        oldTicket?: any;
+      }> = [];
+      const newTickets: any[] = [];
+      const oldTickets: any[] = [];
+      let succeededCount = 0;
+      let failedCount = 0;
+      let ineligibleCount = 0;
 
-        // Re-verify authoritative state inside lock to prevent duplicate reschedule on double-click / race
-        const freshLookup = await fetchAuthoritativeTicket();
-        const existing = freshLookup.ticket || initialExisting;
-        const freshTargetCheck = validateRescheduleTargetTicketServer(existing);
-        if (!freshTargetCheck.valid) {
-          return res.status(freshTargetCheck.status).json({
-            success: false,
-            code: freshTargetCheck.code,
-            error: freshTargetCheck.message
-          });
-        }
-
-        let existingReplacement: any = null;
-        if (isSupabaseMode()) {
-          const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
-          if (replRes.success && replRes.data) existingReplacement = replRes.data;
-        }
-        if (!existingReplacement) {
-          existingReplacement = (db.tickets || []).find(
-            t => t && !t.isDeleted && t.rescheduledFromWoId === existing.id
-          ) || null;
-        }
-        if (existingReplacement) {
-          return res.status(409).json({
-            success: false,
-            code: 'WO_ALREADY_RESCHEDULED',
-            error: `Work Order ${existing.woNumber || existing.id} sudah di-reschedule menjadi WO ${existingReplacement.woNumber || existingReplacement.id}.`
-          });
-        }
-
-        const oldAppointmentDate =
-          getStrictAppointmentDateServer(existing) ||
-          (existing.appointmentDate ? String(existing.appointmentDate).trim() : null);
-        const reason = String(req.body?.reason || '').trim().slice(0, 500);
-        const nowIso = getNow().toISOString();
-        const todayWIB = getJakartaDateStringServer(getNow());
-
-        let authUsers: any[] = db.users || [];
-        let authContractors: any[] = db.contractors || [];
-        if (isSupabaseMode()) {
-          try {
-            const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
-            if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
-            if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
-          } catch {}
-        }
-
-        const reservedUpper = new Set<string>();
-        let savedNewTicket: any = null;
-        let savedOldTicket: any = null;
-
-        if (isSupabaseMode()) {
-          // Step 1: Insert NEW Work Order without Installer (retrying on 23505 WO Number collision)
-          let insertErr: any = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
-              existing.woNumber,
-              db.tickets,
-              reservedUpper
-            );
-            reservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-            const candidateNewTicket = buildRescheduledReplacementTicket({
-              existing,
-              newWoId: candidateId,
-              newWoNumber: candidateWoNumber,
-              newAppointmentDate: normalizedNewDate,
-              reason,
-              actor: user,
-              nowIso,
-              authUsers,
-              authContractors
-            });
-
-            if (req.body?.__testForceInsertFailure === true && process.env.NODE_ENV === 'test') {
-              insertErr = { code: 'TEST_INSERT_FAIL', message: 'Simulasi gagal insert WO baru', isUnavailable: true };
-              break;
-            }
-
-            const insRes = await insertWorkOrderToSupabase(candidateNewTicket);
-            if (insRes.success && insRes.data) {
-              savedNewTicket = insRes.data;
-              insertErr = null;
-              break;
-            }
-            insertErr = insRes.error;
-            if (!insRes.error?.isDuplicate) {
-              break;
-            }
-          }
-
-          if (!savedNewTicket) {
-            const statusCode = insertErr?.isUnavailable ? 503 : insertErr?.isDuplicate ? 409 : 400;
-            return res.status(statusCode).json({
-              success: false,
-              code: insertErr?.code || 'SUPABASE_INSERT_ERROR',
-              error: insertErr?.message || 'Gagal membuat Work Order baru hasil reschedule di Supabase.'
-            });
-          }
-
-          // Step 2: Update OLD Work Order as superseded history (preserving old date, installer, reports)
-          const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${savedNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ''}`;
-          const oldWoUpdates: Record<string, any> = {
-            statusWOAgent: 'Reschedule',
-            ticketResult: 'Closed',
-            closedAt: nowIso,
-            closedBy: user.name,
-            closedById: user.id,
-            closeNotes: oldCloseNote,
-            rescheduledToWoId: savedNewTicket.id,
-            rescheduledToWoNumber: savedNewTicket.woNumber,
-            rescheduledAt: nowIso,
-            rescheduledBy: user.name,
-            rescheduledById: user.id,
-            rescheduleReason: reason || undefined,
-            isRescheduledSuperseded: true,
-            updatedBy: user.name
-          };
-
-          const updOldRes =
-            req.body?.__testForceOldUpdateFailure === true && process.env.NODE_ENV === 'test'
-              ? { success: false, error: { code: 'TEST_OLD_UPDATE_FAIL', message: 'Simulasi gagal update WO lama', isUnavailable: true } }
-              : await updateWorkOrderInSupabase(existing.id, oldWoUpdates);
-
-          if (!updOldRes.success || !updOldRes.data) {
-            // Compensating rollback: remove newly inserted WO so no orphan WO remains
-            await rollbackRescheduleCreatedWorkOrderInSupabase(savedNewTicket.id, existing.id).catch(() => {});
-            const statusCode = updOldRes.error?.isUnavailable ? 503 : 500;
-            return res.status(statusCode).json({
-              success: false,
-              code: updOldRes.error?.code || 'RESCHEDULE_OLD_UPDATE_FAILED',
-              error: updOldRes.error?.message || 'Gagal memperbarui histori WO lama; pembuatan WO baru telah di-rollback.'
-            });
-          }
-          savedOldTicket = updOldRes.data;
-        } else {
-          // Local JSON mode (atomic in-memory + disk persistence with rollback on failure)
-          const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
-            existing.woNumber,
-            db.tickets,
-            reservedUpper
-          );
-          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-          const candidateNewTicket = buildRescheduledReplacementTicket({
-            existing,
-            newWoId: candidateId,
-            newWoNumber: candidateWoNumber,
-            newAppointmentDate: normalizedNewDate,
-            reason,
-            actor: user,
-            nowIso,
-            authUsers,
-            authContractors
-          });
-
-          const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${candidateNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ''}`;
-          const updatedOldTicket = {
-            ...existing,
-            statusWOAgent: 'Reschedule',
-            ticketResult: 'Closed',
-            closedAt: nowIso,
-            closedBy: user.name,
-            closedById: user.id,
-            closeNotes: oldCloseNote,
-            rescheduledToWoId: candidateNewTicket.id,
-            rescheduledToWoNumber: candidateNewTicket.woNumber,
-            rescheduledAt: nowIso,
-            rescheduledBy: user.name,
-            rescheduledById: user.id,
-            rescheduleReason: reason || undefined,
-            isRescheduledSuperseded: true,
-            updatedAt: nowIso,
-            updatedBy: user.name
-          };
-
-          const targetIdx = db.tickets.findIndex(t => t.id === existing.id);
-          const prevSnapshot = targetIdx >= 0 ? { ...db.tickets[targetIdx] } : null;
-
-          try {
-            if (req.body?.__testForceInsertFailure === true && process.env.NODE_ENV === 'test') {
-              throw new Error('Simulasi gagal membuat WO baru pada step 1.');
-            }
-            db.tickets.unshift(candidateNewTicket);
-            const refreshedOldIdx = db.tickets.findIndex(t => t.id === existing.id);
-            if (req.body?.__testForceOldUpdateFailure === true && process.env.NODE_ENV === 'test') {
-              throw new Error('Simulasi gagal memperbarui histori WO lama pada step 2.');
-            }
-            if (refreshedOldIdx >= 0) {
-              db.tickets[refreshedOldIdx] = updatedOldTicket;
-            }
-            saveDatabaseToDisk();
-            savedNewTicket = candidateNewTicket;
-            savedOldTicket = updatedOldTicket;
-          } catch (txErr: any) {
-            // Rollback in-memory state cleanly
-            const orphanIdx = db.tickets.findIndex(t => t.id === candidateNewTicket.id);
-            if (orphanIdx >= 0) db.tickets.splice(orphanIdx, 1);
-            if (prevSnapshot) {
-              const restoreIdx = db.tickets.findIndex(t => t.id === prevSnapshot.id);
-              if (restoreIdx >= 0) db.tickets[restoreIdx] = prevSnapshot;
-            }
-            return res.status(500).json({
-              success: false,
-              code: 'RESCHEDULE_TRANSACTION_FAILED',
-              error: txErr?.message || 'Gagal memproses reschedule Overdue WO secara atomik.'
-            });
-          }
-        }
-
-        // Sync in-memory cache when running in Supabase mode
-        if (isSupabaseMode()) {
-          const oldIdx = db.tickets.findIndex(t => t.id === savedOldTicket.id);
-          if (oldIdx >= 0) db.tickets[oldIdx] = savedOldTicket;
-          const newIdx = db.tickets.findIndex(t => t.id === savedNewTicket.id);
-          if (newIdx >= 0) db.tickets[newIdx] = savedNewTicket;
-          else db.tickets.unshift(savedNewTicket);
-          if (isLocalJsonModeAllowed()) {
-            saveDatabaseToDisk();
-          }
-        }
-
-        const enrichedNew = attachClassificationMetadata(savedNewTicket, todayWIB);
-        const enrichedOld = attachClassificationMetadata(savedOldTicket, todayWIB);
-
-        // Non-blocking distribution log & Leader notification for the new unassigned WO
-        if (isSupabaseMode()) {
-          void appendDistributionLogToSupabase({
-            id: `dlog_rs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            woNumber: savedNewTicket.woNumber,
-            contractorId: savedNewTicket.contractorId,
-            contractorName: savedNewTicket.contactorName || savedNewTicket.contractorName,
-            area: savedNewTicket.area,
-            leaderId: savedNewTicket.leaderId,
-            leaderName: savedNewTicket.leaderName,
-            distributionStatus: savedNewTicket.distributionStatus || 'pending',
-            distributionNotes: savedNewTicket.distributionNotes || `Reschedule dari ${existing.woNumber}`,
-            distributedAt: savedNewTicket.distributedAt || nowIso,
-            distributedBy: user.name
-          }).catch(() => {});
-        }
-        if (savedNewTicket.leaderName) {
-          await runNotificationInServerless(
-            () => triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }),
-            'RescheduleNewWoLeaderNotification'
-          );
-        }
-
-        broadcastSupabaseChange('work_orders', 'INSERT', enrichedNew);
-        broadcastSupabaseChange('work_orders', 'UPDATE', enrichedOld, { previousRecord: existing });
-
-        await logServerAuditAsync(
-          'Overdue WO Rescheduled',
-          'work_order',
-          existing.woNumber || existing.id,
-          `WO Overdue ${existing.woNumber} (${oldAppointmentDate || '-'}) di-reschedule oleh ${user.name} (${user.role}) → WO Baru ${savedNewTicket.woNumber} (${normalizedNewDate}, Tanpa Installer)${reason ? ` | Alasan: ${reason}` : ''}`,
+      for (const ticketId of uniqueIds) {
+        const itemIdemKey = rawBulkIdemKey ? `${rawBulkIdemKey}::${ticketId}` : undefined;
+        const execRes = await executeSingleRescheduleAppointmentServer({
+          cleanId: ticketId,
           user,
-          {
-            previousState: {
-              woId: existing.id,
-              woNumber: existing.woNumber,
-              appointmentDate: oldAppointmentDate,
-              installerName: existing.installerName || null,
-              statusWOAgent: existing.statusWOAgent
-            },
-            newState: {
-              oldWoId: savedOldTicket.id,
-              oldWoStatus: savedOldTicket.statusWOAgent,
-              oldTicketResult: savedOldTicket.ticketResult,
-              newWoId: savedNewTicket.id,
-              newWoNumber: savedNewTicket.woNumber,
-              appointmentDate: normalizedNewDate,
-              installerName: null,
-              statusWOInstaller: savedNewTicket.statusWOInstaller
-            },
-            metadata: {
-              source: 'reschedule_appointment_endpoint',
-              oldWoId: existing.id,
-              oldWoNumber: existing.woNumber,
-              newWoId: savedNewTicket.id,
-              newWoNumber: savedNewTicket.woNumber,
-              oldAppointmentDate,
-              newAppointmentDate: normalizedNewDate,
-              reason: reason || null
-            }
-          }
-        );
+          normalizedNewDate,
+          reason,
+          slotTimeOverride: rawSlotTime || undefined,
+          rawIdemKey: itemIdemKey,
+          extraReservedUpper: batchReservedUpper,
+          preloadedAuthUsers: authUsers,
+          preloadedAuthContractors: authContractors,
+          forceInsertFailure: forceInsertFailIds.has(ticketId),
+          forceOldUpdateFailure: forceOldUpdateFailIds.has(ticketId),
+          auditSource: 'bulk_reschedule_appointment_endpoint'
+        });
 
-        const responsePayload = {
-          success: true,
-          ticket: enrichedNew,
-          data: enrichedNew,
-          newTicket: enrichedNew,
-          oldTicket: enrichedOld,
-          oldAppointmentDate,
-          newAppointmentDate: normalizedNewDate,
-          operationalDateWIB: todayWIB
-        };
-
-        if (cacheKey) {
-          recentRescheduleIdempotencyCache.set(cacheKey, { ts: Date.now(), response: responsePayload });
+        if ('responsePayload' in execRes) {
+          succeededCount++;
+          const payload = execRes.responsePayload;
+          newTickets.push(payload.newTicket);
+          oldTickets.push(payload.oldTicket);
+          results.push({
+            ticketId: payload.oldTicket?.id || ticketId,
+            woNumber: payload.oldTicket?.woNumber,
+            customerName: payload.oldTicket?.customerName,
+            oldAppointmentDate: payload.oldAppointmentDate,
+            newAppointmentDate: payload.newAppointmentDate,
+            status: 'succeeded',
+            idempotent: Boolean(execRes.idempotent || payload.idempotent),
+            newTicket: payload.newTicket,
+            oldTicket: payload.oldTicket
+          });
+        } else {
+          const isIneligible = INELIGIBLE_RESCHEDULE_CODES.has(execRes.code);
+          if (isIneligible) ineligibleCount++;
+          else failedCount++;
+          results.push({
+            ticketId: execRes.ticketMeta?.ticketId || ticketId,
+            woNumber: execRes.ticketMeta?.woNumber,
+            customerName: execRes.ticketMeta?.customerName,
+            oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? null,
+            newAppointmentDate: normalizedNewDate,
+            status: isIneligible ? 'ineligible' : 'failed',
+            code: execRes.code,
+            error: execRes.error
+          });
         }
-
-        return res.json(responsePayload);
-      } finally {
-        if (inFlightRescheduleLocks.get(lockKey) === currentLockPromise) {
-          inFlightRescheduleLocks.delete(lockKey);
-        }
-        releaseLock();
       }
+
+      const todayWIB = getJakartaDateStringServer(getNow());
+      const allSucceeded = succeededCount === uniqueIds.length && uniqueIds.length > 0;
+      const partialSuccess = succeededCount > 0 && (failedCount > 0 || ineligibleCount > 0);
+
+      await logServerAuditAsync(
+        'Overdue WO Bulk Rescheduled',
+        'work_order',
+        `bulk_${uniqueIds.length}_wo`,
+        `Bulk Reschedule oleh ${user.name} (${user.role}) → ${normalizedNewDate}: ${succeededCount}/${uniqueIds.length} berhasil, ${ineligibleCount} tidak memenuhi syarat, ${failedCount} gagal.${reason ? ` Alasan: ${reason}` : ''}`,
+        user,
+        {
+          metadata: {
+            source: 'bulk_reschedule_appointment_endpoint',
+            totalSelected: uniqueIds.length,
+            succeededCount,
+            failedCount,
+            ineligibleCount,
+            newAppointmentDate: normalizedNewDate,
+            slotTime: rawSlotTime || null,
+            reason: reason || null,
+            succeededWoNumbers: results.filter(r => r.status === 'succeeded').map(r => r.woNumber || r.ticketId).slice(0, 50),
+            failedItems: results.filter(r => r.status !== 'succeeded').map(r => ({
+              ticketId: r.ticketId,
+              woNumber: r.woNumber,
+              status: r.status,
+              code: r.code
+            }))
+          }
+        }
+      );
+
+      const bulkResponse = {
+        success: failedCount === 0 && ineligibleCount === 0,
+        allSucceeded,
+        partialSuccess,
+        totalSelected: uniqueIds.length,
+        succeededCount,
+        failedCount,
+        ineligibleCount,
+        newAppointmentDate: normalizedNewDate,
+        slotTime: rawSlotTime || null,
+        operationalDateWIB: todayWIB,
+        results,
+        newTickets,
+        oldTickets
+      };
+
+      if (bulkCacheKey) {
+        recentRescheduleIdempotencyCache.set(bulkCacheKey, { ts: Date.now(), response: bulkResponse });
+      }
+
+      return res.json(bulkResponse);
     } catch (err: any) {
-      console.error('[API /api/work-orders/:id/reschedule-appointment] Error:', err);
+      console.error('[API /api/work-orders/bulk-reschedule-appointment] Error:', err);
       return res.status(500).json({
         success: false,
         code: 'INTERNAL_ERROR',
-        error: err?.message || 'Terjadi kesalahan saat memproses reschedule Overdue WO.'
+        error: err?.message || 'Terjadi kesalahan saat memproses Bulk Reschedule Overdue WO.'
       });
     }
   });

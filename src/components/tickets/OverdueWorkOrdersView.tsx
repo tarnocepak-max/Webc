@@ -18,9 +18,11 @@ import {
   RotateCcw,
   ShieldAlert,
   Wrench,
-  CheckCircle2
+  CheckCircle2,
+  XCircle,
+  Ban
 } from 'lucide-react';
-import { OverdueDurationBucket, Ticket } from '../../types/index.ts';
+import { BulkRescheduleResponse, OverdueDurationBucket, Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
@@ -51,6 +53,7 @@ import {
 import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
 import { ResponsiveModal } from '../common/ResponsiveModal';
+import { TableSelectionToolbar } from '../common/TableSelectionToolbar';
 import { LeaderTwoStepReassignModal } from '../portals/LeaderTwoStepReassignModal';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import {
@@ -65,6 +68,22 @@ import { getNextSortDirection, sortDataArray, SortDirection } from '../../utils/
 import { LeaveOverrideConfirmModal } from './LeaveOverrideConfirmModal';
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
 import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
+import {
+  computePageSelectionState,
+  evaluateOverdueRescheduleEligibility,
+  OverdueEligibilityResult,
+  reconcileSelectedIds,
+  toggleSelectAllOnPage,
+  toggleSingleSelectedId,
+  validateBulkRescheduleInput
+} from '../../utils/overdueBulkRescheduleHelpers';
+
+const BULK_RESCHEDULE_SLOT_OPTIONS = [
+  '09:00 - 11:00 WIB',
+  '11:00 - 13:00 WIB',
+  '13:00 - 15:00 WIB',
+  '15:00 - 17:00 WIB'
+];
 
 interface OverdueWorkOrdersViewProps {
   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -165,6 +184,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     refreshOverdueTickets,
     reassignTicketPersonnel,
     rescheduleOverdueAppointment,
+    bulkRescheduleOverdueAppointments,
     hasPermission,
     contractorsList,
     areasList
@@ -221,6 +241,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const refreshInFlightRef = useRef(false);
   const reassignInFlightRef = useRef(false);
   const rescheduleInFlightRef = useRef(false);
+  const bulkInFlightRef = useRef(false);
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const [leaveConflictModal, setLeaveConflictModal] = useState<{
     isOpen: boolean;
     conflict: InstallerLeaveConflictDetails | null;
@@ -243,6 +265,18 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   const [rescheduleIdempotencyKey, setRescheduleIdempotencyKey] = useState('');
   const [isRescheduleSubmitting, setIsRescheduleSubmitting] = useState(false);
+
+  // Bulk Selection & Bulk Reschedule modal state
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkNewDate, setBulkNewDate] = useState('');
+  const [bulkSlotTime, setBulkSlotTime] = useState('');
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkIdempotencyKey, setBulkIdempotencyKey] = useState('');
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
+  const [bulkResult, setBulkResult] = useState<BulkRescheduleResponse | null>(null);
+  const [bulkResultFilter, setBulkResultFilter] = useState<'all' | 'issues' | 'succeeded'>('all');
 
   const boundLeaderContractor = String(currentUser.contractor || '').trim();
   const initialQuotaAccess = resolveLeaderQuotaAccess(currentUser);
@@ -478,6 +512,68 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     const start = (currentPage - 1) * pageSize;
     return filteredTickets.slice(start, start + pageSize);
   }, [filteredTickets, currentPage, pageSize]);
+
+  const showSelectionControls = canRoleRescheduleOverdue && viewMode === 'overdue';
+
+  const eligibilityById = useMemo(() => {
+    const map = new Map<string, OverdueEligibilityResult>();
+    const ctx = {
+      canRoleReschedule: canRoleRescheduleOverdue,
+      role: currentUser.role,
+      user: currentUser,
+      viewMode
+    };
+    for (const t of filteredTickets) {
+      map.set(t.id, evaluateOverdueRescheduleEligibility(t, ctx));
+    }
+    return map;
+  }, [filteredTickets, canRoleRescheduleOverdue, currentUser, viewMode]);
+
+  const eligibleVisibleIdSet = useMemo(() => {
+    const set = new Set<string>();
+    eligibilityById.forEach((res, id) => {
+      if (res.eligible) set.add(id);
+    });
+    return set;
+  }, [eligibilityById]);
+
+  useEffect(() => {
+    setSelectedIds(prev => {
+      const next = reconcileSelectedIds(prev, eligibleVisibleIdSet);
+      if (next.length === prev.length && next.every((id, i) => id === prev[i])) {
+        return prev;
+      }
+      return next;
+    });
+  }, [eligibleVisibleIdSet]);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  const eligiblePageIds = useMemo(
+    () => paginatedTickets.filter(t => eligibilityById.get(t.id)?.eligible).map(t => t.id),
+    [paginatedTickets, eligibilityById]
+  );
+
+  const pageSelectionState = useMemo(
+    () => computePageSelectionState(eligiblePageIds, selectedIdSet),
+    [eligiblePageIds, selectedIdSet]
+  );
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = pageSelectionState.indeterminate;
+    }
+  }, [pageSelectionState.indeterminate, isCompactUI, showSelectionControls, filteredTickets.length]);
+
+  const selectedTickets = useMemo(
+    () => filteredTickets.filter(t => selectedIdSet.has(t.id)),
+    [filteredTickets, selectedIdSet]
+  );
+
+  const bulkValidation = useMemo(
+    () => validateBulkRescheduleInput(selectedTickets, bulkNewDate),
+    [selectedTickets, bulkNewDate]
+  );
 
   const leaderInstallers = useMemo(() => {
     if (!canReassignRole) return [];
@@ -765,6 +861,67 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     }
   };
 
+  const handleOpenBulkReschedule = () => {
+    if (!showSelectionControls || selectedTickets.length === 0) return;
+    setBulkNewDate(todayWIB);
+    setBulkSlotTime('');
+    setBulkReason('');
+    setBulkError(null);
+    setBulkIdempotencyKey(
+      `bulk_rs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+    );
+    setBulkModalOpen(true);
+  };
+
+  const handleSubmitBulkReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (bulkInFlightRef.current || isBulkSubmitting) return;
+    setBulkError(null);
+
+    const validation = validateBulkRescheduleInput(selectedTickets, bulkNewDate);
+    if (!validation.valid || !validation.normalizedDate) {
+      setBulkError(validation.error || 'Periksa kembali tanggal Appointment Date baru.');
+      return;
+    }
+
+    const targetIds = selectedTickets.map(t => t.id);
+    const effectiveIdemKey =
+      bulkIdempotencyKey ||
+      `bulk_rs_${validation.normalizedDate}_${targetIds.length}_${Date.now().toString(36)}`;
+
+    bulkInFlightRef.current = true;
+    setIsBulkSubmitting(true);
+    try {
+      await withFloatingLoading(
+        `overdue_bulk_reschedule_${targetIds.length}`,
+        `Memproses Bulk Reschedule (${targetIds.length} WO)...`,
+        async () => {
+          const res = await bulkRescheduleOverdueAppointments(targetIds, validation.normalizedDate!, {
+            reason: bulkReason,
+            slotTime: bulkSlotTime || undefined,
+            idempotencyKey: effectiveIdemKey
+          });
+          if (!res.success || !res.result) {
+            setBulkError(res.error || 'Gagal memproses Bulk Reschedule Overdue Work Order.');
+            return;
+          }
+          const resultData = res.result;
+          setBulkModalOpen(false);
+          setBulkError(null);
+          setBulkIdempotencyKey('');
+          setSelectedIds([]);
+          const hasIssues = resultData.failedCount > 0 || resultData.ineligibleCount > 0;
+          setBulkResultFilter(hasIssues ? 'issues' : 'all');
+          setBulkResult(resultData);
+          await refreshOverdueTickets().catch(() => {});
+        }
+      );
+    } finally {
+      bulkInFlightRef.current = false;
+      setIsBulkSubmitting(false);
+    }
+  };
+
   const renderRowActionMenu = (ticket: Ticket, canReassign: boolean) => {
     const overdueActions: DropdownActionItem[] = [
       {
@@ -1004,6 +1161,26 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         </div>
       )}
 
+      {/* Contextual Bulk Selection Toolbar */}
+      {showSelectionControls && selectedIds.length > 0 && (
+        <TableSelectionToolbar
+          selectedCount={selectedIds.length}
+          onClearSelection={() => setSelectedIds([])}
+          label={`WO Overdue terpilih dari filter aktif (${filteredTickets.length} tampil)`}
+          testId="overdue-bulk-selection-toolbar"
+        >
+          <button
+            type="button"
+            onClick={handleOpenBulkReschedule}
+            data-testid="overdue-bulk-reschedule-open"
+            className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <CalendarClock className="w-3.5 h-3.5" />
+            <span>Bulk Reschedule ({selectedIds.length})</span>
+          </button>
+        </TableSelectionToolbar>
+      )}
+
       {/* Results Area */}
       {filteredTickets.length === 0 ? (
         <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-10 text-center space-y-3">
@@ -1107,6 +1284,30 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             </div>
           </div>
 
+          {/* Compact Mobile Select All Bar */}
+          {showSelectionControls && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs">
+              <label className="inline-flex items-center gap-2.5 min-h-[36px] cursor-pointer select-none">
+                <input
+                  ref={selectAllCheckboxRef}
+                  type="checkbox"
+                  data-testid="overdue-select-all-mobile"
+                  checked={pageSelectionState.allSelected}
+                  disabled={eligiblePageIds.length === 0}
+                  onChange={() => setSelectedIds(prev => toggleSelectAllOnPage(prev, eligiblePageIds))}
+                  aria-label="Pilih semua WO yang memenuhi syarat pada halaman aktif"
+                  className="w-4 h-4 rounded border-[var(--theme-border-strong)] accent-[#58149C] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                />
+                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                  Pilih Semua Halaman Ini
+                </span>
+              </label>
+              <span className="text-[11px] font-mono font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums">
+                {pageSelectionState.eligibleCount} eligible
+              </span>
+            </div>
+          )}
+
           {paginatedTickets.map(ticket => {
             const canReassign =
               canReassignRole &&
@@ -1114,13 +1315,41 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
               Boolean(ticket.installerName) &&
               !isTicketClosed(ticket);
             const contractor = ticket.contactorName || ticket.contractorName || '-';
+            const elig = eligibilityById.get(ticket.id) || { eligible: false };
+            const isSelected = selectedIdSet.has(ticket.id);
             return (
               <article
                 key={ticket.id}
-                className="@container rounded-2xl p-4 space-y-3 border transition-colors bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E]"
+                className={`@container rounded-2xl p-4 space-y-3 border transition-colors ${
+                  isSelected
+                    ? 'bg-[var(--theme-primary-soft)]/55 dark:bg-[#231144] border-[var(--theme-primary)] dark:border-[#8648F5]'
+                    : 'bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E]'
+                }`}
               >
                 <div className="grid grid-cols-1 @[420px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                   <div className="min-w-0 flex items-center gap-2 flex-wrap @[420px]:col-start-1 @[420px]:row-start-1">
+                    {showSelectionControls && (
+                      <label
+                        title={elig.eligible ? `Pilih ${ticket.woNumber}` : elig.reason}
+                        className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -ml-2 -my-2 rounded-xl hover:bg-[var(--theme-primary-soft)]/70 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                      >
+                        <input
+                          type="checkbox"
+                          data-testid={`overdue-checkbox-mobile-${ticket.id}`}
+                          checked={isSelected}
+                          disabled={!elig.eligible}
+                          onChange={() =>
+                            setSelectedIds(prev => toggleSingleSelectedId(prev, ticket.id, elig.eligible))
+                          }
+                          aria-label={
+                            elig.eligible
+                              ? `Pilih WO ${ticket.woNumber}`
+                              : `WO ${ticket.woNumber} tidak dapat dipilih: ${elig.reason || ''}`
+                          }
+                          className="w-4 h-4 rounded border-[var(--theme-border-strong)] accent-[#58149C] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                        />
+                      </label>
+                    )}
                     <button
                       type="button"
                       onClick={() => onSelectTicket(ticket, 'overview')}
@@ -1153,6 +1382,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                     )}
                   </div>
                 </div>
+                {showSelectionControls && !elig.eligible && elig.reason && (
+                  <p className="text-[10.5px] text-[#9D661F] dark:text-amber-300 font-medium">
+                    Tidak dapat di-bulk reschedule: {elig.reason}
+                  </p>
+                )}
 
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div>
@@ -1200,6 +1434,25 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             <table className="mj-zebra-table w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  {showSelectionControls && (
+                    <th className="px-3 py-3 w-11 text-center whitespace-nowrap">
+                      <input
+                        ref={selectAllCheckboxRef}
+                        type="checkbox"
+                        data-testid="overdue-select-all-checkbox"
+                        checked={pageSelectionState.allSelected}
+                        disabled={eligiblePageIds.length === 0}
+                        onChange={() => setSelectedIds(prev => toggleSelectAllOnPage(prev, eligiblePageIds))}
+                        aria-label="Pilih semua WO yang memenuhi syarat pada halaman aktif"
+                        title={
+                          eligiblePageIds.length > 0
+                            ? `Pilih semua ${eligiblePageIds.length} WO eligible di halaman aktif`
+                            : 'Tidak ada WO yang memenuhi syarat di halaman ini'
+                        }
+                        className="w-4 h-4 rounded border-[var(--theme-border-strong)] accent-[#58149C] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed align-middle"
+                      />
+                    </th>
+                  )}
                   <th className="px-3.5 py-3 whitespace-nowrap">
                     <HeaderSearchPopover
                       label="WO Number"
@@ -1366,12 +1619,38 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                     viewMode === 'overdue' &&
                     Boolean(ticket.installerName) &&
                     !isTicketClosed(ticket);
+                  const elig = eligibilityById.get(ticket.id) || { eligible: false };
+                  const isSelected = selectedIdSet.has(ticket.id);
 
                   return (
                     <tr
                       key={ticket.id}
-                      className="transition-colors hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#1E1238]/70"
+                      className={`transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--theme-primary-soft)]/55 dark:bg-[#231144]/85'
+                          : 'hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#1E1238]/70'
+                      }`}
                     >
+                      {showSelectionControls && (
+                        <td className="px-3 py-3 w-11 text-center align-middle">
+                          <input
+                            type="checkbox"
+                            data-testid={`overdue-checkbox-${ticket.id}`}
+                            checked={isSelected}
+                            disabled={!elig.eligible}
+                            onChange={() =>
+                              setSelectedIds(prev => toggleSingleSelectedId(prev, ticket.id, elig.eligible))
+                            }
+                            aria-label={
+                              elig.eligible
+                                ? `Pilih WO ${ticket.woNumber}`
+                                : `WO ${ticket.woNumber} tidak dapat dipilih: ${elig.reason || ''}`
+                            }
+                            title={elig.eligible ? `Pilih ${ticket.woNumber}` : elig.reason}
+                            className="w-4 h-4 rounded border-[var(--theme-border-strong)] accent-[#58149C] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed align-middle"
+                          />
+                        </td>
+                      )}
                       <td className="px-3.5 py-3 whitespace-nowrap">
                         <button
                           type="button"
@@ -1727,6 +2006,429 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             )}
           </form>
         )}
+      </ResponsiveModal>
+
+      {/* Bulk Overdue Reschedule Modal */}
+      <ResponsiveModal
+        isOpen={bulkModalOpen}
+        onClose={() => {
+          if (!isBulkSubmitting) {
+            setBulkModalOpen(false);
+            setBulkError(null);
+            setBulkIdempotencyKey('');
+          }
+        }}
+        title="Bulk Reschedule Overdue WO (Buat WO Baru)"
+        subtitle={`${selectedTickets.length} Work Order dipilih untuk dijadwalkan ulang`}
+        icon={<CalendarClock className="w-4 h-4" />}
+        size="lg"
+        mobileVariant="sheet"
+        zIndexClass="z-70"
+        closeOnBackdropClick={!isBulkSubmitting}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isBulkSubmitting}
+              onClick={() => {
+                setBulkModalOpen(false);
+                setBulkError(null);
+                setBulkIdempotencyKey('');
+              }}
+              className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="overdue-bulk-reschedule-form"
+              disabled={isBulkSubmitting || !bulkValidation.valid}
+              data-testid="overdue-bulk-reschedule-submit"
+              className={`btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                isBulkSubmitting ? 'mj-btn-loading' : ''
+              }`}
+            >
+              {isBulkSubmitting
+                ? `Memproses ${selectedTickets.length} WO...`
+                : `Konfirmasi Bulk Reschedule (${selectedTickets.length})`}
+            </button>
+          </>
+        }
+      >
+        <form id="overdue-bulk-reschedule-form" onSubmit={handleSubmitBulkReschedule} className="space-y-4">
+          {/* Selected Work Orders Summary List */}
+          <div className="rounded-xl p-3.5 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                Daftar Work Order Terpilih ({selectedTickets.length} WO)
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                Tanpa Installer (Unassigned)
+              </span>
+            </div>
+
+            <div className="max-h-48 overflow-y-auto divide-y divide-[var(--theme-border)] dark:divide-[#35105E] rounded-lg border border-[var(--theme-border)] dark:border-[#35105E] bg-white/90 dark:bg-[#160D29]">
+              {selectedTickets.map(item => (
+                <div
+                  key={item.id}
+                  className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                        {item.woNumber}
+                      </span>
+                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+                        {item.customerName}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                      {(item.contactorName || item.contractorName || '-')} · {(item.area || '-')}
+                      {item.slotTime ? ` · Slot: ${item.slotTime}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="block text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                      Jadwal Lama
+                    </span>
+                    <span className="font-mono font-bold text-[#9B2C37] dark:text-rose-300 tabular-nums">
+                      {item.appointmentDate || '-'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Target Date & Optional Slot */}
+          <div className="rounded-xl p-3.5 border border-[var(--theme-primary-border)] dark:border-[#8648F5]/45 bg-[var(--theme-primary-soft)]/55 dark:bg-[#2C1A4E]/75 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8]">
+                <label
+                  htmlFor="overdue-bulk-date-input"
+                  className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
+                >
+                  Appointment Date Baru (WIB)
+                </label>
+                <input
+                  id="overdue-bulk-date-input"
+                  data-testid="overdue-bulk-date-input"
+                  type="date"
+                  required
+                  value={bulkNewDate}
+                  onChange={e => {
+                    setBulkNewDate(e.target.value);
+                    if (bulkError) setBulkError(null);
+                  }}
+                  disabled={isBulkSubmitting}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--theme-border-strong)] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
+                />
+              </div>
+
+              <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                <label
+                  htmlFor="overdue-bulk-slot-select"
+                  className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]"
+                >
+                  Slot Waktu (Opsional)
+                </label>
+                <select
+                  id="overdue-bulk-slot-select"
+                  data-testid="overdue-bulk-slot-select"
+                  value={bulkSlotTime}
+                  onChange={e => setBulkSlotTime(e.target.value)}
+                  disabled={isBulkSubmitting}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--theme-border-strong)] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
+                >
+                  <option value="">Pertahankan Slot Masing-Masing WO (Default)</option>
+                  {BULK_RESCHEDULE_SLOT_OPTIONS.map(slot => (
+                    <option key={slot} value={slot}>
+                      {slot}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Pilih cepat:</span>
+              <button
+                type="button"
+                disabled={isBulkSubmitting}
+                onClick={() => {
+                  setBulkNewDate(todayWIB);
+                  setBulkError(null);
+                }}
+                className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
+                  bulkNewDate === todayWIB
+                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)] dark:border-[#8648F5]'
+                    : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-primary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                }`}
+              >
+                Hari Ini ({todayWIB})
+              </button>
+              <button
+                type="button"
+                disabled={isBulkSubmitting}
+                onClick={() => {
+                  setBulkNewDate(tomorrowWIB);
+                  setBulkError(null);
+                }}
+                className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
+                  bulkNewDate === tomorrowWIB
+                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)] dark:border-[#8648F5]'
+                    : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-primary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                }`}
+              >
+                Besok ({tomorrowWIB})
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl px-3.5 py-2.5 border border-[var(--theme-primary-border)] dark:border-[#4B386B] bg-[var(--theme-bg-secondary)]/80 dark:bg-[#261942] text-xs text-[var(--theme-text-primary)] dark:text-[#E9D5FF] font-semibold">
+            Setiap WO yang memenuhi syarat akan dibuatkan Work Order baru (-RS) tanpa assignment Installer dan masuk antrean Unassigned Leader. WO lama tetap tersimpan sebagai histori dan tidak dihapus.
+          </div>
+
+          {bulkValidation.sameDateCount > 0 && bulkValidation.sameDateCount < selectedTickets.length && (
+            <div className="rounded-xl px-3.5 py-2.5 bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-800 text-xs text-[#9D661F] dark:text-amber-200 font-semibold">
+              {bulkValidation.sameDateCount} WO ({bulkValidation.sameDateWoNumbers.slice(0, 3).join(', ')}
+              {bulkValidation.sameDateWoNumbers.length > 3 ? '...' : ''}) sudah memiliki Appointment Date {bulkValidation.normalizedDate} dan akan dilewati sebagai tidak memenuhi syarat.
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="overdue-bulk-reschedule-reason"
+              className="block text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
+            >
+              Alasan Reschedule (Opsional)
+            </label>
+            <textarea
+              id="overdue-bulk-reschedule-reason"
+              rows={2}
+              maxLength={400}
+              value={bulkReason}
+              onChange={e => setBulkReason(e.target.value)}
+              disabled={isBulkSubmitting}
+              placeholder="Contoh: Penjadwalan ulang antrean Overdue oleh Dispatch"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white dark:bg-[#160D29] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
+            />
+          </div>
+
+          {(bulkError || (!bulkValidation.valid && bulkValidation.error)) && (
+            <div
+              role="alert"
+              data-testid="overdue-bulk-reschedule-error"
+              className="rounded-xl px-3.5 py-2.5 bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-800 text-xs font-semibold text-[#9B2C37] dark:text-rose-200"
+            >
+              {bulkError || bulkValidation.error}
+            </div>
+          )}
+        </form>
+      </ResponsiveModal>
+
+      {/* Bulk Overdue Reschedule Result Modal */}
+      <ResponsiveModal
+        isOpen={Boolean(bulkResult)}
+        onClose={() => setBulkResult(null)}
+        title="Hasil Bulk Reschedule Overdue WO"
+        subtitle={
+          bulkResult
+            ? `Target Jadwal: ${bulkResult.newAppointmentDate}${bulkResult.slotTime ? ` · ${bulkResult.slotTime}` : ''}`
+            : undefined
+        }
+        icon={<CalendarClock className="w-4 h-4" />}
+        size="lg"
+        mobileVariant="sheet"
+        zIndexClass="z-70"
+        footer={
+          bulkResult && (() => {
+            const retryableFailedIds = bulkResult.results
+              .filter(r => r.status === 'failed' && eligibleVisibleIdSet.has(r.ticketId))
+              .map(r => r.ticketId);
+            return (
+              <>
+                {retryableFailedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedIds(retryableFailedIds);
+                      setBulkResult(null);
+                    }}
+                    className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Pilih Ulang WO Gagal ({retryableFailedIds.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBulkResult(null)}
+                  data-testid="overdue-bulk-result-close"
+                  className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </>
+            );
+          })()
+        }
+      >
+        {bulkResult && (() => {
+          const issuesCount = bulkResult.failedCount + bulkResult.ineligibleCount;
+          const visibleResults = bulkResult.results.filter(item => {
+            if (bulkResultFilter === 'issues') return item.status !== 'succeeded';
+            if (bulkResultFilter === 'succeeded') return item.status === 'succeeded';
+            return true;
+          });
+          return (
+            <div className="space-y-4" data-testid="overdue-bulk-result-body">
+              <div
+                className={`rounded-xl px-3.5 py-2.5 border text-xs font-semibold flex items-start gap-2.5 ${
+                  bulkResult.allSucceeded
+                    ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-200'
+                    : bulkResult.succeededCount > 0
+                    ? 'bg-[#FFF2D9] dark:bg-amber-950/50 border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-200'
+                    : 'bg-[#FCE9EB] dark:bg-rose-950/50 border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-200'
+                }`}
+              >
+                {bulkResult.allSucceeded ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                ) : bulkResult.succeededCount > 0 ? (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  {bulkResult.allSucceeded
+                    ? `Seluruh ${bulkResult.succeededCount} Work Order berhasil di-reschedule menjadi WO baru untuk ${bulkResult.newAppointmentDate}.`
+                    : bulkResult.succeededCount > 0
+                    ? `${bulkResult.succeededCount} WO berhasil di-reschedule, namun ${issuesCount} WO gagal atau tidak memenuhi syarat. Periksa detail per WO di bawah.`
+                    : `Bulk Reschedule gagal: 0 dari ${bulkResult.totalSelected} WO berhasil diproses.`}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75">
+                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Total Dipilih</span>
+                  <strong className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                    {bulkResult.totalSelected}
+                  </strong>
+                </div>
+                <div className="rounded-xl p-3 border border-[#B7E4CC] dark:border-emerald-800 bg-[#E4F5EC]/70 dark:bg-emerald-950/40">
+                  <span className="block text-[10.5px] text-[#218A63] dark:text-emerald-300">Berhasil</span>
+                  <strong className="font-display text-lg font-extrabold text-[#218A63] dark:text-emerald-200 tabular-nums">
+                    {bulkResult.succeededCount}
+                  </strong>
+                </div>
+                <div className="rounded-xl p-3 border border-[#F2CF95] dark:border-amber-800 bg-[#FFF2D9]/70 dark:bg-amber-950/40">
+                  <span className="block text-[10.5px] text-[#9D661F] dark:text-amber-300">Tidak Memenuhi Syarat</span>
+                  <strong className="font-display text-lg font-extrabold text-[#9D661F] dark:text-amber-200 tabular-nums">
+                    {bulkResult.ineligibleCount}
+                  </strong>
+                </div>
+                <div className="rounded-xl p-3 border border-[#F3C5CA] dark:border-rose-800 bg-[#FCE9EB]/70 dark:bg-rose-950/40">
+                  <span className="block text-[10.5px] text-[#9B2C37] dark:text-rose-300">Gagal</span>
+                  <strong className="font-display text-lg font-extrabold text-[#9B2C37] dark:text-rose-200 tabular-nums">
+                    {bulkResult.failedCount}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setBulkResultFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border transition-colors ${
+                    bulkResultFilter === 'all'
+                      ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)]'
+                      : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                  }`}
+                >
+                  Semua ({bulkResult.results.length})
+                </button>
+                {issuesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkResultFilter('issues')}
+                    className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border transition-colors ${
+                      bulkResultFilter === 'issues'
+                        ? 'bg-[#9B2C37] text-white border-[#9B2C37]'
+                        : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                    }`}
+                  >
+                    Gagal / Dilewati ({issuesCount})
+                  </button>
+                )}
+                {bulkResult.succeededCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkResultFilter('succeeded')}
+                    className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer border transition-colors ${
+                      bulkResultFilter === 'succeeded'
+                        ? 'bg-[#218A63] text-white border-[#218A63]'
+                        : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
+                    }`}
+                  >
+                    Berhasil ({bulkResult.succeededCount})
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-64 overflow-y-auto divide-y divide-[var(--theme-border)] dark:divide-[#35105E] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]">
+                {visibleResults.map((item, idx) => (
+                  <div key={`${item.ticketId}-${idx}`} className="p-3 text-xs space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span className="font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                          {item.woNumber || item.ticketId}
+                        </span>
+                        {item.customerName && (
+                          <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+                            {item.customerName}
+                          </span>
+                        )}
+                      </div>
+                      {item.status === 'succeeded' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Berhasil</span>
+                        </span>
+                      ) : item.status === 'ineligible' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800">
+                          <Ban className="w-3 h-3" />
+                          <span>Tidak Memenuhi Syarat</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FCE9EB] text-[#9B2C37] border border-[#F3C5CA] dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800">
+                          <XCircle className="w-3 h-3" />
+                          <span>Gagal</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {item.status === 'succeeded' ? (
+                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-mono">
+                          {item.oldAppointmentDate || '-'} → {item.newAppointmentDate || bulkResult.newAppointmentDate}
+                        </span>
+                        {item.newTicket?.woNumber && (
+                          <span className="font-mono font-bold text-[#218A63] dark:text-emerald-300">
+                            WO Baru: {item.newTicket.woNumber}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] font-medium text-[#9B2C37] dark:text-rose-200">
+                        {item.error || 'Gagal memproses reschedule.'}
+                        {item.code ? ` (${item.code})` : ''}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </ResponsiveModal>
 
       <LeaveOverrideConfirmModal

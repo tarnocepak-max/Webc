@@ -1,4 +1,4 @@
-import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo } from '../types';
+import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo, BulkRescheduleResponse } from '../types';
 import { authenticatedFetch, getAuthHeaders, getClientSessionIdentityKey, tryRefreshMoraJawsSession } from './authService';
 import type {
   TicketMyRepublicDailyMonitoringResult,
@@ -1646,6 +1646,62 @@ export class SupabaseRepository {
       oldAppointmentDate: json.oldAppointmentDate ?? null,
       newAppointmentDate: json.newAppointmentDate,
       operationalDateWIB: json.operationalDateWIB
+    };
+  }
+
+  async bulkRescheduleWorkOrderAppointments(payload: {
+    ticketIds: string[];
+    appointmentDate: string;
+    reason?: string;
+    slotTime?: string;
+    idempotencyKey?: string;
+  }): Promise<SupabaseResponse<BulkRescheduleResponse>> {
+    const cleanTicketIds = Array.from(
+      new Set((payload.ticketIds || []).map(id => String(id || '').trim()).filter(Boolean))
+    );
+    const { ok, status, json, networkError, networkCode, timedOut } = await fetchJsonSafe(
+      '/api/work-orders/bulk-reschedule-appointment',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ticketIds: cleanTicketIds,
+          appointmentDate: payload.appointmentDate,
+          reason: payload.reason || '',
+          ...(payload.slotTime ? { slotTime: payload.slotTime } : {}),
+          ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {})
+        })
+      },
+      60_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return {
+        success: false,
+        error: {
+          code: timedOut ? 'REQUEST_TIMEOUT' : networkCode || 'NETWORK_ERROR',
+          message: timedOut
+            ? 'Permintaan Bulk Reschedule melebihi batas waktu. Gunakan tombol muat ulang atau coba ulangi untuk memeriksa hasil yang sudah tersimpan.'
+            : networkError
+        }
+      };
+    }
+    if (!ok || !json || typeof json.totalSelected !== 'number' || !Array.isArray(json.results)) {
+      return {
+        success: false,
+        error: normalizeProxyError(
+          status,
+          json,
+          'UPDATE',
+          'work_orders',
+          'Gagal memproses Bulk Reschedule Overdue Work Order'
+        )
+      };
+    }
+    const responseData = json as BulkRescheduleResponse;
+    return {
+      success: true,
+      partialSuccess: Boolean(responseData.partialSuccess),
+      data: responseData
     };
   }
 

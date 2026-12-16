@@ -34,7 +34,8 @@ import {
   RealtimeConnectionState,
   RealtimeStatusInfo,
   UserPresenceInfo,
-  TypingIndicatorInfo
+  TypingIndicatorInfo,
+  BulkRescheduleResponse
 } from '../types/index.ts';
 import type { StaffNotification } from '../types/staffLeave.ts';
 import {
@@ -621,6 +622,20 @@ interface AppContextType {
     oldAppointmentDate?: string | null;
     newAppointmentDate?: string;
     error?: string;
+  }>;
+  bulkRescheduleOverdueAppointments: (
+    ticketIds: string[],
+    newAppointmentDate: string,
+    options?: {
+      reason?: string;
+      slotTime?: string;
+      idempotencyKey?: string;
+    }
+  ) => Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    error?: string;
+    code?: string;
   }>;
   updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => Promise<{ success: boolean; error?: string }>;
   reopenTicket: (
@@ -8574,6 +8589,140 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const bulkRescheduleOverdueAppointments = async (
+    ticketIds: string[],
+    newAppointmentDate: string,
+    options?: {
+      reason?: string;
+      slotTime?: string;
+      idempotencyKey?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    result?: BulkRescheduleResponse;
+    error?: string;
+    code?: string;
+  }> => {
+    const cleanIds = Array.from(
+      new Set((ticketIds || []).map(id => String(id || '').trim()).filter(Boolean))
+    );
+    const cleanDate = String(newAppointmentDate || '').trim();
+    if (cleanIds.length === 0) {
+      return { success: false, error: 'Pilih minimal 1 Work Order Overdue.', code: 'EMPTY_TICKET_IDS' };
+    }
+    if (!cleanDate) {
+      return { success: false, error: 'Tanggal Schedule Appointment baru wajib dipilih.', code: 'INVALID_DATE_FORMAT' };
+    }
+    if (currentUser.role === 'installer') {
+      const msg = 'Akses Ditolak: Teknisi tidak diizinkan mengubah Schedule Appointment Date.';
+      toast.error(msg, 'Akses Ditolak');
+      return { success: false, error: msg, code: 'FORBIDDEN_RESCHEDULE_INSTALLER' };
+    }
+    if (currentUser.role === 'leader' || currentUser.role === 'dispatch') {
+      const canReschedule = hasPermission('edit_wo_data') || hasPermission('manage_leader_schedule');
+      if (!canReschedule) {
+        const msg = `Akses Ditolak: Role ${currentUser.role} tidak memiliki izin mengubah jadwal pada konfigurasi RBAC aktif.`;
+        toast.error(msg, 'Izin Diperlukan');
+        return { success: false, error: msg, code: 'DYNAMIC_PERMISSION_DENIED' };
+      }
+    } else if (currentUser.role !== 'super_admin') {
+      const msg = 'Akses Ditolak: Role Anda tidak memiliki wewenang melakukan Bulk Reschedule.';
+      toast.error(msg, 'Akses Ditolak');
+      return { success: false, error: msg, code: 'FORBIDDEN_ROLE' };
+    }
+
+    setSyncStatus('SYNCING');
+    try {
+      const effectiveIdemKey =
+        options?.idempotencyKey?.trim() ||
+        `bulk_rs_${cleanDate}_${cleanIds.length}_${Date.now().toString(36)}`;
+      const res = await supabaseDb.bulkRescheduleWorkOrderAppointments({
+        ticketIds: cleanIds,
+        appointmentDate: cleanDate,
+        reason: options?.reason?.trim() || '',
+        slotTime: options?.slotTime?.trim() || undefined,
+        idempotencyKey: effectiveIdemKey
+      });
+
+      if (!res.success || !res.data) {
+        const errMsg = res.error?.message || 'Gagal memproses Bulk Reschedule Overdue Work Order.';
+        setSyncStatus('ERROR');
+        toast.error(errMsg, 'Bulk Reschedule Gagal');
+        return { success: false, error: errMsg, code: res.error?.code };
+      }
+
+      const bulkData = res.data;
+      const oldList = Array.isArray(bulkData.oldTickets) ? bulkData.oldTickets : [];
+      const newList = Array.isArray(bulkData.newTickets) ? bulkData.newTickets : [];
+
+      if (oldList.length > 0 || newList.length > 0) {
+        const oldById = new Map<string, Ticket>();
+        oldList.forEach(t => {
+          if (t?.id) oldById.set(t.id, t);
+        });
+        setTickets(prev => {
+          let next = prev.map(t => (oldById.has(t.id) ? { ...t, ...oldById.get(t.id)! } : t));
+          const indexById = new Map<string, number>();
+          next.forEach((t, idx) => indexById.set(t.id, idx));
+          const prependList: Ticket[] = [];
+          for (const nt of newList) {
+            if (!nt?.id) continue;
+            const existingIdx = indexById.get(nt.id);
+            if (existingIdx !== undefined) {
+              next[existingIdx] = { ...next[existingIdx], ...nt };
+            } else {
+              prependList.push(nt);
+            }
+          }
+          if (prependList.length > 0) {
+            next = [...prependList, ...next];
+          }
+          return next;
+        });
+        invalidateWoCache();
+      }
+
+      if (bulkData.succeededCount > 0) {
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        addAuditLog(
+          'Overdue WO Bulk Rescheduled',
+          'ticket',
+          `bulk_${bulkData.totalSelected}_wo`,
+          `Bulk Reschedule → ${bulkData.newAppointmentDate}: ${bulkData.succeededCount}/${bulkData.totalSelected} berhasil, ${bulkData.ineligibleCount} tidak memenuhi syarat, ${bulkData.failedCount} gagal.${options?.reason?.trim() ? ` | Alasan: ${options.reason.trim()}` : ''}`
+        );
+        refreshKpiSummary().catch(() => {});
+        void refreshActiveTickets().catch(() => {});
+      } else {
+        setSyncStatus('ERROR');
+      }
+
+      if (bulkData.allSucceeded && bulkData.succeededCount > 0) {
+        toast.success(
+          `${bulkData.succeededCount} WO baru hasil reschedule dibuat untuk ${bulkData.newAppointmentDate} (Tanpa Installer).`,
+          'Bulk Reschedule Berhasil'
+        );
+      } else if (bulkData.succeededCount > 0) {
+        toast.warning(
+          `${bulkData.succeededCount} WO berhasil di-reschedule, ${bulkData.ineligibleCount} tidak memenuhi syarat, ${bulkData.failedCount} gagal.`,
+          'Bulk Reschedule Selesai Sebagian'
+        );
+      } else {
+        toast.error(
+          `Tidak ada WO yang berhasil di-reschedule (${bulkData.ineligibleCount} tidak memenuhi syarat, ${bulkData.failedCount} gagal).`,
+          'Bulk Reschedule Gagal'
+        );
+      }
+
+      return { success: true, result: bulkData };
+    } catch (err: any) {
+      const errMsg = err?.message || 'Gagal memproses Bulk Reschedule Overdue Work Order.';
+      setSyncStatus('ERROR');
+      toast.error(errMsg, 'Bulk Reschedule Gagal');
+      return { success: false, error: errMsg };
+    }
+  };
+
   const assignTicketPersonnel = async (
     ticketId: string,
     _leaderName?: string,
@@ -11263,6 +11412,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         bulkAssignPersonnel,
         reassignTicketPersonnel,
         rescheduleOverdueAppointment,
+        bulkRescheduleOverdueAppointments,
         updateTicketStatus,
         reopenTicket,
         archiveTicket,

@@ -1621,6 +1621,39 @@ export interface WoClassificationSummary {
   overdueBreakdown: OverdueSummaryMetrics;
 }
 
+export type BulkRescheduleItemStatus = 'succeeded' | 'failed' | 'ineligible';
+
+export interface BulkRescheduleItemResult {
+  ticketId: string;
+  woNumber?: string;
+  customerName?: string;
+  oldAppointmentDate?: string | null;
+  newAppointmentDate?: string | null;
+  status: BulkRescheduleItemStatus;
+  code?: string;
+  error?: string;
+  idempotent?: boolean;
+  newTicket?: Ticket;
+  oldTicket?: Ticket;
+}
+
+export interface BulkRescheduleResponse {
+  success: boolean;
+  allSucceeded: boolean;
+  partialSuccess: boolean;
+  totalSelected: number;
+  succeededCount: number;
+  failedCount: number;
+  ineligibleCount: number;
+  newAppointmentDate: string;
+  slotTime?: string | null;
+  operationalDateWIB?: string;
+  idempotent?: boolean;
+  results: BulkRescheduleItemResult[];
+  newTickets: Ticket[];
+  oldTickets: Ticket[];
+}
+
 // -------------------------------------------------------------
 // Automatic Installer Login & Live GPS Tracking Types
 // -------------------------------------------------------------

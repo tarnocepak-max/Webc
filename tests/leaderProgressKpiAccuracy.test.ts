@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { KpiCard } from '../src/components/common/KpiCard.tsx';
 
 import type { Ticket, User } from '../src/types/index.ts';
 import {
@@ -1054,5 +1057,244 @@ test('Appointment Date (WIB) range bounds, reschedule cohort transitions, and po
   assert.equal(day1Approved.categoryCounts.wo_selesai, 1);
   assert.equal(day1Approved.butuhApprovalCount, 0);
   assert.equal(day1Approved.validation.percentageSumDisplay, '100.0%');
+});
+
+test('LeaderProgressDashboardView removes numeric prefixes from all 10 KPI titles and ariaLabels while preserving order, badges, and clean rendering', () => {
+  const viewPath = path.resolve(process.cwd(), 'src/components/portals/LeaderProgressDashboardView.tsx');
+  const src = fs.readFileSync(viewPath, 'utf8');
+
+  assert.doesNotMatch(src, /title=\{`\$\{item\.order\}\.\s*\$\{item\.label\}`\}/);
+  assert.doesNotMatch(src, /ariaLabel=\{`\$\{item\.order\}\.\s*\$\{item\.label\}:/);
+  assert.match(src, /title=\{item\.label\}/);
+  assert.match(src, /ariaLabel=\{`\$\{item\.label\}:/);
+
+  const expectedCleanLabels = [
+    'Belum Assign',
+    'Tugas Baru',
+    'Check-in / Progress',
+    'Report Complete',
+    'WO Selesai',
+    'Pending',
+    'Reschedule',
+    'Cancel',
+    'Perlu Revisi',
+    'Status Tidak Terpetakan'
+  ];
+
+  assert.deepEqual(
+    LEADER_PROGRESS_LIFECYCLE_ITEMS.map(item => item.label),
+    expectedCleanLabels
+  );
+
+  for (const item of LEADER_PROGRESS_LIFECYCLE_ITEMS) {
+    const html = renderToStaticMarkup(
+      React.createElement(KpiCard, {
+        testId: `leader-lifecycle-card-${item.category}`,
+        size: 'compact',
+        interactive: true,
+        selectable: true,
+        selectionMode: 'toggle',
+        selected: false,
+        title: item.label,
+        ariaLabel: `${item.label}: 1 WO (10.0%)`,
+        value: 1,
+        familyTag: item.isException
+          ? React.createElement('span', null, 'Kualitas Data')
+          : item.family === 'verification'
+          ? React.createElement('span', null, 'Verified')
+          : undefined,
+        onClick: () => {}
+      })
+    );
+    assert.ok(html.includes(item.label), `Rendered KpiCard must contain "${item.label}"`);
+    assert.equal(
+      new RegExp(`>${item.order}\\.\\s*${item.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(html),
+      false,
+      `Rendered KpiCard must NOT contain numeric prefix "${item.order}. "`
+    );
+    assert.equal(
+      html.includes(`aria-label="${item.order}. `),
+      false,
+      `Rendered KpiCard aria-label must NOT start with "${item.order}. "`
+    );
+    if (item.isException) {
+      assert.ok(html.includes('Kualitas Data'));
+    }
+    if (item.family === 'verification') {
+      assert.ok(html.includes('Verified'));
+    }
+  }
+});
+
+test('Leader KPI drilldown navigation targets progress_dashboard in DashboardOverview and StitchLeaderCommandHub without breaking Assign WO or other roles', () => {
+  const overviewPath = path.resolve(process.cwd(), 'src/components/dashboard/DashboardOverview.tsx');
+  const overviewSrc = fs.readFileSync(overviewPath, 'utf8');
+  const hubPath = path.resolve(process.cwd(), 'src/components/portals/StitchLeaderCommandHub.tsx');
+  const hubSrc = fs.readFileSync(hubPath, 'utf8');
+
+  // 1. DashboardOverview routes leader -> progress_dashboard, installer -> installer_tasks, others -> tickets
+  assert.match(
+    overviewSrc,
+    /if\s*\(currentUser\?\.role === 'leader'\)\s*\{\s*onNavigate\('progress_dashboard'\);\s*\}\s*else if\s*\(currentUser\?\.role === 'installer'\)\s*\{\s*onNavigate\('installer_tasks'\);\s*\}\s*else\s*\{\s*onNavigate\('tickets'\);\s*\}/
+  );
+
+  // 2. StitchLeaderCommandHub navigateWithDrilldown fallback targets progress_dashboard
+  const navHelperMatch = hubSrc.match(
+    /const navigateWithDrilldown = [\s\S]*?\n  \};/
+  );
+  assert.ok(navHelperMatch, 'navigateWithDrilldown helper must exist in StitchLeaderCommandHub.tsx');
+  const navHelperSrc = navHelperMatch[0];
+  assert.doesNotMatch(navHelperSrc, /wo_assignment/);
+  assert.match(navHelperSrc, /onSwitchLeaderTab\('progress_dashboard', leaderTabPreset\)/);
+  assert.match(navHelperSrc, /onNavigate\('progress_dashboard'\)/);
+
+  // 3. Operational Assign WO / Reassign WO controls stay intact
+  assert.match(hubSrc, /label:\s*'Disposisi Instan WO'[\s\S]*?openQuickAssignModal\(\)/);
+  assert.match(hubSrc, /label:\s*'Assign WO'[\s\S]*?wo_assignment/);
+  assert.match(hubSrc, /label:\s*'Reassign'[\s\S]*?reassign_wo/);
+  assert.match(hubSrc, /Assign Sekarang/);
+  assert.match(hubSrc, /Buka Matriks Penugasan Assign WO/);
+  assert.match(hubSrc, /Buka Reassign WO Sekarang/);
+  assert.match(hubSrc, /Buka Matriks Assign WO/);
+});
+
+test('filterLeaderProgressDistributionTickets preserves Leader activeKpiDrilldown filter, contractor, and area scope across KPI keys', () => {
+  const scopedPool: Ticket[] = [
+    makeTicket({
+      id: 'DR1',
+      woNumber: 'WO-DR-01',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Unassigned',
+      statusWOAgent: 'Pending'
+    }),
+    makeTicket({
+      id: 'DR2',
+      woNumber: 'WO-DR-02',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Assigned',
+      statusWOAgent: 'Pending'
+    }),
+    makeTicket({
+      id: 'DR3',
+      woNumber: 'WO-DR-03',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'On Site',
+      statusWOAgent: 'In Progress',
+      checkInAt: '2026-12-11T02:00:00Z'
+    }),
+    makeTicket({
+      id: 'DR4',
+      woNumber: 'WO-DR-04',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Completed',
+      statusWOAgent: 'In Progress',
+      checkInAt: '2026-12-11T02:00:00Z',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'BUTUH APPROVAL'
+    }),
+    makeTicket({
+      id: 'DR5',
+      woNumber: 'WO-DR-05',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Completed',
+      statusWOAgent: 'Done',
+      ticketResult: 'Closed',
+      checkInAt: '2026-12-11T02:00:00Z',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'APPROVED',
+      dispatchApprovalStatus: 'Approved - Done'
+    }),
+    makeTicket({
+      id: 'DR6',
+      woNumber: 'WO-DR-06',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Pending Technical',
+      reportStatusLabel: 'PENDING',
+      approvalStatus: 'BUTUH APPROVAL'
+    }),
+    makeTicket({
+      id: 'DR7',
+      woNumber: 'WO-DR-07',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Pending Technical',
+      reportStatusLabel: 'RESCHEDULE',
+      approvalStatus: 'BUTUH APPROVAL'
+    }),
+    makeTicket({
+      id: 'DR8',
+      woNumber: 'WO-DR-08',
+      installerId: 'inst_a',
+      installerName: 'Teknisi Andi',
+      statusWOInstaller: 'Failed / Cancelled',
+      reportStatusLabel: 'CANCEL',
+      approvalStatus: 'BUTUH APPROVAL'
+    }),
+    makeTicket({
+      id: 'DR9',
+      woNumber: 'WO-DR-09',
+      installerId: 'inst_b',
+      installerName: 'Teknisi Budi',
+      statusWOInstaller: 'Completed',
+      reportStatusLabel: 'COMPLETE',
+      approvalStatus: 'REJECTED'
+    }),
+    // Out-of-scope ticket for another contractor/area must never appear
+    makeTicket({
+      id: 'DR_OTHER',
+      woNumber: 'WO-DR-OTHER',
+      contractorId: 'ctr_other',
+      contactorName: 'PT Kontraktor Lain',
+      contractorName: 'PT Kontraktor Lain',
+      area: 'Jakarta Timur',
+      installerId: '',
+      installerName: '',
+      statusWOInstaller: 'Unassigned'
+    })
+  ];
+
+  const dist = computeLeaderProgressDistribution({
+    tickets: scopedPool,
+    currentUser: LEADER_USER,
+    startDateWIB: TODAY_WIB,
+    endDateWIB: TODAY_WIB
+  });
+  assert.equal(dist.totalDistinctWo, 9);
+
+  const cases: Array<{ filterKey: Parameters<typeof matchesKpiFilter>[1]; expectedIds: string[] }> = [
+    { filterKey: 'total_today', expectedIds: ['DR1', 'DR2', 'DR3', 'DR4', 'DR5', 'DR6', 'DR7', 'DR8', 'DR9'] },
+    { filterKey: 'unassigned', expectedIds: ['DR1'] },
+    { filterKey: 'field_requested', expectedIds: ['DR2'] },
+    { filterKey: 'checked_in_progress', expectedIds: ['DR3', 'DR4'] },
+    { filterKey: 'report_complete', expectedIds: ['DR4', 'DR5', 'DR9'] },
+    { filterKey: 'approved_done', expectedIds: ['DR5'] },
+    { filterKey: 'report_pending', expectedIds: ['DR6'] },
+    { filterKey: 'report_reschedule', expectedIds: ['DR7'] },
+    { filterKey: 'report_cancel', expectedIds: ['DR8'] },
+    { filterKey: 'revision_rejected', expectedIds: ['DR9'] },
+    { filterKey: 'butuh_approval', expectedIds: ['DR4', 'DR6', 'DR7', 'DR8'] }
+  ];
+
+  for (const c of cases) {
+    const filtered = filterLeaderProgressDistributionTickets(dist.baseTickets, {
+      selectedCategory: 'all',
+      activeKpiDrilldown: {
+        filterKey: c.filterKey,
+        contractor: LEADER_USER.contractor,
+        area: LEADER_USER.area
+      }
+    });
+    assert.deepEqual(
+      filtered.map(t => t.id).sort(),
+      [...c.expectedIds].sort(),
+      `Drilldown parity mismatch for ${c.filterKey}`
+    );
+  }
 });
 

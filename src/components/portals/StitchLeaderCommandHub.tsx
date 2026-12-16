@@ -944,10 +944,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         return;
       }
       if (onSwitchLeaderTab) {
-        onSwitchLeaderTab('wo_assignment', leaderTabPreset);
+        onSwitchLeaderTab('progress_dashboard', leaderTabPreset);
         return;
       }
-      onNavigate('wo_assignment');
+      onNavigate('progress_dashboard');
     } catch {
       if (pendingTimerRef.current !== null && typeof window !== 'undefined') {
         window.clearTimeout(pendingTimerRef.current);

@@ -70,7 +70,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     });
 
     if (currentUser?.role === 'leader') {
-      onNavigate('wo_assignment');
+      onNavigate('progress_dashboard');
     } else if (currentUser?.role === 'installer') {
       onNavigate('installer_tasks');
     } else {

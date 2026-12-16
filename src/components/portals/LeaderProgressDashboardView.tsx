@@ -1236,7 +1236,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               tone={cardTone}
               className={actionBorderClass}
               icon={IconComp}
-              title={`${item.order}. ${item.label}`}
+              title={item.label}
               familyTag={
                 item.isException ? (
                   <span className="inline-block px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider leading-none rounded bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 border border-[#F3C5CA] dark:border-rose-700">
@@ -1262,7 +1262,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   />
                 </div>
               }
-              ariaLabel={`${item.order}. ${item.label}: ${displayCount !== null ? `${displayCount} WO` : '—'} (${pctDisplay})`}
+              ariaLabel={`${item.label}: ${displayCount !== null ? `${displayCount} WO` : '—'} (${pctDisplay})`}
               onClick={() => {
                 if (activeKpiDrilldown) setActiveKpiDrilldown(null);
                 setSelectedCategory(isActive ? 'all' : item.category);

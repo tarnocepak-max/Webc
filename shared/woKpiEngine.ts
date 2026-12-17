@@ -48,6 +48,37 @@ export type WOKpiFilterKey =
   | 'field_pending'
   | 'field_cancel';
 
+export const ALL_WO_KPI_FILTER_KEYS: readonly WOKpiFilterKey[] = [
+  'total_today',
+  'unassigned',
+  'assigned',
+  'not_checked_in',
+  'checked_in_progress',
+  'report_pending',
+  'report_complete',
+  'report_reschedule',
+  'report_cancel',
+  'butuh_approval',
+  'approved',
+  'approved_done',
+  'approved_pending',
+  'approved_reschedule',
+  'approved_cancel',
+  'revision_rejected',
+  'revision_unassigned',
+  'kendala_revisi',
+  'closed',
+  'unmapped_distribution',
+  'field_checkin',
+  'field_complete',
+  'field_requested',
+  'field_reschedule',
+  'field_pending',
+  'field_cancel'
+] as const;
+
+export const VALID_WO_KPI_FILTER_KEYS: ReadonlySet<WOKpiFilterKey> = new Set(ALL_WO_KPI_FILTER_KEYS);
+
 export type KpiFreshnessStatus = 'LIVE' | 'STALE' | 'ESTIMASI' | 'ERROR';
 
 export type CanonicalWoPrimaryStage =
@@ -1354,6 +1385,195 @@ export function filterTicketsForKpiDrilldownCanonical<T extends Record<string, a
   });
 }
 
+export interface CanonicalKpiDrilldownPayload<T = any> {
+  tickets: T[];
+  total: number;
+  totalUnfiltered: number;
+  page: number;
+  limit: number | 'ALL';
+  totalPages: number;
+  filterKey: WOKpiFilterKey;
+  dateWIB: string;
+  contractorFilter: string;
+  areaFilter: string;
+  installerName?: string;
+  scopeRole: string;
+}
+
+function getKpiDrilldownSortComparable(ticket: any, sortBy: string): string | number {
+  if (!ticket) return '';
+  switch (sortBy) {
+    case 'woNumber':
+      return String(ticket.woNumber || ticket.workOrderNumber || '').toLowerCase();
+    case 'customerName':
+      return String(ticket.customerName || '').toLowerCase();
+    case 'contractor':
+      return String(ticket.contactorName || ticket.contractorName || '').toLowerCase();
+    case 'area':
+      return String(ticket.area || '').toLowerCase();
+    case 'picDispatch':
+      return String(ticket.approvedBy || ticket.rejectedBy || '').toLowerCase();
+    case 'approvalDate': {
+      const ts = Date.parse(String(ticket.approvedAt || ticket.rejectedAt || ticket.updatedAt || ticket.createdAt || ''));
+      return Number.isFinite(ts) ? ts : 0;
+    }
+    case 'appointmentDate':
+      return String(getStrictAppointmentDateCanonical(ticket) || '');
+    case 'installerName':
+      return String(ticket.installerName || ticket.assignedTo || '').toLowerCase();
+    case 'workStatus':
+      return String(
+        ticket.statusWOAgent ||
+          ticket.approvalStatus ||
+          ticket.reportStatusLabel ||
+          ticket.statusWOInstaller ||
+          ''
+      ).toLowerCase();
+    case 'checkInAt': {
+      const ts = Date.parse(String(ticket.checkInAt || ''));
+      return Number.isFinite(ts) ? ts : 0;
+    }
+    case 'updatedAt':
+    default: {
+      const ts = Date.parse(String(ticket.updatedAt || ticket.createdAt || ''));
+      return Number.isFinite(ts) ? ts : 0;
+    }
+  }
+}
+
+export function buildKpiDrilldownPayloadCanonical<T extends Record<string, any>>(
+  scopedTickets: T[],
+  options: {
+    filterKey: WOKpiFilterKey;
+    dateWIB: string;
+    scopeRole?: string;
+    contractorFilter?: string;
+    areaFilter?: string;
+    installerName?: string;
+    search?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc' | string;
+    page?: number;
+    limit?: number | 'ALL' | string;
+  }
+): CanonicalKpiDrilldownPayload<T> {
+  const {
+    filterKey,
+    dateWIB,
+    scopeRole = '',
+    contractorFilter = 'ALL',
+    areaFilter = 'ALL',
+    installerName,
+    search = '',
+    sortBy = 'updatedAt',
+    sortDir = 'desc',
+    page = 1,
+    limit = 25
+  } = options;
+
+  const drilldownMatched = filterTicketsForKpiDrilldownCanonical(scopedTickets || [], {
+    dateWIB,
+    scopeRole,
+    contractorFilter,
+    areaFilter,
+    installerName,
+    filterKey
+  });
+
+  const totalUnfiltered = drilldownMatched.length;
+  const q = String(search || '').trim().toLowerCase();
+
+  const searched = q
+    ? drilldownMatched.filter(t => {
+        const hay = [
+          t.woNumber,
+          t.workOrderNumber,
+          t.idCustomer,
+          t.customerId,
+          t.ticketNumber,
+          t.customerName,
+          t.customerPhone,
+          t.area,
+          t.clusterName,
+          t.contactorName,
+          t.contractorName,
+          t.installerName,
+          t.assignedTo,
+          t.approvedBy,
+          t.rejectedBy,
+          t.address,
+          t.streetName,
+          t.fdtCode,
+          t.fatCode,
+          t.statusWOAgent,
+          t.statusWOInstaller,
+          t.reportStatusLabel
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(q);
+      })
+    : drilldownMatched;
+
+  const total = searched.length;
+  const dirMul = String(sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
+  const effectiveSortBy = String(sortBy || 'updatedAt').trim() || 'updatedAt';
+
+  const sorted = searched.slice().sort((a, b) => {
+    const va = getKpiDrilldownSortComparable(a, effectiveSortBy);
+    const vb = getKpiDrilldownSortComparable(b, effectiveSortBy);
+    let cmp = 0;
+    if (typeof va === 'number' && typeof vb === 'number') {
+      cmp = va - vb;
+    } else {
+      cmp = String(va).localeCompare(String(vb), 'id', { numeric: true });
+    }
+    if (cmp !== 0) return cmp * dirMul;
+    return String(a.woNumber || a.id || '').localeCompare(String(b.woNumber || b.id || ''), 'id', { numeric: true });
+  });
+
+  const isAll = String(limit).toUpperCase() === 'ALL';
+  if (isAll) {
+    return {
+      tickets: sorted,
+      total,
+      totalUnfiltered,
+      page: 1,
+      limit: 'ALL',
+      totalPages: 1,
+      filterKey,
+      dateWIB,
+      contractorFilter: contractorFilter || 'ALL',
+      areaFilter: areaFilter || 'ALL',
+      ...(installerName ? { installerName } : {}),
+      scopeRole
+    };
+  }
+
+  const parsedLimit = Number(limit);
+  const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(500, Math.floor(parsedLimit)) : 25;
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const parsedPage = Number(page);
+  const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.min(Math.floor(parsedPage), totalPages) : 1;
+  const startIdx = (safePage - 1) * safeLimit;
+
+  return {
+    tickets: sorted.slice(startIdx, startIdx + safeLimit),
+    total,
+    totalUnfiltered,
+    page: safePage,
+    limit: safeLimit,
+    totalPages,
+    filterKey,
+    dateWIB,
+    contractorFilter: contractorFilter || 'ALL',
+    areaFilter: areaFilter || 'ALL',
+    ...(installerName ? { installerName } : {}),
+    scopeRole
+  };
+}
+
 export function computeKpiSummaryCanonical(
   scopedTickets: any[],
   options: {
@@ -1808,13 +2028,20 @@ export function resolveKpiFreshnessStatus(params: {
   kpiError: string | null | undefined;
   isMatchedFilter?: boolean;
   hasLocalTickets?: boolean;
+  isRefreshing?: boolean;
 }): KpiFreshnessStatus {
-  const { kpiSummary, kpiError, isMatchedFilter = true, hasLocalTickets = false } = params;
+  const {
+    kpiSummary,
+    kpiError,
+    isMatchedFilter = true,
+    hasLocalTickets = false,
+    isRefreshing = false
+  } = params;
   const hasError = Boolean(kpiError && String(kpiError).trim());
   const isIncomplete = kpiSummary?.dataCompleteness === 'INCOMPLETE';
 
   if (kpiSummary && isMatchedFilter && !isIncomplete) {
-    return hasError ? 'STALE' : 'LIVE';
+    return hasError || isRefreshing ? 'STALE' : 'LIVE';
   }
   if (hasError || isIncomplete) {
     return hasLocalTickets && !isIncomplete && kpiSummary && !isMatchedFilter ? 'ESTIMASI' : 'ERROR';

@@ -6,6 +6,7 @@ interface KpiFreshnessBadgeProps {
   status: KpiFreshnessStatus;
   lastUpdatedAt?: string | null;
   errorMessage?: string | null;
+  isRefreshing?: boolean;
   compact?: boolean;
   className?: string;
 }
@@ -53,12 +54,18 @@ export const KpiFreshnessBadge: React.FC<KpiFreshnessBadgeProps> = ({
   status,
   lastUpdatedAt,
   errorMessage,
+  isRefreshing = false,
   compact = false,
   className = ''
 }) => {
   const cfg = BADGE_STYLES[status];
   const timeText = formatWibTimestampShort(lastUpdatedAt);
-  const titleText = errorMessage ? `${cfg.description} (${errorMessage})` : cfg.description;
+  const isUpdatingStale = status === 'STALE' && isRefreshing;
+  const labelText = isUpdatingStale ? (compact ? 'STALE · SYNC' : 'STALE · MEMPERBARUI') : cfg.label;
+  const effectiveDescription = isUpdatingStale
+    ? 'Sedang mengambil data KPI terbaru dari Supabase (menampilkan snapshot sebelumnya)'
+    : cfg.description;
+  const titleText = errorMessage ? `${effectiveDescription} (${errorMessage})` : effectiveDescription;
 
   return (
     <span
@@ -67,9 +74,9 @@ export const KpiFreshnessBadge: React.FC<KpiFreshnessBadgeProps> = ({
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10.5px] font-mono font-bold tabular-nums whitespace-nowrap shrink-0 max-w-full ${cfg.wrapper} ${className}`}
     >
       <span
-        className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot} ${status === 'LIVE' ? 'animate-pulse' : ''}`}
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot} ${status === 'LIVE' || isUpdatingStale ? 'animate-pulse' : ''}`}
       />
-      <span>{cfg.label}</span>
+      <span>{labelText}</span>
       {Boolean(timeText) && timeText !== '—' && (
         <span className="opacity-85 font-semibold">· {timeText} WIB</span>
       )}

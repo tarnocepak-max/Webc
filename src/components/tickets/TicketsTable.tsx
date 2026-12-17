@@ -27,7 +27,6 @@ import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import { formatJakartaTimestamp } from '../../services/workSessionService';
 import {
   KPI_FILTER_LABELS,
-  filterTicketsForKpiDrilldown,
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
   matchesKpiFilter
@@ -123,7 +122,6 @@ function formatWibClockTime(date: Date): string {
 export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) => {
   const {
     tickets: contextTickets,
-    scopedTickets,
     currentUser,
     todayWIB,
     reopenTicket,
@@ -133,6 +131,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     ticketMyRepublicCount,
     isDataLoading,
     revalidateWoView,
+    refreshKpiSummary,
+    woMutationVersion = 0,
     toast
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
@@ -162,6 +162,16 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
+  // Live backend KPI drilldown state (bypasses client-cached scopedTickets filtering)
+  const [drilldownTickets, setDrilldownTickets] = useState<Ticket[]>([]);
+  const [drilldownTotal, setDrilldownTotal] = useState(0);
+  const [drilldownTotalUnfiltered, setDrilldownTotalUnfiltered] = useState(0);
+  const [drilldownTotalPages, setDrilldownTotalPages] = useState(1);
+  const [isDrilldownLoading, setIsDrilldownLoading] = useState(false);
+  const [isDrilldownRefreshing, setIsDrilldownRefreshing] = useState(false);
+  const [drilldownError, setDrilldownError] = useState<string | null>(null);
+  const [drilldownReloadNonce, setDrilldownReloadNonce] = useState(0);
+
   const [reviewTicketId, setReviewTicketId] = useState<string | null>(null);
   const [reopenTargetTicketId, setReopenTargetTicketId] = useState<string | null>(null);
 
@@ -173,6 +183,11 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   } | null>(null);
   const hasLoadedOnceRef = useRef(false);
   const consecutiveFailureCountRef = useRef(0);
+  const drilldownAbortRef = useRef<AbortController | null>(null);
+  const drilldownSeqRef = useRef(0);
+  const lastDrilldownFilterSigRef = useRef<string | null>(null);
+  const drilldownTicketsCountRef = useRef(0);
+  drilldownTicketsCountRef.current = drilldownTickets.length;
 
   // Debounce search query smoothly without firing excessive API calls
   useEffect(() => {
@@ -337,11 +352,138 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     void fetchDailyMonitoring(hasLoadedOnceRef.current ? 'sync' : 'initial');
   }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
 
+  const mapSortKeyToDrilldown = useCallback((key: SortKey): import('../../types/index.ts').WOKpiDrilldownSortBy => {
+    switch (key) {
+      case 'woNumber':
+      case 'customerName':
+      case 'contractor':
+      case 'area':
+      case 'picDispatch':
+      case 'appointmentDate':
+        return key;
+      case 'approvalDate':
+      default:
+        return 'updatedAt';
+    }
+  }, []);
+
+  const fetchLiveKpiDrilldown = useCallback(
+    async (mode: 'initial' | 'manual' | 'sync' = 'sync') => {
+      if (!activeKpiDrilldown || activeSubTab !== 'approval_today') return;
+
+      const filterSig = [
+        activeKpiDrilldown.filterKey,
+        activeKpiDrilldown.dateWIB || todayWIB,
+        activeKpiDrilldown.contractor || 'ALL',
+        activeKpiDrilldown.area || 'ALL',
+        activeKpiDrilldown.installerName || ''
+      ].join('|');
+
+      const isFilterChanged = lastDrilldownFilterSigRef.current !== filterSig;
+      lastDrilldownFilterSigRef.current = filterSig;
+
+      drilldownAbortRef.current?.abort();
+      const controller = new AbortController();
+      drilldownAbortRef.current = controller;
+      const seq = ++drilldownSeqRef.current;
+
+      if (isFilterChanged) {
+        setDrilldownTickets([]);
+        setDrilldownTotal(0);
+        setDrilldownTotalUnfiltered(0);
+        setDrilldownTotalPages(1);
+        setDrilldownError(null);
+        setIsDrilldownLoading(true);
+        setIsDrilldownRefreshing(false);
+      } else if (drilldownTicketsCountRef.current === 0 || mode === 'initial') {
+        setIsDrilldownLoading(drilldownTicketsCountRef.current === 0);
+        setIsDrilldownRefreshing(drilldownTicketsCountRef.current > 0);
+        setDrilldownError(null);
+      } else {
+        setIsDrilldownRefreshing(true);
+        setDrilldownError(null);
+      }
+
+      if (mode === 'manual') {
+        setIsRefreshing(true);
+      }
+
+      try {
+        const res = await supabaseDb.fetchDashboardKpiDrilldown(
+          {
+            filterKey: activeKpiDrilldown.filterKey,
+            date: activeKpiDrilldown.dateWIB || todayWIB,
+            contractor: activeKpiDrilldown.contractor || 'ALL',
+            area: activeKpiDrilldown.area || 'ALL',
+            installerName: activeKpiDrilldown.installerName,
+            search: debouncedSearch,
+            sortBy: mapSortKeyToDrilldown(sortKey),
+            sortDir,
+            page: currentPage,
+            limit: pageSize
+          },
+          { signal: controller.signal }
+        );
+
+        if (controller.signal.aborted || seq !== drilldownSeqRef.current) return;
+
+        if (!res.success || !res.data) {
+          if (res.aborted) return;
+          setDrilldownError(
+            res.error?.message || 'Gagal memuat daftar Work Order KPI dari Supabase.'
+          );
+          return;
+        }
+
+        setDrilldownError(null);
+        setDrilldownTickets(res.data.tickets || []);
+        setDrilldownTotal(Number(res.data.total || 0));
+        setDrilldownTotalUnfiltered(Number(res.data.totalUnfiltered ?? res.data.total ?? 0));
+        setDrilldownTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
+        setLastUpdatedLabel(formatWibClockTime(new Date()));
+      } catch (err: any) {
+        if (controller.signal.aborted || seq !== drilldownSeqRef.current) return;
+        setDrilldownError(
+          err?.message || 'Terjadi kesalahan saat memuat daftar Work Order KPI dari Supabase.'
+        );
+      } finally {
+        if (seq === drilldownSeqRef.current && !controller.signal.aborted) {
+          setIsDrilldownLoading(false);
+          setIsDrilldownRefreshing(false);
+          if (mode === 'manual') {
+            setIsRefreshing(false);
+          }
+        }
+      }
+    },
+    [
+      activeKpiDrilldown,
+      activeSubTab,
+      todayWIB,
+      debouncedSearch,
+      sortKey,
+      sortDir,
+      currentPage,
+      pageSize,
+      mapSortKeyToDrilldown
+    ]
+  );
+
+  useEffect(() => {
+    if (!activeKpiDrilldown || activeSubTab !== 'approval_today') {
+      drilldownAbortRef.current?.abort();
+      lastDrilldownFilterSigRef.current = null;
+      return;
+    }
+    void fetchLiveKpiDrilldown('sync');
+  }, [activeKpiDrilldown, activeSubTab, fetchLiveKpiDrilldown, woMutationVersion, drilldownReloadNonce]);
+
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
       inFlightRequestRef.current?.controller.abort();
       inFlightRequestRef.current = null;
+      drilldownAbortRef.current?.abort();
     };
   }, []);
 
@@ -399,85 +541,24 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     activeKpiDrilldown
   ]);
 
-  const drilldownBaseTickets = useMemo(() => {
-    if (!activeKpiDrilldown) return [];
-    return filterTicketsForKpiDrilldown(scopedTickets, {
-      dateWIB: activeKpiDrilldown.dateWIB || todayWIB,
-      scopeRole: currentUser.role,
-      contractorFilter: activeKpiDrilldown.contractor || 'ALL',
-      areaFilter: activeKpiDrilldown.area || 'ALL',
-      installerName: activeKpiDrilldown.installerName,
-      filterKey: activeKpiDrilldown.filterKey
-    });
-  }, [activeKpiDrilldown, scopedTickets, todayWIB, currentUser.role]);
-
-  const filteredDrilldownTickets = useMemo(() => {
-    if (!activeKpiDrilldown) return [];
-    const q = debouncedSearch.trim().toLowerCase();
-    const list = !q
-      ? drilldownBaseTickets
-      : drilldownBaseTickets.filter(t => {
-          const hay = [
-            t.woNumber,
-            t.idCustomer,
-            t.customerId,
-            t.customerName,
-            t.area,
-            t.clusterName,
-            t.contactorName,
-            t.contractorName,
-            t.installerName,
-            t.approvedBy,
-            t.address,
-            t.streetName
-          ]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
-          return hay.includes(q);
-        });
-
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return list.slice().sort((a, b) => {
-      if (sortKey === 'woNumber') return String(a.woNumber || '').localeCompare(String(b.woNumber || '')) * dir;
-      if (sortKey === 'customerName') return String(a.customerName || '').localeCompare(String(b.customerName || '')) * dir;
-      if (sortKey === 'contractor') {
-        const ac = String(a.contactorName || a.contractorName || '');
-        const bc = String(b.contactorName || b.contractorName || '');
-        return ac.localeCompare(bc) * dir;
-      }
-      if (sortKey === 'area') return String(a.area || '').localeCompare(String(b.area || '')) * dir;
-      if (sortKey === 'picDispatch') return String(a.approvedBy || '').localeCompare(String(b.approvedBy || '')) * dir;
-      if (sortKey === 'appointmentDate') {
-        return String(getTicketAppointmentDate(a) || '').localeCompare(String(getTicketAppointmentDate(b) || '')) * dir;
-      }
-      const at = new Date(a.updatedAt || a.createdAt || 0).getTime();
-      const bt = new Date(b.updatedAt || b.createdAt || 0).getTime();
-      return (at - bt) * dir;
-    });
-  }, [activeKpiDrilldown, drilldownBaseTickets, debouncedSearch, sortKey, sortDir]);
-
-  const drilldownTotalPages = useMemo(() => {
-    if (!activeKpiDrilldown || pageSize === 'ALL') return 1;
-    return Math.max(1, Math.ceil(filteredDrilldownTickets.length / pageSize));
-  }, [activeKpiDrilldown, filteredDrilldownTickets.length, pageSize]);
-
-  const safeDrilldownPage = Math.min(currentPage, drilldownTotalPages);
-  const pagedDrilldownTickets = useMemo(() => {
-    if (!activeKpiDrilldown) return [];
-    if (pageSize === 'ALL') return filteredDrilldownTickets;
-    const start = (safeDrilldownPage - 1) * pageSize;
-    return filteredDrilldownTickets.slice(start, start + pageSize);
-  }, [activeKpiDrilldown, filteredDrilldownTickets, pageSize, safeDrilldownPage]);
-
   const reviewTicket = useMemo(
-    () => (reviewTicketId ? serverTickets.find(t => t.id === reviewTicketId) || null : null),
-    [reviewTicketId, serverTickets]
+    () =>
+      reviewTicketId
+        ? serverTickets.find(t => t.id === reviewTicketId) ||
+          drilldownTickets.find(t => t.id === reviewTicketId) ||
+          null
+        : null,
+    [reviewTicketId, serverTickets, drilldownTickets]
   );
 
   const reopenTargetTicket = useMemo(
-    () => (reopenTargetTicketId ? serverTickets.find(t => t.id === reopenTargetTicketId) || null : null),
-    [reopenTargetTicketId, serverTickets]
+    () =>
+      reopenTargetTicketId
+        ? serverTickets.find(t => t.id === reopenTargetTicketId) ||
+          drilldownTickets.find(t => t.id === reopenTargetTicketId) ||
+          null
+        : null,
+    [reopenTargetTicketId, serverTickets, drilldownTickets]
   );
 
   const handleSortToggle = (key: SortKey) => {
@@ -491,6 +572,14 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
+    if (activeSubTab === 'approval_today' && activeKpiDrilldown) {
+      await Promise.all([
+        fetchLiveKpiDrilldown('manual'),
+        revalidateWoView('ticket_myrepublic', { force: true, silent: true }),
+        refreshKpiSummary({ force: true })
+      ]);
+      return;
+    }
     await Promise.all([
       fetchDailyMonitoring('manual'),
       revalidateWoView('ticket_myrepublic', { force: true, silent: true })
@@ -605,7 +694,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       ? 'Scope: Semua Dispatch (All Area & Vendor)'
       : `Scope: Verifikasi Pribadi (${currentUser.name})`;
 
-  const displayedTotalItems = activeKpiDrilldown ? filteredDrilldownTickets.length : serverTotal;
+  const displayedTotalItems = activeKpiDrilldown ? drilldownTotal : serverTotal;
   const effectiveTotalPages = activeKpiDrilldown ? drilldownTotalPages : totalPages;
   const safePage = Math.min(currentPage, effectiveTotalPages);
 
@@ -701,12 +790,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                 <button
                   type="button"
                   onClick={handleRefresh}
-                  disabled={isRefreshing || isLoading}
+                  disabled={isRefreshing || (activeKpiDrilldown ? isDrilldownLoading : isLoading)}
                   className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
                 >
                   <RefreshCw
                     className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
-                      isRefreshing || isBackgroundSyncing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
+                      isRefreshing || isBackgroundSyncing || isLoading || isDrilldownLoading || isDrilldownRefreshing || isProgressiveHydrating ? 'animate-spin' : ''
                     }`}
                   />
                   <span>{isRefreshing ? 'Memuat…' : 'Refresh'}</span>
@@ -786,8 +875,21 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                 Filter Dashboard Aktif:{' '}
                 {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
                 {' · '}
-                <strong className="font-mono tabular-nums">{drilldownBaseTickets.length} WO</strong>
+                <strong className="font-mono tabular-nums">
+                  {drilldownError && drilldownTickets.length === 0
+                    ? '—'
+                    : isDrilldownLoading && drilldownTickets.length === 0
+                    ? 'Memuat…'
+                    : debouncedSearch
+                    ? `${drilldownTotal} / ${drilldownTotalUnfiltered} WO`
+                    : `${drilldownTotalUnfiltered} WO`}
+                </strong>
               </span>
+              {isDrilldownRefreshing && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10.5px] font-bold">
+                  Sinkronisasi Supabase…
+                </span>
+              )}
               {activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL' && (
                 <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-surface)] dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   Vendor: {activeKpiDrilldown.contractor}
@@ -822,11 +924,55 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
         />
       ) : activeKpiDrilldown ? (
         <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
-          {isDataLoading && scopedTickets.length === 0 ? (
+          {drilldownError && drilldownTickets.length > 0 && (
+            <div className="px-4 py-2.5 bg-[#FFF2D9] dark:bg-amber-950/50 border-b border-[#F2CF95] dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9D661F] dark:text-amber-200">
+              <span className="font-semibold">
+                Menampilkan snapshot sebelumnya — gagal mengambil pembaruan Supabase: {drilldownError}
+              </span>
+              <button
+                type="button"
+                onClick={() => setDrilldownReloadNonce(n => n + 1)}
+                className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {isDrilldownLoading && drilldownTickets.length === 0 ? (
             <div className="p-6">
               <LoadingSkeleton rows={6} />
             </div>
-          ) : pagedDrilldownTickets.length === 0 ? (
+          ) : drilldownError && drilldownTickets.length === 0 ? (
+            <div className="p-8 text-center space-y-3" data-testid="tickets-kpi-drilldown-error">
+              <div className="w-12 h-12 rounded-2xl mx-auto bg-[#FFF1F2] dark:bg-rose-950/60 border border-[#FECDD3] dark:border-rose-800 flex items-center justify-center">
+                <AlertCircle className="w-6 h-6 text-[#BE123C] dark:text-rose-300" />
+              </div>
+              <h2 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
+                Gagal Memuat Data Drilldown KPI dari Supabase
+              </h2>
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
+                {drilldownError}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrilldownReloadNonce(n => n + 1)}
+                  className="btn-3d-lilac px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Coba Lagi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveKpiDrilldown(null)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:underline cursor-pointer"
+                >
+                  Tutup Filter KPI
+                </button>
+              </div>
+            </div>
+          ) : drilldownTickets.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-2">
               <p>
                 {debouncedSearch
@@ -846,7 +992,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             </div>
           ) : isCompactUI ? (
             <div className="p-3.5 space-y-3 bg-[var(--theme-surface)]/70 dark:bg-[#160D29]/50">
-              {pagedDrilldownTickets.map(ticket => {
+              {drilldownTickets.map(ticket => {
                 const apptDate = getTicketAppointmentDate(ticket) || activeKpiDrilldown.dateWIB || todayWIB;
                 const contractor = cleanText(ticket.contactorName || ticket.contractorName) || '-';
                 const area = cleanText(ticket.area || ticket.city || ticket.clusterName) || '-';
@@ -959,7 +1105,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--theme-primary-softer)] dark:divide-[#2F1859] text-xs">
-                  {pagedDrilldownTickets.map(ticket => {
+                  {drilldownTickets.map(ticket => {
                     const apptDate = getTicketAppointmentDate(ticket) || '';
                     const address = getTicketCustomerAddressText(ticket);
                     const contractor = cleanText(ticket.contactorName || ticket.contractorName) || '-';
@@ -1067,7 +1213,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             </div>
           )}
 
-          {displayedTotalItems > 0 && (
+          {displayedTotalItems > 0 && !(drilldownError && drilldownTickets.length === 0) && (
             <PaginationBar
               currentPage={safePage}
               totalPages={effectiveTotalPages}

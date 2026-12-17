@@ -159,8 +159,12 @@ import {
   getTicketCanonicalApprovalStatus,
   normalizeDispatchWoAgentStatus,
   getDispatchApprovalOutcomeLabel,
-  isTicketClosed
+  isTicketClosed,
+  VALID_WO_KPI_FILTER_KEYS,
+  buildKpiDrilldownPayloadCanonical,
+  type WOKpiFilterKey
 } from './server/woLifecycleService.ts';
+import { hasValidLeaderScopeCanonical } from './shared/woKpiEngine.ts';
 import {
   attachClassificationMetadata,
   classifyWorkOrderServer,
@@ -13120,8 +13124,20 @@ export async function createExpressApp(options?: {
   // DASHBOARD KPI SUMMARY AGGREGATION (Database-Backed & Strictly RBAC Scoped)
   // ---------------------------------------------------------------------------
   app.get('/api/dashboard/kpi-summary', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
     try {
       const user = req.user!;
+      if (!(VALID_SYSTEM_ROLES as readonly string[]).includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: 'REQUIRE_OPERATIONAL_ROLE',
+          error: 'Akses Ditolak: Role akun tidak valid untuk ringkasan KPI.'
+        });
+      }
+
       const opDate = getOperationalDate();
       const todayWIB = getJakartaDateStringServer(getNow());
 
@@ -13131,8 +13147,42 @@ export async function createExpressApp(options?: {
 
       const rawDate = typeof req.query.date === 'string' && req.query.date.trim() ? req.query.date.trim() : opDate.date;
       const dateWIB = user.role === 'installer' ? todayWIB : (normalizeAppointmentDate(rawDate) || opDate.date);
-      const contractorFilter = typeof req.query.contractor === 'string' && req.query.contractor.trim() ? req.query.contractor.trim() : 'ALL';
-      const areaFilter = typeof req.query.area === 'string' && req.query.area.trim() ? req.query.area.trim() : 'ALL';
+      const requestedContractor = typeof req.query.contractor === 'string' && req.query.contractor.trim() ? req.query.contractor.trim() : 'ALL';
+      const requestedArea = typeof req.query.area === 'string' && req.query.area.trim() ? req.query.area.trim() : 'ALL';
+
+      if (user.role === 'leader') {
+        if (
+          requestedContractor !== 'ALL' &&
+          !doesContractorScopeMatch({
+            userContractorId: user.contractorId,
+            userContractorName: user.contractor,
+            targetContractorId: requestedContractor,
+            targetContractorName: requestedContractor
+          })
+        ) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_SCOPE_OVERRIDE',
+            error: 'Akses Ditolak: Leader tidak dapat meminta ringkasan KPI di luar kontraktor cakupannya.'
+          });
+        }
+        if (
+          requestedArea !== 'ALL' &&
+          user.area &&
+          !doesAreaScopeMatch(user.area, requestedArea)
+        ) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_SCOPE_OVERRIDE',
+            error: 'Akses Ditolak: Leader tidak dapat meminta ringkasan KPI di luar area cakupannya.'
+          });
+        }
+      }
+
+      const contractorFilter =
+        user.role === 'installer' ? 'ALL' : requestedContractor;
+      const areaFilter =
+        user.role === 'installer' ? 'ALL' : requestedArea;
 
       let rawTickets: any[] = [];
       if (isSupabaseMode()) {
@@ -13171,10 +13221,20 @@ export async function createExpressApp(options?: {
             : ((sbResult as any).data || []);
         }
       } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: 'SUPABASE_NOT_CONFIGURED',
+            error: 'Supabase belum dikonfigurasi pada mode produksi.'
+          });
+        }
         rawTickets = db.tickets || [];
       }
 
-      const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
+      const scoped =
+        user.role === 'leader' && !hasValidLeaderScopeCanonical(user)
+          ? []
+          : scopeTicketsForUser(rawTickets, user, todayWIB);
       const summary = {
         ...computeKpiSummary(scoped, {
           dateWIB,
@@ -13189,12 +13249,216 @@ export async function createExpressApp(options?: {
         dataCompleteness: 'COMPLETE' as const
       };
 
-      return res.json({ success: true, summary, data: summary });
+      return res.json({
+        success: true,
+        summary,
+        data: summary,
+        serverTime: getNow().toISOString()
+      });
     } catch (err: any) {
       console.error('[API /api/dashboard/kpi-summary] Error:', err);
       return res.status(500).json({
         success: false,
         error: err?.message || 'Gagal memproses ringkasan KPI Dashboard.'
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // LIVE SUPABASE KPI DRILLDOWN (Canonical Filter, Server-Enforced RBAC,
+  // Backend Search, Sorting, Pagination & Authoritative Total Count)
+  // ---------------------------------------------------------------------------
+  app.get('/api/work-orders/kpi-drilldown', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    try {
+      const user = req.user!;
+      if (!(VALID_SYSTEM_ROLES as readonly string[]).includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: 'REQUIRE_OPERATIONAL_ROLE',
+          error: 'Akses Ditolak: Role akun tidak valid untuk KPI drilldown.'
+        });
+      }
+
+      const rawFilterKey = typeof req.query.filterKey === 'string' ? req.query.filterKey.trim() : '';
+      if (!rawFilterKey || !VALID_WO_KPI_FILTER_KEYS.has(rawFilterKey as WOKpiFilterKey)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_KPI_FILTER',
+          error: `Kategori filter KPI tidak valid: "${rawFilterKey || '-'}".`
+        });
+      }
+      const filterKey = rawFilterKey as WOKpiFilterKey;
+
+      const opDate = getOperationalDate();
+      const todayWIB = getJakartaDateStringServer(getNow());
+
+      if (user.role === 'installer' && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
+        return;
+      }
+
+      const rawDateParam = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+      let dateWIB = user.role === 'installer' ? todayWIB : opDate.date;
+      if (user.role !== 'installer' && rawDateParam) {
+        const parsedDate = normalizeAppointmentDate(rawDateParam);
+        if (!parsedDate) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_DATE',
+            error: `Format tanggal KPI drilldown tidak valid: "${rawDateParam}".`
+          });
+        }
+        dateWIB = parsedDate;
+      }
+
+      const requestedContractor = typeof req.query.contractor === 'string' && req.query.contractor.trim() ? req.query.contractor.trim() : 'ALL';
+      const requestedArea = typeof req.query.area === 'string' && req.query.area.trim() ? req.query.area.trim() : 'ALL';
+      const requestedInstallerName = typeof req.query.installerName === 'string' && req.query.installerName.trim() ? req.query.installerName.trim() : undefined;
+
+      if (user.role === 'leader') {
+        if (
+          requestedContractor !== 'ALL' &&
+          !doesContractorScopeMatch({
+            userContractorId: user.contractorId,
+            userContractorName: user.contractor,
+            targetContractorId: requestedContractor,
+            targetContractorName: requestedContractor
+          })
+        ) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_SCOPE_OVERRIDE',
+            error: 'Akses Ditolak: Leader tidak dapat melihat detail KPI di luar kontraktor cakupannya.'
+          });
+        }
+        if (requestedArea !== 'ALL' && user.area && !doesAreaScopeMatch(user.area, requestedArea)) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_SCOPE_OVERRIDE',
+            error: 'Akses Ditolak: Leader tidak dapat melihat detail KPI di luar area cakupannya.'
+          });
+        }
+      } else if (user.role === 'installer') {
+        if (requestedInstallerName) {
+          const reqNorm = requestedInstallerName.trim().toLowerCase();
+          const selfName = String(user.name || '').trim().toLowerCase();
+          const selfUser = String(user.username || '').trim().toLowerCase();
+          if (reqNorm !== selfName && reqNorm !== selfUser) {
+            return res.status(403).json({
+              success: false,
+              code: 'FORBIDDEN_SCOPE_OVERRIDE',
+              error: 'Akses Ditolak: Teknisi tidak dapat melihat data teknisi lain.'
+            });
+          }
+        }
+        if (
+          requestedContractor !== 'ALL' &&
+          !doesContractorScopeMatch({
+            userContractorId: user.contractorId,
+            userContractorName: user.contractor,
+            targetContractorId: requestedContractor,
+            targetContractorName: requestedContractor
+          })
+        ) {
+          return res.status(403).json({
+            success: false,
+            code: 'FORBIDDEN_SCOPE_OVERRIDE',
+            error: 'Akses Ditolak: Teknisi tidak dapat melihat data kontraktor lain.'
+          });
+        }
+      }
+
+      const effectiveContractor = user.role === 'installer' ? 'ALL' : requestedContractor;
+      const effectiveArea = user.role === 'installer' ? 'ALL' : requestedArea;
+      const effectiveInstallerName = user.role === 'installer' ? undefined : requestedInstallerName;
+
+      let rawTickets: any[] = [];
+      if (isSupabaseMode()) {
+        const sbResult = user.role === 'installer'
+          ? await getAllInstallerWorkOrdersFromSupabasePaginated({
+              includeArchived: false,
+              includeDeleted: false,
+              lightweight: false,
+              userRole: 'installer',
+              userId: user.id,
+              userFirebaseUid: (user as any).firebaseUid,
+              userContractor: user.contractor || user.contractorId
+            })
+          : await getWorkOrdersFromSupabase({
+              appointmentDate: dateWIB,
+              includeArchived: false,
+              includeDeleted: false
+            });
+        if (!sbResult.success) {
+          const errCode = (sbResult as any).error?.code;
+          const isCompletenessError =
+            errCode === 'PAGINATION_LIMIT_EXCEEDED' || errCode === 'PAGINATION_INCOMPLETE';
+          if (isCompletenessError || !isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              code: isCompletenessError ? errCode : 'SUPABASE_UNAVAILABLE',
+              error:
+                (isCompletenessError && (sbResult as any).error?.message) ||
+                'Gagal memuat detail KPI Work Order dari Supabase.'
+            });
+          }
+          rawTickets = db.tickets || [];
+        } else {
+          rawTickets = Array.isArray((sbResult as any).data?.tickets)
+            ? (sbResult as any).data.tickets
+            : ((sbResult as any).data || []);
+        }
+      } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: 'SUPABASE_NOT_CONFIGURED',
+            error: 'Supabase belum dikonfigurasi pada mode produksi.'
+          });
+        }
+        rawTickets = db.tickets || [];
+      }
+
+      const scoped =
+        user.role === 'leader' && !hasValidLeaderScopeCanonical(user)
+          ? []
+          : scopeTicketsForUser(rawTickets, user, todayWIB);
+
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const sortBy = typeof req.query.sortBy === 'string' && req.query.sortBy.trim() ? req.query.sortBy.trim() : 'updatedAt';
+      const sortDir = String(req.query.sortDir || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
+      const page = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+      const limit = typeof req.query.limit === 'string' ? req.query.limit : 25;
+
+      const payload = buildKpiDrilldownPayloadCanonical(scoped, {
+        filterKey,
+        dateWIB,
+        scopeRole: user.role,
+        contractorFilter: effectiveContractor,
+        areaFilter: effectiveArea,
+        installerName: effectiveInstallerName,
+        search,
+        sortBy,
+        sortDir,
+        page,
+        limit
+      });
+
+      return res.json({
+        success: true,
+        ...payload,
+        dataCompleteness: 'COMPLETE' as const,
+        timezone: 'Asia/Jakarta',
+        serverTime: getNow().toISOString()
+      });
+    } catch (err: any) {
+      console.error('[API /api/work-orders/kpi-drilldown] Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal memproses query KPI drilldown.'
       });
     }
   });

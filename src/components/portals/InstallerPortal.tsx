@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
+import { supabaseDb } from '../../services/supabaseDb';
 import { Ticket, WOKpiFilterKey } from '../../types/index.ts';
 import { StatusInstallerBadge, StatusWhatsAppBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import { TicketLiveChat } from '../chat/TicketLiveChat';
@@ -200,7 +201,8 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     isDataLoading,
     globalSyncStatus,
     reconnectRealtimeNow,
-    refreshActiveTickets
+    refreshActiveTickets,
+    woMutationVersion = 0
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
@@ -253,8 +255,30 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
   const [activeTab, setActiveTab] = useState<WoHeaderTab>(() => mapInitialToTab(initialFilter));
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<WorkOrderSortBy>('slot');
   const [dismissedAlertIds, setDismissedAlertIds] = useState<Record<string, boolean>>({});
+
+  // Live backend KPI drilldown state
+  const [drilldownTickets, setDrilldownTickets] = useState<Ticket[]>([]);
+  const [drilldownTotal, setDrilldownTotal] = useState(0);
+  const [drilldownTotalUnfiltered, setDrilldownTotalUnfiltered] = useState(0);
+  const [isDrilldownLoading, setIsDrilldownLoading] = useState(false);
+  const [isDrilldownRefreshing, setIsDrilldownRefreshing] = useState(false);
+  const [drilldownError, setDrilldownError] = useState<string | null>(null);
+  const [drilldownReloadNonce, setDrilldownReloadNonce] = useState(0);
+  const drilldownAbortRef = useRef<AbortController | null>(null);
+  const drilldownSeqRef = useRef(0);
+  const lastDrilldownSigRef = useRef<string | null>(null);
+  const drilldownTicketsCountRef = useRef(0);
+  drilldownTicketsCountRef.current = drilldownTickets.length;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery.trim());
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (!initialFilter) return;
@@ -315,6 +339,104 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       setActiveTab('all');
     }
   }, [activeKpiDrilldown]);
+
+  // Live Supabase backend fetch when an active KPI drilldown filter is selected
+  useEffect(() => {
+    if (!activeKpiDrilldown) {
+      drilldownAbortRef.current?.abort();
+      lastDrilldownSigRef.current = null;
+      setDrilldownError(null);
+      setIsDrilldownLoading(false);
+      setIsDrilldownRefreshing(false);
+      return;
+    }
+
+    const filterSig = [
+      activeKpiDrilldown.filterKey,
+      todayWIB,
+      currentUser.role === 'installer' ? currentUser.id : effectiveInstallerName
+    ].join('|');
+
+    const isFilterChanged = lastDrilldownSigRef.current !== filterSig;
+    lastDrilldownSigRef.current = filterSig;
+
+    drilldownAbortRef.current?.abort();
+    const controller = new AbortController();
+    drilldownAbortRef.current = controller;
+    const seq = ++drilldownSeqRef.current;
+
+    if (isFilterChanged) {
+      setDrilldownTickets([]);
+      setDrilldownTotal(0);
+      setDrilldownTotalUnfiltered(0);
+      setIsDrilldownLoading(true);
+      setIsDrilldownRefreshing(false);
+    } else if (drilldownTicketsCountRef.current === 0) {
+      setIsDrilldownLoading(true);
+      setIsDrilldownRefreshing(false);
+    } else {
+      setIsDrilldownRefreshing(true);
+    }
+    setDrilldownError(null);
+
+    const mappedSort = sortBy === 'wo' ? 'woNumber' : 'updatedAt';
+    supabaseDb
+      .fetchDashboardKpiDrilldown(
+        {
+          filterKey: activeKpiDrilldown.filterKey,
+          date: todayWIB,
+          installerName: currentUser.role === 'installer' ? undefined : effectiveInstallerName,
+          search: debouncedSearchQuery,
+          sortBy: mappedSort,
+          sortDir: 'asc',
+          page: 1,
+          limit: 'ALL'
+        },
+        { signal: controller.signal }
+      )
+      .then(res => {
+        if (controller.signal.aborted || seq !== drilldownSeqRef.current) return;
+        if (!res.success || !res.data) {
+          if (res.aborted) return;
+          setDrilldownError(
+            res.error?.message || 'Gagal memuat daftar Work Order KPI dari Supabase.'
+          );
+          return;
+        }
+        setDrilldownError(null);
+        setDrilldownTickets(res.data.tickets || []);
+        setDrilldownTotal(Number(res.data.total || 0));
+        setDrilldownTotalUnfiltered(
+          Number(res.data.totalUnfiltered ?? res.data.total ?? 0)
+        );
+      })
+      .catch((err: any) => {
+        if (controller.signal.aborted || seq !== drilldownSeqRef.current) return;
+        setDrilldownError(
+          err?.message || 'Gagal memuat daftar Work Order KPI dari Supabase.'
+        );
+      })
+      .finally(() => {
+        if (seq === drilldownSeqRef.current && !controller.signal.aborted) {
+          setIsDrilldownLoading(false);
+          setIsDrilldownRefreshing(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    activeKpiDrilldown,
+    todayWIB,
+    currentUser.role,
+    currentUser.id,
+    effectiveInstallerName,
+    debouncedSearchQuery,
+    sortBy,
+    woMutationVersion,
+    drilldownReloadNonce
+  ]);
 
   const [fullviewTicket, setFullviewTicket] = useState<Ticket | null>(null);
   const [fullviewFocusSection, setFullviewFocusSection] = useState<FullviewFocusSection | undefined>(undefined);
@@ -400,12 +522,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
   const displayedTickets = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    const matched = scopedTickets.filter(t => {
-      if (activeTab !== 'all' && classifyInstallerWoTab(t) !== activeTab) {
-        return false;
-      }
+    const sourcePool = activeKpiDrilldown ? drilldownTickets : scopedTickets;
 
-      if (activeKpiDrilldown && !matchesKpiFilter(t, activeKpiDrilldown.filterKey)) {
+    const matched = sourcePool.filter(t => {
+      if (!activeKpiDrilldown && activeTab !== 'all' && classifyInstallerWoTab(t) !== activeTab) {
         return false;
       }
 
@@ -435,7 +555,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       }
       return String(a.slotTime || '').localeCompare(String(b.slotTime || ''));
     });
-  }, [scopedTickets, activeTab, searchQuery, sortBy, activeKpiDrilldown]);
+  }, [scopedTickets, drilldownTickets, activeTab, searchQuery, sortBy, activeKpiDrilldown]);
 
   // Realtime synced ticket if fullview is open
   const activeFullviewTicket = useMemo(() => {
@@ -683,23 +803,76 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
       {/* Active KPI Drilldown Notice */}
       {activeKpiDrilldown && (
-        <div className="bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
-            Filter KPI:{' '}
-            <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-              {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
-            </strong>{' '}
-            ({displayedTickets.length} WO)
+        <div
+          data-testid="installer-kpi-drilldown-banner"
+          className="bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+              Filter KPI:{' '}
+              <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
+              </strong>{' '}
+              (
+              {drilldownError && drilldownTickets.length === 0
+                ? '—'
+                : isDrilldownLoading && drilldownTickets.length === 0
+                ? 'Memuat…'
+                : debouncedSearchQuery
+                ? `${drilldownTotal} / ${drilldownTotalUnfiltered} WO`
+                : `${drilldownTotalUnfiltered} WO`}
+              )
+            </span>
+            {isDrilldownRefreshing && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                Memperbarui…
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setDrilldownReloadNonce(n => n + 1);
+                void refreshKpiSummary({ force: true });
+                void refreshActiveTickets({ userInitiated: true });
+              }}
+              disabled={isDrilldownLoading || isDrilldownRefreshing}
+              className="mj-btn-installer-neutral mj-btn-xs px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3 h-3 ${isDrilldownLoading || isDrilldownRefreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveKpiDrilldown(null);
+                setSearchQuery('');
+              }}
+              className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+            >
+              Reset Filter KPI
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeKpiDrilldown && drilldownError && (
+        <div
+          data-testid="installer-kpi-drilldown-error"
+          className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-700/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9B2C37] dark:text-rose-200"
+        >
+          <span className="font-semibold">
+            {drilldownTickets.length > 0
+              ? `Menampilkan snapshot sebelumnya — gagal sinkronisasi Supabase: ${drilldownError}`
+              : `Gagal memuat daftar WO KPI dari Supabase: ${drilldownError}`}
           </span>
           <button
             type="button"
-            onClick={() => {
-              setActiveKpiDrilldown(null);
-              setSearchQuery('');
-            }}
-            className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+            onClick={() => setDrilldownReloadNonce(n => n + 1)}
+            className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
           >
-            Reset Filter KPI
+            Coba Lagi
           </button>
         </div>
       )}
@@ -707,7 +880,25 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       {/* ============================================================ */}
       {/* WORK ORDER LIST BY TAB                                       */}
       {/* ============================================================ */}
-      {displayedTickets.length === 0 ? (
+      {activeKpiDrilldown && isDrilldownLoading && drilldownTickets.length === 0 ? (
+        <div className="card-3d-lavender rounded-xl px-4 py-4 flex items-center gap-2.5 text-xs font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+          <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+          <span>Mengambil Work Order KPI terbaru dari Supabase…</span>
+        </div>
+      ) : activeKpiDrilldown && drilldownError && drilldownTickets.length === 0 ? (
+        <div className="card-3d-lavender rounded-xl px-4 py-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="font-semibold text-[#9B2C37] dark:text-rose-200">
+            Data WO KPI tidak dapat dimuat saat ini.
+          </span>
+          <button
+            type="button"
+            onClick={() => setDrilldownReloadNonce(n => n + 1)}
+            className="mj-btn-installer-primary mj-btn-xs px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      ) : displayedTickets.length === 0 ? (
         <div className="card-3d-lavender rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <Wrench className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />

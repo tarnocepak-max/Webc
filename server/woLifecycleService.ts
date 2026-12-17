@@ -36,7 +36,10 @@ import {
   computeSharedOperationalMetricsCanonical,
   dedupeTicketsByCanonicalIdCanonical,
   matchesContractorAndAreaFilterCanonical,
-  filterTicketsForKpiDrilldownCanonical
+  filterTicketsForKpiDrilldownCanonical,
+  ALL_WO_KPI_FILTER_KEYS,
+  VALID_WO_KPI_FILTER_KEYS,
+  buildKpiDrilldownPayloadCanonical
 } from '../shared/woKpiEngine.ts';
 
 export type {
@@ -53,7 +56,10 @@ export {
   computeSharedOperationalMetricsCanonical,
   dedupeTicketsByCanonicalIdCanonical,
   matchesContractorAndAreaFilterCanonical,
-  filterTicketsForKpiDrilldownCanonical
+  filterTicketsForKpiDrilldownCanonical,
+  ALL_WO_KPI_FILTER_KEYS,
+  VALID_WO_KPI_FILTER_KEYS,
+  buildKpiDrilldownPayloadCanonical
 };
 
 export function normalizeDispatchWoAgentStatus(rawValue: unknown): DispatchApprovalWoAgentStatus | null {

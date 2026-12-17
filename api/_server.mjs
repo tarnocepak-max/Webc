@@ -9,7 +9,7 @@ import http from "http";
 import cookieParser from "cookie-parser";
 import path4 from "path";
 import fs4 from "fs";
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 import { fileURLToPath } from "url";
 
 // server/supabaseClient.ts
@@ -987,6 +987,35 @@ import bcrypt from "bcryptjs";
 import crypto3 from "crypto";
 
 // shared/woKpiEngine.ts
+var ALL_WO_KPI_FILTER_KEYS = [
+  "total_today",
+  "unassigned",
+  "assigned",
+  "not_checked_in",
+  "checked_in_progress",
+  "report_pending",
+  "report_complete",
+  "report_reschedule",
+  "report_cancel",
+  "butuh_approval",
+  "approved",
+  "approved_done",
+  "approved_pending",
+  "approved_reschedule",
+  "approved_cancel",
+  "revision_rejected",
+  "revision_unassigned",
+  "kendala_revisi",
+  "closed",
+  "unmapped_distribution",
+  "field_checkin",
+  "field_complete",
+  "field_requested",
+  "field_reschedule",
+  "field_pending",
+  "field_cancel"
+];
+var VALID_WO_KPI_FILTER_KEYS = new Set(ALL_WO_KPI_FILTER_KEYS);
 function getJakartaDateStringCanonical(dateInput = /* @__PURE__ */ new Date()) {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -1344,6 +1373,15 @@ function doesAreaScopeMatchCanonical(userArea, targetArea) {
   const ta = normScopeIdentity(targetArea);
   if (!ua || !ta) return false;
   return ua === ta;
+}
+function hasValidLeaderScopeCanonical(user) {
+  if (!user) return false;
+  const role = String(user.role || "").trim().toLowerCase();
+  if (role === "super_admin" || role === "dispatch") return true;
+  if (role !== "leader") return false;
+  const hasContractor = Boolean(normScopeIdentity(user.contractorId) || normScopeIdentity(user.contractor));
+  const hasArea = Boolean(normScopeIdentity(user.area));
+  return hasContractor && hasArea;
 }
 function normalizeDispatchWoAgentStatusCanonical(rawValue) {
   const s = String(rawValue || "").trim().toUpperCase();
@@ -1748,6 +1786,146 @@ function filterTicketsForKpiDrilldownCanonical(scopedTickets, options = {}) {
     return matchesKpiFilterCanonical(t, filterKey);
   });
 }
+function getKpiDrilldownSortComparable(ticket, sortBy) {
+  if (!ticket) return "";
+  switch (sortBy) {
+    case "woNumber":
+      return String(ticket.woNumber || ticket.workOrderNumber || "").toLowerCase();
+    case "customerName":
+      return String(ticket.customerName || "").toLowerCase();
+    case "contractor":
+      return String(ticket.contactorName || ticket.contractorName || "").toLowerCase();
+    case "area":
+      return String(ticket.area || "").toLowerCase();
+    case "picDispatch":
+      return String(ticket.approvedBy || ticket.rejectedBy || "").toLowerCase();
+    case "approvalDate": {
+      const ts = Date.parse(String(ticket.approvedAt || ticket.rejectedAt || ticket.updatedAt || ticket.createdAt || ""));
+      return Number.isFinite(ts) ? ts : 0;
+    }
+    case "appointmentDate":
+      return String(getStrictAppointmentDateCanonical(ticket) || "");
+    case "installerName":
+      return String(ticket.installerName || ticket.assignedTo || "").toLowerCase();
+    case "workStatus":
+      return String(
+        ticket.statusWOAgent || ticket.approvalStatus || ticket.reportStatusLabel || ticket.statusWOInstaller || ""
+      ).toLowerCase();
+    case "checkInAt": {
+      const ts = Date.parse(String(ticket.checkInAt || ""));
+      return Number.isFinite(ts) ? ts : 0;
+    }
+    case "updatedAt":
+    default: {
+      const ts = Date.parse(String(ticket.updatedAt || ticket.createdAt || ""));
+      return Number.isFinite(ts) ? ts : 0;
+    }
+  }
+}
+function buildKpiDrilldownPayloadCanonical(scopedTickets, options) {
+  const {
+    filterKey,
+    dateWIB,
+    scopeRole = "",
+    contractorFilter = "ALL",
+    areaFilter = "ALL",
+    installerName,
+    search = "",
+    sortBy = "updatedAt",
+    sortDir = "desc",
+    page = 1,
+    limit = 25
+  } = options;
+  const drilldownMatched = filterTicketsForKpiDrilldownCanonical(scopedTickets || [], {
+    dateWIB,
+    scopeRole,
+    contractorFilter,
+    areaFilter,
+    installerName,
+    filterKey
+  });
+  const totalUnfiltered = drilldownMatched.length;
+  const q = String(search || "").trim().toLowerCase();
+  const searched = q ? drilldownMatched.filter((t) => {
+    const hay = [
+      t.woNumber,
+      t.workOrderNumber,
+      t.idCustomer,
+      t.customerId,
+      t.ticketNumber,
+      t.customerName,
+      t.customerPhone,
+      t.area,
+      t.clusterName,
+      t.contactorName,
+      t.contractorName,
+      t.installerName,
+      t.assignedTo,
+      t.approvedBy,
+      t.rejectedBy,
+      t.address,
+      t.streetName,
+      t.fdtCode,
+      t.fatCode,
+      t.statusWOAgent,
+      t.statusWOInstaller,
+      t.reportStatusLabel
+    ].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(q);
+  }) : drilldownMatched;
+  const total = searched.length;
+  const dirMul = String(sortDir || "desc").toLowerCase() === "asc" ? 1 : -1;
+  const effectiveSortBy = String(sortBy || "updatedAt").trim() || "updatedAt";
+  const sorted = searched.slice().sort((a, b) => {
+    const va = getKpiDrilldownSortComparable(a, effectiveSortBy);
+    const vb = getKpiDrilldownSortComparable(b, effectiveSortBy);
+    let cmp = 0;
+    if (typeof va === "number" && typeof vb === "number") {
+      cmp = va - vb;
+    } else {
+      cmp = String(va).localeCompare(String(vb), "id", { numeric: true });
+    }
+    if (cmp !== 0) return cmp * dirMul;
+    return String(a.woNumber || a.id || "").localeCompare(String(b.woNumber || b.id || ""), "id", { numeric: true });
+  });
+  const isAll = String(limit).toUpperCase() === "ALL";
+  if (isAll) {
+    return {
+      tickets: sorted,
+      total,
+      totalUnfiltered,
+      page: 1,
+      limit: "ALL",
+      totalPages: 1,
+      filterKey,
+      dateWIB,
+      contractorFilter: contractorFilter || "ALL",
+      areaFilter: areaFilter || "ALL",
+      ...installerName ? { installerName } : {},
+      scopeRole
+    };
+  }
+  const parsedLimit = Number(limit);
+  const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(500, Math.floor(parsedLimit)) : 25;
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const parsedPage = Number(page);
+  const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.min(Math.floor(parsedPage), totalPages) : 1;
+  const startIdx = (safePage - 1) * safeLimit;
+  return {
+    tickets: sorted.slice(startIdx, startIdx + safeLimit),
+    total,
+    totalUnfiltered,
+    page: safePage,
+    limit: safeLimit,
+    totalPages,
+    filterKey,
+    dateWIB,
+    contractorFilter: contractorFilter || "ALL",
+    areaFilter: areaFilter || "ALL",
+    ...installerName ? { installerName } : {},
+    scopeRole
+  };
+}
 function computeKpiSummaryCanonical(scopedTickets, options) {
   const {
     dateWIB,
@@ -1927,6 +2105,12 @@ function computeKpiSummaryCanonical(scopedTickets, options) {
     byInstaller: Array.from(installerMap.values()).sort((a, b) => b.total - a.total)
   };
 }
+var INVALID_INSTALLER_NAME_TOKENS = /* @__PURE__ */ new Set([
+  ...INVALID_IDENTIFIER_TOKENS,
+  "unassigned",
+  "belum assign",
+  "belum di-assign"
+]);
 
 // server/appFlowHelpers.ts
 function norm(val) {
@@ -10775,7 +10959,7 @@ function stripHeavyFieldsForCriticalPhase(ticket) {
     assignmentHistory: void 0,
     locationHistory: void 0,
     workSessions: void 0,
-    progressReports: Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0 ? [ticket.progressReports[ticket.progressReports.length - 1]] : [],
+    progressReports: Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0 ? [ticket.progressReports[0]] : [],
     payload: void 0,
     _isCriticalPartial: true
   };
@@ -11162,6 +11346,67 @@ async function getWorkOrderByIdOrWoNumberFromSupabase(identifier, options = {}) 
     return byId;
   }
   return await getWorkOrderByWoNumberFromSupabase(clean, options);
+}
+async function getWorkOrdersByWoNumbersInSupabase(woNumbers, options = {}) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  const variantSet = /* @__PURE__ */ new Set();
+  for (const raw of woNumbers || []) {
+    const clean = normalizeWoNumber(raw);
+    if (!clean) continue;
+    variantSet.add(clean);
+    variantSet.add(clean.toUpperCase());
+    variantSet.add(clean.toLowerCase());
+  }
+  const idSet = /* @__PURE__ */ new Set();
+  for (const rawId of options.woIds || []) {
+    const cleanId = String(rawId || "").trim();
+    if (cleanId) idSet.add(cleanId);
+  }
+  if (variantSet.size === 0 && idSet.size === 0) {
+    return { success: true, data: [] };
+  }
+  try {
+    const byId = /* @__PURE__ */ new Map();
+    const variants = Array.from(variantSet);
+    const BATCH = 120;
+    for (let i = 0; i < variants.length; i += BATCH) {
+      const slice = variants.slice(i, i + BATCH);
+      let query = client.from("work_orders").select("*").in("wo_number", slice);
+      if (!options.includeDeleted) {
+        query = query.eq("is_deleted", false);
+      }
+      const { data, error } = await query;
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      for (const row of data || []) {
+        const ticket = postgresRowToTicket(row);
+        if (ticket?.id) byId.set(String(ticket.id), ticket);
+      }
+    }
+    const ids = Array.from(idSet);
+    for (let i = 0; i < ids.length; i += BATCH) {
+      const slice = ids.slice(i, i + BATCH);
+      let query = client.from("work_orders").select("*").in("id", slice);
+      if (!options.includeDeleted) {
+        query = query.eq("is_deleted", false);
+      }
+      const { data, error } = await query;
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      for (const row of data || []) {
+        const ticket = postgresRowToTicket(row);
+        if (ticket?.id) byId.set(String(ticket.id), ticket);
+      }
+    }
+    return { success: true, data: Array.from(byId.values()) };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
 }
 async function insertWorkOrderToSupabase(ticket) {
   const client = getSupabaseBackendClient();
@@ -37024,6 +37269,1298 @@ async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChun
   }
 }
 
+// server/rescheduleJobService.ts
+import crypto16 from "crypto";
+
+// src/utils/overdueImportHelpers.ts
+var MONTH_NAME_MAP = {
+  jan: 1,
+  januari: 1,
+  january: 1,
+  feb: 2,
+  februari: 2,
+  february: 2,
+  mar: 3,
+  maret: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  mei: 5,
+  may: 5,
+  jun: 6,
+  juni: 6,
+  june: 6,
+  jul: 7,
+  juli: 7,
+  july: 7,
+  agu: 8,
+  agt: 8,
+  agustus: 8,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  okt: 10,
+  oktober: 10,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  des: 12,
+  desember: 12,
+  dec: 12,
+  december: 12
+};
+function isLeapYear2(year) {
+  return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
+}
+function getDaysInMonth2(year, month) {
+  switch (month) {
+    case 2:
+      return isLeapYear2(year) ? 29 : 28;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+      return 30;
+    default:
+      return 31;
+  }
+}
+function validateCalendarYmd(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (year < 2e3 || year > 2099 || month < 1 || month > 12) return null;
+  const maxDays = getDaysInMonth2(year, month);
+  if (day < 1 || day > maxDays) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+function parseImportAppointmentDateStrict(input) {
+  if (input === null || input === void 0) {
+    return {
+      valid: false,
+      date: null,
+      isEmpty: true,
+      isAmbiguous: false,
+      rawValue: "",
+      error: "Appointment Date baru kosong."
+    };
+  }
+  if (typeof input === "object") {
+    let dateObj = null;
+    if (typeof input.toDate === "function") {
+      try {
+        dateObj = input.toDate();
+      } catch {
+      }
+    } else if (typeof input.seconds === "number") {
+      dateObj = new Date(input.seconds * 1e3);
+    } else if (input instanceof Date) {
+      dateObj = input;
+    }
+    if (dateObj && !isNaN(dateObj.getTime())) {
+      const formatted = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(dateObj);
+      return {
+        valid: true,
+        date: formatted,
+        isEmpty: false,
+        isAmbiguous: false,
+        rawValue: dateObj.toISOString(),
+        formatDetected: "date_object_wib"
+      };
+    }
+  }
+  const rawStr = String(input).trim();
+  const lowerRaw = rawStr.toLowerCase();
+  if (!rawStr || rawStr === "-" || lowerRaw === "null" || lowerRaw === "undefined" || lowerRaw === "kosong / invalid" || lowerRaw === "tidak valid") {
+    return {
+      valid: false,
+      date: null,
+      isEmpty: true,
+      isAmbiguous: false,
+      rawValue: rawStr,
+      error: "Appointment Date baru kosong."
+    };
+  }
+  const numericVal = typeof input === "number" ? input : /^\d+(\.\d+)?$/.test(rawStr) ? Number(rawStr) : NaN;
+  if (!Number.isNaN(numericVal) && numericVal >= 3e4 && numericVal <= 75e3) {
+    const serialInt = Math.floor(numericVal);
+    const utcMs = (serialInt - 25569) * 864e5;
+    const d = new Date(utcMs);
+    const formatted = validateCalendarYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    if (formatted) {
+      return {
+        valid: true,
+        date: formatted,
+        isEmpty: false,
+        isAmbiguous: false,
+        rawValue: rawStr,
+        formatDetected: "excel_serial_number"
+      };
+    }
+  }
+  if (rawStr.includes("T") && (rawStr.endsWith("Z") || rawStr.includes("+") || /-\d{2}:\d{2}$/.test(rawStr))) {
+    const d = new Date(rawStr);
+    if (!isNaN(d.getTime())) {
+      const formatted = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(d);
+      return {
+        valid: true,
+        date: formatted,
+        isEmpty: false,
+        isAmbiguous: false,
+        rawValue: rawStr,
+        formatDetected: "iso_timestamp_wib"
+      };
+    }
+  }
+  const isoMatch = rawStr.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T].*)?$/);
+  if (isoMatch) {
+    const year = parseInt(isoMatch[1], 10);
+    const month = parseInt(isoMatch[2], 10);
+    const day = parseInt(isoMatch[3], 10);
+    const formatted = validateCalendarYmd(year, month, day);
+    if (!formatted) {
+      return {
+        valid: false,
+        date: null,
+        isEmpty: false,
+        isAmbiguous: false,
+        rawValue: rawStr,
+        error: `Tanggal "${rawStr}" tidak valid menurut kalender Masehi.`
+      };
+    }
+    return {
+      valid: true,
+      date: formatted,
+      isEmpty: false,
+      isAmbiguous: false,
+      rawValue: rawStr,
+      formatDetected: "iso_yyyy_mm_dd"
+    };
+  }
+  const namedMatch = rawStr.match(/^(\d{1,2})[\s/.-]+([A-Za-z]+)[\s/.-]+(\d{4})$/);
+  if (namedMatch) {
+    const day = parseInt(namedMatch[1], 10);
+    const monthKey = namedMatch[2].trim().toLowerCase();
+    const year = parseInt(namedMatch[3], 10);
+    const month = MONTH_NAME_MAP[monthKey];
+    if (month) {
+      const formatted = validateCalendarYmd(year, month, day);
+      if (formatted) {
+        return {
+          valid: true,
+          date: formatted,
+          isEmpty: false,
+          isAmbiguous: false,
+          rawValue: rawStr,
+          formatDetected: "named_month_d_mmm_yyyy"
+        };
+      }
+      return {
+        valid: false,
+        date: null,
+        isEmpty: false,
+        isAmbiguous: false,
+        rawValue: rawStr,
+        error: `Tanggal "${rawStr}" tidak valid menurut kalender Masehi.`
+      };
+    }
+  }
+  const delimitedMatch = rawStr.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (delimitedMatch) {
+    const firstPart = parseInt(delimitedMatch[1], 10);
+    const secondPart = parseInt(delimitedMatch[2], 10);
+    const year = parseInt(delimitedMatch[3], 10);
+    if (firstPart > 12 && secondPart >= 1 && secondPart <= 12) {
+      const formatted = validateCalendarYmd(year, secondPart, firstPart);
+      if (!formatted) {
+        return {
+          valid: false,
+          date: null,
+          isEmpty: false,
+          isAmbiguous: false,
+          rawValue: rawStr,
+          error: `Tanggal "${rawStr}" tidak valid menurut kalender Masehi.`
+        };
+      }
+      return {
+        valid: true,
+        date: formatted,
+        isEmpty: false,
+        isAmbiguous: false,
+        rawValue: rawStr,
+        formatDetected: "dd_mm_yyyy_unambiguous"
+      };
+    }
+    if (firstPart === secondPart && firstPart >= 1 && firstPart <= 12) {
+      const formatted = validateCalendarYmd(year, firstPart, secondPart);
+      if (formatted) {
+        return {
+          valid: true,
+          date: formatted,
+          isEmpty: false,
+          isAmbiguous: false,
+          rawValue: rawStr,
+          formatDetected: "same_day_month_unambiguous"
+        };
+      }
+    }
+    return {
+      valid: false,
+      date: null,
+      isEmpty: false,
+      isAmbiguous: true,
+      rawValue: rawStr,
+      error: `Format tanggal "${rawStr}" ambigu (DD/MM/YYYY vs MM/DD/YYYY). Gunakan format YYYY-MM-DD.`
+    };
+  }
+  return {
+    valid: false,
+    date: null,
+    isEmpty: false,
+    isAmbiguous: false,
+    rawValue: rawStr,
+    error: `Format Appointment Date "${rawStr}" tidak valid (gunakan YYYY-MM-DD atau sel tanggal Excel).`
+  };
+}
+
+// server/rescheduleJobService.ts
+var DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE = 8;
+var MAX_RESCHEDULE_JOB_CHUNK_SIZE = 25;
+var MAX_RESCHEDULE_JOB_ITEMS = 1500;
+var DEFAULT_STEP_TIME_BUDGET_MS = 18e3;
+var RESCHEDULE_JOB_PREFIX = "reschedule_job:";
+var RESCHEDULE_JOB_MUTEX = /* @__PURE__ */ new Map();
+var RESCHEDULE_JOB_HOT_CACHE = /* @__PURE__ */ new Map();
+var RESCHEDULE_JOB_IDEM_CACHE = /* @__PURE__ */ new Map();
+var RESCHEDULE_STEP_LOCK_TTL_MS = 45e3;
+var INELIGIBLE_RESCHEDULE_CODES = /* @__PURE__ */ new Set([
+  "WO_ACTIVE_CHECKIN",
+  "WO_ALREADY_COMPLETED",
+  "WO_ALREADY_RESCHEDULED",
+  "WO_SOFT_DELETED",
+  "WO_ARCHIVED",
+  "PROTECTED_RECORD",
+  "SAME_APPOINTMENT_DATE",
+  "FORBIDDEN_SCOPE",
+  "NOT_FOUND"
+]);
+function normalizeWoKey(val) {
+  return String(val || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+function normalizeCustomerKey(val) {
+  return String(val || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function makeRescheduleJobId(clientProvided) {
+  const clean = String(clientProvided || "").trim();
+  if (/^[A-Za-z0-9_-]{8,90}$/.test(clean)) {
+    return clean;
+  }
+  return `job_rs_${Date.now()}_${crypto16.randomBytes(5).toString("hex")}`;
+}
+function buildJobFingerprint(actorId, source, items, reason, slotTime, parentJobId) {
+  const canonical = items.map((i) => `${i.ticketId}:${i.newAppointmentDate}:${i.slotTime || ""}`).sort().join("|");
+  return crypto16.createHash("sha256").update(`${actorId}::${source}::${parentJobId || ""}::${slotTime || ""}::${reason.trim()}::${canonical}`).digest("hex").slice(0, 32);
+}
+function ensureLocalRescheduleCollection(db2) {
+  if (!db2 || typeof db2 !== "object") return;
+  if (!Array.isArray(db2.rescheduleJobs)) {
+    db2.rescheduleJobs = [];
+  }
+}
+function acquireRescheduleStepMutex(jobId, actorId) {
+  const cur = RESCHEDULE_JOB_MUTEX.get(jobId);
+  if (cur && Date.now() - cur.startedAt < RESCHEDULE_STEP_LOCK_TTL_MS) {
+    return false;
+  }
+  RESCHEDULE_JOB_MUTEX.set(jobId, { startedAt: Date.now(), actorId });
+  return true;
+}
+function releaseRescheduleStepMutex(jobId) {
+  RESCHEDULE_JOB_MUTEX.delete(jobId);
+}
+function recomputeJobCounters(job) {
+  let succeeded = 0;
+  let failed = 0;
+  let ineligible = 0;
+  for (const r of job.results) {
+    if (r.status === "succeeded") succeeded++;
+    else if (r.status === "ineligible" || r.status === "skipped") ineligible++;
+    else failed++;
+  }
+  job.succeededCount = succeeded;
+  job.failedCount = failed;
+  job.ineligibleCount = ineligible;
+  job.processedCount = job.results.length;
+  job.remainingCount = Math.max(0, job.totalItems - job.processedCount);
+  job.progressPercent = job.totalItems > 0 ? Math.min(100, Math.round(job.processedCount / job.totalItems * 100)) : 100;
+}
+async function saveRescheduleJob(bridge, job) {
+  recomputeJobCounters(job);
+  const snapshot = JSON.parse(JSON.stringify(job));
+  RESCHEDULE_JOB_HOT_CACHE.set(job.jobId, snapshot);
+  if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalRescheduleCollection(bridge.db);
+    const list = bridge.db.rescheduleJobs;
+    const idx = list.findIndex((x) => x.jobId === job.jobId);
+    if (idx >= 0) list[idx] = snapshot;
+    else {
+      list.unshift(snapshot);
+      if (list.length > 80) list.length = 80;
+    }
+    bridge.saveDatabaseToDisk();
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        await client.from("app_settings").upsert(
+          {
+            setting_key: `${RESCHEDULE_JOB_PREFIX}${job.jobId}`,
+            setting_value: snapshot,
+            description: `Reschedule Job (${job.source}, ${job.totalItems} items) by ${job.actorName}`,
+            updated_by: job.actorName,
+            updated_at: job.updatedAt
+          },
+          { onConflict: "setting_key" }
+        );
+      } catch {
+      }
+    }
+  }
+}
+async function loadRescheduleJob(bridge, jobId) {
+  const cleanId = String(jobId || "").trim();
+  if (!cleanId) return null;
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { data } = await client.from("app_settings").select("setting_value").eq("setting_key", `${RESCHEDULE_JOB_PREFIX}${cleanId}`).maybeSingle();
+        if (data?.setting_value && typeof data.setting_value === "object") {
+          const loaded = data.setting_value;
+          RESCHEDULE_JOB_HOT_CACHE.set(cleanId, loaded);
+          return JSON.parse(JSON.stringify(loaded));
+        }
+      } catch {
+      }
+    }
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalRescheduleCollection(bridge.db);
+    const found = (bridge.db.rescheduleJobs || []).find(
+      (x) => x.jobId === cleanId
+    );
+    if (found) return JSON.parse(JSON.stringify(found));
+  }
+  const cached = RESCHEDULE_JOB_HOT_CACHE.get(cleanId);
+  return cached ? JSON.parse(JSON.stringify(cached)) : null;
+}
+async function findInFlightRescheduleJobByFingerprint(bridge, fingerprint) {
+  const now = Date.now();
+  const MAX_ACTIVE_AGE_MS = 15 * 6e4;
+  for (const job of RESCHEDULE_JOB_HOT_CACHE.values()) {
+    if (job.fingerprint === fingerprint && (job.status === "QUEUED" || job.status === "PROCESSING") && now - (Date.parse(job.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
+      return JSON.parse(JSON.stringify(job));
+    }
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${RESCHEDULE_JOB_PREFIX}%`).order("updated_at", { ascending: false }).limit(20);
+        for (const row of data || []) {
+          const job = row?.setting_value;
+          if (job && job.fingerprint === fingerprint && (job.status === "QUEUED" || job.status === "PROCESSING") && now - (Date.parse(job.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
+            RESCHEDULE_JOB_HOT_CACHE.set(job.jobId, job);
+            return JSON.parse(JSON.stringify(job));
+          }
+        }
+      } catch {
+      }
+    }
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalRescheduleCollection(bridge.db);
+    const found = (bridge.db.rescheduleJobs || []).find(
+      (job) => job.fingerprint === fingerprint && (job.status === "QUEUED" || job.status === "PROCESSING") && now - (Date.parse(job.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
+    );
+    if (found) return JSON.parse(JSON.stringify(found));
+  }
+  return null;
+}
+async function listRescheduleJobsForActor(bridge, actor, options) {
+  const map = /* @__PURE__ */ new Map();
+  const matchesActor = (job) => {
+    if (!job?.jobId) return false;
+    if (actor.role === "super_admin" || job.actorUserId === actor.id) {
+      if (options?.onlyActive) {
+        return job.status === "QUEUED" || job.status === "PROCESSING";
+      }
+      return true;
+    }
+    return false;
+  };
+  for (const job of RESCHEDULE_JOB_HOT_CACHE.values()) {
+    if (matchesActor(job)) {
+      map.set(job.jobId, JSON.parse(JSON.stringify(job)));
+    }
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${RESCHEDULE_JOB_PREFIX}%`).order("updated_at", { ascending: false }).limit(20);
+        for (const row of data || []) {
+          const job = row?.setting_value;
+          if (matchesActor(job)) {
+            map.set(job.jobId, job);
+          }
+        }
+      } catch {
+      }
+    }
+  } else if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalRescheduleCollection(bridge.db);
+    for (const job of (bridge.db.rescheduleJobs || []).slice(0, 25)) {
+      if (matchesActor(job)) {
+        map.set(job.jobId, JSON.parse(JSON.stringify(job)));
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, 12);
+}
+async function previewOverdueImportRows(bridge, actor, params, nowDate = /* @__PURE__ */ new Date()) {
+  if (actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Fitur Import Reschedule Massal Overdue WO hanya tersedia untuk role Superadmin."
+    };
+  }
+  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+    return {
+      success: false,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database authoritative Supabase belum dikonfigurasi pada server."
+    };
+  }
+  const inputRows = Array.isArray(params.rows) ? params.rows : [];
+  if (inputRows.length === 0) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "EMPTY_IMPORT_ROWS",
+      error: "File tidak berisi baris Work Order yang dapat divalidasi."
+    };
+  }
+  if (inputRows.length > MAX_RESCHEDULE_JOB_ITEMS) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "IMPORT_LIMIT_EXCEEDED",
+      error: `Maksimal ${MAX_RESCHEDULE_JOB_ITEMS} baris per file import.`
+    };
+  }
+  const todayWIB = getJakartaDateStringServer(nowDate);
+  const woNumbersToFetch = [];
+  const woIdsToFetch = [];
+  const fileWoCounts = /* @__PURE__ */ new Map();
+  for (const r of inputRows) {
+    const cleanWo = String(r?.woNumber || "").trim();
+    const normWo = normalizeWoKey(cleanWo);
+    if (normWo) {
+      fileWoCounts.set(normWo, (fileWoCounts.get(normWo) || 0) + 1);
+      woNumbersToFetch.push(cleanWo);
+    }
+    const cleanId = String(r?.woId || "").trim();
+    if (cleanId) woIdsToFetch.push(cleanId);
+  }
+  let dbTicketsPool = [];
+  if (bridge.isSupabaseMode()) {
+    const batchRes = await getWorkOrdersByWoNumbersInSupabase(woNumbersToFetch, {
+      includeDeleted: true,
+      woIds: woIdsToFetch
+    });
+    if (!batchRes.success || !batchRes.data) {
+      return {
+        success: false,
+        statusCode: batchRes.error?.isUnavailable ? 503 : 500,
+        code: batchRes.error?.code || "DB_LOOKUP_FAILED",
+        error: batchRes.error?.message || "Gagal memvalidasi Work Order terhadap database Supabase."
+      };
+    }
+    dbTicketsPool = batchRes.data;
+  } else if (bridge.isLocalJsonModeAllowed()) {
+    dbTicketsPool = Array.isArray(bridge.db?.tickets) ? bridge.db.tickets : [];
+  }
+  const activeByWoNumber = /* @__PURE__ */ new Map();
+  const deletedByWoNumber = /* @__PURE__ */ new Map();
+  const byTicketId = /* @__PURE__ */ new Map();
+  for (const t of dbTicketsPool) {
+    if (!t) continue;
+    if (t.id) byTicketId.set(String(t.id), t);
+    const key = normalizeWoKey(t.woNumber || t.workOrderNumber);
+    if (!key) continue;
+    if (t.isDeleted) {
+      const arr = deletedByWoNumber.get(key) || [];
+      arr.push(t);
+      deletedByWoNumber.set(key, arr);
+    } else {
+      const arr = activeByWoNumber.get(key) || [];
+      arr.push(t);
+      activeByWoNumber.set(key, arr);
+    }
+  }
+  const summary = {
+    totalRows: inputRows.length,
+    validWoCount: 0,
+    readyCount: 0,
+    notFoundCount: 0,
+    duplicateCount: 0,
+    notOverdueCount: 0,
+    notEligibleCount: 0,
+    invalidDateCount: 0,
+    noChangeCount: 0,
+    conflictCount: 0,
+    skippedOrErrorCount: 0
+  };
+  const previewRows = inputRows.map((row, idx) => {
+    const rowNumber = Number(row?.rowNumber) || idx + 2;
+    const rawWo = String(row?.woNumber || "").trim();
+    const normWo = normalizeWoKey(rawWo);
+    const dateParse = parseImportAppointmentDateStrict(row?.newAppointmentDateRaw);
+    const slotTime = row?.slotTime ? String(row.slotTime).trim().slice(0, 60) : void 0;
+    const finalize = (status, reason, ticket2, oldAppointmentDate = null) => {
+      const isReady = status === "READY";
+      switch (status) {
+        case "READY":
+          summary.readyCount++;
+          break;
+        case "WO_NOT_FOUND":
+          summary.notFoundCount++;
+          break;
+        case "DUPLICATE_WO":
+          summary.duplicateCount++;
+          break;
+        case "NOT_OVERDUE":
+          summary.notOverdueCount++;
+          break;
+        case "NOT_ELIGIBLE":
+          summary.notEligibleCount++;
+          break;
+        case "INVALID_DATE":
+          summary.invalidDateCount++;
+          break;
+        case "NO_CHANGE":
+          summary.noChangeCount++;
+          break;
+        case "DATA_CONFLICT":
+          summary.conflictCount++;
+          break;
+      }
+      if (!isReady) {
+        summary.skippedOrErrorCount++;
+      }
+      return {
+        rowNumber,
+        woNumber: ticket2?.woNumber || rawWo || `(Baris ${rowNumber})`,
+        ticketId: ticket2?.id ? String(ticket2.id) : void 0,
+        customerId: ticket2?.idCustomer || ticket2?.customerId || row?.customerId || void 0,
+        customerName: ticket2?.customerName || row?.customerName || void 0,
+        oldAppointmentDate,
+        newAppointmentDate: dateParse.valid ? dateParse.date : null,
+        rawNewAppointmentDate: dateParse.rawValue,
+        slotTime,
+        validationStatus: status,
+        reason,
+        eligibleForExecution: isReady
+      };
+    };
+    if (!rawWo || normWo.length < 3) {
+      return finalize("WO_NOT_FOUND", "WO Number kosong atau tidak valid pada baris file.");
+    }
+    if ((fileWoCounts.get(normWo) || 0) > 1) {
+      return finalize("DUPLICATE_WO", `WO Number "${rawWo}" muncul lebih dari satu kali dalam file import.`);
+    }
+    const activeMatches = activeByWoNumber.get(normWo) || [];
+    const deletedMatches = deletedByWoNumber.get(normWo) || [];
+    if (activeMatches.length > 1) {
+      return finalize(
+        "DATA_CONFLICT",
+        `Terdapat ${activeMatches.length} record Work Order aktif yang menggunakan WO Number "${rawWo}" di database.`
+      );
+    }
+    if (activeMatches.length === 0) {
+      if (deletedMatches.length > 0) {
+        return finalize(
+          "NOT_ELIGIBLE",
+          `WO "${rawWo}" sudah dihapus (soft delete) dan tidak dapat dijadwalkan ulang.`
+        );
+      }
+      return finalize("WO_NOT_FOUND", `WO Number "${rawWo}" tidak ditemukan di database.`);
+    }
+    const ticket = activeMatches[0];
+    summary.validWoCount++;
+    const oldDate = getStrictAppointmentDateServer(ticket) || (ticket.appointmentDate ? String(ticket.appointmentDate).trim() : null);
+    const rowWoId = String(row?.woId || "").trim();
+    if (rowWoId && rowWoId !== String(ticket.id)) {
+      return finalize(
+        "DATA_CONFLICT",
+        `WO ID "${rowWoId}" pada file tidak sesuai dengan ID record database (${ticket.id}).`,
+        ticket,
+        oldDate
+      );
+    }
+    const rowCustKey = normalizeCustomerKey(row?.customerId);
+    const dbCustKey = normalizeCustomerKey(ticket.idCustomer || ticket.customerId);
+    if (rowCustKey && dbCustKey && rowCustKey !== dbCustKey) {
+      return finalize(
+        "DATA_CONFLICT",
+        `Customer ID pada file (${row?.customerId}) tidak cocok dengan data WO di database (${ticket.idCustomer || ticket.customerId}).`,
+        ticket,
+        oldDate
+      );
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(String(ticket.id)) || PROTECTED_PRODUCTION_WO_IDS.has(String(ticket.woNumber || ""))) {
+      return finalize(
+        "NOT_ELIGIBLE",
+        "Work Order produksi dilindungi secara mutlak dan tidak dapat dimodifikasi.",
+        ticket,
+        oldDate
+      );
+    }
+    if (ticket.isArchived) {
+      return finalize("NOT_ELIGIBLE", "Work Order sudah diarsipkan dan tidak dapat di-reschedule.", ticket, oldDate);
+    }
+    if (ticket.rescheduledToWoId || ticket.rescheduledToWoNumber || ticket.isRescheduledSuperseded) {
+      return finalize(
+        "NOT_ELIGIBLE",
+        `WO sudah di-reschedule sebelumnya menjadi ${ticket.rescheduledToWoNumber || ticket.rescheduledToWoId}.`,
+        ticket,
+        oldDate
+      );
+    }
+    if (isWoCompletedOrClosedServer(ticket)) {
+      return finalize(
+        "NOT_ELIGIBLE",
+        "Work Order sudah selesai atau ditutup (Done/Closed) sehingga tidak dapat di-reschedule.",
+        ticket,
+        oldDate
+      );
+    }
+    if (isInstallerActiveCheckedInUnfinished(ticket)) {
+      return finalize(
+        "NOT_ELIGIBLE",
+        "Work Order sedang aktif dikerjakan (Check-In belum selesai) di lapangan.",
+        ticket,
+        oldDate
+      );
+    }
+    const cls = classifyWorkOrderServer(ticket, todayWIB);
+    if (cls.classification !== "OVERDUE") {
+      return finalize(
+        "NOT_OVERDUE",
+        `Status WO saat ini "${cls.classification}" (bukan OVERDUE terhadap acuan ${todayWIB}).`,
+        ticket,
+        oldDate
+      );
+    }
+    if (!dateParse.valid || !dateParse.date) {
+      return finalize(
+        "INVALID_DATE",
+        dateParse.error || "Format Appointment Date baru tidak valid.",
+        ticket,
+        oldDate
+      );
+    }
+    if (oldDate && dateParse.date === oldDate) {
+      return finalize(
+        "NO_CHANGE",
+        `Appointment Date baru (${dateParse.date}) sama dengan jadwal saat ini.`,
+        ticket,
+        oldDate
+      );
+    }
+    return finalize(
+      "READY",
+      `Siap di-reschedule (${oldDate || "-"} \u2192 ${dateParse.date})`,
+      ticket,
+      oldDate
+    );
+  });
+  return {
+    success: true,
+    preview: {
+      success: true,
+      operationalDateWIB: todayWIB,
+      fileName: params.fileName,
+      summary,
+      rows: previewRows
+    }
+  };
+}
+async function startBulkRescheduleJob(bridge, actor, params, nowDate = /* @__PURE__ */ new Date()) {
+  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+    return {
+      success: false,
+      statusCode: 503,
+      code: "SUPABASE_NOT_CONFIGURED",
+      error: "Database authoritative Supabase belum dikonfigurasi pada server."
+    };
+  }
+  const cleanIds = Array.from(
+    new Set((params.ticketIds || []).map((id) => String(id || "").trim()).filter(Boolean))
+  );
+  if (cleanIds.length === 0) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "EMPTY_TICKET_IDS",
+      error: "Pilih minimal 1 Work Order untuk diproses Bulk Reschedule."
+    };
+  }
+  if (cleanIds.length > MAX_RESCHEDULE_JOB_ITEMS) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "BATCH_LIMIT_EXCEEDED",
+      error: `Maksimal ${MAX_RESCHEDULE_JOB_ITEMS} Work Order per job Bulk Reschedule.`
+    };
+  }
+  const parsedDate = parseImportAppointmentDateStrict(params.appointmentDate);
+  if (!parsedDate.valid || !parsedDate.date) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_DATE_FORMAT",
+      error: parsedDate.error || "Format Appointment Date baru tidak valid."
+    };
+  }
+  const cleanReason = String(params.reason || "").trim().slice(0, 500);
+  const cleanSlotTime = params.slotTime ? String(params.slotTime).trim().slice(0, 60) : void 0;
+  const cleanIdem = String(params.idempotencyKey || "").trim();
+  if (params.jobId) {
+    const existingById = await loadRescheduleJob(bridge, params.jobId);
+    if (existingById) {
+      return { success: true, reused: true, job: existingById };
+    }
+  }
+  if (cleanIdem) {
+    const idemHit = RESCHEDULE_JOB_IDEM_CACHE.get(`${actor.id}::${cleanIdem}`);
+    if (idemHit && Date.now() - idemHit.ts < 15 * 6e4) {
+      const existingJob = await loadRescheduleJob(bridge, idemHit.jobId);
+      if (existingJob) return { success: true, reused: true, job: existingJob };
+    }
+  }
+  const items = cleanIds.map((ticketId) => ({
+    ticketId,
+    newAppointmentDate: parsedDate.date,
+    ...cleanSlotTime ? { slotTime: cleanSlotTime } : {},
+    ...cleanReason ? { reason: cleanReason } : {}
+  }));
+  const fingerprint = buildJobFingerprint(
+    actor.id,
+    "bulk_selection",
+    items,
+    cleanReason,
+    cleanSlotTime
+  );
+  const inFlight = await findInFlightRescheduleJobByFingerprint(bridge, fingerprint);
+  if (inFlight) {
+    return { success: true, reused: true, job: inFlight };
+  }
+  const nowIso = nowDate.toISOString();
+  const todayWIB = getJakartaDateStringServer(nowDate);
+  const chunkSize = Math.max(
+    1,
+    Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(params.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
+  );
+  const job = {
+    jobId: makeRescheduleJobId(params.jobId),
+    fingerprint,
+    source: "bulk_selection",
+    status: "QUEUED",
+    stageLabel: `Antrean siap (${items.length} WO \u2192 ${parsedDate.date})`,
+    actorUserId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    reason: cleanReason,
+    defaultAppointmentDate: parsedDate.date,
+    slotTime: cleanSlotTime || null,
+    operationalDateWIB: todayWIB,
+    chunkSize,
+    totalItems: items.length,
+    nextIndex: 0,
+    processedCount: 0,
+    succeededCount: 0,
+    failedCount: 0,
+    ineligibleCount: 0,
+    remainingCount: items.length,
+    progressPercent: 0,
+    items,
+    results: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    startedAt: null,
+    completedAt: null,
+    lastError: null,
+    auditLogged: false
+  };
+  await saveRescheduleJob(bridge, job);
+  if (cleanIdem) {
+    RESCHEDULE_JOB_IDEM_CACHE.set(`${actor.id}::${cleanIdem}`, { jobId: job.jobId, ts: Date.now() });
+  }
+  return { success: true, reused: false, job };
+}
+async function startOverdueImportRescheduleJob(bridge, actor, params, nowDate = /* @__PURE__ */ new Date()) {
+  if (actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Hanya Superadmin yang dapat mengeksekusi Import Reschedule Massal."
+    };
+  }
+  const cleanIdem = String(params.idempotencyKey || "").trim();
+  if (params.jobId) {
+    const existingById = await loadRescheduleJob(bridge, params.jobId);
+    if (existingById) return { success: true, reused: true, job: existingById };
+  }
+  if (cleanIdem) {
+    const idemHit = RESCHEDULE_JOB_IDEM_CACHE.get(`${actor.id}::${cleanIdem}`);
+    if (idemHit && Date.now() - idemHit.ts < 15 * 6e4) {
+      const existingJob = await loadRescheduleJob(bridge, idemHit.jobId);
+      if (existingJob) return { success: true, reused: true, job: existingJob };
+    }
+  }
+  const previewRes = await previewOverdueImportRows(
+    bridge,
+    actor,
+    { fileName: params.fileName, rows: params.rows },
+    nowDate
+  );
+  if (!previewRes.success || !previewRes.preview) {
+    return {
+      success: false,
+      statusCode: previewRes.statusCode || 400,
+      code: previewRes.code || "PREVIEW_FAILED",
+      error: previewRes.error || "Validasi file import gagal."
+    };
+  }
+  const preview = previewRes.preview;
+  const readyRows = preview.rows.filter(
+    (r) => r.validationStatus === "READY" && r.ticketId && r.newAppointmentDate
+  );
+  const skippedRows = preview.rows.filter((r) => !r.eligibleForExecution);
+  if (readyRows.length === 0) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "NO_READY_ROWS",
+      error: "Tidak ada baris valid (READY) yang siap di-reschedule dari file ini.",
+      preview
+    };
+  }
+  const cleanReason = String(params.reason || "").trim().slice(0, 500) || `Import Reschedule Massal (${params.fileName || "Excel"})`;
+  const items = readyRows.map((r) => ({
+    ticketId: r.ticketId,
+    woNumber: r.woNumber,
+    customerName: r.customerName,
+    oldAppointmentDate: r.oldAppointmentDate,
+    newAppointmentDate: r.newAppointmentDate,
+    ...r.slotTime ? { slotTime: r.slotTime } : {},
+    reason: cleanReason,
+    rowNumber: r.rowNumber
+  }));
+  const fingerprint = buildJobFingerprint(
+    actor.id,
+    "superadmin_import",
+    items,
+    cleanReason
+  );
+  const inFlight = await findInFlightRescheduleJobByFingerprint(bridge, fingerprint);
+  if (inFlight) {
+    return { success: true, reused: true, job: inFlight, preview };
+  }
+  const nowIso = nowDate.toISOString();
+  const chunkSize = Math.max(
+    1,
+    Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(params.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
+  );
+  const job = {
+    jobId: makeRescheduleJobId(params.jobId),
+    fingerprint,
+    source: "superadmin_import",
+    status: "QUEUED",
+    stageLabel: `Antrean import siap (${items.length} WO valid dari ${preview.summary.totalRows} baris)`,
+    actorUserId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    reason: cleanReason,
+    defaultAppointmentDate: items[0]?.newAppointmentDate,
+    slotTime: null,
+    operationalDateWIB: preview.operationalDateWIB,
+    chunkSize,
+    totalItems: items.length,
+    nextIndex: 0,
+    processedCount: 0,
+    succeededCount: 0,
+    failedCount: 0,
+    ineligibleCount: 0,
+    remainingCount: items.length,
+    progressPercent: 0,
+    items,
+    results: [],
+    importMeta: {
+      fileName: params.fileName,
+      totalFileRows: preview.summary.totalRows,
+      skippedOrErrorCount: preview.summary.skippedOrErrorCount,
+      noChangeCount: preview.summary.noChangeCount,
+      summary: preview.summary,
+      skippedRows
+    },
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    startedAt: null,
+    completedAt: null,
+    lastError: null,
+    auditLogged: false
+  };
+  await saveRescheduleJob(bridge, job);
+  if (cleanIdem) {
+    RESCHEDULE_JOB_IDEM_CACHE.set(`${actor.id}::${cleanIdem}`, { jobId: job.jobId, ts: Date.now() });
+  }
+  return { success: true, reused: false, job, preview };
+}
+async function retryFailedRescheduleJob(bridge, actor, sourceJobId, options, nowDate = /* @__PURE__ */ new Date()) {
+  const sourceJob = await loadRescheduleJob(bridge, sourceJobId);
+  if (!sourceJob) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: "JOB_NOT_FOUND",
+      error: "Job Bulk Reschedule sumber tidak ditemukan."
+    };
+  }
+  if (actor.role !== "super_admin" && sourceJob.actorUserId !== actor.id) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_JOB_ACCESS",
+      error: "Anda tidak memiliki akses mengulang job Reschedule milik pengguna lain."
+    };
+  }
+  if (sourceJob.source === "superadmin_import" && actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Hanya Superadmin yang dapat mengulang job Import Reschedule."
+    };
+  }
+  const failedTicketIds = new Set(
+    sourceJob.results.filter((r) => r.status === "failed").map((r) => r.ticketId)
+  );
+  const retryItems = sourceJob.items.filter((item) => failedTicketIds.has(item.ticketId));
+  if (retryItems.length === 0) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "NO_FAILED_ITEMS",
+      error: "Tidak ada WO berstatus Gagal yang perlu diulang pada job ini."
+    };
+  }
+  const fingerprint = buildJobFingerprint(
+    actor.id,
+    sourceJob.source,
+    retryItems,
+    sourceJob.reason,
+    sourceJob.slotTime,
+    sourceJob.jobId
+  );
+  const inFlight = await findInFlightRescheduleJobByFingerprint(bridge, fingerprint);
+  if (inFlight) {
+    return { success: true, reused: true, job: inFlight };
+  }
+  const nowIso = nowDate.toISOString();
+  const todayWIB = getJakartaDateStringServer(nowDate);
+  const chunkSize = Math.max(
+    1,
+    Math.min(
+      MAX_RESCHEDULE_JOB_CHUNK_SIZE,
+      Number(options?.chunkSize) || sourceJob.chunkSize || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE
+    )
+  );
+  const retryJob = {
+    jobId: makeRescheduleJobId(),
+    fingerprint,
+    source: sourceJob.source,
+    status: "QUEUED",
+    stageLabel: `Retry WO gagal siap (${retryItems.length} WO dari job sebelumnya)`,
+    actorUserId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    reason: sourceJob.reason,
+    defaultAppointmentDate: sourceJob.defaultAppointmentDate,
+    slotTime: sourceJob.slotTime || null,
+    operationalDateWIB: todayWIB,
+    chunkSize,
+    totalItems: retryItems.length,
+    nextIndex: 0,
+    processedCount: 0,
+    succeededCount: 0,
+    failedCount: 0,
+    ineligibleCount: 0,
+    remainingCount: retryItems.length,
+    progressPercent: 0,
+    items: retryItems,
+    results: [],
+    parentJobId: sourceJob.jobId,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    startedAt: null,
+    completedAt: null,
+    lastError: null,
+    auditLogged: false
+  };
+  await saveRescheduleJob(bridge, retryJob);
+  return { success: true, reused: false, job: retryJob };
+}
+function finalizeJobTerminalStatus(job, nowIso) {
+  if (job.failedCount === 0 && job.ineligibleCount === 0 && job.succeededCount > 0) {
+    job.status = "COMPLETED";
+    job.stageLabel = `Selesai: ${job.succeededCount} WO berhasil di-reschedule.`;
+  } else if (job.succeededCount > 0) {
+    job.status = "PARTIAL_FAILED";
+    job.stageLabel = `Selesai sebagian: ${job.succeededCount} berhasil, ${job.failedCount} gagal, ${job.ineligibleCount} dilewati.`;
+  } else {
+    job.status = "FAILED";
+    job.stageLabel = `Gagal: 0 dari ${job.totalItems} WO berhasil diproses.`;
+  }
+  job.completedAt = nowIso;
+  return job.status;
+}
+async function stepRescheduleJob(bridge, actor, jobId, options, delegates) {
+  const loaded = await loadRescheduleJob(bridge, jobId);
+  if (!loaded) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: "JOB_NOT_FOUND",
+      error: "Job Bulk Reschedule tidak ditemukan."
+    };
+  }
+  if (actor.role !== "super_admin" && loaded.actorUserId !== actor.id) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_JOB_ACCESS",
+      error: "Anda tidak memiliki akses mengeksekusi job Reschedule milik pengguna lain."
+    };
+  }
+  if (loaded.source === "superadmin_import" && actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Hanya Superadmin yang dapat mengeksekusi job Import Reschedule."
+    };
+  }
+  if (loaded.status === "COMPLETED" || loaded.status === "PARTIAL_FAILED" || loaded.status === "FAILED" || loaded.nextIndex >= loaded.totalItems) {
+    return { success: true, inProgress: false, job: loaded, chunkNewTickets: [], chunkOldTickets: [] };
+  }
+  if (!acquireRescheduleStepMutex(loaded.jobId, actor.id)) {
+    return { success: true, inProgress: true, job: loaded, chunkNewTickets: [], chunkOldTickets: [] };
+  }
+  const startedMs = Date.now();
+  const timeBudgetMs = Math.max(2e3, Math.min(22e3, Number(options.timeBudgetMs) || DEFAULT_STEP_TIME_BUDGET_MS));
+  try {
+    const job = await loadRescheduleJob(bridge, jobId) || loaded;
+    const nowStartIso = delegates.getNow().toISOString();
+    if (!job.startedAt) job.startedAt = nowStartIso;
+    const chunkSize = Math.max(
+      1,
+      Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(options.chunkSize || job.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
+    );
+    const totalBatches = Math.max(1, Math.ceil(job.totalItems / chunkSize));
+    const currentBatchNum = Math.min(totalBatches, Math.floor(job.nextIndex / chunkSize) + 1);
+    const targetChunkEnd = Math.min(job.totalItems, job.nextIndex + chunkSize);
+    job.status = "PROCESSING";
+    job.stageLabel = `Memproses batch ${currentBatchNum}/${totalBatches} (${job.processedCount}/${job.totalItems} WO)...`;
+    job.updatedAt = nowStartIso;
+    await saveRescheduleJob(bridge, job);
+    const processedResultByTicketId = /* @__PURE__ */ new Map();
+    const reservedUpper = /* @__PURE__ */ new Set();
+    for (const r of job.results) {
+      processedResultByTicketId.set(r.ticketId, r);
+      if (r.newWoNumber) reservedUpper.add(normalizeWoKey(r.newWoNumber));
+    }
+    const { users: authUsers, contractors: authContractors } = await delegates.loadAuthMetadata();
+    const chunkNewTickets = [];
+    const chunkOldTickets = [];
+    let actualCursor = job.nextIndex;
+    let itemsAttemptedThisStep = 0;
+    for (let idx = job.nextIndex; idx < targetChunkEnd; idx++) {
+      if (itemsAttemptedThisStep > 0 && Date.now() - startedMs >= timeBudgetMs) {
+        break;
+      }
+      const item = job.items[idx];
+      actualCursor = idx + 1;
+      if (!item || !item.ticketId) continue;
+      if (processedResultByTicketId.has(item.ticketId)) {
+        continue;
+      }
+      itemsAttemptedThisStep++;
+      const itemIdemKey = `${job.jobId}::${item.ticketId}`;
+      const execRes = await delegates.executeSingleReschedule({
+        cleanId: item.ticketId,
+        user: actor,
+        normalizedNewDate: item.newAppointmentDate,
+        reason: item.reason ?? job.reason ?? "",
+        slotTimeOverride: item.slotTime || job.slotTime || void 0,
+        rawIdemKey: itemIdemKey,
+        extraReservedUpper: reservedUpper,
+        preloadedAuthUsers: authUsers,
+        preloadedAuthContractors: authContractors,
+        forceInsertFailure: Boolean(options.forceInsertFailIds?.has(item.ticketId)),
+        forceOldUpdateFailure: Boolean(options.forceOldUpdateFailIds?.has(item.ticketId)),
+        auditSource: job.source === "superadmin_import" ? "overdue_import_reschedule_job" : "bulk_reschedule_job",
+        deferNotification: true,
+        deferAuditWrite: true,
+        rescheduleJobId: job.jobId
+      });
+      const itemDoneIso = delegates.getNow().toISOString();
+      if ("responsePayload" in execRes) {
+        const p = execRes.responsePayload;
+        if (p.newTicket?.woNumber) {
+          reservedUpper.add(normalizeWoKey(p.newTicket.woNumber));
+        }
+        chunkNewTickets.push(p.newTicket);
+        chunkOldTickets.push(p.oldTicket);
+        const resItem = {
+          ticketId: p.oldTicket?.id || item.ticketId,
+          rowNumber: item.rowNumber,
+          woNumber: p.oldTicket?.woNumber || item.woNumber,
+          customerName: p.oldTicket?.customerName || item.customerName,
+          oldAppointmentDate: p.oldAppointmentDate ?? item.oldAppointmentDate ?? null,
+          newAppointmentDate: p.newAppointmentDate,
+          slotTime: p.newTicket?.slotTime || item.slotTime || void 0,
+          status: "succeeded",
+          newWoId: p.newTicket?.id,
+          newWoNumber: p.newTicket?.woNumber,
+          idempotent: Boolean(execRes.idempotent || p.idempotent),
+          processedAt: itemDoneIso
+        };
+        processedResultByTicketId.set(item.ticketId, resItem);
+        job.results.push(resItem);
+      } else if (execRes.code === "WO_ALREADY_RESCHEDULED" && execRes.existingReplacement && (execRes.existingReplacement.additionalFields?.rescheduleJobId === job.jobId || execRes.existingReplacement.rescheduleJobId === job.jobId)) {
+        const repl = execRes.existingReplacement;
+        if (repl.woNumber) reservedUpper.add(normalizeWoKey(repl.woNumber));
+        chunkNewTickets.push(repl);
+        const resItem = {
+          ticketId: execRes.ticketMeta?.ticketId || item.ticketId,
+          rowNumber: item.rowNumber,
+          woNumber: execRes.ticketMeta?.woNumber || item.woNumber,
+          customerName: execRes.ticketMeta?.customerName || item.customerName,
+          oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? item.oldAppointmentDate ?? null,
+          newAppointmentDate: item.newAppointmentDate,
+          slotTime: repl.slotTime || item.slotTime || void 0,
+          status: "succeeded",
+          newWoId: repl.id,
+          newWoNumber: repl.woNumber,
+          idempotent: true,
+          processedAt: itemDoneIso
+        };
+        processedResultByTicketId.set(item.ticketId, resItem);
+        job.results.push(resItem);
+      } else {
+        const isIneligible = INELIGIBLE_RESCHEDULE_CODES.has(execRes.code);
+        const resItem = {
+          ticketId: execRes.ticketMeta?.ticketId || item.ticketId,
+          rowNumber: item.rowNumber,
+          woNumber: execRes.ticketMeta?.woNumber || item.woNumber,
+          customerName: execRes.ticketMeta?.customerName || item.customerName,
+          oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? item.oldAppointmentDate ?? null,
+          newAppointmentDate: item.newAppointmentDate,
+          slotTime: item.slotTime || job.slotTime || void 0,
+          status: isIneligible ? "ineligible" : "failed",
+          code: execRes.code,
+          error: execRes.error,
+          processedAt: itemDoneIso
+        };
+        processedResultByTicketId.set(item.ticketId, resItem);
+        job.results.push(resItem);
+      }
+      if (itemsAttemptedThisStep % 4 === 0 && idx + 1 < targetChunkEnd) {
+        job.nextIndex = actualCursor;
+        job.updatedAt = itemDoneIso;
+        await saveRescheduleJob(bridge, job);
+      }
+    }
+    const nowEndIso = delegates.getNow().toISOString();
+    job.nextIndex = actualCursor;
+    job.updatedAt = nowEndIso;
+    recomputeJobCounters(job);
+    job.lastError = job.results.find((r) => r.status === "failed")?.error || null;
+    if (chunkNewTickets.length > 0) {
+      await delegates.notifyChunkLeaders(chunkNewTickets, authUsers).catch(() => {
+      });
+    }
+    const finished = job.nextIndex >= job.totalItems;
+    if (finished) {
+      finalizeJobTerminalStatus(job, nowEndIso);
+      if (!job.auditLogged) {
+        job.auditLogged = true;
+        await bridge.logServerAuditAsync(
+          job.source === "superadmin_import" ? "Overdue WO Import Rescheduled" : "Overdue WO Bulk Rescheduled",
+          "work_order",
+          job.jobId,
+          `${job.source === "superadmin_import" ? "Import Reschedule" : "Bulk Reschedule"} (${job.status}) oleh ${actor.name} (${actor.role}): ${job.succeededCount}/${job.totalItems} berhasil, ${job.ineligibleCount} tidak memenuhi syarat, ${job.failedCount} gagal.${job.reason ? ` Alasan: ${job.reason}` : ""}`,
+          actor,
+          {
+            metadata: {
+              jobId: job.jobId,
+              source: job.source,
+              parentJobId: job.parentJobId || null,
+              totalItems: job.totalItems,
+              succeededCount: job.succeededCount,
+              failedCount: job.failedCount,
+              ineligibleCount: job.ineligibleCount,
+              fileName: job.importMeta?.fileName || null,
+              reason: job.reason || null
+            }
+          }
+        );
+      }
+    } else {
+      job.stageLabel = `Diproses ${job.processedCount}/${job.totalItems} WO (${job.succeededCount} berhasil)...`;
+    }
+    await saveRescheduleJob(bridge, job);
+    return {
+      success: true,
+      inProgress: !finished,
+      job,
+      chunkNewTickets,
+      chunkOldTickets
+    };
+  } finally {
+    releaseRescheduleStepMutex(jobId);
+  }
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path4.dirname(__filename);
@@ -37087,13 +38624,13 @@ function findDuplicateUserRecord(usersList, opts) {
   }
   return null;
 }
-function isLeapYear2(year) {
+function isLeapYear3(year) {
   return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
 }
-function getDaysInMonth2(year, month) {
+function getDaysInMonth3(year, month) {
   switch (month) {
     case 2:
-      return isLeapYear2(year) ? 29 : 28;
+      return isLeapYear3(year) ? 29 : 28;
     case 4:
     case 6:
     case 9:
@@ -37117,7 +38654,7 @@ function normalizeAppointmentDate(val) {
       const m = dt.getUTCMonth() + 1;
       const d = dt.getUTCDate();
       if (y >= 2e3 && y <= 2099 && m >= 1 && m <= 12) {
-        const maxD = getDaysInMonth2(y, m);
+        const maxD = getDaysInMonth3(y, m);
         if (d >= 1 && d <= maxD) {
           return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
         }
@@ -37143,7 +38680,7 @@ function normalizeAppointmentDate(val) {
     const m = parseInt(isoMatch[2], 10);
     const d = parseInt(isoMatch[3], 10);
     if (y >= 2e3 && y <= 2099 && m >= 1 && m <= 12) {
-      const maxD = getDaysInMonth2(y, m);
+      const maxD = getDaysInMonth3(y, m);
       if (d >= 1 && d <= maxD) {
         return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       }
@@ -37162,7 +38699,7 @@ function normalizeAppointmentDate(val) {
       d = second;
     }
     if (y >= 2e3 && y <= 2099 && m >= 1 && m <= 12) {
-      const maxD = getDaysInMonth2(y, m);
+      const maxD = getDaysInMonth3(y, m);
       if (d >= 1 && d <= maxD) {
         return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       }
@@ -40657,7 +42194,7 @@ async function createExpressApp(options) {
     res.json({ success: true });
   });
   const handleLogin = async (req, res) => {
-    const requestId = `auth_login_${crypto16.randomBytes(6).toString("hex")}`;
+    const requestId = `auth_login_${crypto17.randomBytes(6).toString("hex")}`;
     try {
       const { identifier, username, email, password } = req.body || {};
       const targetIdent = identifier || username || email;
@@ -40872,7 +42409,7 @@ async function createExpressApp(options) {
   app.post("/api/auth/login", handleLogin);
   app.post("/api/auth/supabase-login", handleLogin);
   const handleRefresh = async (req, res) => {
-    const requestId = `auth_refresh_${crypto16.randomBytes(6).toString("hex")}`;
+    const requestId = `auth_refresh_${crypto17.randomBytes(6).toString("hex")}`;
     const tokenFromCookie = req.cookies?.mora_refresh_token;
     const tokenFromBody = req.body?.refreshToken;
     const refreshToken = tokenFromCookie || tokenFromBody;
@@ -41365,7 +42902,7 @@ async function createExpressApp(options) {
     }
     const passwordHash = await hashPasswordWithBcrypt(password);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const userId = "u-" + Date.now() + "-" + crypto16.randomBytes(3).toString("hex");
+    const userId = "u-" + Date.now() + "-" + crypto17.randomBytes(3).toString("hex");
     const newUser = {
       id: userId,
       name: cleanName,
@@ -42562,11 +44099,18 @@ async function createExpressApp(options) {
       newWoNumber,
       newAppointmentDate,
       reason,
+      slotTimeOverride,
       actor,
       nowIso,
       authUsers,
-      authContractors
+      authContractors,
+      rescheduleJobId
     } = params;
+    const cleanSlotTimeOverride = slotTimeOverride ? String(slotTimeOverride).trim().slice(0, 60) : "";
+    const baseAdditionalFields = existing.additionalFields && typeof existing.additionalFields === "object" ? { ...existing.additionalFields } : {};
+    if (rescheduleJobId) {
+      baseAdditionalFields.rescheduleJobId = rescheduleJobId;
+    }
     const baseCandidate = {
       id: newWoId,
       woNumber: newWoNumber,
@@ -42600,7 +44144,7 @@ async function createExpressApp(options) {
       customerCoordinates: existing.customerCoordinates,
       distanceKm: existing.distanceKm,
       appointmentType: existing.appointmentType,
-      slotTime: existing.slotTime || "",
+      slotTime: cleanSlotTimeOverride || existing.slotTime || "",
       ticketCategory: existing.ticketCategory || "",
       initialTicketCategory: existing.initialTicketCategory || existing.ticketCategory,
       installationType: existing.installationType,
@@ -42641,7 +44185,7 @@ async function createExpressApp(options) {
       remarksAgent: existing.remarksAgent,
       remarks: existing.remarks,
       unmappedHeaders: Array.isArray(existing.unmappedHeaders) ? existing.unmappedHeaders : [],
-      additionalFields: existing.additionalFields && typeof existing.additionalFields === "object" ? { ...existing.additionalFields } : {}
+      additionalFields: baseAdditionalFields
     };
     const dist = resolveLeaderForWorkOrder(baseCandidate, authUsers, authContractors);
     return {
@@ -42748,6 +44292,7 @@ async function createExpressApp(options) {
       rescheduledBy: actor.name,
       rescheduledById: actor.id,
       rescheduleReason: reason || void 0,
+      rescheduleJobId: rescheduleJobId || void 0,
       isRescheduledReplacement: true,
       isRescheduledSuperseded: false,
       isArchived: false,
@@ -42757,354 +44302,419 @@ async function createExpressApp(options) {
       updatedBy: actor.name
     };
   };
-  app.post("/api/work-orders/:id/reschedule-appointment", requireAuth, async (req, res) => {
-    try {
-      const user = req.user;
-      const cleanId = String(req.params.id || "").trim();
-      if (!cleanId) {
-        return res.status(400).json({
-          success: false,
-          code: "INVALID_ID",
-          error: "ID Work Order wajib disertakan."
-        });
-      }
-      if (PROTECTED_PRODUCTION_WO_IDS2.has(cleanId)) {
-        return res.status(403).json({
-          success: false,
-          code: "PROTECTED_RECORD",
-          error: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah."
-        });
-      }
-      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({
-          success: false,
-          code: "SUPABASE_NOT_CONFIGURED",
-          error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi."
-        });
-      }
-      const fetchAuthoritativeTicket = async () => {
-        let found = null;
-        let idx = -1;
-        if (isSupabaseMode()) {
-          const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
-          if (supaGet.success && supaGet.data) {
-            found = supaGet.data;
-          } else {
-            const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
-            if (supaByWo.success && supaByWo.data) {
-              found = supaByWo.data;
-            } else if (!isLocalJsonModeAllowed() && !supaGet.error?.isNotFound && !supaByWo.error?.isNotFound) {
-              return { errorStatus: 503, errorCode: "DATABASE_UNAVAILABLE", errorMessage: "Database authoritative Supabase tidak dapat diakses." };
-            }
-          }
-        }
-        if (!found && isLocalJsonModeAllowed()) {
-          idx = db.tickets.findIndex((t) => t.id === cleanId);
-          if (idx === -1) idx = db.tickets.findIndex((t) => !t.isDeleted && t.woNumber === cleanId);
-          if (idx === -1) idx = db.tickets.findIndex((t) => t.woNumber === cleanId);
-          if (idx !== -1) found = db.tickets[idx];
-        }
-        return { ticket: found, localIndex: idx };
+  const executeSingleRescheduleAppointmentServer = async (params) => {
+    const {
+      cleanId,
+      user,
+      normalizedNewDate,
+      reason,
+      slotTimeOverride,
+      rawIdemKey = "",
+      extraReservedUpper = /* @__PURE__ */ new Set(),
+      preloadedAuthUsers,
+      preloadedAuthContractors,
+      forceInsertFailure = false,
+      forceOldUpdateFailure = false,
+      auditSource = "reschedule_appointment_endpoint",
+      deferNotification = false,
+      deferAuditWrite = false,
+      rescheduleJobId
+    } = params;
+    if (!cleanId) {
+      return { success: false, status: 400, code: "INVALID_ID", error: "ID Work Order wajib disertakan." };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS2.has(cleanId)) {
+      return {
+        success: false,
+        status: 403,
+        code: "PROTECTED_RECORD",
+        error: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.",
+        ticketMeta: { ticketId: cleanId }
       };
-      const initialLookup = await fetchAuthoritativeTicket();
-      if (initialLookup.errorStatus) {
-        return res.status(initialLookup.errorStatus).json({
-          success: false,
-          code: initialLookup.errorCode,
-          error: initialLookup.errorMessage
-        });
-      }
-      const initialExisting = initialLookup.ticket;
-      if (!initialExisting) {
-        return res.status(404).json({
-          success: false,
-          code: "NOT_FOUND",
-          error: "Work Order tidak ditemukan."
-        });
-      }
-      const permCheck = await canUserRescheduleAppointmentServer(user, initialExisting);
-      if (!permCheck.allowed) {
-        await logServerAuditAsync(
-          "Access Denied (Overdue Reschedule)",
-          "rbac",
-          initialExisting.woNumber || initialExisting.id,
-          `User ${user.name} (${user.role}) ditolak menjadwalkan ulang WO ${initialExisting.woNumber || initialExisting.id}: ${permCheck.message}`,
-          user
-        );
-        return res.status(permCheck.status).json({
-          success: false,
-          code: permCheck.code,
-          error: permCheck.message
-        });
-      }
-      const rawNewDate = req.body?.appointmentDate ?? req.body?.newAppointmentDate;
-      const newDateStr = rawNewDate === null || rawNewDate === void 0 ? "" : String(rawNewDate).trim();
-      if (!newDateStr) {
-        return res.status(400).json({
-          success: false,
-          code: "INVALID_DATE_FORMAT",
-          error: "Tanggal Schedule Appointment baru wajib diisi."
-        });
-      }
-      const normalizedNewDate = normalizeAppointmentDate(newDateStr);
-      if (!normalizedNewDate) {
-        return res.status(400).json({
-          success: false,
-          code: "INVALID_DATE_FORMAT",
-          error: `Format tanggal appointment "${newDateStr}" tidak valid menurut kalender masehi.`
-        });
-      }
-      const oldAppointmentDateInit = getStrictAppointmentDateServer(initialExisting) || (initialExisting.appointmentDate ? String(initialExisting.appointmentDate).trim() : null);
-      if (oldAppointmentDateInit && oldAppointmentDateInit === normalizedNewDate) {
-        return res.status(400).json({
-          success: false,
-          code: "SAME_APPOINTMENT_DATE",
-          error: `Appointment Date baru (${normalizedNewDate}) sama dengan Appointment Date WO lama. Pilih tanggal berbeda untuk membuat WO hasil reschedule.`
-        });
-      }
-      const rawIdemKey = String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim();
-      const cacheKey = rawIdemKey ? `${initialExisting.id}::${rawIdemKey}` : "";
-      const lockKey = initialExisting.id;
-      const prevLock = inFlightRescheduleLocks.get(lockKey);
-      if (prevLock) {
-        await prevLock.catch(() => {
-        });
-      }
-      let releaseLock;
-      const currentLockPromise = new Promise((resolve) => {
-        releaseLock = resolve;
-      });
-      inFlightRescheduleLocks.set(lockKey, currentLockPromise);
-      try {
-        const nowMs = Date.now();
-        for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
-          if (nowMs - v.ts > 5 * 60 * 1e3) recentRescheduleIdempotencyCache.delete(k);
-        }
-        if (cacheKey && recentRescheduleIdempotencyCache.has(cacheKey)) {
-          const cached = recentRescheduleIdempotencyCache.get(cacheKey);
-          return res.json({ ...cached.response, idempotent: true });
-        }
-        const freshLookup = await fetchAuthoritativeTicket();
-        const existing = freshLookup.ticket || initialExisting;
-        const freshTargetCheck = validateRescheduleTargetTicketServer(existing);
-        if (!freshTargetCheck.valid) {
-          return res.status(freshTargetCheck.status).json({
-            success: false,
-            code: freshTargetCheck.code,
-            error: freshTargetCheck.message
-          });
-        }
-        let existingReplacement = null;
-        if (isSupabaseMode()) {
-          const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
-          if (replRes.success && replRes.data) existingReplacement = replRes.data;
-        }
-        if (!existingReplacement) {
-          existingReplacement = (db.tickets || []).find(
-            (t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id
-          ) || null;
-        }
-        if (existingReplacement) {
-          return res.status(409).json({
-            success: false,
-            code: "WO_ALREADY_RESCHEDULED",
-            error: `Work Order ${existing.woNumber || existing.id} sudah di-reschedule menjadi WO ${existingReplacement.woNumber || existingReplacement.id}.`
-          });
-        }
-        const oldAppointmentDate = getStrictAppointmentDateServer(existing) || (existing.appointmentDate ? String(existing.appointmentDate).trim() : null);
-        const reason = String(req.body?.reason || "").trim().slice(0, 500);
-        const nowIso = getNow().toISOString();
-        const todayWIB = getJakartaDateStringServer2(getNow());
-        let authUsers = db.users || [];
-        let authContractors = db.contractors || [];
-        if (isSupabaseMode()) {
-          try {
-            const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
-            if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
-            if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
-          } catch {
-          }
-        }
-        const reservedUpper = /* @__PURE__ */ new Set();
-        let savedNewTicket = null;
-        let savedOldTicket = null;
-        if (isSupabaseMode()) {
-          let insertErr = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
-              existing.woNumber,
-              db.tickets,
-              reservedUpper
-            );
-            reservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto16.randomBytes(4).toString("hex")}`;
-            const candidateNewTicket = buildRescheduledReplacementTicket({
-              existing,
-              newWoId: candidateId,
-              newWoNumber: candidateWoNumber,
-              newAppointmentDate: normalizedNewDate,
-              reason,
-              actor: user,
-              nowIso,
-              authUsers,
-              authContractors
-            });
-            if (req.body?.__testForceInsertFailure === true && process.env.NODE_ENV === "test") {
-              insertErr = { code: "TEST_INSERT_FAIL", message: "Simulasi gagal insert WO baru", isUnavailable: true };
-              break;
-            }
-            const insRes = await insertWorkOrderToSupabase(candidateNewTicket);
-            if (insRes.success && insRes.data) {
-              savedNewTicket = insRes.data;
-              insertErr = null;
-              break;
-            }
-            insertErr = insRes.error;
-            if (!insRes.error?.isDuplicate) {
-              break;
-            }
-          }
-          if (!savedNewTicket) {
-            const statusCode = insertErr?.isUnavailable ? 503 : insertErr?.isDuplicate ? 409 : 400;
-            return res.status(statusCode).json({
-              success: false,
-              code: insertErr?.code || "SUPABASE_INSERT_ERROR",
-              error: insertErr?.message || "Gagal membuat Work Order baru hasil reschedule di Supabase."
-            });
-          }
-          const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${savedNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ""}`;
-          const oldWoUpdates = {
-            statusWOAgent: "Reschedule",
-            ticketResult: "Closed",
-            closedAt: nowIso,
-            closedBy: user.name,
-            closedById: user.id,
-            closeNotes: oldCloseNote,
-            rescheduledToWoId: savedNewTicket.id,
-            rescheduledToWoNumber: savedNewTicket.woNumber,
-            rescheduledAt: nowIso,
-            rescheduledBy: user.name,
-            rescheduledById: user.id,
-            rescheduleReason: reason || void 0,
-            isRescheduledSuperseded: true,
-            updatedBy: user.name
-          };
-          const updOldRes = req.body?.__testForceOldUpdateFailure === true && process.env.NODE_ENV === "test" ? { success: false, error: { code: "TEST_OLD_UPDATE_FAIL", message: "Simulasi gagal update WO lama", isUnavailable: true } } : await updateWorkOrderInSupabase(existing.id, oldWoUpdates);
-          if (!updOldRes.success || !updOldRes.data) {
-            await rollbackRescheduleCreatedWorkOrderInSupabase(savedNewTicket.id, existing.id).catch(() => {
-            });
-            const statusCode = updOldRes.error?.isUnavailable ? 503 : 500;
-            return res.status(statusCode).json({
-              success: false,
-              code: updOldRes.error?.code || "RESCHEDULE_OLD_UPDATE_FAILED",
-              error: updOldRes.error?.message || "Gagal memperbarui histori WO lama; pembuatan WO baru telah di-rollback."
-            });
-          }
-          savedOldTicket = updOldRes.data;
+    }
+    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        status: 503,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.",
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+    const fetchAuthoritativeTicket = async () => {
+      let found = null;
+      let idx = -1;
+      if (isSupabaseMode()) {
+        const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+        if (supaGet.success && supaGet.data) {
+          found = supaGet.data;
         } else {
+          const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+          if (supaByWo.success && supaByWo.data) {
+            found = supaByWo.data;
+          } else if (!isLocalJsonModeAllowed() && !supaGet.error?.isNotFound && !supaByWo.error?.isNotFound) {
+            return {
+              errorStatus: 503,
+              errorCode: "DATABASE_UNAVAILABLE",
+              errorMessage: "Database authoritative Supabase tidak dapat diakses."
+            };
+          }
+        }
+      }
+      if (!found && isLocalJsonModeAllowed()) {
+        idx = db.tickets.findIndex((t) => t.id === cleanId);
+        if (idx === -1) idx = db.tickets.findIndex((t) => !t.isDeleted && t.woNumber === cleanId);
+        if (idx === -1) idx = db.tickets.findIndex((t) => t.woNumber === cleanId);
+        if (idx !== -1) found = db.tickets[idx];
+      }
+      return { ticket: found, localIndex: idx };
+    };
+    const initialLookup = await fetchAuthoritativeTicket();
+    if (initialLookup.errorStatus) {
+      return {
+        success: false,
+        status: initialLookup.errorStatus,
+        code: initialLookup.errorCode || "DATABASE_UNAVAILABLE",
+        error: initialLookup.errorMessage || "Database authoritative Supabase tidak dapat diakses.",
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+    const initialExisting = initialLookup.ticket;
+    if (!initialExisting) {
+      return {
+        success: false,
+        status: 404,
+        code: "NOT_FOUND",
+        error: "Work Order tidak ditemukan.",
+        ticketMeta: { ticketId: cleanId }
+      };
+    }
+    const initOldDate = getStrictAppointmentDateServer(initialExisting) || (initialExisting.appointmentDate ? String(initialExisting.appointmentDate).trim() : null);
+    const buildMeta = (t, oldDt) => ({
+      ticketId: t?.id || cleanId,
+      woNumber: t?.woNumber || void 0,
+      customerName: t?.customerName || void 0,
+      oldAppointmentDate: oldDt !== void 0 ? oldDt : initOldDate
+    });
+    const permCheck = await canUserRescheduleAppointmentServer(user, initialExisting);
+    if (!permCheck.allowed) {
+      await logServerAuditAsync(
+        "Access Denied (Overdue Reschedule)",
+        "rbac",
+        initialExisting.woNumber || initialExisting.id,
+        `User ${user.name} (${user.role}) ditolak menjadwalkan ulang WO ${initialExisting.woNumber || initialExisting.id}: ${permCheck.message}`,
+        user
+      );
+      return {
+        success: false,
+        status: permCheck.status,
+        code: permCheck.code || "FORBIDDEN",
+        error: permCheck.message || "Akses ditolak untuk menjadwalkan ulang Work Order.",
+        ticketMeta: buildMeta(initialExisting)
+      };
+    }
+    if (initOldDate && initOldDate === normalizedNewDate) {
+      return {
+        success: false,
+        status: 400,
+        code: "SAME_APPOINTMENT_DATE",
+        error: `Appointment Date baru (${normalizedNewDate}) sama dengan Appointment Date WO lama. Pilih tanggal berbeda untuk membuat WO hasil reschedule.`,
+        ticketMeta: buildMeta(initialExisting)
+      };
+    }
+    const cacheKey = rawIdemKey ? `${initialExisting.id}::${rawIdemKey}` : "";
+    const lockKey = initialExisting.id;
+    const prevLock = inFlightRescheduleLocks.get(lockKey);
+    const hadPreExistingLock = Boolean(prevLock);
+    if (prevLock) {
+      await prevLock.catch(() => {
+      });
+    }
+    let releaseLock;
+    const currentLockPromise = new Promise((resolve) => {
+      releaseLock = resolve;
+    });
+    inFlightRescheduleLocks.set(lockKey, currentLockPromise);
+    try {
+      const nowMs = Date.now();
+      for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
+        if (nowMs - v.ts > 5 * 60 * 1e3) recentRescheduleIdempotencyCache.delete(k);
+      }
+      if (cacheKey && recentRescheduleIdempotencyCache.has(cacheKey)) {
+        const cached = recentRescheduleIdempotencyCache.get(cacheKey);
+        return {
+          success: true,
+          status: 200,
+          idempotent: true,
+          responsePayload: { ...cached.response, idempotent: true }
+        };
+      }
+      let existing = initialExisting;
+      if (hadPreExistingLock) {
+        const freshLookup = await fetchAuthoritativeTicket();
+        if (freshLookup.errorStatus) {
+          return {
+            success: false,
+            status: freshLookup.errorStatus,
+            code: freshLookup.errorCode || "DATABASE_UNAVAILABLE",
+            error: freshLookup.errorMessage || "Database authoritative Supabase tidak dapat diakses.",
+            ticketMeta: buildMeta(initialExisting)
+          };
+        }
+        existing = freshLookup.ticket || initialExisting;
+      }
+      const oldAppointmentDate = getStrictAppointmentDateServer(existing) || (existing.appointmentDate ? String(existing.appointmentDate).trim() : null);
+      const freshTargetCheck = validateRescheduleTargetTicketServer(existing);
+      if (!freshTargetCheck.valid) {
+        let existingReplacement2 = void 0;
+        if (freshTargetCheck.code === "WO_ALREADY_RESCHEDULED") {
+          if (isSupabaseMode()) {
+            const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
+            if (replRes.success && replRes.data) existingReplacement2 = replRes.data;
+          }
+          if (!existingReplacement2) {
+            existingReplacement2 = (db.tickets || []).find((t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || void 0;
+          }
+        }
+        return {
+          success: false,
+          status: freshTargetCheck.status,
+          code: freshTargetCheck.code || "INVALID_TARGET",
+          error: freshTargetCheck.message || "Work Order tidak memenuhi syarat reschedule.",
+          existingReplacement: existingReplacement2,
+          ticketMeta: buildMeta(existing, oldAppointmentDate)
+        };
+      }
+      if (oldAppointmentDate && oldAppointmentDate === normalizedNewDate) {
+        return {
+          success: false,
+          status: 400,
+          code: "SAME_APPOINTMENT_DATE",
+          error: `Appointment Date baru (${normalizedNewDate}) sama dengan Appointment Date WO lama. Pilih tanggal berbeda untuk membuat WO hasil reschedule.`,
+          ticketMeta: buildMeta(existing, oldAppointmentDate)
+        };
+      }
+      let existingReplacement = null;
+      if (isSupabaseMode()) {
+        const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
+        if (replRes.success && replRes.data) existingReplacement = replRes.data;
+      }
+      if (!existingReplacement) {
+        existingReplacement = (db.tickets || []).find((t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || null;
+      }
+      if (existingReplacement) {
+        return {
+          success: false,
+          status: 409,
+          code: "WO_ALREADY_RESCHEDULED",
+          error: `Work Order ${existing.woNumber || existing.id} sudah di-reschedule menjadi WO ${existingReplacement.woNumber || existingReplacement.id}.`,
+          existingReplacement,
+          ticketMeta: buildMeta(existing, oldAppointmentDate)
+        };
+      }
+      const nowIso = getNow().toISOString();
+      const todayWIB = getJakartaDateStringServer2(getNow());
+      let authUsers = preloadedAuthUsers || db.users || [];
+      let authContractors = preloadedAuthContractors || db.contractors || [];
+      if (!preloadedAuthUsers && isSupabaseMode()) {
+        try {
+          const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
+          if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
+          if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
+        } catch {
+        }
+      }
+      let savedNewTicket = null;
+      let savedOldTicket = null;
+      if (isSupabaseMode()) {
+        let insertErr = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
           const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
             existing.woNumber,
             db.tickets,
-            reservedUpper
+            extraReservedUpper
           );
-          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto16.randomBytes(4).toString("hex")}`;
+          extraReservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
+          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto17.randomBytes(4).toString("hex")}`;
           const candidateNewTicket = buildRescheduledReplacementTicket({
             existing,
             newWoId: candidateId,
             newWoNumber: candidateWoNumber,
             newAppointmentDate: normalizedNewDate,
             reason,
+            slotTimeOverride,
             actor: user,
             nowIso,
             authUsers,
-            authContractors
+            authContractors,
+            rescheduleJobId
           });
-          const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${candidateNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ""}`;
-          const updatedOldTicket = {
-            ...existing,
-            statusWOAgent: "Reschedule",
-            ticketResult: "Closed",
-            closedAt: nowIso,
-            closedBy: user.name,
-            closedById: user.id,
-            closeNotes: oldCloseNote,
-            rescheduledToWoId: candidateNewTicket.id,
-            rescheduledToWoNumber: candidateNewTicket.woNumber,
-            rescheduledAt: nowIso,
-            rescheduledBy: user.name,
-            rescheduledById: user.id,
-            rescheduleReason: reason || void 0,
-            isRescheduledSuperseded: true,
-            updatedAt: nowIso,
-            updatedBy: user.name
+          if (forceInsertFailure && process.env.NODE_ENV === "test") {
+            insertErr = { code: "TEST_INSERT_FAIL", message: "Simulasi gagal insert WO baru", isUnavailable: true };
+            break;
+          }
+          const insRes = await insertWorkOrderToSupabase(candidateNewTicket);
+          if (insRes.success && insRes.data) {
+            savedNewTicket = insRes.data;
+            insertErr = null;
+            break;
+          }
+          insertErr = insRes.error;
+          if (!insRes.error?.isDuplicate) {
+            break;
+          }
+        }
+        if (!savedNewTicket) {
+          const statusCode = insertErr?.isUnavailable ? 503 : insertErr?.isDuplicate ? 409 : 400;
+          return {
+            success: false,
+            status: statusCode,
+            code: insertErr?.code || "SUPABASE_INSERT_ERROR",
+            error: insertErr?.message || "Gagal membuat Work Order baru hasil reschedule di Supabase.",
+            ticketMeta: buildMeta(existing, oldAppointmentDate)
           };
-          const targetIdx = db.tickets.findIndex((t) => t.id === existing.id);
-          const prevSnapshot = targetIdx >= 0 ? { ...db.tickets[targetIdx] } : null;
-          try {
-            if (req.body?.__testForceInsertFailure === true && process.env.NODE_ENV === "test") {
-              throw new Error("Simulasi gagal membuat WO baru pada step 1.");
-            }
-            db.tickets.unshift(candidateNewTicket);
-            const refreshedOldIdx = db.tickets.findIndex((t) => t.id === existing.id);
-            if (req.body?.__testForceOldUpdateFailure === true && process.env.NODE_ENV === "test") {
-              throw new Error("Simulasi gagal memperbarui histori WO lama pada step 2.");
-            }
-            if (refreshedOldIdx >= 0) {
-              db.tickets[refreshedOldIdx] = updatedOldTicket;
-            }
-            saveDatabaseToDisk();
-            savedNewTicket = candidateNewTicket;
-            savedOldTicket = updatedOldTicket;
-          } catch (txErr) {
-            const orphanIdx = db.tickets.findIndex((t) => t.id === candidateNewTicket.id);
-            if (orphanIdx >= 0) db.tickets.splice(orphanIdx, 1);
-            if (prevSnapshot) {
-              const restoreIdx = db.tickets.findIndex((t) => t.id === prevSnapshot.id);
-              if (restoreIdx >= 0) db.tickets[restoreIdx] = prevSnapshot;
-            }
-            return res.status(500).json({
-              success: false,
-              code: "RESCHEDULE_TRANSACTION_FAILED",
-              error: txErr?.message || "Gagal memproses reschedule Overdue WO secara atomik."
-            });
-          }
         }
-        if (isSupabaseMode()) {
-          const oldIdx = db.tickets.findIndex((t) => t.id === savedOldTicket.id);
-          if (oldIdx >= 0) db.tickets[oldIdx] = savedOldTicket;
-          const newIdx = db.tickets.findIndex((t) => t.id === savedNewTicket.id);
-          if (newIdx >= 0) db.tickets[newIdx] = savedNewTicket;
-          else db.tickets.unshift(savedNewTicket);
-          if (isLocalJsonModeAllowed()) {
-            saveDatabaseToDisk();
-          }
-        }
-        const enrichedNew = attachClassificationMetadata(savedNewTicket, todayWIB);
-        const enrichedOld = attachClassificationMetadata(savedOldTicket, todayWIB);
-        if (isSupabaseMode()) {
-          void appendDistributionLogToSupabase({
-            id: `dlog_rs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            woNumber: savedNewTicket.woNumber,
-            contractorId: savedNewTicket.contractorId,
-            contractorName: savedNewTicket.contactorName || savedNewTicket.contractorName,
-            area: savedNewTicket.area,
-            leaderId: savedNewTicket.leaderId,
-            leaderName: savedNewTicket.leaderName,
-            distributionStatus: savedNewTicket.distributionStatus || "pending",
-            distributionNotes: savedNewTicket.distributionNotes || `Reschedule dari ${existing.woNumber}`,
-            distributedAt: savedNewTicket.distributedAt || nowIso,
-            distributedBy: user.name
-          }).catch(() => {
+        const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${savedNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ""}`;
+        const oldWoUpdates = {
+          statusWOAgent: "Reschedule",
+          ticketResult: "Closed",
+          closedAt: nowIso,
+          closedBy: user.name,
+          closedById: user.id,
+          closeNotes: oldCloseNote,
+          rescheduledToWoId: savedNewTicket.id,
+          rescheduledToWoNumber: savedNewTicket.woNumber,
+          rescheduledAt: nowIso,
+          rescheduledBy: user.name,
+          rescheduledById: user.id,
+          rescheduleReason: reason || void 0,
+          isRescheduledSuperseded: true,
+          updatedBy: user.name
+        };
+        const updOldRes = forceOldUpdateFailure && process.env.NODE_ENV === "test" ? { success: false, error: { code: "TEST_OLD_UPDATE_FAIL", message: "Simulasi gagal update WO lama", isUnavailable: true } } : await updateWorkOrderInSupabase(existing.id, oldWoUpdates);
+        if (!updOldRes.success || !updOldRes.data) {
+          await rollbackRescheduleCreatedWorkOrderInSupabase(savedNewTicket.id, existing.id).catch(() => {
           });
+          const statusCode = updOldRes.error?.isUnavailable ? 503 : 500;
+          return {
+            success: false,
+            status: statusCode,
+            code: updOldRes.error?.code || "RESCHEDULE_OLD_UPDATE_FAILED",
+            error: updOldRes.error?.message || "Gagal memperbarui histori WO lama; pembuatan WO baru telah di-rollback.",
+            ticketMeta: buildMeta(existing, oldAppointmentDate)
+          };
         }
-        if (savedNewTicket.leaderName) {
-          await runNotificationInServerless(
-            () => triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }),
-            "RescheduleNewWoLeaderNotification"
-          );
+        savedOldTicket = updOldRes.data;
+      } else {
+        const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
+          existing.woNumber,
+          db.tickets,
+          extraReservedUpper
+        );
+        extraReservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
+        const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto17.randomBytes(4).toString("hex")}`;
+        const candidateNewTicket = buildRescheduledReplacementTicket({
+          existing,
+          newWoId: candidateId,
+          newWoNumber: candidateWoNumber,
+          newAppointmentDate: normalizedNewDate,
+          reason,
+          slotTimeOverride,
+          actor: user,
+          nowIso,
+          authUsers,
+          authContractors,
+          rescheduleJobId
+        });
+        const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${candidateNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ""}`;
+        const updatedOldTicket = {
+          ...existing,
+          statusWOAgent: "Reschedule",
+          ticketResult: "Closed",
+          closedAt: nowIso,
+          closedBy: user.name,
+          closedById: user.id,
+          closeNotes: oldCloseNote,
+          rescheduledToWoId: candidateNewTicket.id,
+          rescheduledToWoNumber: candidateNewTicket.woNumber,
+          rescheduledAt: nowIso,
+          rescheduledBy: user.name,
+          rescheduledById: user.id,
+          rescheduleReason: reason || void 0,
+          isRescheduledSuperseded: true,
+          updatedAt: nowIso,
+          updatedBy: user.name
+        };
+        const targetIdx = db.tickets.findIndex((t) => t.id === existing.id);
+        const prevSnapshot = targetIdx >= 0 ? { ...db.tickets[targetIdx] } : null;
+        try {
+          if (forceInsertFailure && process.env.NODE_ENV === "test") {
+            throw new Error("Simulasi gagal membuat WO baru pada step 1.");
+          }
+          db.tickets.unshift(candidateNewTicket);
+          const refreshedOldIdx = db.tickets.findIndex((t) => t.id === existing.id);
+          if (forceOldUpdateFailure && process.env.NODE_ENV === "test") {
+            throw new Error("Simulasi gagal memperbarui histori WO lama pada step 2.");
+          }
+          if (refreshedOldIdx >= 0) {
+            db.tickets[refreshedOldIdx] = updatedOldTicket;
+          }
+          saveDatabaseToDisk();
+          savedNewTicket = candidateNewTicket;
+          savedOldTicket = updatedOldTicket;
+        } catch (txErr) {
+          const orphanIdx = db.tickets.findIndex((t) => t.id === candidateNewTicket.id);
+          if (orphanIdx >= 0) db.tickets.splice(orphanIdx, 1);
+          if (prevSnapshot) {
+            const restoreIdx = db.tickets.findIndex((t) => t.id === prevSnapshot.id);
+            if (restoreIdx >= 0) db.tickets[restoreIdx] = prevSnapshot;
+          }
+          return {
+            success: false,
+            status: 500,
+            code: "RESCHEDULE_TRANSACTION_FAILED",
+            error: txErr?.message || "Gagal memproses reschedule Overdue WO secara atomik.",
+            ticketMeta: buildMeta(existing, oldAppointmentDate)
+          };
         }
-        broadcastSupabaseChange("work_orders", "INSERT", enrichedNew);
-        broadcastSupabaseChange("work_orders", "UPDATE", enrichedOld, { previousRecord: existing });
+      }
+      if (isSupabaseMode()) {
+        const oldIdx = db.tickets.findIndex((t) => t.id === savedOldTicket.id);
+        if (oldIdx >= 0) db.tickets[oldIdx] = savedOldTicket;
+        const newIdx = db.tickets.findIndex((t) => t.id === savedNewTicket.id);
+        if (newIdx >= 0) db.tickets[newIdx] = savedNewTicket;
+        else db.tickets.unshift(savedNewTicket);
+        if (isLocalJsonModeAllowed()) {
+          saveDatabaseToDisk();
+        }
+      }
+      const enrichedNew = attachClassificationMetadata(savedNewTicket, todayWIB);
+      const enrichedOld = attachClassificationMetadata(savedOldTicket, todayWIB);
+      if (isSupabaseMode()) {
+        void appendDistributionLogToSupabase({
+          id: `dlog_rs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          woNumber: savedNewTicket.woNumber,
+          contractorId: savedNewTicket.contractorId,
+          contractorName: savedNewTicket.contactorName || savedNewTicket.contractorName,
+          area: savedNewTicket.area,
+          leaderId: savedNewTicket.leaderId,
+          leaderName: savedNewTicket.leaderName,
+          distributionStatus: savedNewTicket.distributionStatus || "pending",
+          distributionNotes: savedNewTicket.distributionNotes || `Reschedule dari ${existing.woNumber}`,
+          distributedAt: savedNewTicket.distributedAt || nowIso,
+          distributedBy: user.name
+        }).catch(() => {
+        });
+      }
+      if (!deferNotification && savedNewTicket.leaderName) {
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }),
+          "RescheduleNewWoLeaderNotification"
+        );
+      }
+      broadcastSupabaseChange("work_orders", "INSERT", enrichedNew);
+      broadcastSupabaseChange("work_orders", "UPDATE", enrichedOld, { previousRecord: existing });
+      if (!deferAuditWrite) {
         await logServerAuditAsync(
           "Overdue WO Rescheduled",
           "work_order",
@@ -43130,43 +44740,712 @@ async function createExpressApp(options) {
               statusWOInstaller: savedNewTicket.statusWOInstaller
             },
             metadata: {
-              source: "reschedule_appointment_endpoint",
+              source: auditSource,
               oldWoId: existing.id,
               oldWoNumber: existing.woNumber,
               newWoId: savedNewTicket.id,
               newWoNumber: savedNewTicket.woNumber,
               oldAppointmentDate,
               newAppointmentDate: normalizedNewDate,
+              slotTime: savedNewTicket.slotTime || null,
               reason: reason || null
             }
           }
         );
-        const responsePayload = {
-          success: true,
-          ticket: enrichedNew,
-          data: enrichedNew,
-          newTicket: enrichedNew,
-          oldTicket: enrichedOld,
-          oldAppointmentDate,
-          newAppointmentDate: normalizedNewDate,
-          operationalDateWIB: todayWIB
-        };
-        if (cacheKey) {
-          recentRescheduleIdempotencyCache.set(cacheKey, { ts: Date.now(), response: responsePayload });
-        }
-        return res.json(responsePayload);
-      } finally {
-        if (inFlightRescheduleLocks.get(lockKey) === currentLockPromise) {
-          inFlightRescheduleLocks.delete(lockKey);
-        }
-        releaseLock();
       }
+      const responsePayload = {
+        success: true,
+        ticket: enrichedNew,
+        data: enrichedNew,
+        newTicket: enrichedNew,
+        oldTicket: enrichedOld,
+        oldAppointmentDate,
+        newAppointmentDate: normalizedNewDate,
+        operationalDateWIB: todayWIB
+      };
+      if (cacheKey) {
+        recentRescheduleIdempotencyCache.set(cacheKey, { ts: Date.now(), response: responsePayload });
+      }
+      return {
+        success: true,
+        status: 200,
+        responsePayload
+      };
+    } finally {
+      if (inFlightRescheduleLocks.get(lockKey) === currentLockPromise) {
+        inFlightRescheduleLocks.delete(lockKey);
+      }
+      releaseLock();
+    }
+  };
+  app.post("/api/work-orders/:id/reschedule-appointment", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const cleanId = String(req.params.id || "").trim();
+      if (!cleanId) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_ID",
+          error: "ID Work Order wajib disertakan."
+        });
+      }
+      const rawNewDate = req.body?.appointmentDate ?? req.body?.newAppointmentDate;
+      const newDateStr = rawNewDate === null || rawNewDate === void 0 ? "" : String(rawNewDate).trim();
+      if (!newDateStr) {
+        if (user.role === "installer") {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_RESCHEDULE_INSTALLER",
+            error: "Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date."
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DATE_FORMAT",
+          error: "Tanggal Schedule Appointment baru wajib diisi."
+        });
+      }
+      const normalizedNewDate = normalizeAppointmentDate(newDateStr);
+      if (!normalizedNewDate) {
+        if (user.role === "installer") {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_RESCHEDULE_INSTALLER",
+            error: "Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date."
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DATE_FORMAT",
+          error: `Format tanggal appointment "${newDateStr}" tidak valid menurut kalender masehi.`
+        });
+      }
+      const reason = String(req.body?.reason || "").trim().slice(0, 500);
+      const rawSlotTime = req.body?.slotTime !== void 0 && req.body?.slotTime !== null ? String(req.body.slotTime).trim().slice(0, 60) : "";
+      const rawIdemKey = String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim();
+      const execRes = await executeSingleRescheduleAppointmentServer({
+        cleanId,
+        user,
+        normalizedNewDate,
+        reason,
+        slotTimeOverride: rawSlotTime || void 0,
+        rawIdemKey,
+        forceInsertFailure: req.body?.__testForceInsertFailure === true,
+        forceOldUpdateFailure: req.body?.__testForceOldUpdateFailure === true,
+        auditSource: "reschedule_appointment_endpoint"
+      });
+      if (!("responsePayload" in execRes)) {
+        return res.status(execRes.status).json({
+          success: false,
+          code: execRes.code,
+          error: execRes.error
+        });
+      }
+      return res.json(execRes.responsePayload);
     } catch (err) {
       console.error("[API /api/work-orders/:id/reschedule-appointment] Error:", err);
       return res.status(500).json({
         success: false,
         code: "INTERNAL_ERROR",
         error: err?.message || "Terjadi kesalahan saat memproses reschedule Overdue WO."
+      });
+    }
+  });
+  const MAX_BULK_RESCHEDULE_BATCH = 200;
+  const INELIGIBLE_RESCHEDULE_CODES2 = /* @__PURE__ */ new Set([
+    "WO_ACTIVE_CHECKIN",
+    "WO_ALREADY_COMPLETED",
+    "WO_ALREADY_RESCHEDULED",
+    "WO_SOFT_DELETED",
+    "WO_ARCHIVED",
+    "PROTECTED_RECORD",
+    "SAME_APPOINTMENT_DATE",
+    "FORBIDDEN_SCOPE"
+  ]);
+  app.post("/api/work-orders/bulk-reschedule-appointment", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (user.role === "installer") {
+        await logServerAuditAsync(
+          "Access Denied (Bulk Overdue Reschedule)",
+          "rbac",
+          "bulk_reschedule",
+          `Teknisi ${user.name} (${user.id}) ditolak mengakses Bulk Reschedule Overdue WO`,
+          user
+        );
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_RESCHEDULE_INSTALLER",
+          error: "Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date."
+        });
+      }
+      if (!VALID_SYSTEM_ROLES.includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_ROLE",
+          error: "Akses Ditolak: Role Anda tidak memiliki wewenang melakukan Bulk Reschedule."
+        });
+      }
+      if (user.role !== "super_admin") {
+        const [canEditWo, canManageSchedule] = await Promise.all([
+          hasDynamicPermission(user.role, "edit_wo_data"),
+          hasDynamicPermission(user.role, "manage_leader_schedule")
+        ]);
+        if (!canEditWo && !canManageSchedule) {
+          await logServerAuditAsync(
+            "Access Denied (Bulk Overdue Reschedule)",
+            "rbac",
+            "bulk_reschedule",
+            `User ${user.name} (${user.role}) ditolak melakukan Bulk Reschedule tanpa izin RBAC`,
+            user
+          );
+          return res.status(403).json({
+            success: false,
+            code: "DYNAMIC_PERMISSION_DENIED",
+            error: `Akses Ditolak: Role ${user.role} tidak memiliki izin perubahan jadwal WO sesuai konfigurasi RBAC aktif.`
+          });
+        }
+      }
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          code: "SUPABASE_NOT_CONFIGURED",
+          error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi."
+        });
+      }
+      const rawIds = Array.isArray(req.body?.ticketIds) ? req.body.ticketIds : [];
+      const uniqueIds = [];
+      const seenIds = /* @__PURE__ */ new Set();
+      for (const raw of rawIds) {
+        const clean = typeof raw === "string" || typeof raw === "number" ? String(raw).trim() : "";
+        if (clean && !seenIds.has(clean)) {
+          seenIds.add(clean);
+          uniqueIds.push(clean);
+        }
+      }
+      if (uniqueIds.length === 0) {
+        return res.status(400).json({
+          success: false,
+          code: "EMPTY_TICKET_IDS",
+          error: "Pilih minimal 1 Work Order untuk diproses Bulk Reschedule."
+        });
+      }
+      if (uniqueIds.length > MAX_BULK_RESCHEDULE_BATCH) {
+        return res.status(400).json({
+          success: false,
+          code: "BATCH_LIMIT_EXCEEDED",
+          error: `Maksimal ${MAX_BULK_RESCHEDULE_BATCH} Work Order per batch Bulk Reschedule.`
+        });
+      }
+      const rawNewDate = req.body?.appointmentDate ?? req.body?.newAppointmentDate;
+      const newDateStr = rawNewDate === null || rawNewDate === void 0 ? "" : String(rawNewDate).trim();
+      if (!newDateStr) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DATE_FORMAT",
+          error: "Tanggal Schedule Appointment baru wajib diisi."
+        });
+      }
+      const normalizedNewDate = normalizeAppointmentDate(newDateStr);
+      if (!normalizedNewDate) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DATE_FORMAT",
+          error: `Format tanggal appointment "${newDateStr}" tidak valid menurut kalender masehi.`
+        });
+      }
+      const reason = String(req.body?.reason || "").trim().slice(0, 500);
+      const rawSlotTime = req.body?.slotTime !== void 0 && req.body?.slotTime !== null ? String(req.body.slotTime).trim().slice(0, 60) : "";
+      const rawBulkIdemKey = String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim();
+      const bulkCacheKey = rawBulkIdemKey ? `${user.id}::bulk::${rawBulkIdemKey}` : "";
+      const nowMs = Date.now();
+      for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
+        if (nowMs - v.ts > 5 * 60 * 1e3) recentRescheduleIdempotencyCache.delete(k);
+      }
+      if (bulkCacheKey && recentRescheduleIdempotencyCache.has(bulkCacheKey)) {
+        const cached = recentRescheduleIdempotencyCache.get(bulkCacheKey);
+        return res.json({ ...cached.response, idempotent: true });
+      }
+      let authUsers = db.users || [];
+      let authContractors = db.contractors || [];
+      if (isSupabaseMode()) {
+        try {
+          const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
+          if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
+          if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
+        } catch {
+        }
+      }
+      const forceInsertFailIds = new Set(
+        process.env.NODE_ENV === "test" && Array.isArray(req.body?.__testForceInsertFailureTicketIds) ? req.body.__testForceInsertFailureTicketIds.map((x) => String(x)) : []
+      );
+      const forceOldUpdateFailIds = new Set(
+        process.env.NODE_ENV === "test" && Array.isArray(req.body?.__testForceOldUpdateFailureTicketIds) ? req.body.__testForceOldUpdateFailureTicketIds.map((x) => String(x)) : []
+      );
+      const batchReservedUpper = /* @__PURE__ */ new Set();
+      const results = [];
+      const newTickets = [];
+      const oldTickets = [];
+      let succeededCount = 0;
+      let failedCount = 0;
+      let ineligibleCount = 0;
+      for (const ticketId of uniqueIds) {
+        const itemIdemKey = rawBulkIdemKey ? `${rawBulkIdemKey}::${ticketId}` : void 0;
+        const execRes = await executeSingleRescheduleAppointmentServer({
+          cleanId: ticketId,
+          user,
+          normalizedNewDate,
+          reason,
+          slotTimeOverride: rawSlotTime || void 0,
+          rawIdemKey: itemIdemKey,
+          extraReservedUpper: batchReservedUpper,
+          preloadedAuthUsers: authUsers,
+          preloadedAuthContractors: authContractors,
+          forceInsertFailure: forceInsertFailIds.has(ticketId),
+          forceOldUpdateFailure: forceOldUpdateFailIds.has(ticketId),
+          auditSource: "bulk_reschedule_appointment_endpoint",
+          deferNotification: true,
+          deferAuditWrite: true
+        });
+        if ("responsePayload" in execRes) {
+          succeededCount++;
+          const payload = execRes.responsePayload;
+          newTickets.push(payload.newTicket);
+          oldTickets.push(payload.oldTicket);
+          results.push({
+            ticketId: payload.oldTicket?.id || ticketId,
+            woNumber: payload.oldTicket?.woNumber,
+            customerName: payload.oldTicket?.customerName,
+            oldAppointmentDate: payload.oldAppointmentDate,
+            newAppointmentDate: payload.newAppointmentDate,
+            status: "succeeded",
+            idempotent: Boolean(execRes.idempotent || payload.idempotent),
+            newTicket: payload.newTicket,
+            oldTicket: payload.oldTicket
+          });
+        } else {
+          const isIneligible = INELIGIBLE_RESCHEDULE_CODES2.has(execRes.code);
+          if (isIneligible) ineligibleCount++;
+          else failedCount++;
+          results.push({
+            ticketId: execRes.ticketMeta?.ticketId || ticketId,
+            woNumber: execRes.ticketMeta?.woNumber,
+            customerName: execRes.ticketMeta?.customerName,
+            oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? null,
+            newAppointmentDate: normalizedNewDate,
+            status: isIneligible ? "ineligible" : "failed",
+            code: execRes.code,
+            error: execRes.error
+          });
+        }
+      }
+      if (newTickets.length > 0) {
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: newTickets, users: authUsers }),
+          "BulkRescheduleNewWoLeaderNotification"
+        );
+      }
+      const todayWIB = getJakartaDateStringServer2(getNow());
+      const allSucceeded = succeededCount === uniqueIds.length && uniqueIds.length > 0;
+      const partialSuccess = succeededCount > 0 && (failedCount > 0 || ineligibleCount > 0);
+      await logServerAuditAsync(
+        "Overdue WO Bulk Rescheduled",
+        "work_order",
+        `bulk_${uniqueIds.length}_wo`,
+        `Bulk Reschedule oleh ${user.name} (${user.role}) \u2192 ${normalizedNewDate}: ${succeededCount}/${uniqueIds.length} berhasil, ${ineligibleCount} tidak memenuhi syarat, ${failedCount} gagal.${reason ? ` Alasan: ${reason}` : ""}`,
+        user,
+        {
+          metadata: {
+            source: "bulk_reschedule_appointment_endpoint",
+            totalSelected: uniqueIds.length,
+            succeededCount,
+            failedCount,
+            ineligibleCount,
+            newAppointmentDate: normalizedNewDate,
+            slotTime: rawSlotTime || null,
+            reason: reason || null,
+            succeededWoNumbers: results.filter((r) => r.status === "succeeded").map((r) => r.woNumber || r.ticketId).slice(0, 50),
+            failedItems: results.filter((r) => r.status !== "succeeded").map((r) => ({
+              ticketId: r.ticketId,
+              woNumber: r.woNumber,
+              status: r.status,
+              code: r.code
+            }))
+          }
+        }
+      );
+      const bulkResponse = {
+        success: failedCount === 0 && ineligibleCount === 0,
+        allSucceeded,
+        partialSuccess,
+        totalSelected: uniqueIds.length,
+        succeededCount,
+        failedCount,
+        ineligibleCount,
+        newAppointmentDate: normalizedNewDate,
+        slotTime: rawSlotTime || null,
+        operationalDateWIB: todayWIB,
+        results,
+        newTickets,
+        oldTickets
+      };
+      if (bulkCacheKey) {
+        recentRescheduleIdempotencyCache.set(bulkCacheKey, { ts: Date.now(), response: bulkResponse });
+      }
+      return res.json(bulkResponse);
+    } catch (err) {
+      console.error("[API /api/work-orders/bulk-reschedule-appointment] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Terjadi kesalahan saat memproses Bulk Reschedule Overdue WO."
+      });
+    }
+  });
+  const verifyBulkReschedulePermissionServer = async (user) => {
+    if (user.role === "installer") {
+      await logServerAuditAsync(
+        "Access Denied (Bulk Overdue Reschedule)",
+        "rbac",
+        "bulk_reschedule",
+        `Teknisi ${user.name} (${user.id}) ditolak mengakses Bulk Reschedule Overdue WO`,
+        user
+      );
+      return {
+        allowed: false,
+        status: 403,
+        code: "FORBIDDEN_RESCHEDULE_INSTALLER",
+        error: "Akses Ditolak: Teknisi (Installer) tidak diizinkan mengubah Schedule Appointment Date."
+      };
+    }
+    if (!VALID_SYSTEM_ROLES.includes(user.role)) {
+      return {
+        allowed: false,
+        status: 403,
+        code: "FORBIDDEN_ROLE",
+        error: "Akses Ditolak: Role Anda tidak memiliki wewenang melakukan Bulk Reschedule."
+      };
+    }
+    if (user.role !== "super_admin") {
+      const [canEditWo, canManageSchedule] = await Promise.all([
+        hasDynamicPermission(user.role, "edit_wo_data"),
+        hasDynamicPermission(user.role, "manage_leader_schedule")
+      ]);
+      if (!canEditWo && !canManageSchedule) {
+        await logServerAuditAsync(
+          "Access Denied (Bulk Overdue Reschedule)",
+          "rbac",
+          "bulk_reschedule",
+          `User ${user.name} (${user.role}) ditolak melakukan Bulk Reschedule tanpa izin RBAC`,
+          user
+        );
+        return {
+          allowed: false,
+          status: 403,
+          code: "DYNAMIC_PERMISSION_DENIED",
+          error: `Akses Ditolak: Role ${user.role} tidak memiliki izin perubahan jadwal WO sesuai konfigurasi RBAC aktif.`
+        };
+      }
+    }
+    return { allowed: true };
+  };
+  const buildRescheduleDelegates = () => ({
+    executeSingleReschedule: executeSingleRescheduleAppointmentServer,
+    loadAuthMetadata: async () => {
+      let authUsers = db.users || [];
+      let authContractors = db.contractors || [];
+      if (isSupabaseMode()) {
+        try {
+          const [uRes, cRes] = await Promise.all([getUsersFromSupabase(false), getContractorsFromSupabase()]);
+          if (uRes.success && Array.isArray(uRes.data)) authUsers = uRes.data;
+          if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
+        } catch {
+        }
+      }
+      return { users: authUsers, contractors: authContractors };
+    },
+    notifyChunkLeaders: async (tickets, authUsers) => {
+      if (!tickets.length) return;
+      await runNotificationInServerless(
+        () => triggerNewWoLeaderNotifications({ tickets, users: authUsers }),
+        "ChunkRescheduleNewWoLeaderNotification"
+      );
+    },
+    getNow
+  });
+  app.post("/api/work-orders/reschedule-jobs/start", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const perm = await verifyBulkReschedulePermissionServer(user);
+      if (!perm.allowed) {
+        return res.status(perm.status).json({ success: false, code: perm.code, error: perm.error });
+      }
+      const ticketIds = Array.isArray(req.body?.ticketIds) ? req.body.ticketIds : [];
+      const rawNewDate = req.body?.appointmentDate ?? req.body?.newAppointmentDate;
+      const result = await startBulkRescheduleJob(
+        deletionStoreBridge,
+        user,
+        {
+          ticketIds,
+          appointmentDate: rawNewDate === null || rawNewDate === void 0 ? "" : String(rawNewDate),
+          reason: req.body?.reason,
+          slotTime: req.body?.slotTime,
+          idempotencyKey: String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim(),
+          jobId: req.body?.jobId,
+          chunkSize: req.body?.chunkSize
+        },
+        getNow()
+      );
+      if (!result.success) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code,
+          error: result.error
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(result.reused),
+        job: result.job
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/reschedule-jobs/start] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal memulai job Bulk Reschedule."
+      });
+    }
+  });
+  app.get("/api/work-orders/reschedule-jobs/active", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (user.role === "installer") {
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_RESCHEDULE_INSTALLER",
+          error: "Akses Ditolak: Teknisi tidak memiliki akses Reschedule Job."
+        });
+      }
+      const onlyActive = String(req.query?.onlyActive ?? "true") !== "false";
+      const jobs = await listRescheduleJobsForActor(deletionStoreBridge, user, { onlyActive });
+      return res.json({ success: true, jobs });
+    } catch (err) {
+      console.error("[API /api/work-orders/reschedule-jobs/active] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal mengambil daftar Reschedule Job aktif."
+      });
+    }
+  });
+  app.get("/api/work-orders/reschedule-jobs/:jobId", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      const job = await loadRescheduleJob(deletionStoreBridge, jobId);
+      if (!job) {
+        return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Job Reschedule tidak ditemukan." });
+      }
+      if (user.role !== "super_admin" && job.actorUserId !== user.id) {
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_JOB_ACCESS",
+          error: "Anda tidak memiliki akses melihat status job milik pengguna lain."
+        });
+      }
+      return res.json({ success: true, job });
+    } catch (err) {
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal membaca status job Reschedule."
+      });
+    }
+  });
+  app.post("/api/work-orders/reschedule-jobs/:jobId/step", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const perm = await verifyBulkReschedulePermissionServer(user);
+      if (!perm.allowed) {
+        return res.status(perm.status).json({ success: false, code: perm.code, error: perm.error });
+      }
+      const jobId = String(req.params.jobId || "").trim();
+      const forceInsertFailIds = new Set(
+        process.env.NODE_ENV === "test" && Array.isArray(req.body?.__testForceInsertFailureTicketIds) ? req.body.__testForceInsertFailureTicketIds.map((x) => String(x)) : []
+      );
+      const forceOldUpdateFailIds = new Set(
+        process.env.NODE_ENV === "test" && Array.isArray(req.body?.__testForceOldUpdateFailureTicketIds) ? req.body.__testForceOldUpdateFailureTicketIds.map((x) => String(x)) : []
+      );
+      const stepRes = await stepRescheduleJob(
+        deletionStoreBridge,
+        user,
+        jobId,
+        {
+          chunkSize: req.body?.chunkSize,
+          timeBudgetMs: req.body?.timeBudgetMs,
+          forceInsertFailIds,
+          forceOldUpdateFailIds
+        },
+        buildRescheduleDelegates()
+      );
+      if (!stepRes.success) {
+        return res.status(stepRes.statusCode || 400).json({
+          success: false,
+          code: stepRes.code,
+          error: stepRes.error,
+          job: stepRes.job
+        });
+      }
+      return res.json({
+        success: true,
+        inProgress: Boolean(stepRes.inProgress),
+        job: stepRes.job,
+        chunkNewTickets: stepRes.chunkNewTickets || [],
+        chunkOldTickets: stepRes.chunkOldTickets || []
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId/step] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal mengeksekusi batch Reschedule."
+      });
+    }
+  });
+  app.post("/api/work-orders/reschedule-jobs/:jobId/retry-failed", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const perm = await verifyBulkReschedulePermissionServer(user);
+      if (!perm.allowed) {
+        return res.status(perm.status).json({ success: false, code: perm.code, error: perm.error });
+      }
+      const jobId = String(req.params.jobId || "").trim();
+      const retryRes = await retryFailedRescheduleJob(
+        deletionStoreBridge,
+        user,
+        jobId,
+        {
+          chunkSize: req.body?.chunkSize,
+          idempotencyKey: String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim()
+        },
+        getNow()
+      );
+      if (!retryRes.success) {
+        return res.status(retryRes.statusCode || 400).json({
+          success: false,
+          code: retryRes.code,
+          error: retryRes.error
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(retryRes.reused),
+        job: retryRes.job
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId/retry-failed] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal menyiapkan job retry WO gagal."
+      });
+    }
+  });
+  app.post("/api/work-orders/overdue-import/preview", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (user.role !== "super_admin") {
+        await logServerAuditAsync(
+          "Access Denied (Superadmin Overdue Import Preview)",
+          "rbac",
+          "overdue_import_preview",
+          `User ${user.name} (${user.role}) ditolak mengakses preview Import Reschedule Massal Overdue WO`,
+          user
+        );
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_ROLE",
+          error: "Akses Ditolak: Fitur Import Reschedule Massal Overdue WO khusus untuk Superadmin."
+        });
+      }
+      const previewRes = await previewOverdueImportRows(
+        deletionStoreBridge,
+        user,
+        {
+          fileName: typeof req.body?.fileName === "string" ? req.body.fileName.trim() : void 0,
+          rows: Array.isArray(req.body?.rows) ? req.body.rows : []
+        },
+        getNow()
+      );
+      if (!previewRes.success || !previewRes.preview) {
+        return res.status(previewRes.statusCode || 400).json({
+          success: false,
+          code: previewRes.code,
+          error: previewRes.error
+        });
+      }
+      return res.json(previewRes.preview);
+    } catch (err) {
+      console.error("[API /api/work-orders/overdue-import/preview] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal memvalidasi file Import Reschedule Massal."
+      });
+    }
+  });
+  app.post("/api/work-orders/overdue-import/start", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (user.role !== "super_admin") {
+        await logServerAuditAsync(
+          "Access Denied (Superadmin Overdue Import Start)",
+          "rbac",
+          "overdue_import_start",
+          `User ${user.name} (${user.role}) ditolak menjalankan Import Reschedule Massal Overdue WO`,
+          user
+        );
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_ROLE",
+          error: "Akses Ditolak: Fitur Import Reschedule Massal Overdue WO khusus untuk Superadmin."
+        });
+      }
+      const startRes = await startOverdueImportRescheduleJob(
+        deletionStoreBridge,
+        user,
+        {
+          fileName: typeof req.body?.fileName === "string" ? req.body.fileName.trim() : void 0,
+          rows: Array.isArray(req.body?.rows) ? req.body.rows : [],
+          reason: req.body?.reason,
+          idempotencyKey: String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim(),
+          jobId: req.body?.jobId,
+          chunkSize: req.body?.chunkSize
+        },
+        getNow()
+      );
+      if (!startRes.success) {
+        return res.status(startRes.statusCode || 400).json({
+          success: false,
+          code: startRes.code,
+          error: startRes.error,
+          preview: startRes.preview
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(startRes.reused),
+        job: startRes.job,
+        preview: startRes.preview
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/overdue-import/start] Error:", err);
+      return res.status(500).json({
+        success: false,
+        code: "INTERNAL_ERROR",
+        error: err?.message || "Gagal memulai job Import Reschedule Massal."
       });
     }
   });
@@ -46983,8 +49262,18 @@ async function createExpressApp(options) {
     }
   });
   app.get("/api/dashboard/kpi-summary", requireAuth, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
     try {
       const user = req.user;
+      if (!VALID_SYSTEM_ROLES.includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: "REQUIRE_OPERATIONAL_ROLE",
+          error: "Akses Ditolak: Role akun tidak valid untuk ringkasan KPI."
+        });
+      }
       const opDate = getOperationalDate();
       const todayWIB = getJakartaDateStringServer2(getNow());
       if (user.role === "installer" && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
@@ -46992,8 +49281,31 @@ async function createExpressApp(options) {
       }
       const rawDate = typeof req.query.date === "string" && req.query.date.trim() ? req.query.date.trim() : opDate.date;
       const dateWIB = user.role === "installer" ? todayWIB : normalizeAppointmentDate(rawDate) || opDate.date;
-      const contractorFilter = typeof req.query.contractor === "string" && req.query.contractor.trim() ? req.query.contractor.trim() : "ALL";
-      const areaFilter = typeof req.query.area === "string" && req.query.area.trim() ? req.query.area.trim() : "ALL";
+      const requestedContractor = typeof req.query.contractor === "string" && req.query.contractor.trim() ? req.query.contractor.trim() : "ALL";
+      const requestedArea = typeof req.query.area === "string" && req.query.area.trim() ? req.query.area.trim() : "ALL";
+      if (user.role === "leader") {
+        if (requestedContractor !== "ALL" && !doesContractorScopeMatch({
+          userContractorId: user.contractorId,
+          userContractorName: user.contractor,
+          targetContractorId: requestedContractor,
+          targetContractorName: requestedContractor
+        })) {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_SCOPE_OVERRIDE",
+            error: "Akses Ditolak: Leader tidak dapat meminta ringkasan KPI di luar kontraktor cakupannya."
+          });
+        }
+        if (requestedArea !== "ALL" && user.area && !doesAreaScopeMatch(user.area, requestedArea)) {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_SCOPE_OVERRIDE",
+            error: "Akses Ditolak: Leader tidak dapat meminta ringkasan KPI di luar area cakupannya."
+          });
+        }
+      }
+      const contractorFilter = user.role === "installer" ? "ALL" : requestedContractor;
+      const areaFilter = user.role === "installer" ? "ALL" : requestedArea;
       let rawTickets = [];
       if (isSupabaseMode()) {
         const sbResult = user.role === "installer" ? await getAllInstallerWorkOrdersFromSupabasePaginated({
@@ -47024,9 +49336,16 @@ async function createExpressApp(options) {
           rawTickets = Array.isArray(sbResult.data?.tickets) ? sbResult.data.tickets : sbResult.data || [];
         }
       } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: "SUPABASE_NOT_CONFIGURED",
+            error: "Supabase belum dikonfigurasi pada mode produksi."
+          });
+        }
         rawTickets = db.tickets || [];
       }
-      const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
+      const scoped = user.role === "leader" && !hasValidLeaderScopeCanonical(user) ? [] : scopeTicketsForUser(rawTickets, user, todayWIB);
       const summary = {
         ...computeKpiSummary(scoped, {
           dateWIB,
@@ -47040,12 +49359,182 @@ async function createExpressApp(options) {
         scopeArea: user.area || null,
         dataCompleteness: "COMPLETE"
       };
-      return res.json({ success: true, summary, data: summary });
+      return res.json({
+        success: true,
+        summary,
+        data: summary,
+        serverTime: getNow().toISOString()
+      });
     } catch (err) {
       console.error("[API /api/dashboard/kpi-summary] Error:", err);
       return res.status(500).json({
         success: false,
         error: err?.message || "Gagal memproses ringkasan KPI Dashboard."
+      });
+    }
+  });
+  app.get("/api/work-orders/kpi-drilldown", requireAuth, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    try {
+      const user = req.user;
+      if (!VALID_SYSTEM_ROLES.includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          code: "REQUIRE_OPERATIONAL_ROLE",
+          error: "Akses Ditolak: Role akun tidak valid untuk KPI drilldown."
+        });
+      }
+      const rawFilterKey = typeof req.query.filterKey === "string" ? req.query.filterKey.trim() : "";
+      if (!rawFilterKey || !VALID_WO_KPI_FILTER_KEYS.has(rawFilterKey)) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_KPI_FILTER",
+          error: `Kategori filter KPI tidak valid: "${rawFilterKey || "-"}".`
+        });
+      }
+      const filterKey = rawFilterKey;
+      const opDate = getOperationalDate();
+      const todayWIB = getJakartaDateStringServer2(getNow());
+      if (user.role === "installer" && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
+        return;
+      }
+      const rawDateParam = typeof req.query.date === "string" ? req.query.date.trim() : "";
+      let dateWIB = user.role === "installer" ? todayWIB : opDate.date;
+      if (user.role !== "installer" && rawDateParam) {
+        const parsedDate = normalizeAppointmentDate(rawDateParam);
+        if (!parsedDate) {
+          return res.status(400).json({
+            success: false,
+            code: "INVALID_DATE",
+            error: `Format tanggal KPI drilldown tidak valid: "${rawDateParam}".`
+          });
+        }
+        dateWIB = parsedDate;
+      }
+      const requestedContractor = typeof req.query.contractor === "string" && req.query.contractor.trim() ? req.query.contractor.trim() : "ALL";
+      const requestedArea = typeof req.query.area === "string" && req.query.area.trim() ? req.query.area.trim() : "ALL";
+      const requestedInstallerName = typeof req.query.installerName === "string" && req.query.installerName.trim() ? req.query.installerName.trim() : void 0;
+      if (user.role === "leader") {
+        if (requestedContractor !== "ALL" && !doesContractorScopeMatch({
+          userContractorId: user.contractorId,
+          userContractorName: user.contractor,
+          targetContractorId: requestedContractor,
+          targetContractorName: requestedContractor
+        })) {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_SCOPE_OVERRIDE",
+            error: "Akses Ditolak: Leader tidak dapat melihat detail KPI di luar kontraktor cakupannya."
+          });
+        }
+        if (requestedArea !== "ALL" && user.area && !doesAreaScopeMatch(user.area, requestedArea)) {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_SCOPE_OVERRIDE",
+            error: "Akses Ditolak: Leader tidak dapat melihat detail KPI di luar area cakupannya."
+          });
+        }
+      } else if (user.role === "installer") {
+        if (requestedInstallerName) {
+          const reqNorm = requestedInstallerName.trim().toLowerCase();
+          const selfName = String(user.name || "").trim().toLowerCase();
+          const selfUser = String(user.username || "").trim().toLowerCase();
+          if (reqNorm !== selfName && reqNorm !== selfUser) {
+            return res.status(403).json({
+              success: false,
+              code: "FORBIDDEN_SCOPE_OVERRIDE",
+              error: "Akses Ditolak: Teknisi tidak dapat melihat data teknisi lain."
+            });
+          }
+        }
+        if (requestedContractor !== "ALL" && !doesContractorScopeMatch({
+          userContractorId: user.contractorId,
+          userContractorName: user.contractor,
+          targetContractorId: requestedContractor,
+          targetContractorName: requestedContractor
+        })) {
+          return res.status(403).json({
+            success: false,
+            code: "FORBIDDEN_SCOPE_OVERRIDE",
+            error: "Akses Ditolak: Teknisi tidak dapat melihat data kontraktor lain."
+          });
+        }
+      }
+      const effectiveContractor = user.role === "installer" ? "ALL" : requestedContractor;
+      const effectiveArea = user.role === "installer" ? "ALL" : requestedArea;
+      const effectiveInstallerName = user.role === "installer" ? void 0 : requestedInstallerName;
+      let rawTickets = [];
+      if (isSupabaseMode()) {
+        const sbResult = user.role === "installer" ? await getAllInstallerWorkOrdersFromSupabasePaginated({
+          includeArchived: false,
+          includeDeleted: false,
+          lightweight: false,
+          userRole: "installer",
+          userId: user.id,
+          userFirebaseUid: user.firebaseUid,
+          userContractor: user.contractor || user.contractorId
+        }) : await getWorkOrdersFromSupabase({
+          appointmentDate: dateWIB,
+          includeArchived: false,
+          includeDeleted: false
+        });
+        if (!sbResult.success) {
+          const errCode = sbResult.error?.code;
+          const isCompletenessError = errCode === "PAGINATION_LIMIT_EXCEEDED" || errCode === "PAGINATION_INCOMPLETE";
+          if (isCompletenessError || !isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              code: isCompletenessError ? errCode : "SUPABASE_UNAVAILABLE",
+              error: isCompletenessError && sbResult.error?.message || "Gagal memuat detail KPI Work Order dari Supabase."
+            });
+          }
+          rawTickets = db.tickets || [];
+        } else {
+          rawTickets = Array.isArray(sbResult.data?.tickets) ? sbResult.data.tickets : sbResult.data || [];
+        }
+      } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: "SUPABASE_NOT_CONFIGURED",
+            error: "Supabase belum dikonfigurasi pada mode produksi."
+          });
+        }
+        rawTickets = db.tickets || [];
+      }
+      const scoped = user.role === "leader" && !hasValidLeaderScopeCanonical(user) ? [] : scopeTicketsForUser(rawTickets, user, todayWIB);
+      const search = typeof req.query.search === "string" ? req.query.search : "";
+      const sortBy = typeof req.query.sortBy === "string" && req.query.sortBy.trim() ? req.query.sortBy.trim() : "updatedAt";
+      const sortDir = String(req.query.sortDir || "desc").toLowerCase() === "asc" ? "asc" : "desc";
+      const page = typeof req.query.page === "string" ? Number(req.query.page) : 1;
+      const limit = typeof req.query.limit === "string" ? req.query.limit : 25;
+      const payload = buildKpiDrilldownPayloadCanonical(scoped, {
+        filterKey,
+        dateWIB,
+        scopeRole: user.role,
+        contractorFilter: effectiveContractor,
+        areaFilter: effectiveArea,
+        installerName: effectiveInstallerName,
+        search,
+        sortBy,
+        sortDir,
+        page,
+        limit
+      });
+      return res.json({
+        success: true,
+        ...payload,
+        dataCompleteness: "COMPLETE",
+        timezone: "Asia/Jakarta",
+        serverTime: getNow().toISOString()
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/kpi-drilldown] Error:", err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Gagal memproses query KPI drilldown."
       });
     }
   });
@@ -49360,7 +51849,7 @@ async function createExpressApp(options) {
           code: "INTEGRITY_SIZE_MISMATCH"
         });
       }
-      const hash = crypto16.createHash("sha256");
+      const hash = crypto17.createHash("sha256");
       const fileBuffer = fs4.readFileSync(BACKUP_FILE_PATH);
       hash.update(fileBuffer);
       const actualHash = hash.digest("hex");
@@ -53589,7 +56078,7 @@ async function createExpressApp(options) {
       }
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const newInstaller = {
-        id: `usr_${Date.now()}_${crypto16.randomBytes(3).toString("hex")}`,
+        id: `usr_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`,
         name: cleanName,
         username: cleanUsername,
         email: cleanEmail,
@@ -56175,7 +58664,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
       const requestedSessionId = String(req.body?.sessionId || req.body?.session_id || "").trim();
-      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto16.randomBytes(12).toString("hex")}`;
+      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto17.randomBytes(12).toString("hex")}`;
       const ensured = await ensureInstallerTrackingSession({
         installer: {
           id: user.id,
@@ -56764,7 +59253,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(400).json({ success: false, error: "Pesan atau catatan tindakan wajib diisi." });
       }
       const record = {
-        id: `sla_act_${Date.now()}_${crypto16.randomBytes(3).toString("hex")}`,
+        id: `sla_act_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`,
         actionType,
         ticketId: ticketId ? String(ticketId) : void 0,
         woNumber: woNumber ? String(woNumber) : void 0,
@@ -56797,7 +59286,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (postToLiveChat && ticketId) {
         const msgCategory = actionType === "ESCALATE_DISPATCH" || actionType === "BYPASS_PERMIT" ? "ISSUE" : "GENERAL";
         const chatText = `[SLA Governance: ${actionType}] ${record.message}`;
-        const msgId = `msg_${Date.now()}_${crypto16.randomBytes(3).toString("hex")}`;
+        const msgId = `msg_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`;
         const nowIso = record.createdAt;
         let savedSlaMsg = {
           id: msgId,
@@ -57412,7 +59901,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     const startMs = Date.now();
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const jobId = "sync_" + Date.now() + "_" + crypto16.randomBytes(4).toString("hex");
+    const jobId = "sync_" + Date.now() + "_" + crypto17.randomBytes(4).toString("hex");
     try {
       const cfg = await loadSheetsConfigPersistent();
       let resultMessage = "";
@@ -58555,7 +61044,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (cronSecret && bearerToken) {
         const expectedBuf = Buffer.from(cronSecret, "utf8");
         const actualBuf = Buffer.from(bearerToken, "utf8");
-        if (expectedBuf.length === actualBuf.length && crypto16.timingSafeEqual(expectedBuf, actualBuf)) {
+        if (expectedBuf.length === actualBuf.length && crypto17.timingSafeEqual(expectedBuf, actualBuf)) {
           authorizedViaSecret = true;
         }
       }
@@ -58624,10 +61113,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(400).json({ received: false });
     }
   });
-  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto16.randomUUID());
+  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto17.randomUUID());
   app.use("/api/deletion", (req, res, next) => {
     const incoming = String(req.headers["x-request-id"] || "").trim();
-    const requestId = incoming || crypto16.randomUUID();
+    const requestId = incoming || crypto17.randomUUID();
     req.deletionRequestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     res.setHeader("Cache-Control", "no-store");

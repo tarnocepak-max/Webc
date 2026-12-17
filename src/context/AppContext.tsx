@@ -333,7 +333,22 @@ interface AppContextType {
   setKpiContractorFilter: (v: string) => void;
   setKpiAreaFilter: (v: string) => void;
   lastKpiUpdatedAt: string | null;
-  refreshKpiSummary: (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => Promise<void>;
+  refreshKpiSummary: (opts?: {
+    date?: string;
+    contractor?: string;
+    area?: string;
+    silent?: boolean;
+    force?: boolean;
+    reason?: string;
+    activationKey?: string;
+  }) => Promise<void>;
+  woMutationVersion: number;
+  activateDashboardRefresh: (options: {
+    tab: string;
+    reason: 'initial_open' | 'tab_switch' | 'reclick' | 'scope_change' | 'filter_change';
+    activationKey: string;
+    force?: boolean;
+  }) => Promise<void>;
   activeKpiDrilldown: WOKpiDrilldownFilter | null;
   setActiveKpiDrilldown: (val: WOKpiDrilldownFilter | null) => void;
   activeImportBatchFilter: ActiveImportBatchFilter | null;
@@ -1689,7 +1704,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (domains.has('kpi') || domains.has('work_orders') || domains.has('operational_date')) {
-          tasks.push(refreshKpiSummary({ silent: true }).catch(() => {}));
+          setWoMutationVersion(v => v + 1);
+          tasks.push(refreshKpiSummary({ silent: true, reason: 'domain_flush' }).catch(() => {}));
         }
 
         if (domains.has('users')) {
@@ -2165,7 +2181,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 return prev;
               });
             }
-            domainCoordinator.schedule('kpi');
+            domainCoordinator.schedule(['work_orders', 'kpi']);
           }
         });
       } catch (sseErr) {
@@ -2933,6 +2949,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     await runDeltaSync({ force: options?.force, userInitiated: isUser, silent: isSilent });
   };
+  const revalidateWoViewRef = useRef(revalidateWoView);
+  revalidateWoViewRef.current = revalidateWoView;
 
   const loadTicketDetailOnDemand = async (
     ticketId: string
@@ -4094,6 +4112,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isKpiLoading, setIsKpiLoading] = useState<boolean>(false);
   const [lastKpiUpdatedAt, setLastKpiUpdatedAt] = useState<string | null>(null);
   const [kpiError, setKpiError] = useState<string | null>(null);
+  const [woMutationVersion, setWoMutationVersion] = useState<number>(0);
   const [kpiContractorFilter, setKpiContractorFilter] = useState<string>('ALL');
   const [kpiAreaFilter, setKpiAreaFilter] = useState<string>('ALL');
   const [activeKpiDrilldown, setActiveKpiDrilldown] = useState<WOKpiDrilldownFilter | null>(null);
@@ -4170,10 +4189,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const kpiRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const kpiAbortRef = useRef<AbortController | null>(null);
+  const kpiInFlightRef = useRef<{
+    dedupeKey: string;
+    activationKey?: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const dashboardActivationInFlightRef = useRef<{
+    key: string;
+    promise: Promise<void>;
+  } | null>(null);
 
   const refreshKpiSummary = React.useCallback(
-    async (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => {
+    async (opts?: {
+      date?: string;
+      contractor?: string;
+      area?: string;
+      silent?: boolean;
+      force?: boolean;
+      reason?: string;
+      activationKey?: string;
+    }) => {
       if (!hasActiveAuthSession()) return;
+      const targetDate = opts?.date || todayWIB;
+      const targetContractor = opts?.contractor ?? kpiContractorFilter;
+      const targetArea = opts?.area ?? kpiAreaFilter;
+      const dedupeKey = [
+        targetDate,
+        targetContractor,
+        targetArea,
+        currentUser?.id || '',
+        currentUser?.role || '',
+        currentUser?.contractorId || '',
+        currentUser?.contractor || '',
+        currentUser?.area || ''
+      ].join('|');
+
+      const existing = kpiInFlightRef.current;
+      if (existing) {
+        if (opts?.activationKey && existing.activationKey === opts.activationKey) {
+          return existing.promise;
+        }
+        if (!opts?.force && existing.dedupeKey === dedupeKey) {
+          return existing.promise;
+        }
+      }
+
       const seq = syncSeqGuardRef.current.next('kpi');
       if (kpiAbortRef.current) {
         kpiAbortRef.current.abort();
@@ -4184,39 +4244,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!opts?.silent) {
         setIsKpiLoading(true);
       }
-      try {
-        const res = await supabaseDb.fetchDashboardKpiSummary(
-          {
-            date: opts?.date || todayWIB,
-            contractor: opts?.contractor ?? kpiContractorFilter,
-            area: opts?.area ?? kpiAreaFilter
-          },
-          { signal: controller.signal }
-        );
-        if (res.aborted || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
-          return;
+
+      const requestPromise = (async () => {
+        try {
+          const res = await supabaseDb.fetchDashboardKpiSummary(
+            {
+              date: targetDate,
+              contractor: targetContractor,
+              area: targetArea
+            },
+            { signal: controller.signal }
+          );
+          if (res.aborted || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
+            return;
+          }
+          if (res.success && res.data) {
+            setKpiError(null);
+            setKpiSummary(res.data);
+            setLastKpiUpdatedAt(new Date().toISOString());
+          } else if (res.error) {
+            // Preserve last valid kpiSummary without updating timestamp so UI marks snapshot STALE/ERROR
+            setKpiError(res.error.message || 'Gagal memuat ringkasan KPI');
+          }
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
+            return;
+          }
+          setKpiError(err?.message || 'Gagal memuat ringkasan KPI');
+        } finally {
+          if (kpiAbortRef.current === controller) {
+            kpiAbortRef.current = null;
+          }
+          if (kpiInFlightRef.current?.promise === requestPromise) {
+            kpiInFlightRef.current = null;
+          }
+          if (!opts?.silent && syncSeqGuardRef.current.isLatest('kpi', seq)) {
+            setIsKpiLoading(false);
+          }
         }
-        if (res.success && res.data) {
-          setKpiError(null);
-          setKpiSummary(res.data);
-          setLastKpiUpdatedAt(new Date().toISOString());
-        } else if (res.error) {
-          // Preserve last valid kpiSummary and surface error so UI marks snapshot STALE/ERROR
-          setKpiError(res.error.message || 'Gagal memuat ringkasan KPI');
-        }
-      } catch (err: any) {
-        if (err?.name === 'AbortError' || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
-          return;
-        }
-        setKpiError(err?.message || 'Gagal memuat ringkasan KPI');
-      } finally {
-        if (kpiAbortRef.current === controller) {
-          kpiAbortRef.current = null;
-        }
-        if (!opts?.silent && syncSeqGuardRef.current.isLatest('kpi', seq)) {
-          setIsKpiLoading(false);
-        }
-      }
+      })();
+
+      kpiInFlightRef.current = {
+        dedupeKey,
+        activationKey: opts?.activationKey,
+        promise: requestPromise
+      };
+
+      return requestPromise;
     },
     [
       todayWIB,
@@ -4228,6 +4302,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUser?.contractor,
       currentUser?.area
     ]
+  );
+
+  const activateDashboardRefresh = React.useCallback(
+    async (options: {
+      tab: string;
+      reason: 'initial_open' | 'tab_switch' | 'reclick' | 'scope_change' | 'filter_change';
+      activationKey: string;
+      force?: boolean;
+    }) => {
+      if (!hasActiveAuthSession() || currentUserRef.current?.mustChangePassword) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('OFFLINE');
+        return;
+      }
+
+      const existing = dashboardActivationInFlightRef.current;
+      if (existing && existing.key === options.activationKey) {
+        return existing.promise;
+      }
+
+      const runPromise = (async () => {
+        await Promise.allSettled([
+          refreshKpiSummary({
+            force: options.force ?? true,
+            silent: false,
+            reason: options.reason,
+            activationKey: options.activationKey
+          }),
+          revalidateWoViewRef.current(options.tab, {
+            force: true,
+            silent: true
+          })
+        ]);
+      })();
+
+      dashboardActivationInFlightRef.current = {
+        key: options.activationKey,
+        promise: runPromise
+      };
+
+      try {
+        await runPromise;
+      } finally {
+        if (dashboardActivationInFlightRef.current?.promise === runPromise) {
+          dashboardActivationInFlightRef.current = null;
+        }
+      }
+    },
+    [refreshKpiSummary]
   );
 
   const kpiScopeIdentityKey = isLoggedIn
@@ -4244,9 +4367,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         kpiAbortRef.current.abort();
         kpiAbortRef.current = null;
       }
+      kpiInFlightRef.current = null;
+      dashboardActivationInFlightRef.current = null;
+      setWoMutationVersion(0);
       setKpiSummary(null);
       setKpiError(null);
       setLastKpiUpdatedAt(null);
+      setIsKpiLoading(false);
       setActiveKpiDrilldown(null);
       setKpiContractorFilter('ALL');
       setKpiAreaFilter('ALL');
@@ -4257,12 +4384,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   scheduleKpiRefreshRef.current = () => {
     if (kpiRefreshTimerRef.current) clearTimeout(kpiRefreshTimerRef.current);
     kpiRefreshTimerRef.current = setTimeout(() => {
-      refreshKpiSummary({ silent: true }).catch(() => {});
+      setWoMutationVersion(v => v + 1);
+      refreshKpiSummary({ silent: true, reason: 'realtime_invalidation' }).catch(() => {});
     }, 350);
   };
 
   useEffect(() => {
-    if (isLoggedIn) {
+    if (isLoggedIn && !currentUser?.mustChangePassword) {
       refreshKpiSummary().catch(() => {});
     }
     return () => {
@@ -4272,8 +4400,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (kpiAbortRef.current) {
         kpiAbortRef.current.abort();
       }
+      kpiInFlightRef.current = null;
     };
-  }, [isLoggedIn, todayWIB, kpiContractorFilter, kpiAreaFilter, kpiScopeIdentityKey, refreshKpiSummary]);
+  }, [isLoggedIn, currentUser?.mustChangePassword, todayWIB, kpiContractorFilter, kpiAreaFilter, kpiScopeIdentityKey, refreshKpiSummary]);
 
   const globalSyncStatus = React.useMemo(
     () =>
@@ -11861,6 +11990,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setKpiContractorFilter,
         setKpiAreaFilter,
         refreshKpiSummary,
+        woMutationVersion,
+        activateDashboardRefresh,
         activeKpiDrilldown,
         setActiveKpiDrilldown,
         activeImportBatchFilter,

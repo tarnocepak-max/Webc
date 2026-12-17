@@ -409,9 +409,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         kpiSummary,
         kpiError,
         isMatchedFilter: isBackendSummaryMatched,
-        hasLocalTickets: (scopedTickets || []).length > 0
+        hasLocalTickets: (scopedTickets || []).length > 0,
+        isRefreshing: Boolean(isKpiLoading)
       }),
-    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets, isKpiLoading]
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
@@ -1170,6 +1171,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               status={freshnessStatus}
               lastUpdatedAt={lastKpiUpdatedAt}
               errorMessage={kpiError}
+              isRefreshing={Boolean(isKpiLoading)}
               compact
             />
             {activeContractorFilter !== 'ALL' && (

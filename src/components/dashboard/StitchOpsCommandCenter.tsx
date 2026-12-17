@@ -250,9 +250,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         kpiSummary,
         kpiError,
         isMatchedFilter: isBackendSummaryMatched,
-        hasLocalTickets: (scopedTickets || []).length > 0
+        hasLocalTickets: (scopedTickets || []).length > 0,
+        isRefreshing: Boolean(isKpiLoading)
       }),
-    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets, isKpiLoading]
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';

@@ -1273,7 +1273,7 @@ export class SupabaseRepository {
     const qs = search.toString();
     const { ok, status, json, networkError, networkCode, cancelled } = await fetchJsonSafe(
       `/api/dashboard/kpi-summary${qs ? `?${qs}` : ''}`,
-      { signal: options?.signal },
+      { signal: options?.signal, headers: { 'Cache-Control': 'no-cache' } },
       DEFAULT_API_TIMEOUT_MS
     );
     if (cancelled) {
@@ -1292,6 +1292,76 @@ export class SupabaseRepository {
       };
     }
     return { success: true, data: json.summary || json.data };
+  }
+
+  async fetchDashboardKpiDrilldown(
+    params: import('../types/index.ts').WOKpiDrilldownParams,
+    options?: { signal?: AbortSignal }
+  ): Promise<SupabaseResponse<import('../types/index.ts').WOKpiDrilldownResult> & { aborted?: boolean }> {
+    const search = new URLSearchParams();
+    search.set('filterKey', params.filterKey);
+    if (params.date) search.set('date', params.date);
+    if (params.contractor && params.contractor !== 'ALL') search.set('contractor', params.contractor);
+    if (params.area && params.area !== 'ALL') search.set('area', params.area);
+    if (params.installerName) search.set('installerName', params.installerName);
+    if (params.search && params.search.trim()) search.set('search', params.search.trim());
+    if (params.sortBy) search.set('sortBy', params.sortBy);
+    if (params.sortDir) search.set('sortDir', params.sortDir);
+    if (typeof params.page === 'number' && params.page > 0) search.set('page', String(params.page));
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+
+    const { ok, status, json, networkError, networkCode, cancelled } = await fetchJsonSafe(
+      `/api/work-orders/kpi-drilldown?${search.toString()}`,
+      {
+        signal: options?.signal,
+        headers: {
+          'Cache-Control': 'no-cache'
+        }
+      },
+      DEFAULT_API_TIMEOUT_MS
+    );
+
+    if (cancelled) {
+      return { success: false, aborted: true };
+    }
+    if (networkError) {
+      return {
+        success: false,
+        error: { code: networkCode || 'NETWORK_ERROR', message: networkError }
+      };
+    }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(
+          status,
+          json,
+          'SELECT',
+          'work_orders',
+          'Gagal memuat daftar Work Order KPI dari Supabase'
+        )
+      };
+    }
+
+    return {
+      success: true,
+      data: {
+        tickets: Array.isArray(json.tickets) ? json.tickets : [],
+        total: Number(json.total || 0),
+        totalUnfiltered: Number(json.totalUnfiltered ?? json.total ?? 0),
+        page: Number(json.page || 1),
+        limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
+        totalPages: Number(json.totalPages || 1),
+        filterKey: json.filterKey || params.filterKey,
+        dateWIB: json.dateWIB || params.date || '',
+        contractorFilter: json.contractorFilter || params.contractor || 'ALL',
+        areaFilter: json.areaFilter || params.area || 'ALL',
+        installerName: json.installerName,
+        scopeRole: json.scopeRole || '',
+        dataCompleteness: json.dataCompleteness === 'INCOMPLETE' ? 'INCOMPLETE' : 'COMPLETE',
+        serverTime: json.serverTime
+      }
+    };
   }
 
   async verifyWorkOrderReport(

@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useAnimation } from '../../context/AnimationContext';
-import { Ticket, User } from '../../types';
+import { supabaseDb } from '../../services/supabaseDb';
+import { Ticket, User, WOKpiDrilldownSortBy } from '../../types';
 import {
   formatAppointmentDateDisplay,
   getJakartaDateString
@@ -136,7 +137,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     refreshDatabaseData,
-    refreshKpiSummary
+    refreshKpiSummary,
+    woMutationVersion = 0
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const { triggerRefresh } = useAnimation();
@@ -178,6 +180,22 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [copySuccess, setCopySuccess] = useState(false);
+
+  // Live backend KPI drilldown state for single-day KPI card clicks
+  const [debouncedLeaderSearch, setDebouncedLeaderSearch] = useState('');
+  const [serverDrilldownTickets, setServerDrilldownTickets] = useState<Ticket[]>([]);
+  const [serverDrilldownTotal, setServerDrilldownTotal] = useState<number>(0);
+  const [serverDrilldownTotalUnfiltered, setServerDrilldownTotalUnfiltered] = useState<number>(0);
+  const [serverDrilldownTotalPages, setServerDrilldownTotalPages] = useState<number>(1);
+  const [isServerDrilldownLoading, setIsServerDrilldownLoading] = useState<boolean>(false);
+  const [isServerDrilldownRefreshing, setIsServerDrilldownRefreshing] = useState<boolean>(false);
+  const [serverDrilldownError, setServerDrilldownError] = useState<string | null>(null);
+  const [serverDrilldownNonce, setServerDrilldownNonce] = useState<number>(0);
+  const serverDrilldownAbortRef = useRef<AbortController | null>(null);
+  const serverDrilldownSeqRef = useRef<number>(0);
+  const lastServerDrilldownSigRef = useRef<string | null>(null);
+  const serverDrilldownCountRef = useRef<number>(0);
+  serverDrilldownCountRef.current = serverDrilldownTickets.length;
 
   // Lightbox modal state for real field evidence photos
   const [lightboxData, setLightboxData] = useState<{
@@ -267,6 +285,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     effectiveStartDate !== todayJakarta || effectiveEndDate !== todayJakarta;
   const activePeriodKey = `${effectiveStartDate}..${effectiveEndDate}`;
 
+  const isServerDrilldownActive = Boolean(activeKpiDrilldown && !isCustomPeriod && !isLeaderScopeMissing);
+
   const handleResetToToday = useCallback(() => {
     setPeriodMode('single');
     setStartDateInput(todayJakarta);
@@ -281,9 +301,15 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     try {
       await triggerRefresh(
         async () => {
-          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+          await Promise.all([
+            refreshDatabaseData({ userInitiated: true }),
+            refreshKpiSummary({ force: true })
+          ]);
           if (isCustomPeriod) {
             setRangeRefreshTick(t => t + 1);
+          }
+          if (isServerDrilldownActive) {
+            setServerDrilldownNonce(n => n + 1);
           }
         },
         'Refreshing Leader Progress...',
@@ -294,6 +320,157 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       setIsSyncing(false);
     }
   };
+
+  useEffect(() => {
+    const combined = [woSearch.trim(), searchQuery.trim()].filter(Boolean).join(' ').trim();
+    const timer = window.setTimeout(() => {
+      setDebouncedLeaderSearch(combined);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [woSearch, searchQuery]);
+
+  const backendDrilldownSort = useMemo((): { sortBy: WOKpiDrilldownSortBy; clientSortOnly: boolean } => {
+    switch (sortState.column) {
+      case 'installerName':
+        return { sortBy: 'installerName', clientSortOnly: false };
+      case 'area':
+        return { sortBy: 'area', clientSortOnly: false };
+      case 'contractor':
+        return { sortBy: 'contractor', clientSortOnly: false };
+      case 'idCustomer':
+        return { sortBy: 'customerName', clientSortOnly: false };
+      case 'woNumber':
+        return { sortBy: 'woNumber', clientSortOnly: false };
+      case 'checkInAt':
+      case 'checkOutAt':
+      case 'workDuration':
+      case 'workStatus':
+        return { sortBy: 'updatedAt', clientSortOnly: true };
+      default:
+        return { sortBy: 'woNumber', clientSortOnly: false };
+    }
+  }, [sortState.column]);
+
+  const needsClientDrilldownPostProcess =
+    workStatusFilter !== 'ALL' || backendDrilldownSort.clientSortOnly;
+
+  useEffect(() => {
+    if (!isServerDrilldownActive || !activeKpiDrilldown) {
+      serverDrilldownAbortRef.current?.abort();
+      lastServerDrilldownSigRef.current = null;
+      setServerDrilldownError(null);
+      setIsServerDrilldownLoading(false);
+      setIsServerDrilldownRefreshing(false);
+      return;
+    }
+
+    const filterSig = [
+      activeKpiDrilldown.filterKey,
+      effectiveStartDate,
+      activeKpiDrilldown.contractor || '',
+      activeKpiDrilldown.area || '',
+      activeKpiDrilldown.installerName || ''
+    ].join('|');
+
+    const isFilterChanged = lastServerDrilldownSigRef.current !== filterSig;
+    lastServerDrilldownSigRef.current = filterSig;
+
+    serverDrilldownAbortRef.current?.abort();
+    const controller = new AbortController();
+    serverDrilldownAbortRef.current = controller;
+    const seq = ++serverDrilldownSeqRef.current;
+
+    if (isFilterChanged) {
+      setServerDrilldownTickets([]);
+      setServerDrilldownTotal(0);
+      setServerDrilldownTotalUnfiltered(0);
+      setServerDrilldownTotalPages(1);
+      setIsServerDrilldownLoading(true);
+      setIsServerDrilldownRefreshing(false);
+    } else if (serverDrilldownCountRef.current === 0) {
+      setIsServerDrilldownLoading(true);
+      setIsServerDrilldownRefreshing(false);
+    } else {
+      setIsServerDrilldownRefreshing(true);
+    }
+    setServerDrilldownError(null);
+
+    const requestedInstaller =
+      installerFilter !== 'ALL' ? installerFilter : activeKpiDrilldown.installerName;
+    const requestedArea =
+      currentUser?.role === 'leader'
+        ? undefined
+        : areaFilter !== 'ALL'
+        ? areaFilter
+        : activeKpiDrilldown.area;
+    const requestedContractor =
+      currentUser?.role === 'leader' ? undefined : activeKpiDrilldown.contractor;
+
+    supabaseDb
+      .fetchDashboardKpiDrilldown(
+        {
+          filterKey: activeKpiDrilldown.filterKey,
+          date: effectiveStartDate,
+          contractor: requestedContractor,
+          area: requestedArea,
+          installerName: requestedInstaller,
+          search: debouncedLeaderSearch,
+          sortBy: backendDrilldownSort.sortBy,
+          sortDir: sortState.direction === 'desc' ? 'desc' : 'asc',
+          page: needsClientDrilldownPostProcess ? 1 : currentPage,
+          limit: needsClientDrilldownPostProcess || rowsPerPage === -1 ? 'ALL' : rowsPerPage
+        },
+        { signal: controller.signal }
+      )
+      .then(res => {
+        if (controller.signal.aborted || seq !== serverDrilldownSeqRef.current) return;
+        if (!res.success || !res.data) {
+          if (res.aborted) return;
+          setServerDrilldownError(
+            res.error?.message || 'Gagal memuat daftar Work Order KPI dari Supabase.'
+          );
+          return;
+        }
+        setServerDrilldownError(null);
+        setServerDrilldownTickets(res.data.tickets || []);
+        setServerDrilldownTotal(Number(res.data.total || 0));
+        setServerDrilldownTotalUnfiltered(
+          Number(res.data.totalUnfiltered ?? res.data.total ?? 0)
+        );
+        setServerDrilldownTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
+      })
+      .catch((err: any) => {
+        if (controller.signal.aborted || seq !== serverDrilldownSeqRef.current) return;
+        setServerDrilldownError(
+          err?.message || 'Gagal memuat daftar Work Order KPI dari Supabase.'
+        );
+      })
+      .finally(() => {
+        if (seq === serverDrilldownSeqRef.current && !controller.signal.aborted) {
+          setIsServerDrilldownLoading(false);
+          setIsServerDrilldownRefreshing(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    isServerDrilldownActive,
+    activeKpiDrilldown,
+    effectiveStartDate,
+    installerFilter,
+    areaFilter,
+    currentUser?.role,
+    debouncedLeaderSearch,
+    backendDrilldownSort.sortBy,
+    sortState.direction,
+    needsClientDrilldownPostProcess,
+    currentPage,
+    rowsPerPage,
+    woMutationVersion,
+    serverDrilldownNonce
+  ]);
 
   // Scope active installers for WhatsApp fallback & Broadcast modal
   const scopedInstallers = useMemo(() => {
@@ -447,7 +624,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               scopeContractor: currentUser?.contractor,
               scopeArea: currentUser?.area
             }),
-        hasLocalTickets: baseLeaderTickets.length > 0 || (isCustomPeriod && customRangeTickets !== null)
+        hasLocalTickets: baseLeaderTickets.length > 0 || (isCustomPeriod && customRangeTickets !== null),
+        isRefreshing: isCustomPeriod ? isRangeLoading : Boolean(isKpiLoading)
       }),
     [
       kpiSummary,
@@ -455,6 +633,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       rangeError,
       isCustomPeriod,
       customRangeTickets,
+      isRangeLoading,
+      isKpiLoading,
       todayJakarta,
       currentUser?.role,
       currentUser?.id,
@@ -557,6 +737,30 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   };
 
   const displayTickets = useMemo(() => {
+    if (isServerDrilldownActive) {
+      let base = serverDrilldownTickets;
+      if (workStatusFilter !== 'ALL') {
+        base = base.filter(t => getTicketWorkStatus(t).status === workStatusFilter);
+      }
+      if (!backendDrilldownSort.clientSortOnly || !sortState.column || !sortState.direction) {
+        return base;
+      }
+      return sortDataArray(base, sortState, (t: Ticket, col: string) => {
+        switch (col) {
+          case 'checkInAt':
+            return t.checkInAt || '';
+          case 'checkOutAt':
+            return t.checkOutAt || '';
+          case 'workDuration':
+            return t.workDurationMinutes ?? null;
+          case 'workStatus':
+            return getTicketWorkStatus(t).status;
+          default:
+            return (t as any)[col] ?? '';
+        }
+      });
+    }
+
     if (!sortState.column || !sortState.direction) return filteredTickets;
     return sortDataArray(filteredTickets, sortState, (t: Ticket, col: string) => {
       switch (col) {
@@ -582,7 +786,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           return (t as any)[col] ?? '';
       }
     });
-  }, [filteredTickets, sortState]);
+  }, [
+    isServerDrilldownActive,
+    serverDrilldownTickets,
+    workStatusFilter,
+    backendDrilldownSort.clientSortOnly,
+    filteredTickets,
+    sortState
+  ]);
 
   const activeFilterCount =
     (searchQuery.trim() ? 1 : 0) +
@@ -605,13 +816,22 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     setCurrentPage(1);
   };
 
-  // Pagination
-  const totalPages = rowsPerPage === -1 ? 1 : Math.max(1, Math.ceil(displayTickets.length / rowsPerPage));
+  // Pagination (backend-paginated for live KPI drilldown unless local status/duration post-filter applies)
+  const useBackendPaginationSlice = isServerDrilldownActive && !needsClientDrilldownPostProcess;
+  const effectiveTotalItems = useBackendPaginationSlice
+    ? serverDrilldownTotal
+    : displayTickets.length;
+  const totalPages = useBackendPaginationSlice
+    ? serverDrilldownTotalPages
+    : rowsPerPage === -1
+    ? 1
+    : Math.max(1, Math.ceil(displayTickets.length / rowsPerPage));
   const paginatedTickets = useMemo(() => {
+    if (useBackendPaginationSlice) return displayTickets;
     if (rowsPerPage === -1) return displayTickets;
     const start = (currentPage - 1) * rowsPerPage;
     return displayTickets.slice(start, start + rowsPerPage);
-  }, [displayTickets, currentPage, rowsPerPage]);
+  }, [useBackendPaginationSlice, displayTickets, currentPage, rowsPerPage]);
 
   useEffect(() => {
     if (currentPage > totalPages) {
@@ -862,6 +1082,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               status={freshnessStatus}
               lastUpdatedAt={lastKpiUpdatedAt}
               errorMessage={activeErrorMessage}
+              isRefreshing={isCustomPeriod ? isRangeLoading : Boolean(isKpiLoading)}
               compact
             />
             <button
@@ -1420,21 +1641,76 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 {activeDrilldownLabel}
               </span>
               <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] tabular-nums">
-                (<AnimatedCount value={displayTickets.length} suffix=" WO ditemukan" isLoading={showLoadingPlaceholder} />)
+                {isServerDrilldownActive && serverDrilldownError && serverDrilldownTickets.length === 0 ? (
+                  '(—)'
+                ) : (
+                  <>
+                    (<AnimatedCount
+                      value={isServerDrilldownActive ? (debouncedLeaderSearch ? effectiveTotalItems : serverDrilldownTotalUnfiltered) : displayTickets.length}
+                      suffix=" WO ditemukan"
+                      isLoading={showLoadingPlaceholder || (isServerDrilldownActive && isServerDrilldownLoading && serverDrilldownTickets.length === 0)}
+                    />)
+                  </>
+                )}
               </span>
+              {isServerDrilldownActive && isServerDrilldownRefreshing && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                  Memperbarui Supabase…
+                </span>
+              )}
             </div>
+            <div className="flex items-center gap-2">
+              {isServerDrilldownActive && (
+                <button
+                  type="button"
+                  onClick={() => setServerDrilldownNonce(n => n + 1)}
+                  disabled={isServerDrilldownLoading || isServerDrilldownRefreshing}
+                  className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isServerDrilldownLoading || isServerDrilldownRefreshing ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveKpiDrilldown(null);
+                  setSelectedCategory('all');
+                  setCurrentPage(1);
+                }}
+                className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[var(--theme-text-primary)] dark:text-white text-xs cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Reset Filter KPI</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isServerDrilldownActive && serverDrilldownError && (
+          <div
+            data-testid="leader-kpi-drilldown-error"
+            className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-700/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9B2C37] dark:text-rose-200"
+          >
+            <span className="font-semibold">
+              {serverDrilldownTickets.length > 0
+                ? `Menampilkan snapshot sebelumnya — gagal sinkronisasi drilldown KPI: ${serverDrilldownError}`
+                : `Gagal memuat daftar Work Order KPI dari Supabase: ${serverDrilldownError}`}
+            </span>
             <button
               type="button"
-              onClick={() => {
-                setActiveKpiDrilldown(null);
-                setSelectedCategory('all');
-                setCurrentPage(1);
-              }}
-              className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[var(--theme-text-primary)] dark:text-white text-xs cursor-pointer"
+              onClick={() => setServerDrilldownNonce(n => n + 1)}
+              className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
-              <span>Reset Filter KPI</span>
+              Coba Lagi
             </button>
+          </div>
+        )}
+
+        {isServerDrilldownActive && isServerDrilldownLoading && serverDrilldownTickets.length === 0 && (
+          <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-purple-900/60 px-4 py-3 flex items-center gap-2 text-xs font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>Mengambil daftar Work Order terbaru dari Supabase…</span>
           </div>
         )}
 
@@ -1901,12 +2177,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           )}
 
           {/* Cards Pagination */}
-          {displayTickets.length > 0 && (
+          {effectiveTotalItems > 0 && (
             <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[var(--theme-border)] dark:border-purple-900/60 overflow-hidden">
               <PaginationBar
                 currentPage={currentPage}
                 totalPages={totalPages}
-                totalItems={displayTickets.length}
+                totalItems={effectiveTotalItems}
                 pageSize={rowsPerPage === -1 ? 'ALL' : rowsPerPage}
                 pageSizeOptions={[10, 25, 50, 100, 'ALL']}
                 onPageChange={setCurrentPage}
@@ -1925,7 +2201,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[var(--theme-border)] dark:border-purple-900/60 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[var(--theme-border)] dark:border-purple-900/40 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
             <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
-              Tabel Monitoring Lengkap ({displayTickets.length} WO)
+              Tabel Monitoring Lengkap ({effectiveTotalItems} WO)
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -2434,7 +2710,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           <PaginationBar
             currentPage={currentPage}
             totalPages={totalPages}
-            totalItems={displayTickets.length}
+            totalItems={effectiveTotalItems}
             pageSize={rowsPerPage === -1 ? 'ALL' : rowsPerPage}
             pageSizeOptions={[10, 25, 50, 100, 'ALL']}
             onPageChange={setCurrentPage}

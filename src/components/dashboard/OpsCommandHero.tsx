@@ -106,9 +106,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         kpiSummary,
         kpiError,
         isMatchedFilter: isBackendSummaryMatched,
-        hasLocalTickets: (scopedTickets || []).length > 0
+        hasLocalTickets: (scopedTickets || []).length > 0,
+        isRefreshing: Boolean(isKpiLoading)
       }),
-    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets, isKpiLoading]
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
@@ -466,6 +467,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         metadataItems={commandHubConfig.metadataItems}
         statusIndicator={{
           status: freshnessStatus,
+          isRefreshing: Boolean(isKpiLoading),
           timeText:
             freshnessStatus === 'ERROR' || freshnessStatus === 'ESTIMASI'
               ? undefined

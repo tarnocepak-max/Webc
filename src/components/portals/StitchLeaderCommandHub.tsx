@@ -381,9 +381,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         kpiSummary,
         kpiError,
         isMatchedFilter: isBackendSummaryMatched,
-        hasLocalTickets: (scopedTickets || []).length > 0
+        hasLocalTickets: (scopedTickets || []).length > 0,
+        isRefreshing: Boolean(isKpiLoading)
       }),
-    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets]
+    [kpiSummary, kpiError, isBackendSummaryMatched, scopedTickets, isKpiLoading]
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
@@ -1260,6 +1261,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         ]}
         statusIndicator={{
           status: freshnessStatus,
+          isRefreshing: Boolean(isKpiLoading),
           timeText: leaderKpiHourMinute,
           title: kpiError
             ? `KPI ${freshnessStatus}: ${kpiError}`

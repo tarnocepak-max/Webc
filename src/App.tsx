@@ -245,6 +245,12 @@ const WO_NAVIGATION_ROUTES = new Set([
   'monitoring_maps'
 ]);
 
+const DASHBOARD_TABS = new Set([
+  'dashboard',
+  'installer_dashboard',
+  'progress_dashboard'
+]);
+
 const getRoleSafeDefaultTab = (role?: string): string => {
   return resolvePostLoginLandingTab(role);
 };
@@ -977,6 +983,9 @@ const MainLayout: React.FC = () => {
     resolveGlobalConflict,
     clearGlobalConflict,
     setActiveKpiDrilldown,
+    kpiContractorFilter,
+    kpiAreaFilter,
+    activateDashboardRefresh,
     revalidateWoView,
     isChangePasswordModalOpen,
     setIsChangePasswordModalOpen,
@@ -1251,15 +1260,26 @@ const MainLayout: React.FC = () => {
   };
 
   const [activeTab, setActiveTab] = useState<string>(getInitialActiveTab);
+  const [dashboardActivationNonce, setDashboardActivationNonce] = useState<number>(0);
   const [lazyRetryNonce, setLazyRetryNonce] = useState<number>(0);
   const prevIsLoggedInRef = useRef<boolean>(isLoggedIn);
+  const prevDashboardTabRef = useRef<string | null>(null);
+  const lastActivatedDashboardKeyRef = useRef<string>('');
 
   useEffect(() => {
     const wasLoggedIn = prevIsLoggedInRef.current;
     prevIsLoggedInRef.current = isLoggedIn;
+    if (!isLoggedIn) {
+      prevDashboardTabRef.current = null;
+      lastActivatedDashboardKeyRef.current = '';
+      return;
+    }
     if (!wasLoggedIn && isLoggedIn && currentUser?.role) {
       const landingTab = resolvePostLoginLandingTab(currentUser.role);
       setActiveTab(landingTab);
+      if (DASHBOARD_TABS.has(landingTab)) {
+        setDashboardActivationNonce(n => n + 1);
+      }
       try {
         const userKey = currentUser?.id || currentUser?.role || 'default';
         safeLocalStorageSet(`morajaws_active_tab_${userKey}`, landingTab);
@@ -1443,6 +1463,9 @@ const MainLayout: React.FC = () => {
     }
 
     setActiveTab(targetTab);
+    if (DASHBOARD_TABS.has(targetTab)) {
+      setDashboardActivationNonce(n => n + 1);
+    }
     if (
       ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
         targetTab
@@ -1490,6 +1513,9 @@ const MainLayout: React.FC = () => {
           setActiveKpiDrilldown(null);
         }
         setActiveTab(targetTab);
+        if (DASHBOARD_TABS.has(targetTab)) {
+          setDashboardActivationNonce(n => n + 1);
+        }
         if (
           ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
             targetTab
@@ -1650,10 +1676,65 @@ const MainLayout: React.FC = () => {
     };
   }, [isLoggedIn, isInstaller]);
 
-  // SWR background revalidation whenever navigating between WO routes
+  // Explicit Dashboard Activation Fresh Fetch (initial post-gate mount, return from menu, re-click, scope/filter change)
+  useEffect(() => {
+    if (!isLoggedIn || currentUser?.mustChangePassword || !isAttendanceCleared) {
+      return;
+    }
+    if (!DASHBOARD_TABS.has(activeTab)) {
+      prevDashboardTabRef.current = activeTab;
+      return;
+    }
+    const prevTab = prevDashboardTabRef.current;
+    const reason: 'initial_open' | 'tab_switch' | 'reclick' =
+      prevTab === null ? 'initial_open' : prevTab === activeTab ? 'reclick' : 'tab_switch';
+
+    const activationKey = [
+      activeTab,
+      dashboardActivationNonce,
+      currentUser?.id || '',
+      currentUser?.role || '',
+      currentUser?.contractorId || '',
+      currentUser?.contractor || '',
+      currentUser?.area || '',
+      todayWIB,
+      kpiContractorFilter,
+      kpiAreaFilter
+    ].join('|');
+
+    if (lastActivatedDashboardKeyRef.current === activationKey) {
+      return;
+    }
+    lastActivatedDashboardKeyRef.current = activationKey;
+    prevDashboardTabRef.current = activeTab;
+
+    void activateDashboardRefresh({
+      tab: activeTab,
+      reason,
+      activationKey,
+      force: true
+    });
+  }, [
+    isLoggedIn,
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.contractorId,
+    currentUser?.contractor,
+    currentUser?.area,
+    currentUser?.mustChangePassword,
+    isAttendanceCleared,
+    activeTab,
+    dashboardActivationNonce,
+    todayWIB,
+    kpiContractorFilter,
+    kpiAreaFilter,
+    activateDashboardRefresh
+  ]);
+
+  // SWR background revalidation whenever navigating between non-dashboard WO routes
   useEffect(() => {
     if (!isLoggedIn || currentUser?.mustChangePassword) return;
-    if (WO_NAVIGATION_ROUTES.has(activeTab)) {
+    if (WO_NAVIGATION_ROUTES.has(activeTab) && !DASHBOARD_TABS.has(activeTab)) {
       void revalidateWoView(activeTab, { silent: true });
     }
   }, [isLoggedIn, currentUser?.mustChangePassword, activeTab, revalidateWoView]);

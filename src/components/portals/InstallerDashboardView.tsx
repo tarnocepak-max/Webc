@@ -180,9 +180,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         kpiSummary,
         kpiError,
         isMatchedFilter: isBackendSummaryMatched,
-        hasLocalTickets: todayTickets.length > 0
+        hasLocalTickets: todayTickets.length > 0,
+        isRefreshing: Boolean(isKpiLoading)
       }),
-    [kpiSummary, kpiError, isBackendSummaryMatched, todayTickets.length]
+    [kpiSummary, kpiError, isBackendSummaryMatched, todayTickets.length, isKpiLoading]
   );
 
   const isKpiHardError = freshnessStatus === 'ERROR';
@@ -751,6 +752,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               status={freshnessStatus}
               lastUpdatedAt={lastKpiUpdatedAt}
               errorMessage={kpiError}
+              isRefreshing={Boolean(isKpiLoading)}
               compact
             />
             <button

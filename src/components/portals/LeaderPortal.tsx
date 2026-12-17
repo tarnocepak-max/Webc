@@ -903,9 +903,22 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setTimeout(() => setNotice(null), 4500);
   };
 
-  // Refresh handler
-  const handleRefresh = () => {
-    toast.success('Data Portal Leader berhasil diperbarui dari database.', 'Data Diperbarui');
+  // Refresh handler: performs real Supabase WO + KPI refresh rather than static toast
+  const [isRefreshingPortal, setIsRefreshingPortal] = useState(false);
+  const handleRefresh = async () => {
+    if (isRefreshingPortal) return;
+    setIsRefreshingPortal(true);
+    try {
+      await Promise.all([
+        refreshActiveTickets({ userInitiated: true }),
+        refreshKpiSummary({ force: true })
+      ]);
+      toast.success('Data Portal Leader berhasil diperbarui dari database.', 'Data Diperbarui');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal memperbarui data Portal Leader dari server.', 'Gagal Sinkronisasi');
+    } finally {
+      setIsRefreshingPortal(false);
+    }
   };
 
   const isTicketAssigned = (t: Ticket): boolean => {
@@ -2949,9 +2962,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           scopeContractor: leaderContractor,
           scopeArea: leaderArea
         }),
-        hasLocalTickets: todayContractorTickets.length > 0
+        hasLocalTickets: todayContractorTickets.length > 0,
+        isRefreshing: Boolean(isKpiLoading)
       }),
-    [kpiSummary, kpiError, todayWIB, currentUser.role, currentUser.id, currentUser.contractorId, leaderContractor, leaderArea, todayContractorTickets.length]
+    [kpiSummary, kpiError, todayWIB, currentUser.role, currentUser.id, currentUser.contractorId, leaderContractor, leaderArea, todayContractorTickets.length, isKpiLoading]
   );
 
   const isLeaderKpiHardError = leaderFreshnessStatus === 'ERROR';
@@ -2992,6 +3006,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   status={leaderFreshnessStatus}
                   lastUpdatedAt={lastKpiUpdatedAt}
                   errorMessage={kpiError}
+                  isRefreshing={Boolean(isKpiLoading)}
                   compact
                 />
               </div>
@@ -3635,8 +3650,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           onOpenAuditTrail={() => setIsAuditTrailModalOpen(true)}
           onSelectTicket={onSelectTicket}
           onRefreshData={async () => {
-            await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
-            handleRefresh();
+            await Promise.all([handleRefresh(), reloadAssignmentFeed()]);
           }}
           onJumpToAssignTab={() => setActiveTab('wo_assignment')}
           onJumpToProgressTab={() => (onNavigate ? onNavigate('progress_dashboard') : setActiveTab('wo_assignment'))}

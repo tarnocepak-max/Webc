@@ -70,6 +70,8 @@ export interface CommandHubStatusIndicator {
   status: 'LIVE' | 'STALE' | 'ESTIMASI' | 'ERROR' | 'ONLINE' | 'OFFLINE';
   /** Short WIB time in HH.mm format (no seconds). */
   timeText?: string;
+  /** True while a fresh backend KPI request is actively running. */
+  isRefreshing?: boolean;
   /** Override label text shown beside the status dot. */
   label?: string;
   title?: string;
@@ -157,6 +159,9 @@ function formatStatusIndicatorText(indicator: CommandHubStatusIndicator): string
     case 'ONLINE':
       return 'Siap kerja';
     case 'STALE':
+      if (indicator.isRefreshing) {
+        return time ? `Stale · Memperbarui (${time})` : 'Stale · Memperbarui';
+      }
       return time ? `Stale ${time}` : 'Stale';
     case 'OFFLINE':
       return 'Offline';

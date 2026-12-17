@@ -1433,6 +1433,49 @@ export interface WOKpiDrilldownFilter {
   installerName?: string;
 }
 
+export type WOKpiDrilldownSortBy =
+  | 'woNumber'
+  | 'customerName'
+  | 'contractor'
+  | 'area'
+  | 'picDispatch'
+  | 'approvalDate'
+  | 'appointmentDate'
+  | 'updatedAt'
+  | 'installerName'
+  | 'workStatus'
+  | 'checkInAt';
+
+export interface WOKpiDrilldownParams {
+  filterKey: WOKpiFilterKey;
+  date?: string;
+  contractor?: string;
+  area?: string;
+  installerName?: string;
+  search?: string;
+  sortBy?: string;
+  sortDir?: 'asc' | 'desc';
+  page?: number;
+  limit?: number | 'ALL';
+}
+
+export interface WOKpiDrilldownResult {
+  tickets: Ticket[];
+  total: number;
+  totalUnfiltered: number;
+  page: number;
+  limit: number | 'ALL';
+  totalPages: number;
+  filterKey: WOKpiFilterKey;
+  dateWIB: string;
+  contractorFilter: string;
+  areaFilter: string;
+  installerName?: string;
+  scopeRole: UserRole | string;
+  dataCompleteness: 'COMPLETE' | 'INCOMPLETE';
+  serverTime?: string;
+}
+
 export interface ActiveImportBatchFilter {
   jobId: string;
   sourceFile?: string;

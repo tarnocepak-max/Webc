@@ -184,7 +184,7 @@ const ALL_61_ROUTE_MAPPINGS: readonly RouteMappingSpec[] = [
   { routeId: 'monitoring_maps', canonicalTarget: 'monitoring_maps', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Monitoring Maps' },
   { routeId: 'installer_mgmt', canonicalTarget: 'installer_mgmt', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'leader'], note: 'Management Installer (Superadmin RO, Leader RW)' },
   { routeId: 'quota_settings', canonicalTarget: 'quota_settings', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'leader'], note: 'Pengaturan Kuota (Superadmin RW, Leader RO)' },
-  { routeId: 'staff_leave_schedule', canonicalTarget: 'staff_leave_schedule', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Cuti & Jadwal Staf' },
+  { routeId: 'staff_leave_schedule', canonicalTarget: 'staff_leave_schedule', category: 'contractor_field_ops', allowedRoles: ['super_admin', 'dispatch', 'leader'], note: 'Jadwal' },
   { routeId: 'staff_attendance', canonicalTarget: 'staff_attendance', category: 'contractor_field_ops', allowedRoles: ['super_admin'], note: 'Absensi & Monitoring Staf' },
 
   // Group 3: Laporan & analitik (reports_analytics)

@@ -18,6 +18,7 @@ import {
 import { buildRosterExcelBuffer } from '../src/utils/rosterExcelExport.ts';
 import { DEFAULT_NAVIGATION_CONFIG } from '../src/constants/defaultNavigationConfig.ts';
 import { DEFAULT_STANDALONE_MENUS, DEFAULT_SUBMENU_ITEMS } from '../src/constants/defaultConfig.ts';
+import { migrateLegacyMenuLabel } from '../src/utils/navigationDocSanitizer.ts';
 import { ICON_REGISTRY } from '../src/components/layout/sidebar/iconRegistry.ts';
 import { canRoleNavigateToTab } from '../src/components/notification/useNotificationCenter.ts';
 import type {
@@ -401,27 +402,69 @@ test('Structural invariants: staff_leave_schedule IDs, nav counts, super_admin-o
   // Migration 026 MUST NOT be executed or registered in migrationRunner.ts
   assert.doesNotMatch(migrationRunnerSrc, /026_staff_leave_and_schedule_system/);
 
-  // Tabel Jadwal tab (first/default), 4-tab nav order, toolbar actions, and PersonalRosterStrip must be wired cleanly
+  // Simplified 4-tab nav order ('Roster', 'Persetujuan', 'Kalender', 'Pengaturan'), legacy label migration, & PersonalRosterStrip
   const scheduleViewSrc = readRepoFile('src/components/leave/StaffLeaveScheduleView.tsx');
   const rosterTabSrc = readRepoFile('src/components/leave/LeaveRosterTab.tsx');
+  const headerSrc = readRepoFile('src/components/leave/ScheduleHeader.tsx');
+  const kpiSrc = readRepoFile('src/components/leave/ScheduleKpiSummary.tsx');
+  const approvalPanelSrc = readRepoFile('src/components/leave/LeaveApprovalPanel.tsx');
+  const calendarPanelSrc = readRepoFile('src/components/leave/ScheduleCalendarPanel.tsx');
+  const settingsPanelSrc = readRepoFile('src/components/leave/ScheduleSettingsPanel.tsx');
+  const settingsModalSrc = readRepoFile('src/components/leave/StaffLeaveSettingsModal.tsx');
+  const previewModalSrc = readRepoFile('src/components/leave/AutoSchedulePreviewModal.tsx');
+  const personalStripSrc = readRepoFile('src/components/leave/PersonalRosterStrip.tsx');
   const myProfileSrc = readRepoFile('src/components/profile/MyProfileView.tsx');
 
+  // Task A: Menu label renamed to 'Jadwal' while preserving ID 'staff_leave_schedule'
+  const navScheduleItem = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_leave_schedule');
+  const subScheduleItem = DEFAULT_SUBMENU_ITEMS.find(m => m.id === 'staff_leave_schedule');
+  assert.equal(navScheduleItem?.name, 'Jadwal');
+  assert.equal(subScheduleItem?.label, 'Jadwal');
+  assert.equal(migrateLegacyMenuLabel('staff_leave_schedule', 'Cuti & Jadwal Staf'), 'Jadwal');
+  assert.equal(migrateLegacyMenuLabel('staff_leave_schedule', 'Cuti & Jadwal'), 'Jadwal');
+  assert.equal(migrateLegacyMenuLabel('staff_leave_schedule', 'Jadwal Tim Lapangan'), 'Jadwal Tim Lapangan');
+  assert.match(headerSrc, />\s*Jadwal\s*</);
+
+  // Task B & H: Modular 4-tab structure
   assert.match(scheduleViewSrc, /useState<WorkspaceTab>\('roster'\)/);
   assert.doesNotMatch(scheduleViewSrc, /Atur & Auto-Generate/);
   assert.doesNotMatch(scheduleViewSrc, /'direct_auto'/);
 
-  const idxRoster = scheduleViewSrc.indexOf("label: 'Tabel Jadwal'");
+  const idxRoster = scheduleViewSrc.indexOf("label: 'Roster'");
   const idxApprovals = scheduleViewSrc.indexOf("label: 'Persetujuan'");
-  const idxCalendar = scheduleViewSrc.indexOf("label: 'Kalender & Coverage'");
+  const idxCalendar = scheduleViewSrc.indexOf("label: 'Kalender'");
   const idxSettings = scheduleViewSrc.indexOf("label: 'Pengaturan'");
   assert.ok(idxRoster > 0 && idxApprovals > idxRoster && idxCalendar > idxApprovals && idxSettings > idxCalendar);
 
+  assert.match(kpiSrc, /Staf Aktif/);
+  assert.match(kpiSrc, /Staf Libur Hari Ini/);
+  assert.match(kpiSrc, /Pengajuan Menunggu/);
+  assert.match(kpiSrc, /Coverage Operasional/);
+
   assert.match(rosterTabSrc, /Pengaturan Libur Staff/);
   assert.match(rosterTabSrc, /Generate Jadwal/);
+  assert.match(rosterTabSrc, /md:hidden/); // Mobile card roster layout
+  assert.match(rosterTabSrc, /min-h-\[44px\]/); // Touch targets on mobile
   assert.match(scheduleViewSrc, /autoPreviewSchedules/);
   assert.match(scheduleViewSrc, /AutoSchedulePreviewResponse/);
   assert.match(scheduleViewSrc, /autoPublishSchedules/);
   assert.match(scheduleViewSrc, /LeaveRosterTab/);
+  assert.match(scheduleViewSrc, /ScheduleHeader/);
+  assert.match(scheduleViewSrc, /ScheduleKpiSummary/);
+  assert.match(scheduleViewSrc, /LeaveApprovalPanel/);
+  assert.match(scheduleViewSrc, /ScheduleCalendarPanel/);
+  assert.match(scheduleViewSrc, /ScheduleSettingsPanel/);
+  assert.match(scheduleViewSrc, /StaffLeaveSettingsModal/);
+  assert.match(scheduleViewSrc, /AutoSchedulePreviewModal/);
+
+  // Task D, E, F assertions
+  assert.match(approvalPanelSrc, /Alasan Penolakan \(Wajib\)/);
+  assert.match(settingsModalSrc, /Aturan Jadwal/);
+  assert.match(settingsModalSrc, /Pembagian Tim/);
+  assert.match(settingsModalSrc, /Penerapan Jadwal/);
+  assert.match(previewModalSrc, /Coverage Sebelum vs Sesudah/);
+  assert.match(previewModalSrc, /confirmPublishChecked/);
+  assert.match(personalStripSrc, /md:hidden/);
   assert.match(myProfileSrc, /PersonalRosterStrip/);
 });
 
@@ -564,12 +607,23 @@ test('getStaffRoleBadgeMeta maps primary MoraJaws roles and unknown roles cleanl
 test('UI Revision: Read-Only Installer indicator, National Holiday header colors strictly gated on col.isHoliday, and 3D tactile buttons', () => {
   const rosterTabSrc = readRepoFile('src/components/leave/LeaveRosterTab.tsx');
   const scheduleViewSrc = readRepoFile('src/components/leave/StaffLeaveScheduleView.tsx');
+  const settingsPanelSrc = readRepoFile('src/components/leave/ScheduleSettingsPanel.tsx');
+  const headerSrc = readRepoFile('src/components/leave/ScheduleHeader.tsx');
+  const approvalPanelSrc = readRepoFile('src/components/leave/LeaveApprovalPanel.tsx');
+  const settingsModalSrc = readRepoFile('src/components/leave/StaffLeaveSettingsModal.tsx');
+  const combinedScheduleSrc = [
+    scheduleViewSrc,
+    headerSrc,
+    approvalPanelSrc,
+    settingsPanelSrc,
+    settingsModalSrc
+  ].join('\n');
   const indexCssSrc = readRepoFile('src/index.css');
 
   // 1. Role authorization read-only banner/badge for Installers under Superadmin & non-Installer exclusion in modals
   assert.match(rosterTabSrc, /READ ONLY — MANAGED BY LEADER/);
   assert.match(rosterTabSrc, /manageableRosterRows/);
-  assert.match(scheduleViewSrc, /READ ONLY — MANAGED BY LEADER/);
+  assert.match(settingsPanelSrc, /READ ONLY — MANAGED BY LEADER/);
   assert.match(scheduleViewSrc, /manageableStaff/);
   assert.match(scheduleViewSrc, /availableAutoRoleOptions/);
 
@@ -581,17 +635,17 @@ test('UI Revision: Read-Only Installer indicator, National Holiday header colors
   assert.match(rosterTabSrc, /LIBUR NASIONAL/);
   assert.match(rosterTabSrc, /col\.isHoliday\s*\?/);
 
-  // 3. 3D button system tokens present across index.css, LeaveRosterTab, and StaffLeaveScheduleView
+  // 3. 3D button system tokens present across index.css, LeaveRosterTab, and modular Schedule components
   for (const btnClass of ['btn-3d-primary', 'btn-3d-lilac', 'btn-3d-secondary', 'btn-3d-danger', 'btn-3d-success', 'btn-3d-icon']) {
     assert.ok(indexCssSrc.includes(`.${btnClass}`), `Expected .${btnClass} in src/index.css`);
     assert.ok(rosterTabSrc.includes(btnClass), `Expected ${btnClass} used in LeaveRosterTab.tsx`);
   }
   assert.ok(indexCssSrc.includes('html:not(.dark) .btn-3d-primary'), 'Expected Light Mode 3D button style');
   assert.ok(indexCssSrc.includes(':focus-visible'), 'Expected accessible focus-visible style on 3D buttons');
-  assert.ok(scheduleViewSrc.includes('btn-3d-primary'));
-  assert.ok(scheduleViewSrc.includes('btn-3d-lilac'));
-  assert.ok(scheduleViewSrc.includes('btn-3d-danger'));
-  assert.ok(scheduleViewSrc.includes('btn-3d-icon'));
+  assert.ok(combinedScheduleSrc.includes('btn-3d-primary'));
+  assert.ok(combinedScheduleSrc.includes('btn-3d-lilac'));
+  assert.ok(combinedScheduleSrc.includes('btn-3d-danger'));
+  assert.ok(combinedScheduleSrc.includes('btn-3d-icon'));
 });
 
 

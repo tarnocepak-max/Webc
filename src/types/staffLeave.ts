@@ -227,8 +227,23 @@ export interface AutoSchedulePreviewItem {
   ruleId: string;
   poolKey: string;
   poolSize: number;
+  activeBeforeAssign?: number;
+  offBeforeAssign?: number;
   activeAfterAssign: number;
   offOnDateAfterAssign: number;
+}
+
+export interface AutoScheduleDailyCoverageSummary {
+  date: string;
+  totalStaff: number;
+  activeBefore: number;
+  offBefore: number;
+  activeAfter: number;
+  offAfter: number;
+  coverageBeforePct: number;
+  coverageAfterPct: number;
+  proposedOffCount: number;
+  hasShortage: boolean;
 }
 
 export interface AutoSchedulePreviewWarning {
@@ -252,6 +267,7 @@ export interface AutoSchedulePreviewResponse {
   items: AutoSchedulePreviewItem[];
   nationalHolidaysInRange: StaffNationalHoliday[];
   warnings: AutoSchedulePreviewWarning[];
+  dailyCoverageSummary?: AutoScheduleDailyCoverageSummary[];
 }
 
 export interface AutoSchedulePublishResponse {

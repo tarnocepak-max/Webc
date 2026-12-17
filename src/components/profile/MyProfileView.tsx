@@ -755,7 +755,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               <div className="flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-bold">Fitur Cuti & Jadwal Menunggu Inisialisasi Database</div>
+                  <div className="font-bold">Modul Jadwal Menunggu Inisialisasi Database</div>
                   <p className="mt-0.5">
                     Skema tabel cuti & jadwal kerja staf belum tersedia di Supabase. Hubungi Superadmin untuk menjalankan migrasi terkait.
                   </p>

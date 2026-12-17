@@ -53,11 +53,11 @@ interface LeaveRosterTabProps {
 }
 
 const CELL_STYLES: Record<RosterCell['code'], string> = {
-  OFF: 'bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-100 font-bold',
-  CUTI: 'bg-violet-100 text-violet-900 dark:bg-violet-500/35 dark:text-violet-100 font-bold',
+  OFF: 'bg-[#F5EEFF] text-[#7135B5] dark:bg-[#7135B5]/35 dark:text-[#FDF7FF] font-bold',
+  CUTI: 'bg-violet-200/90 text-violet-950 dark:bg-violet-500/45 dark:text-white font-bold',
   IZIN: 'bg-amber-100 text-amber-900 dark:bg-amber-500/35 dark:text-amber-100 font-bold',
-  SAKIT: 'bg-rose-100 text-rose-900 dark:bg-rose-500/35 dark:text-rose-100 font-bold',
-  WORK: 'bg-white/90 text-slate-400 dark:bg-[#160D29]/80 dark:text-slate-500'
+  SAKIT: 'bg-rose-100 text-[#93000A] dark:bg-[#93000A]/45 dark:text-rose-100 font-bold',
+  WORK: 'bg-white/95 text-slate-400 dark:bg-[#160D29]/85 dark:text-slate-500'
 };
 
 export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
@@ -101,6 +101,12 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   const [resetPreview, setResetPreview] = useState<ResetRosterResponse | null>(null);
   const [loadingResetPreview, setLoadingResetPreview] = useState<boolean>(false);
   const [resettingRoster, setResettingRoster] = useState<boolean>(false);
+
+  // Mobile per-staff calendar drawer & Contextual bulk selection
+  const [mobileDetailStaff, setMobileDetailStaff] = useState<RosterStaffRow | null>(null);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [bulkDate, setBulkDate] = useState<string>(todayDate);
+  const [bulkSaving, setBulkSaving] = useState<boolean>(false);
 
   const loadRoster = useCallback(async () => {
     setLoading(true);
@@ -195,6 +201,126 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   }, [roster?.staffRows, roster?.canEdit, roster?.isSelfOnly, isSuperAdmin]);
 
   const hasManageableRows = manageableRosterRows.length > 0;
+  const manageableIdSet = useMemo(
+    () => new Set(manageableRosterRows.map(r => r.userId)),
+    [manageableRosterRows]
+  );
+
+  // Keep selected IDs strictly valid against current manageable rows
+  const validSelectedIds = useMemo(
+    () => selectedUserIds.filter(id => manageableIdSet.has(id)),
+    [selectedUserIds, manageableIdSet]
+  );
+
+  useEffect(() => {
+    if (roster?.dates && roster.dates.length > 0) {
+      const hasTodayInMonth = roster.dates.some(d => d.dateStr === todayDate);
+      setBulkDate(hasTodayInMonth ? todayDate : roster.dates[0].dateStr);
+    }
+  }, [roster?.month, roster?.dates, todayDate]);
+
+  useEffect(() => {
+    if (mobileDetailStaff && roster?.staffRows) {
+      const fresh = roster.staffRows.find(r => r.userId === mobileDetailStaff.userId) || null;
+      setMobileDetailStaff(fresh);
+    }
+  }, [roster?.staffRows, mobileDetailStaff]);
+
+  const monthCoverageOverview = useMemo(() => {
+    const list = roster?.dailySummary || [];
+    if (list.length === 0) return null;
+    const todayEntry = list.find(d => d.date === todayDate);
+    const minEntry = list.reduce((min, d) => (d.activeCount < min.activeCount ? d : min), list[0]);
+    const shortageDays = list.filter(d => d.isBelowMinActive).length;
+    const avgPct = Math.round(list.reduce((s, d) => s + d.activePercentage, 0) / list.length);
+    return { todayEntry, minEntry, shortageDays, avgPct };
+  }, [roster?.dailySummary, todayDate]);
+
+  const toggleSelectRow = (userId: string) => {
+    if (!manageableIdSet.has(userId)) return;
+    setSelectedUserIds(prev =>
+      prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
+    );
+  };
+
+  const toggleSelectAllManageable = () => {
+    const visibleManageable = filteredStaffRows
+      .filter(r => manageableIdSet.has(r.userId))
+      .map(r => r.userId);
+    if (visibleManageable.length === 0) return;
+    const allSelected = visibleManageable.every(id => validSelectedIds.includes(id));
+    if (allSelected) {
+      setSelectedUserIds(prev => prev.filter(id => !visibleManageable.includes(id)));
+    } else {
+      setSelectedUserIds(prev => Array.from(new Set([...prev, ...visibleManageable])));
+    }
+  };
+
+  const handleBulkGroupAssign = async (groupVal: LeaveGroup) => {
+    if (validSelectedIds.length === 0 || bulkSaving) return;
+    setBulkSaving(true);
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const uid of validSelectedIds) {
+        try {
+          await updateLeaveRoster({ targetUserId: uid, leaveGroup: groupVal });
+          okCount += 1;
+        } catch {
+          failCount += 1;
+        }
+      }
+      if (okCount > 0) {
+        toast.success(
+          `${okCount} staf berhasil dipindahkan ke Grup G${groupVal}${failCount > 0 ? ` (${failCount} gagal)` : ''}.`,
+          'Bulk Grup Diperbarui'
+        );
+      } else {
+        toast.error('Gagal memperbarui grup untuk staf terpilih.', 'Gagal');
+      }
+      setSelectedUserIds([]);
+      await loadRoster();
+      onRosterMutated?.();
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
+  const handleBulkDateStatus = async (status: 'OFF' | 'WORK' | 'RESET') => {
+    if (validSelectedIds.length === 0 || !bulkDate || bulkSaving) return;
+    setBulkSaving(true);
+    let okCount = 0;
+    let skipCount = 0;
+    try {
+      for (const uid of validSelectedIds) {
+        try {
+          await updateLeaveRoster({
+            targetUserId: uid,
+            date: bulkDate,
+            status,
+            reason: `Bulk ${status} (${formatIndonesianDateShort(bulkDate)})`
+          });
+          okCount += 1;
+        } catch {
+          skipCount += 1;
+        }
+      }
+      if (okCount > 0) {
+        toast.success(
+          `${okCount} staf diperbarui menjadi ${status} pada ${formatIndonesianDateShort(bulkDate)}${
+            skipCount > 0 ? ` (${skipCount} dilewati karena terproteksi)` : ''
+          }.`,
+          'Bulk Jadwal Diperbarui'
+        );
+      } else {
+        toast.warning('Tidak ada perubahan yang dapat diterapkan (sel mungkin terproteksi).', 'Bulk Jadwal');
+      }
+      await loadRoster();
+      onRosterMutated?.();
+    } finally {
+      setBulkSaving(false);
+    }
+  };
 
   const loadResetPreview = useCallback(
     async (targetUid: string) => {
@@ -539,67 +665,175 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
         </div>
       </div>
 
-      {/* Status Publikasi Satu Sumber Kebenaran (staff_work_schedules) */}
+      {/* Ringkasan Coverage Langsung + Status Publikasi */}
       {roster && (
-        <div
-          className={`p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-            roster.publicationStatus === 'PUBLISHED'
-              ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-100'
-              : roster.publicationStatus === 'PARTIAL' || roster.publicationStatus === 'NOT_PUBLISHED'
-              ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-100'
-              : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8]'
-          }`}
-        >
-          <div className="flex items-start sm:items-center gap-2">
-            {roster.publicationStatus === 'PUBLISHED' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-300 mt-0.5 sm:mt-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-300 mt-0.5 sm:mt-0" />
-            )}
-            <div>
-              <span className="font-bold">
-                {roster.publicationStatus === 'PUBLISHED'
-                  ? 'Status Bulan: Sudah Dipublikasikan'
-                  : roster.publicationStatus === 'PARTIAL'
-                  ? 'Status Bulan: Sebagian Dipublikasikan'
-                  : roster.publicationStatus === 'NOT_PUBLISHED'
-                  ? 'Status Bulan: Belum Dipublikasikan (Draf Siklus)'
-                  : 'Status Bulan: Belum Ada Staf Bergrup (G1–G4)'}
-              </span>
-              <span className="ml-1.5 opacity-90">
-                {roster.publicationStatus === 'PUBLISHED'
-                  ? `Semua ${roster.publishedAutoOffCount} slot OFF otomatis sudah tersimpan di jadwal kerja dan dipakai oleh gate Absensi & blokir WO.`
-                  : roster.publicationStatus === 'NO_GROUPED_CYCLE'
-                  ? 'Tetapkan grup G1–G4 pada staf untuk mengaktifkan publikasi siklus otomatis.'
-                  : `${roster.unpublishedCycleOffCount} slot OFF siklus masih berupa draf dan belum mengunci gate Absensi maupun blokir WO 409. Klik "Publikasikan Jadwal Bulan Ini" untuk menulis ke jadwal kerja.`}
-              </span>
+        <div className="space-y-2.5">
+          {monthCoverageOverview && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="p-2.5 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Rata-rata Coverage Bulan</div>
+                <div className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                  {monthCoverageOverview.avgPct}% aktif
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Coverage Terendah</div>
+                <div
+                  className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                    monthCoverageOverview.minEntry.isBelowMinActive
+                      ? 'text-[#BA1A1A] dark:text-rose-300'
+                      : 'text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {monthCoverageOverview.minEntry.activeCount}/{monthCoverageOverview.minEntry.totalStaff} ({formatIndonesianDateShort(monthCoverageOverview.minEntry.date)})
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Hari Di Bawah Min ({roster.minActiveStaff})</div>
+                <div
+                  className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                    monthCoverageOverview.shortageDays > 0
+                      ? 'text-[#BA1A1A] dark:text-rose-300'
+                      : 'text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {monthCoverageOverview.shortageDays} hari
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Status Publikasi</div>
+                <div className="text-sm font-extrabold tabular-nums text-[#7135B5] dark:text-[#DAB9FF] mt-0.5">
+                  {roster.publishedAutoOffCount}/{roster.expectedCycleOffCount} slot OFF
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              roster.publicationStatus === 'PUBLISHED'
+                ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-100'
+                : roster.publicationStatus === 'PARTIAL' || roster.publicationStatus === 'NOT_PUBLISHED'
+                ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-100'
+                : 'bg-slate-50 dark:bg-[#160D29] border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8]'
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-2">
+              {roster.publicationStatus === 'PUBLISHED' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-300 mt-0.5 sm:mt-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-300 mt-0.5 sm:mt-0" />
+              )}
+              <div>
+                <span className="font-bold">
+                  {roster.publicationStatus === 'PUBLISHED'
+                    ? 'Status Bulan: Sudah Dipublikasikan'
+                    : roster.publicationStatus === 'PARTIAL'
+                    ? 'Status Bulan: Sebagian Dipublikasikan'
+                    : roster.publicationStatus === 'NOT_PUBLISHED'
+                    ? 'Status Bulan: Belum Dipublikasikan (Draf Siklus)'
+                    : 'Status Bulan: Belum Ada Staf Bergrup (G1–G4)'}
+                </span>
+                <span className="ml-1.5 opacity-90">
+                  {roster.publicationStatus === 'PUBLISHED'
+                    ? `Semua ${roster.publishedAutoOffCount} slot OFF sudah aktif pada jadwal kerja resmi.`
+                    : roster.publicationStatus === 'NO_GROUPED_CYCLE'
+                    ? 'Tetapkan grup G1–G4 pada staf untuk mengaktifkan rotasi siklus.'
+                    : `${roster.unpublishedCycleOffCount} slot OFF masih draf dan belum dipublikasikan.`}
+                </span>
+              </div>
             </div>
           </div>
-          <span className="text-[11px] font-bold tabular-nums shrink-0">
-            {roster.publishedAutoOffCount}/{roster.expectedCycleOffCount} slot OFF terpublikasi
-          </span>
+        </div>
+      )}
+
+      {/* Contextual Bulk Action Bar (hanya tampil ketika >= 1 baris valid dipilih) */}
+      {validSelectedIds.length > 0 && (
+        <div
+          role="region"
+          aria-label="Aksi Massal Roster Terpilih"
+          className="p-3 rounded-2xl bg-[#F5EEFF] dark:bg-[#2B194D] border border-[#7135B5]/40 dark:border-[#A380FE]/40 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs shadow-sm print:hidden"
+        >
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-1 rounded-lg bg-[#7135B5] text-white font-extrabold tabular-nums">
+              {validSelectedIds.length} staf dipilih
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedUserIds([])}
+              className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+            >
+              Batal Pilihan
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-[#CEC0E8] mr-1">Pindah Grup:</span>
+            {([1, 2, 3, 4] as const).map(g => (
+              <button
+                key={g}
+                type="button"
+                disabled={bulkSaving}
+                onClick={() => void handleBulkGroupAssign(g)}
+                className="btn-3d-lilac px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold cursor-pointer"
+              >
+                G{g}
+              </button>
+            ))}
+
+            <span className="mx-1 text-slate-300 dark:text-white/20">|</span>
+
+            <input
+              type="date"
+              value={bulkDate}
+              min={roster?.dates?.[0]?.dateStr}
+              max={roster?.dates?.[roster.dates.length - 1]?.dateStr}
+              onChange={e => setBulkDate(e.target.value)}
+              aria-label="Tanggal Aksi Massal"
+              className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-white dark:bg-[#160D29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+            />
+            <button
+              type="button"
+              disabled={bulkSaving}
+              onClick={() => void handleBulkDateStatus('OFF')}
+              className="btn-3d-primary px-3 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold cursor-pointer"
+            >
+              Set OFF
+            </button>
+            <button
+              type="button"
+              disabled={bulkSaving}
+              onClick={() => void handleBulkDateStatus('WORK')}
+              className="btn-3d-success px-3 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold cursor-pointer"
+            >
+              Set MASUK
+            </button>
+          </div>
         </div>
       )}
 
       {/* Legenda Status Sel */}
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-100 text-sky-900 dark:bg-sky-500/30 dark:text-sky-100 font-semibold">
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#F5EEFF] text-[#7135B5] dark:bg-[#7135B5]/35 dark:text-[#FDF7FF] font-semibold border border-[#DAB9FF]/60 dark:border-[#A380FE]/40">
           OFF · Dipublikasikan
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-50/70 text-sky-900 dark:bg-sky-500/15 dark:text-sky-100 border border-dashed border-sky-500 font-semibold">
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#FDF7FF] text-[#7135B5] dark:bg-[#7135B5]/15 dark:text-[#DAB9FF] border border-dashed border-[#A380FE] font-semibold">
           OFF · Draf (Belum Dipublikasikan)
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-violet-100 text-violet-900 dark:bg-violet-500/35 dark:text-violet-100 font-semibold">
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-violet-200/90 text-violet-950 dark:bg-violet-500/45 dark:text-white font-semibold">
           CUTI · Disetujui
         </span>
         <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-500/35 dark:text-amber-100 font-semibold">
           IZIN · Disetujui
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-rose-100 text-rose-900 dark:bg-rose-500/35 dark:text-rose-100 font-semibold">
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-rose-100 text-[#93000A] dark:bg-[#93000A]/45 dark:text-rose-100 font-semibold">
           SAKIT · Disetujui
         </span>
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-white dark:bg-[#140B29] border-2 border-emerald-500 text-emerald-700 dark:text-emerald-300 font-semibold">
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-white dark:bg-[#160D29] border-2 border-emerald-500 text-emerald-700 dark:text-emerald-300 font-semibold">
           Garis Hijau · Edit Manual
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#FCE7EF] text-[#DC2626] dark:bg-[#3B1228] dark:text-[#FCA5A5] border border-[#F9A8D4] font-semibold">
+          Libur Nasional
         </span>
         <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-200 font-semibold">
           Merah · Aktif &lt; Min ({roster?.minActiveStaff ?? 1})
@@ -687,22 +921,144 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
         </div>
       )}
 
-      {/* Matriks Tabel Jadwal */}
+      {/* MOBILE ROSTER CARDS (< md): Hindari tabel 31 hari sempit di mobile */}
       {roster && filteredStaffRows.length > 0 && (
-        <div className="rounded-xl border border-slate-200 dark:border-white/15 overflow-x-auto max-h-[68vh] print:max-h-none print:overflow-visible bg-white dark:bg-[#140B29]">
+        <div className="md:hidden space-y-2.5 print:hidden">
+          {filteredStaffRows.map(staff => {
+            const roleMeta = getStaffRoleBadgeMeta(staff.role);
+            const subLocation = [staff.contractor, staff.area].filter(Boolean).join(' · ') || '-';
+            const rowCanManage = Boolean(
+              roster.canEdit &&
+                !roster.isSelfOnly &&
+                (typeof staff.canManage === 'boolean'
+                  ? staff.canManage
+                  : isSuperAdmin
+                  ? String(staff.role || '').toLowerCase() !== 'installer'
+                  : String(staff.role || '').toLowerCase() === 'installer')
+            );
+            const isSuperAdminReadOnlyInstaller = Boolean(
+              !rowCanManage && isSuperAdmin && String(staff.role || '').toLowerCase() === 'installer'
+            );
+            const todayCell = staff.cells.find(c => c.date === todayDate);
+            const offCount = staff.cells.filter(c => c.code === 'OFF').length;
+            const leaveCount = staff.cells.filter(
+              c => c.code === 'CUTI' || c.code === 'IZIN' || c.code === 'SAKIT'
+            ).length;
+            const isSelected = validSelectedIds.includes(staff.userId);
+
+            return (
+              <div
+                key={`mob-${staff.userId}`}
+                className="p-3.5 rounded-2xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10 space-y-2.5 text-xs shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {rowCanManage && (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectRow(staff.userId)}
+                        aria-label={`Pilih ${staff.name}`}
+                        className="w-5 h-5 mt-0.5 accent-[#7135B5] shrink-0 cursor-pointer"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-extrabold text-slate-900 dark:text-white">{staff.name}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-extrabold uppercase ${roleMeta.className}`}
+                        >
+                          {roleMeta.label}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-[#A380FE] mt-0.5">{subLocation}</div>
+                      {isSuperAdminReadOnlyInstaller && (
+                        <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-[9px] font-extrabold uppercase text-amber-800 dark:text-amber-200">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>READ ONLY — MANAGED BY LEADER</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <span className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-800 dark:bg-indigo-500/30 dark:text-indigo-100 font-extrabold text-[11px] shrink-0">
+                    {staff.leaveGroup ? `G${staff.leaveGroup}` : 'Tanpa Grup'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200/70 dark:border-white/10 text-[11px] tabular-nums">
+                  <div>
+                    <div className="text-slate-500 dark:text-[#A380FE]">Hari Ini</div>
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      {todayCell ? (todayCell.code === 'WORK' ? 'MASUK' : todayCell.code) : '-'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-[#A380FE]">Jadwal OFF</div>
+                    <div className="font-bold text-[#7135B5] dark:text-[#DAB9FF]">{offCount} hari</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-[#A380FE]">Cuti/Izin/Sakit</div>
+                    <div className="font-bold text-slate-900 dark:text-white">{leaveCount} hari</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMobileDetailStaff(staff)}
+                    className="btn-3d-primary flex-1 px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Detail Kalender ({roster.dates.length} hr)
+                  </button>
+                  {rowCanManage && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingGroupStaff(staff)}
+                      className="btn-3d-lilac px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Grup
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* DESKTOP MATRIKS TABEL JADWAL (>= md, tetap tampil saat print) */}
+      {roster && filteredStaffRows.length > 0 && (
+        <div className="hidden md:block print:block rounded-xl border border-slate-200 dark:border-white/15 overflow-x-auto max-h-[68vh] print:max-h-none print:overflow-visible bg-white dark:bg-[#140B29]">
           <table className="w-max min-w-full border-collapse text-xs">
             <thead>
-              {/* Baris 1: Nama Hari Indonesia (Header Hijau) */}
+              {/* Baris 1: Nama Hari Indonesia */}
               <tr className="h-8">
                 <th
                   scope="col"
-                  className="sticky top-0 left-0 z-30 w-10 min-w-[40px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-2 border-b border-r border-emerald-600 dark:border-emerald-700 text-center"
+                  className="sticky top-0 left-0 z-30 w-11 min-w-[44px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-1.5 border-b border-r border-emerald-600 dark:border-emerald-700 text-center"
                 >
-                  NO
+                  {hasManageableRows ? (
+                    <div className="flex items-center justify-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredStaffRows.some(r => manageableIdSet.has(r.userId)) &&
+                          filteredStaffRows
+                            .filter(r => manageableIdSet.has(r.userId))
+                            .every(r => validSelectedIds.includes(r.userId))
+                        }
+                        onChange={toggleSelectAllManageable}
+                        aria-label="Pilih semua staf yang dapat dikelola"
+                        className="w-3.5 h-3.5 accent-[#7135B5] cursor-pointer"
+                      />
+                    </div>
+                  ) : (
+                    'NO'
+                  )}
                 </th>
                 <th
                   scope="col"
-                  className="sticky top-0 left-[40px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-3 border-b border-r border-emerald-600 dark:border-emerald-700 text-left"
+                  className="sticky top-0 left-[44px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-emerald-700 dark:bg-emerald-900 text-white font-bold px-3 border-b border-r border-emerald-600 dark:border-emerald-700 text-left"
                 >
                   NAMA / GRUP
                 </th>
@@ -730,13 +1086,13 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               <tr className="min-h-[34px]">
                 <th
                   scope="col"
-                  className="sticky top-8 left-0 z-30 w-10 min-w-[40px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-2 py-1 border-b border-r border-amber-400 text-center text-[11px]"
+                  className="sticky top-8 left-0 z-30 w-11 min-w-[44px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-1.5 py-1 border-b border-r border-amber-400 text-center text-[11px]"
                 >
                   #
                 </th>
                 <th
                   scope="col"
-                  className="sticky top-8 left-[40px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 py-1 border-b border-r border-amber-400 text-left text-[11px]"
+                  className="sticky top-8 left-[44px] z-30 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-amber-300 dark:bg-amber-400 text-slate-900 font-bold px-3 py-1 border-b border-r border-amber-400 text-left text-[11px]"
                 >
                   Tanggal ({roster.month})
                 </th>
@@ -750,10 +1106,10 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                       className={`sticky top-8 z-20 px-1 py-0.5 border-b border-r text-center font-extrabold tabular-nums align-middle ${
                         col.isHoliday
                           ? `min-w-[58px] bg-[#FCE7EF] text-[#DB2777] border-[#F9A8D4] dark:bg-[#3B1228] dark:text-[#F472B6] dark:border-[#9D174D]/70 ${
-                              isToday ? 'underline decoration-2' : ''
+                              isToday ? 'ring-2 ring-inset ring-[#7135B5] underline decoration-2' : ''
                             }`
                           : isToday
-                          ? 'min-w-[42px] bg-amber-400 dark:bg-amber-500 text-slate-950 border-amber-500 underline decoration-2'
+                          ? 'min-w-[42px] bg-[#7135B5] text-white border-[#7135B5] underline decoration-2'
                           : 'min-w-[42px] bg-amber-300 dark:bg-amber-400 text-slate-900 border-amber-400'
                       }`}
                     >
@@ -786,16 +1142,28 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   !rowCanManage && isSuperAdmin && String(staff.role || '').toLowerCase() === 'installer'
                 );
                 const readOnlyText = staff.readOnlyReason || 'READ ONLY — MANAGED BY LEADER';
+                const isRowSelected = validSelectedIds.includes(staff.userId);
 
                 return (
                 <tr
                   key={staff.userId}
                   className="border-b border-slate-200/80 dark:border-white/10 hover:bg-slate-50/70 dark:hover:bg-white/[0.03]"
                 >
-                  <td className="sticky left-0 z-10 w-10 min-w-[40px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 text-center font-semibold text-slate-600 dark:text-[#CEC0E8] tabular-nums py-2">
-                    {idx + 1}
+                  <td className="sticky left-0 z-10 w-11 min-w-[44px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 text-center font-semibold text-slate-600 dark:text-[#CEC0E8] tabular-nums py-2">
+                    <div className="flex items-center justify-center gap-1">
+                      {rowCanManage && (
+                        <input
+                          type="checkbox"
+                          checked={isRowSelected}
+                          onChange={() => toggleSelectRow(staff.userId)}
+                          aria-label={`Pilih ${staff.name}`}
+                          className="w-3.5 h-3.5 accent-[#7135B5] cursor-pointer print:hidden"
+                        />
+                      )}
+                      <span>{idx + 1}</span>
+                    </div>
                   </td>
-                  <td className="sticky left-[40px] z-10 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 px-2.5 py-1.5">
+                  <td className="sticky left-[44px] z-10 min-w-[215px] sm:min-w-[260px] max-w-[285px] bg-white dark:bg-[#191030] border-r border-slate-200 dark:border-white/10 px-2.5 py-1.5">
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -864,7 +1232,7 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                   {staff.cells.map(cell => {
                     const isDraftOff = cell.code === 'OFF' && cell.isPublished === false;
                     const baseStyle = isDraftOff
-                      ? 'bg-sky-50/75 text-sky-800 dark:bg-sky-500/15 dark:text-sky-200 font-semibold border border-dashed border-sky-500/80 dark:border-sky-400/70'
+                      ? 'bg-[#FDF7FF] text-[#7135B5] dark:bg-[#7135B5]/15 dark:text-[#DAB9FF] font-semibold border border-dashed border-[#A380FE]/80'
                       : CELL_STYLES[cell.code];
                     const holidayTint =
                       cell.isHoliday && cell.code === 'WORK'
@@ -1342,6 +1710,83 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
                 {resettingRoster ? 'Mereset...' : 'Konfirmasi Reset'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL: DETAIL KALENDER BULANAN PER STAF (MOBILE) */}
+      {mobileDetailStaff && roster && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-staff-cal-title"
+        >
+          <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-5 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="mobile-staff-cal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                  {mobileDetailStaff.name}
+                </h3>
+                <p className="text-slate-500 dark:text-[#CEC0E8] mt-0.5">
+                  {roster.monthLabel} {roster.year} · Grup:{' '}
+                  <strong>{mobileDetailStaff.leaveGroup ? `G${mobileDetailStaff.leaveGroup}` : 'tanpa grup'}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDetailStaff(null)}
+                className="btn-3d-icon min-h-[40px] min-w-[40px] rounded-xl cursor-pointer flex items-center justify-center"
+                aria-label="Tutup kalender staf"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const rowManageable = Boolean(
+                roster.canEdit &&
+                  !roster.isSelfOnly &&
+                  (typeof mobileDetailStaff.canManage === 'boolean'
+                    ? mobileDetailStaff.canManage
+                    : isSuperAdmin
+                    ? String(mobileDetailStaff.role || '').toLowerCase() !== 'installer'
+                    : String(mobileDetailStaff.role || '').toLowerCase() === 'installer')
+              );
+              return (
+                <div className="grid grid-cols-7 gap-1.5">
+                  {mobileDetailStaff.cells.map(cell => {
+                    const dayCol = roster.dates.find(d => d.dateStr === cell.date);
+                    const isDraftOff = cell.code === 'OFF' && cell.isPublished === false;
+                    const isToday = cell.date === todayDate;
+                    const styleCls = isDraftOff
+                      ? 'bg-[#FDF7FF] text-[#7135B5] dark:bg-[#7135B5]/15 dark:text-[#DAB9FF] border-dashed border-[#A380FE]'
+                      : CELL_STYLES[cell.code];
+                    return (
+                      <button
+                        key={cell.date}
+                        type="button"
+                        disabled={!rowManageable}
+                        onClick={() => {
+                          if (!rowManageable) return;
+                          setEditingCell({ staff: mobileDetailStaff, cell });
+                          setCellReason('');
+                        }}
+                        className={`min-h-[52px] p-1 rounded-xl border text-center flex flex-col items-center justify-center gap-0.5 ${styleCls} ${
+                          cell.isHoliday ? 'border-[#F9A8D4] bg-[#FCE7EF]/60 dark:bg-[#3B1228]/50' : 'border-slate-200/80 dark:border-white/10'
+                        } ${isToday ? 'ring-2 ring-[#7135B5]' : ''} ${rowManageable ? 'cursor-pointer' : 'cursor-default'}`}
+                      >
+                        <span className="text-[11px] font-extrabold tabular-nums">
+                          {dayCol?.dayOfMonth || cell.date.slice(8)}
+                        </span>
+                        <span className="text-[9px] font-bold">
+                          {cell.code === 'WORK' ? (cell.isManualOverride ? 'MSK' : '·') : cell.code}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

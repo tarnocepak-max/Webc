@@ -136,7 +136,7 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
           { order: 2, id: 'monitoring_maps', label: 'Monitoring Maps' },
           { order: 3, id: 'installer_mgmt', label: 'Management Installer' },
           { order: 4, id: 'quota_settings', label: 'Pengaturan Kuota' },
-          { order: 5, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' },
+          { order: 5, id: 'staff_leave_schedule', label: 'Jadwal' },
           { order: 6, id: 'staff_attendance', label: 'Absensi & Monitoring Staf' }
         ]
       },
@@ -206,7 +206,7 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
         items: [
           { order: 1, id: 'location_basecamp', label: 'Kontraktor & Basecamp' },
           { order: 2, id: 'monitoring_maps', label: 'Monitoring Maps' },
-          { order: 3, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
+          { order: 3, id: 'staff_leave_schedule', label: 'Jadwal' }
         ]
       },
       {
@@ -253,7 +253,7 @@ export const PHASE1_MENU_SNAPSHOT: Record<UserRole, RoleMenuBaselineSnapshot> = 
           { order: 1, id: 'reassign_wo', label: 'Reassign WO' },
           { order: 2, id: 'installer_mgmt', label: 'Management Installer' },
           { order: 3, id: 'quota_settings', label: 'Pengaturan Kuota' },
-          { order: 4, id: 'staff_leave_schedule', label: 'Cuti & Jadwal Staf' }
+          { order: 4, id: 'staff_leave_schedule', label: 'Jadwal' }
         ]
       },
       {
@@ -361,6 +361,7 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     { id: 'import', from: 'Import Data WO', to: 'Import WO' },
     { id: 'report_data_wo', from: 'Report Data WO', to: 'Report WO' },
     { id: 'setup', from: 'App Setting', to: 'Pusat pengaturan' },
+    { id: 'staff_leave_schedule', from: 'Cuti & Jadwal Staf', to: 'Jadwal' },
     { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
     { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
   ]);
@@ -385,6 +386,7 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
     { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
     { id: 'report_data_wo', from: 'Report Data WO', to: 'Report WO' },
     { id: 'setup', from: 'App Setting', to: 'Pusat pengaturan' },
+    { id: 'staff_leave_schedule', from: 'Cuti & Jadwal Staf', to: 'Jadwal' },
     { id: 'tickets', from: 'Ticket MyRepublic', to: 'Tiket WO' },
     { id: 'verification_desk', from: 'Antrean Verifikasi', to: 'Verifikasi' }
   ]);
@@ -413,7 +415,8 @@ test('Fase 1F Diff against frozen sidebarBaselinePhase0.json asserts every inten
   assert.deepEqual(leaderDiff.added, []);
   assert.deepEqual(leaderDiff.renamed, [
     { id: 'contact_centre', from: 'Contact Centre', to: 'LiveChat' },
-    { id: 'dashboard', from: 'Dashboard Monitoring', to: 'Dashboard Leader' }
+    { id: 'dashboard', from: 'Dashboard Monitoring', to: 'Dashboard Leader' },
+    { id: 'staff_leave_schedule', from: 'Cuti & Jadwal Staf', to: 'Jadwal' }
   ]);
   assert.deepEqual(leaderDiff.moved, [
     { id: 'contractor_recap', fromGroup: 'contractor_field_ops', toGroup: 'leader_field_monitoring' },

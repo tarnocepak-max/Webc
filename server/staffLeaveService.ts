@@ -29,6 +29,43 @@ export const VALID_LEAVE_STATUSES: ReadonlySet<LeaveRequestStatus> = new Set(['P
 export const VALID_HOLIDAY_TYPES: ReadonlySet<HolidayType> = new Set(['national_holiday', 'joint_leave', 'company_holiday']);
 export const DEFAULT_ANNUAL_CUTI_QUOTA = 12;
 export const MAX_LEAVE_SPAN_DAYS = 90;
+const SUPABASE_IN_CHUNK_SIZE = 200;
+
+const asyncKeyLocks = new Map<string, Promise<void>>();
+
+async function withAsyncLock<T>(lockKey: string, fn: () => Promise<T>): Promise<T> {
+  const prev = asyncKeyLocks.get(lockKey) || Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const queued = prev.then(() => next, () => next);
+  asyncKeyLocks.set(lockKey, queued);
+  try {
+    await prev;
+    return await fn();
+  } finally {
+    release();
+    if (asyncKeyLocks.get(lockKey) === queued) {
+      asyncKeyLocks.delete(lockKey);
+    }
+  }
+}
+
+async function runChunkedSupabaseInQuery<T>(
+  ids: string[],
+  fetchChunk: (chunkIds: string[]) => Promise<{ data: T[] | null; error: any }>
+): Promise<{ data: T[]; error: any }> {
+  if (ids.length === 0) return { data: [], error: null };
+  const combined: T[] = [];
+  for (let i = 0; i < ids.length; i += SUPABASE_IN_CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
+    const res = await fetchChunk(chunk);
+    if (res.error) return { data: combined, error: res.error };
+    if (Array.isArray(res.data)) combined.push(...res.data);
+  }
+  return { data: combined, error: null };
+}
 
 export interface LeaveActor {
   id: string;
@@ -2494,13 +2531,15 @@ export async function getLeaveSchedulesMapForRange(
     const client = getSupabaseBackendClient();
     if (!client) return { schedules: [], holidays: [] };
     const [schedRes, holRes] = await Promise.all([
-      client
-        .from('staff_work_schedules')
-        .select('*')
-        .in('user_id', userIds)
-        .eq('status', 'APPROVED')
-        .gte('schedule_date', dateFrom)
-        .lte('schedule_date', dateTo),
+      runChunkedSupabaseInQuery(userIds, async chunk =>
+        await client
+          .from('staff_work_schedules')
+          .select('*')
+          .in('user_id', chunk)
+          .eq('status', 'APPROVED')
+          .gte('schedule_date', dateFrom)
+          .lte('schedule_date', dateTo)
+      ),
       client
         .from('staff_national_holidays')
         .select('*')
@@ -2553,17 +2592,21 @@ async function getManualWorkOverrideSetForRange(
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return result;
-    const { data, error } = await client
-      .from('staff_leave_requests')
-      .select('*')
-      .in('user_id', userIds)
-      .lte('start_date', dateTo)
-      .gte('end_date', dateFrom)
-      .in('status', ['APPROVED', 'CANCELLED'])
-      .order('updated_at', { ascending: false })
-      .order('created_at', { ascending: false });
+    const { data, error } = await runChunkedSupabaseInQuery(userIds, async chunk =>
+      await client
+        .from('staff_leave_requests')
+        .select('*')
+        .in('user_id', chunk)
+        .lte('start_date', dateTo)
+        .gte('end_date', dateFrom)
+        .in('status', ['APPROVED', 'CANCELLED'])
+        .order('updated_at', { ascending: false })
+        .order('created_at', { ascending: false })
+    );
     if (error || !Array.isArray(data)) return result;
-    requestsInRange = data.map(mapLeaveRequestRow);
+    requestsInRange = data
+      .map(mapLeaveRequestRow)
+      .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
   } else if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
     const idSet = new Set(userIds);
@@ -2835,6 +2878,21 @@ export async function submitLeaveRequest(
     metadata?: Record<string, any>;
   }
 ): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaBreakdown: CutiDeductionBreakdown }>> {
+  const lockKey = `submit:${String(actor?.id || '').trim() || 'anon'}`;
+  return withAsyncLock(lockKey, () => submitLeaveRequestUnlocked(ctx, actor, input));
+}
+
+async function submitLeaveRequestUnlocked(
+  ctx: LeaveBackendContext,
+  actor: LeaveActor,
+  input: {
+    leaveType: string;
+    startDate: string;
+    endDate: string;
+    reason: string;
+    metadata?: Record<string, any>;
+  }
+): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaBreakdown: CutiDeductionBreakdown }>> {
   const leaveType = String(input.leaveType || '').trim().toUpperCase() as LeaveType;
   const startDate = String(input.startDate || '').trim();
   const endDate = String(input.endDate || startDate).trim();
@@ -3026,6 +3084,29 @@ export async function submitLeaveRequest(
       return { success: false, statusCode: 500, code: 'LEAVE_REQUEST_INSERT_FAILED', error: error.message };
     }
 
+    // Multi-instance concurrency guard: ensure no concurrent overlapping PENDING request won earlier
+    const overlapCheck = await client
+      .from('staff_leave_requests')
+      .select('id, start_date, end_date, leave_type, created_at')
+      .eq('user_id', actorUser.id)
+      .eq('status', 'PENDING')
+      .lte('start_date', endDate)
+      .gte('end_date', startDate)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true });
+    if (!overlapCheck.error && Array.isArray(overlapCheck.data) && overlapCheck.data.length > 1) {
+      const winner = overlapCheck.data[0];
+      if (winner && String(winner.id) !== reqId) {
+        await client.from('staff_leave_requests').delete().eq('id', reqId);
+        return {
+          success: false,
+          statusCode: 409,
+          code: 'PENDING_REQUEST_OVERLAP',
+          error: `Anda masih memiliki pengajuan PENDING (${winner.leave_type || leaveType} ${winner.start_date || startDate} s.d. ${winner.end_date || endDate}) yang tumpang tindih.`
+        };
+      }
+    }
+
     let finalRequest = mapLeaveRequestRow(data);
     if (shouldAutoApprove) {
       const approveRes = await approveLeaveRequest(ctx, {
@@ -3129,6 +3210,14 @@ export async function approveLeaveRequest(
 ): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaDeductedDays: number }>> {
   const cleanId = String(requestId || '').trim();
   if (!cleanId) return { success: false, statusCode: 400, code: 'INVALID_ID', error: 'ID pengajuan wajib diisi.' };
+  return withAsyncLock(`req_transition:${cleanId}`, () => approveLeaveRequestUnlocked(ctx, actor, cleanId));
+}
+
+async function approveLeaveRequestUnlocked(
+  ctx: LeaveBackendContext,
+  actor: LeaveActor,
+  cleanId: string
+): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaDeductedDays: number }>> {
 
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
@@ -3728,6 +3817,15 @@ export async function rejectLeaveRequest(
   if (reason.length < 3) {
     return { success: false, statusCode: 400, code: 'INVALID_REJECTION_REASON', error: 'Alasan penolakan wajib diisi minimal 3 karakter.' };
   }
+  return withAsyncLock(`req_transition:${cleanId}`, () => rejectLeaveRequestUnlocked(ctx, actor, cleanId, reason));
+}
+
+async function rejectLeaveRequestUnlocked(
+  ctx: LeaveBackendContext,
+  actor: LeaveActor,
+  cleanId: string,
+  reason: string
+): Promise<ServiceResult<StaffLeaveRequest>> {
 
   const usersRes = await fetchActiveUsers(ctx);
   if (!usersRes.success) return usersRes as any;
@@ -3850,6 +3948,15 @@ export async function cancelLeaveRequest(
 ): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaRefundedDays: number; restoredAutoScheduleCount: number }>> {
   const cleanId = String(requestId || '').trim();
   if (!cleanId) return { success: false, statusCode: 400, code: 'INVALID_ID', error: 'ID pengajuan/jadwal wajib diisi.' };
+  return withAsyncLock(`req_transition:${cleanId}`, () => cancelLeaveRequestUnlocked(ctx, actor, cleanId, reason));
+}
+
+async function cancelLeaveRequestUnlocked(
+  ctx: LeaveBackendContext,
+  actor: LeaveActor,
+  cleanId: string,
+  reason?: string | null
+): Promise<ServiceResult<{ request: StaffLeaveRequest; quotaRefundedDays: number; restoredAutoScheduleCount: number }>> {
 
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
@@ -4084,8 +4191,23 @@ export interface AutoSchedulePreviewItem {
   ruleId: string;
   poolKey: string;
   poolSize: number;
+  activeBeforeAssign?: number;
+  offBeforeAssign?: number;
   activeAfterAssign: number;
   offOnDateAfterAssign: number;
+}
+
+export interface AutoScheduleDailyCoverageSummary {
+  date: string;
+  totalStaff: number;
+  activeBefore: number;
+  offBefore: number;
+  activeAfter: number;
+  offAfter: number;
+  coverageBeforePct: number;
+  coverageAfterPct: number;
+  proposedOffCount: number;
+  hasShortage: boolean;
 }
 
 export interface AutoSchedulePreviewWarning {
@@ -4105,6 +4227,7 @@ export interface AutoSchedulePreviewResult {
   items: AutoSchedulePreviewItem[];
   nationalHolidaysInRange: StaffNationalHoliday[];
   warnings: AutoSchedulePreviewWarning[];
+  dailyCoverageSummary?: AutoScheduleDailyCoverageSummary[];
 }
 
 export async function previewAutoGenerateSchedules(
@@ -4282,7 +4405,8 @@ export async function previewAutoGenerateSchedules(
         proposedCount: 0,
         items: [],
         nationalHolidaysInRange: holRes.data || [],
-        warnings: []
+        warnings: [],
+        dailyCoverageSummary: []
       }
     };
   }
@@ -4344,10 +4468,15 @@ export async function previewAutoGenerateSchedules(
     }
   }
 
+  const initialOffByPoolDate = new Map(offCountByPoolDate);
+  const dailyCoverageSummary: AutoScheduleDailyCoverageSummary[] = [];
+
   for (const dateStr of allDates) {
     const dow = getWibWeekday(dateStr);
     const dayIdx = getWibDayIndex(dateStr);
     const holidayOnDate = holidayByDate.get(dateStr);
+    let dateHasShortage = false;
+    let dateProposedOff = 0;
 
     for (const [poolKey, members] of poolMembers.entries()) {
       const sampleUser = members[0];
@@ -4361,7 +4490,13 @@ export async function previewAutoGenerateSchedules(
       const maxConcurrentOff = input.overrideMaxConcurrentOff !== undefined ? Number(input.overrideMaxConcurrentOff) : baseRule.maxConcurrentOff;
       const respectHolidays = input.respectNationalHolidays !== undefined ? Boolean(input.respectNationalHolidays) : baseRule.respectNationalHolidays;
 
-      if (weeklyOffDays <= 0) continue;
+      const initialOffOnPoolDate = initialOffByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+      const activeBeforeOnPoolDate = Math.max(0, members.length - initialOffOnPoolDate);
+
+      if (weeklyOffDays <= 0) {
+        if (activeBeforeOnPoolDate < minActiveStaff) dateHasShortage = true;
+        continue;
+      }
 
       if (respectHolidays && holidayOnDate && isNationalHolidayApplicableToRole(holidayOnDate, sampleUser.role)) {
         warnings.push({
@@ -4427,6 +4562,7 @@ export async function previewAutoGenerateSchedules(
         const remainingActive = members.length - nextOff;
 
         if (nextOff > maxConcurrentOff) {
+          dateHasShortage = true;
           warnings.push({
             date: dateStr,
             poolKey,
@@ -4438,6 +4574,7 @@ export async function previewAutoGenerateSchedules(
           continue;
         }
         if (remainingActive < minActiveStaff) {
+          dateHasShortage = true;
           warnings.push({
             date: dateStr,
             poolKey,
@@ -4452,6 +4589,7 @@ export async function previewAutoGenerateSchedules(
         existingByUserDate.add(`${member.id}::${dateStr}`);
         offCountByPoolDate.set(`${poolKey}::${dateStr}`, nextOff);
         assignedPerUserWeek.set(wkKey, alreadyWeekOff + 1);
+        dateProposedOff += 1;
 
         items.push({
           userId: member.id,
@@ -4466,11 +4604,41 @@ export async function previewAutoGenerateSchedules(
           ruleId: baseRule.id,
           poolKey,
           poolSize: members.length,
+          activeBeforeAssign: activeBeforeOnPoolDate,
+          offBeforeAssign: initialOffOnPoolDate,
           activeAfterAssign: remainingActive,
           offOnDateAfterAssign: nextOff
         });
       }
+
+      const finalOffOnPool = offCountByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+      const finalActiveOnPool = Math.max(0, members.length - finalOffOnPool);
+      if (finalActiveOnPool < minActiveStaff) {
+        dateHasShortage = true;
+      }
     }
+
+    let offBeforeTotal = 0;
+    let offAfterTotal = 0;
+    for (const [poolKey] of poolMembers.entries()) {
+      offBeforeTotal += initialOffByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+      offAfterTotal += offCountByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+    }
+    const totalStaff = candidateStaff.length;
+    const activeBeforeTotal = Math.max(0, totalStaff - offBeforeTotal);
+    const activeAfterTotal = Math.max(0, totalStaff - offAfterTotal);
+    dailyCoverageSummary.push({
+      date: dateStr,
+      totalStaff,
+      activeBefore: activeBeforeTotal,
+      offBefore: offBeforeTotal,
+      activeAfter: activeAfterTotal,
+      offAfter: offAfterTotal,
+      coverageBeforePct: totalStaff > 0 ? Math.round((activeBeforeTotal / totalStaff) * 100) : 0,
+      coverageAfterPct: totalStaff > 0 ? Math.round((activeAfterTotal / totalStaff) * 100) : 0,
+      proposedOffCount: dateProposedOff,
+      hasShortage: dateHasShortage
+    });
   }
 
   return {
@@ -4482,7 +4650,8 @@ export async function previewAutoGenerateSchedules(
       proposedCount: items.length,
       items,
       nationalHolidaysInRange: holidays,
-      warnings
+      warnings,
+      dailyCoverageSummary
     }
   };
 }
@@ -5297,22 +5466,26 @@ export async function getLeaveRosterMatrix(
       const client = getSupabaseBackendClient();
       if (!client) return dbUnavailableResult();
       const [schedRes, reqRes] = await Promise.all([
-        client
-          .from('staff_work_schedules')
-          .select('*')
-          .in('user_id', targetUserIds)
-          .eq('status', 'APPROVED')
-          .gte('schedule_date', dateFrom)
-          .lte('schedule_date', dateTo),
-        client
-          .from('staff_leave_requests')
-          .select('*')
-          .in('user_id', targetUserIds)
-          .lte('start_date', dateTo)
-          .gte('end_date', dateFrom)
-          .in('status', ['APPROVED', 'CANCELLED'])
-          .order('updated_at', { ascending: false })
-          .order('created_at', { ascending: false })
+        runChunkedSupabaseInQuery(targetUserIds, async chunk =>
+          await client
+            .from('staff_work_schedules')
+            .select('*')
+            .in('user_id', chunk)
+            .eq('status', 'APPROVED')
+            .gte('schedule_date', dateFrom)
+            .lte('schedule_date', dateTo)
+        ),
+        runChunkedSupabaseInQuery(targetUserIds, async chunk =>
+          await client
+            .from('staff_leave_requests')
+            .select('*')
+            .in('user_id', chunk)
+            .lte('start_date', dateTo)
+            .gte('end_date', dateFrom)
+            .in('status', ['APPROVED', 'CANCELLED'])
+            .order('updated_at', { ascending: false })
+            .order('created_at', { ascending: false })
+        )
       ]);
       if (schedRes.error) {
         if (isLeaveSchemaMissingError(schedRes.error)) return schemaNotInitializedResult();
@@ -5323,7 +5496,9 @@ export async function getLeaveRosterMatrix(
         return { success: false, statusCode: 503, code: 'ROSTER_REQUESTS_QUERY_FAILED', error: reqRes.error.message };
       }
       schedules = (schedRes.data || []).map(mapWorkScheduleRow);
-      requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow);
+      requestsInRange = (reqRes.data || [])
+        .map(mapLeaveRequestRow)
+        .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
     } else if (ctx.isLocalJsonModeAllowed) {
       ensureLocalLeaveContainers(ctx);
       const idSet = new Set(targetUserIds);
@@ -5939,22 +6114,26 @@ export async function resetLeaveRoster(
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
     const [schedRes, reqRes] = await Promise.all([
-      client
-        .from('staff_work_schedules')
-        .select('*')
-        .in('user_id', targetUserIds)
-        .eq('status', 'APPROVED')
-        .gte('schedule_date', dateFrom)
-        .lte('schedule_date', dateTo),
-      client
-        .from('staff_leave_requests')
-        .select('*')
-        .in('user_id', targetUserIds)
-        .lte('start_date', dateTo)
-        .gte('end_date', dateFrom)
-        .in('status', ['APPROVED', 'CANCELLED'])
-        .order('updated_at', { ascending: false })
-        .order('created_at', { ascending: false })
+      runChunkedSupabaseInQuery(targetUserIds, async chunk =>
+        await client
+          .from('staff_work_schedules')
+          .select('*')
+          .in('user_id', chunk)
+          .eq('status', 'APPROVED')
+          .gte('schedule_date', dateFrom)
+          .lte('schedule_date', dateTo)
+      ),
+      runChunkedSupabaseInQuery(targetUserIds, async chunk =>
+        await client
+          .from('staff_leave_requests')
+          .select('*')
+          .in('user_id', chunk)
+          .lte('start_date', dateTo)
+          .gte('end_date', dateFrom)
+          .in('status', ['APPROVED', 'CANCELLED'])
+          .order('updated_at', { ascending: false })
+          .order('created_at', { ascending: false })
+      )
     ]);
     if (schedRes.error) {
       if (isLeaveSchemaMissingError(schedRes.error)) return schemaNotInitializedResult();
@@ -5965,7 +6144,9 @@ export async function resetLeaveRoster(
       return { success: false, statusCode: 503, code: 'ROSTER_RESET_QUERY_FAILED', error: reqRes.error.message };
     }
     schedules = (schedRes.data || []).map(mapWorkScheduleRow);
-    requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow);
+    requestsInRange = (reqRes.data || [])
+      .map(mapLeaveRequestRow)
+      .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
   } else if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
     const idSet = new Set(targetUserIds);
@@ -6253,7 +6434,8 @@ export async function resetLeaveRoster(
         pgClient.release();
       }
     } else {
-      if (uniqueSchedIds.length > 0) {
+      for (let i = 0; i < uniqueSchedIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const chunk = uniqueSchedIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
         const { error: updSchedErr } = await client
           .from('staff_work_schedules')
           .update({
@@ -6262,14 +6444,15 @@ export async function resetLeaveRoster(
             notes: cleanReason,
             updated_at: nowIso
           })
-          .in('id', uniqueSchedIds)
+          .in('id', chunk)
           .eq('status', 'APPROVED');
         if (updSchedErr) {
           if (isLeaveSchemaMissingError(updSchedErr)) return schemaNotInitializedResult();
           return { success: false, statusCode: 503, code: 'ROSTER_RESET_FAILED', error: updSchedErr.message };
         }
       }
-      if (uniqueReqIds.length > 0) {
+      for (let i = 0; i < uniqueReqIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const chunk = uniqueReqIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
         const { error: updReqErr } = await client
           .from('staff_leave_requests')
           .update({
@@ -6281,15 +6464,16 @@ export async function resetLeaveRoster(
             cancellation_reason: cleanReason,
             updated_at: nowIso
           })
-          .in('id', uniqueReqIds)
+          .in('id', chunk)
           .eq('status', 'APPROVED');
         if (updReqErr) {
-          failedCount += uniqueReqIds.length;
+          failedCount += chunk.length;
         }
       }
-      if (markerRowsToInsert.length > 0) {
+      for (let i = 0; i < markerRowsToInsert.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const chunk = markerRowsToInsert.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
         const { error: insErr } = await client.from('staff_leave_requests').insert(
-          markerRowsToInsert.map(m => ({
+          chunk.map(m => ({
             id: m.id,
             user_id: m.userId,
             user_name_snapshot: m.userNameSnapshot,
@@ -6320,7 +6504,7 @@ export async function resetLeaveRoster(
         );
         if (insErr) {
           if (isLeaveSchemaMissingError(insErr)) return schemaNotInitializedResult();
-          failedCount += markerRowsToInsert.length;
+          failedCount += chunk.length;
         }
       }
     }

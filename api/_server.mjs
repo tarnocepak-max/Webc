@@ -4107,6 +4107,37 @@ var VALID_LEAVE_STATUSES = /* @__PURE__ */ new Set(["PENDING", "APPROVED", "REJE
 var VALID_HOLIDAY_TYPES = /* @__PURE__ */ new Set(["national_holiday", "joint_leave", "company_holiday"]);
 var DEFAULT_ANNUAL_CUTI_QUOTA = 12;
 var MAX_LEAVE_SPAN_DAYS = 90;
+var SUPABASE_IN_CHUNK_SIZE = 200;
+var asyncKeyLocks = /* @__PURE__ */ new Map();
+async function withAsyncLock(lockKey, fn) {
+  const prev = asyncKeyLocks.get(lockKey) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const queued = prev.then(() => next, () => next);
+  asyncKeyLocks.set(lockKey, queued);
+  try {
+    await prev;
+    return await fn();
+  } finally {
+    release();
+    if (asyncKeyLocks.get(lockKey) === queued) {
+      asyncKeyLocks.delete(lockKey);
+    }
+  }
+}
+async function runChunkedSupabaseInQuery(ids, fetchChunk) {
+  if (ids.length === 0) return { data: [], error: null };
+  const combined = [];
+  for (let i = 0; i < ids.length; i += SUPABASE_IN_CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
+    const res = await fetchChunk(chunk);
+    if (res.error) return { data: combined, error: res.error };
+    if (Array.isArray(res.data)) combined.push(...res.data);
+  }
+  return { data: combined, error: null };
+}
 var DEFAULT_STAFF_LEAVE_ROLE_POLICIES = [
   {
     roleCode: "super_admin",
@@ -5794,7 +5825,10 @@ async function getLeaveSchedulesMapForRange(ctx, userIds, dateFrom, dateTo) {
     const client = getSupabaseBackendClient();
     if (!client) return { schedules: [], holidays: [] };
     const [schedRes, holRes] = await Promise.all([
-      client.from("staff_work_schedules").select("*").in("user_id", userIds).eq("status", "APPROVED").gte("schedule_date", dateFrom).lte("schedule_date", dateTo),
+      runChunkedSupabaseInQuery(
+        userIds,
+        async (chunk) => await client.from("staff_work_schedules").select("*").in("user_id", chunk).eq("status", "APPROVED").gte("schedule_date", dateFrom).lte("schedule_date", dateTo)
+      ),
       client.from("staff_national_holidays").select("*").eq("is_active", true).gte("holiday_date", dateFrom).lte("holiday_date", dateTo)
     ]);
     if (schedRes.error && isLeaveSchemaMissingError(schedRes.error)) {
@@ -5828,9 +5862,12 @@ async function getManualWorkOverrideSetForRange(ctx, userIds, dateFrom, dateTo) 
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return result;
-    const { data, error } = await client.from("staff_leave_requests").select("*").in("user_id", userIds).lte("start_date", dateTo).gte("end_date", dateFrom).in("status", ["APPROVED", "CANCELLED"]).order("updated_at", { ascending: false }).order("created_at", { ascending: false });
+    const { data, error } = await runChunkedSupabaseInQuery(
+      userIds,
+      async (chunk) => await client.from("staff_leave_requests").select("*").in("user_id", chunk).lte("start_date", dateTo).gte("end_date", dateFrom).in("status", ["APPROVED", "CANCELLED"]).order("updated_at", { ascending: false }).order("created_at", { ascending: false })
+    );
     if (error || !Array.isArray(data)) return result;
-    requestsInRange = data.map(mapLeaveRequestRow);
+    requestsInRange = data.map(mapLeaveRequestRow).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
   } else if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
     const idSet = new Set(userIds);
@@ -6035,6 +6072,10 @@ async function listStaffSchedules(ctx, actor, filters) {
   };
 }
 async function submitLeaveRequest(ctx, actor, input) {
+  const lockKey = `submit:${String(actor?.id || "").trim() || "anon"}`;
+  return withAsyncLock(lockKey, () => submitLeaveRequestUnlocked(ctx, actor, input));
+}
+async function submitLeaveRequestUnlocked(ctx, actor, input) {
   const leaveType = String(input.leaveType || "").trim().toUpperCase();
   const startDate = String(input.startDate || "").trim();
   const endDate = String(input.endDate || startDate).trim();
@@ -6197,6 +6238,19 @@ async function submitLeaveRequest(ctx, actor, input) {
       if (isLeaveSchemaMissingError(error)) return schemaNotInitializedResult();
       return { success: false, statusCode: 500, code: "LEAVE_REQUEST_INSERT_FAILED", error: error.message };
     }
+    const overlapCheck = await client.from("staff_leave_requests").select("id, start_date, end_date, leave_type, created_at").eq("user_id", actorUser.id).eq("status", "PENDING").lte("start_date", endDate).gte("end_date", startDate).order("created_at", { ascending: true }).order("id", { ascending: true });
+    if (!overlapCheck.error && Array.isArray(overlapCheck.data) && overlapCheck.data.length > 1) {
+      const winner = overlapCheck.data[0];
+      if (winner && String(winner.id) !== reqId) {
+        await client.from("staff_leave_requests").delete().eq("id", reqId);
+        return {
+          success: false,
+          statusCode: 409,
+          code: "PENDING_REQUEST_OVERLAP",
+          error: `Anda masih memiliki pengajuan PENDING (${winner.leave_type || leaveType} ${winner.start_date || startDate} s.d. ${winner.end_date || endDate}) yang tumpang tindih.`
+        };
+      }
+    }
     let finalRequest = mapLeaveRequestRow(data);
     if (shouldAutoApprove) {
       const approveRes = await approveLeaveRequest(ctx, {
@@ -6291,6 +6345,9 @@ async function submitLeaveRequest(ctx, actor, input) {
 async function approveLeaveRequest(ctx, actor, requestId) {
   const cleanId = String(requestId || "").trim();
   if (!cleanId) return { success: false, statusCode: 400, code: "INVALID_ID", error: "ID pengajuan wajib diisi." };
+  return withAsyncLock(`req_transition:${cleanId}`, () => approveLeaveRequestUnlocked(ctx, actor, cleanId));
+}
+async function approveLeaveRequestUnlocked(ctx, actor, cleanId) {
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
@@ -6814,6 +6871,9 @@ async function rejectLeaveRequest(ctx, actor, requestId, rejectionReason) {
   if (reason.length < 3) {
     return { success: false, statusCode: 400, code: "INVALID_REJECTION_REASON", error: "Alasan penolakan wajib diisi minimal 3 karakter." };
   }
+  return withAsyncLock(`req_transition:${cleanId}`, () => rejectLeaveRequestUnlocked(ctx, actor, cleanId, reason));
+}
+async function rejectLeaveRequestUnlocked(ctx, actor, cleanId, reason) {
   const usersRes = await fetchActiveUsers(ctx);
   if (!usersRes.success) return usersRes;
   const actorUser = (usersRes.data || []).find((u) => u.id === actor.id && u.active);
@@ -6913,6 +6973,9 @@ async function rejectLeaveRequest(ctx, actor, requestId, rejectionReason) {
 async function cancelLeaveRequest(ctx, actor, requestId, reason) {
   const cleanId = String(requestId || "").trim();
   if (!cleanId) return { success: false, statusCode: 400, code: "INVALID_ID", error: "ID pengajuan/jadwal wajib diisi." };
+  return withAsyncLock(`req_transition:${cleanId}`, () => cancelLeaveRequestUnlocked(ctx, actor, cleanId, reason));
+}
+async function cancelLeaveRequestUnlocked(ctx, actor, cleanId, reason) {
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
@@ -7239,7 +7302,8 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
         proposedCount: 0,
         items: [],
         nationalHolidaysInRange: holRes.data || [],
-        warnings: []
+        warnings: [],
+        dailyCoverageSummary: []
       }
     };
   }
@@ -7289,10 +7353,14 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
       assignedPerUserWeek.set(wkKey, (assignedPerUserWeek.get(wkKey) || 0) + 1);
     }
   }
+  const initialOffByPoolDate = new Map(offCountByPoolDate);
+  const dailyCoverageSummary = [];
   for (const dateStr of allDates) {
     const dow = getWibWeekday(dateStr);
     const dayIdx = getWibDayIndex(dateStr);
     const holidayOnDate = holidayByDate.get(dateStr);
+    let dateHasShortage = false;
+    let dateProposedOff = 0;
     for (const [poolKey, members] of poolMembers.entries()) {
       const sampleUser = members[0];
       const baseRule = explicitRule || resolveRuleForUser(rules, sampleUser);
@@ -7302,7 +7370,12 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
       const minActiveStaff = input.overrideMinActiveStaff !== void 0 ? Number(input.overrideMinActiveStaff) : baseRule.minActiveStaff;
       const maxConcurrentOff = input.overrideMaxConcurrentOff !== void 0 ? Number(input.overrideMaxConcurrentOff) : baseRule.maxConcurrentOff;
       const respectHolidays = input.respectNationalHolidays !== void 0 ? Boolean(input.respectNationalHolidays) : baseRule.respectNationalHolidays;
-      if (weeklyOffDays <= 0) continue;
+      const initialOffOnPoolDate = initialOffByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+      const activeBeforeOnPoolDate = Math.max(0, members.length - initialOffOnPoolDate);
+      if (weeklyOffDays <= 0) {
+        if (activeBeforeOnPoolDate < minActiveStaff) dateHasShortage = true;
+        continue;
+      }
       if (respectHolidays && holidayOnDate && isNationalHolidayApplicableToRole(holidayOnDate, sampleUser.role)) {
         warnings.push({
           date: dateStr,
@@ -7355,6 +7428,7 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
         const nextOff = currentOff + 1;
         const remainingActive = members.length - nextOff;
         if (nextOff > maxConcurrentOff) {
+          dateHasShortage = true;
           warnings.push({
             date: dateStr,
             poolKey,
@@ -7366,6 +7440,7 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
           continue;
         }
         if (remainingActive < minActiveStaff) {
+          dateHasShortage = true;
           warnings.push({
             date: dateStr,
             poolKey,
@@ -7379,6 +7454,7 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
         existingByUserDate.add(`${member.id}::${dateStr}`);
         offCountByPoolDate.set(`${poolKey}::${dateStr}`, nextOff);
         assignedPerUserWeek.set(wkKey, alreadyWeekOff + 1);
+        dateProposedOff += 1;
         items.push({
           userId: member.id,
           userName: member.name,
@@ -7392,11 +7468,39 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
           ruleId: baseRule.id,
           poolKey,
           poolSize: members.length,
+          activeBeforeAssign: activeBeforeOnPoolDate,
+          offBeforeAssign: initialOffOnPoolDate,
           activeAfterAssign: remainingActive,
           offOnDateAfterAssign: nextOff
         });
       }
+      const finalOffOnPool = offCountByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+      const finalActiveOnPool = Math.max(0, members.length - finalOffOnPool);
+      if (finalActiveOnPool < minActiveStaff) {
+        dateHasShortage = true;
+      }
     }
+    let offBeforeTotal = 0;
+    let offAfterTotal = 0;
+    for (const [poolKey] of poolMembers.entries()) {
+      offBeforeTotal += initialOffByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+      offAfterTotal += offCountByPoolDate.get(`${poolKey}::${dateStr}`) || 0;
+    }
+    const totalStaff = candidateStaff.length;
+    const activeBeforeTotal = Math.max(0, totalStaff - offBeforeTotal);
+    const activeAfterTotal = Math.max(0, totalStaff - offAfterTotal);
+    dailyCoverageSummary.push({
+      date: dateStr,
+      totalStaff,
+      activeBefore: activeBeforeTotal,
+      offBefore: offBeforeTotal,
+      activeAfter: activeAfterTotal,
+      offAfter: offAfterTotal,
+      coverageBeforePct: totalStaff > 0 ? Math.round(activeBeforeTotal / totalStaff * 100) : 0,
+      coverageAfterPct: totalStaff > 0 ? Math.round(activeAfterTotal / totalStaff * 100) : 0,
+      proposedOffCount: dateProposedOff,
+      hasShortage: dateHasShortage
+    });
   }
   return {
     success: true,
@@ -7407,7 +7511,8 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
       proposedCount: items.length,
       items,
       nationalHolidaysInRange: holidays,
-      warnings
+      warnings,
+      dailyCoverageSummary
     }
   };
 }
@@ -7926,8 +8031,14 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
       const client = getSupabaseBackendClient();
       if (!client) return dbUnavailableResult();
       const [schedRes, reqRes] = await Promise.all([
-        client.from("staff_work_schedules").select("*").in("user_id", targetUserIds).eq("status", "APPROVED").gte("schedule_date", dateFrom).lte("schedule_date", dateTo),
-        client.from("staff_leave_requests").select("*").in("user_id", targetUserIds).lte("start_date", dateTo).gte("end_date", dateFrom).in("status", ["APPROVED", "CANCELLED"]).order("updated_at", { ascending: false }).order("created_at", { ascending: false })
+        runChunkedSupabaseInQuery(
+          targetUserIds,
+          async (chunk) => await client.from("staff_work_schedules").select("*").in("user_id", chunk).eq("status", "APPROVED").gte("schedule_date", dateFrom).lte("schedule_date", dateTo)
+        ),
+        runChunkedSupabaseInQuery(
+          targetUserIds,
+          async (chunk) => await client.from("staff_leave_requests").select("*").in("user_id", chunk).lte("start_date", dateTo).gte("end_date", dateFrom).in("status", ["APPROVED", "CANCELLED"]).order("updated_at", { ascending: false }).order("created_at", { ascending: false })
+        )
       ]);
       if (schedRes.error) {
         if (isLeaveSchemaMissingError(schedRes.error)) return schemaNotInitializedResult();
@@ -7938,7 +8049,7 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
         return { success: false, statusCode: 503, code: "ROSTER_REQUESTS_QUERY_FAILED", error: reqRes.error.message };
       }
       schedules = (schedRes.data || []).map(mapWorkScheduleRow);
-      requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow);
+      requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
     } else if (ctx.isLocalJsonModeAllowed) {
       ensureLocalLeaveContainers(ctx);
       const idSet = new Set(targetUserIds);
@@ -8428,8 +8539,14 @@ async function resetLeaveRoster(ctx, actor, input) {
     const client = getSupabaseBackendClient();
     if (!client) return dbUnavailableResult();
     const [schedRes, reqRes] = await Promise.all([
-      client.from("staff_work_schedules").select("*").in("user_id", targetUserIds).eq("status", "APPROVED").gte("schedule_date", dateFrom).lte("schedule_date", dateTo),
-      client.from("staff_leave_requests").select("*").in("user_id", targetUserIds).lte("start_date", dateTo).gte("end_date", dateFrom).in("status", ["APPROVED", "CANCELLED"]).order("updated_at", { ascending: false }).order("created_at", { ascending: false })
+      runChunkedSupabaseInQuery(
+        targetUserIds,
+        async (chunk) => await client.from("staff_work_schedules").select("*").in("user_id", chunk).eq("status", "APPROVED").gte("schedule_date", dateFrom).lte("schedule_date", dateTo)
+      ),
+      runChunkedSupabaseInQuery(
+        targetUserIds,
+        async (chunk) => await client.from("staff_leave_requests").select("*").in("user_id", chunk).lte("start_date", dateTo).gte("end_date", dateFrom).in("status", ["APPROVED", "CANCELLED"]).order("updated_at", { ascending: false }).order("created_at", { ascending: false })
+      )
     ]);
     if (schedRes.error) {
       if (isLeaveSchemaMissingError(schedRes.error)) return schemaNotInitializedResult();
@@ -8440,7 +8557,7 @@ async function resetLeaveRoster(ctx, actor, input) {
       return { success: false, statusCode: 503, code: "ROSTER_RESET_QUERY_FAILED", error: reqRes.error.message };
     }
     schedules = (schedRes.data || []).map(mapWorkScheduleRow);
-    requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow);
+    requestsInRange = (reqRes.data || []).map(mapLeaveRequestRow).sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
   } else if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
     const idSet = new Set(targetUserIds);
@@ -8715,19 +8832,21 @@ async function resetLeaveRoster(ctx, actor, input) {
         pgClient.release();
       }
     } else {
-      if (uniqueSchedIds.length > 0) {
+      for (let i = 0; i < uniqueSchedIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const chunk = uniqueSchedIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
         const { error: updSchedErr } = await client.from("staff_work_schedules").update({
           status: "CANCELLED",
           deducts_quota: false,
           notes: cleanReason,
           updated_at: nowIso
-        }).in("id", uniqueSchedIds).eq("status", "APPROVED");
+        }).in("id", chunk).eq("status", "APPROVED");
         if (updSchedErr) {
           if (isLeaveSchemaMissingError(updSchedErr)) return schemaNotInitializedResult();
           return { success: false, statusCode: 503, code: "ROSTER_RESET_FAILED", error: updSchedErr.message };
         }
       }
-      if (uniqueReqIds.length > 0) {
+      for (let i = 0; i < uniqueReqIds.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const chunk = uniqueReqIds.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
         const { error: updReqErr } = await client.from("staff_leave_requests").update({
           status: "CANCELLED",
           cancelled_by_id: actorUser.id,
@@ -8736,14 +8855,15 @@ async function resetLeaveRoster(ctx, actor, input) {
           cancelled_at: nowIso,
           cancellation_reason: cleanReason,
           updated_at: nowIso
-        }).in("id", uniqueReqIds).eq("status", "APPROVED");
+        }).in("id", chunk).eq("status", "APPROVED");
         if (updReqErr) {
-          failedCount += uniqueReqIds.length;
+          failedCount += chunk.length;
         }
       }
-      if (markerRowsToInsert.length > 0) {
+      for (let i = 0; i < markerRowsToInsert.length; i += SUPABASE_IN_CHUNK_SIZE) {
+        const chunk = markerRowsToInsert.slice(i, i + SUPABASE_IN_CHUNK_SIZE);
         const { error: insErr } = await client.from("staff_leave_requests").insert(
-          markerRowsToInsert.map((m) => ({
+          chunk.map((m) => ({
             id: m.id,
             user_id: m.userId,
             user_name_snapshot: m.userNameSnapshot,
@@ -8774,7 +8894,7 @@ async function resetLeaveRoster(ctx, actor, input) {
         );
         if (insErr) {
           if (isLeaveSchemaMissingError(insErr)) return schemaNotInitializedResult();
-          failedCount += markerRowsToInsert.length;
+          failedCount += chunk.length;
         }
       }
     }

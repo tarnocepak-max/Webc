@@ -378,7 +378,7 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
     const leaveDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_leave_schedule');
     submenuItems.push({
       id: 'staff_leave_schedule',
-      name: leaveDefault?.name || 'Cuti & Jadwal Staf',
+      name: leaveDefault?.name || 'Jadwal',
       icon: leaveDefault?.icon || 'Calendar',
       categoryId: 'contractor_field_ops',
       order: typeof leaveDefault?.order === 'number' ? leaveDefault.order : 5,

@@ -186,7 +186,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'staff_leave_schedule',
-      name: 'Cuti & Jadwal Staf',
+      name: 'Jadwal',
       icon: 'Calendar',
       categoryId: 'contractor_field_ops',
       order: 5,

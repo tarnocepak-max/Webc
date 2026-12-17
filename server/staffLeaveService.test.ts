@@ -1328,5 +1328,77 @@ test('resetLeaveRoster safely distinguishes manual/auto schedules from protected
   assert.equal(inst2AfterBdgBulk.cells.find(c => c.date === '2026-12-06')?.isManualOverride, false);
 });
 
+test('Concurrency guards prevent duplicate submitLeaveRequest & double approveLeaveRequest, and previewAutoGenerateSchedules reports before/after coverage', async () => {
+  const ctx = buildLocalCtx();
+  const inst1 = { id: 'inst-1', role: 'installer', name: 'Teknisi Budi' };
+  const leaderJakarta = {
+    id: 'leader-1',
+    role: 'leader',
+    name: 'Leader Jakarta',
+    contractorId: 'ctr-1',
+    contractor: 'PT Alpha',
+    area: 'Jakarta'
+  };
+
+  // 1. Concurrent duplicate submitLeaveRequest race -> strictly 1 succeeds, 1 rejected with 409 PENDING_REQUEST_OVERLAP
+  const [subA, subB] = await Promise.all([
+    submitLeaveRequest(ctx, inst1, {
+      leaveType: 'CUTI',
+      startDate: '2026-11-10',
+      endDate: '2026-11-11',
+      reason: 'Uji race submit pertama'
+    }),
+    submitLeaveRequest(ctx, inst1, {
+      leaveType: 'CUTI',
+      startDate: '2026-11-10',
+      endDate: '2026-11-11',
+      reason: 'Uji race submit kedua'
+    })
+  ]);
+  const submitSuccesses = [subA, subB].filter(r => r.success);
+  const submitConflicts = [subA, subB].filter(r => !r.success && r.statusCode === 409 && r.code === 'PENDING_REQUEST_OVERLAP');
+  assert.equal(submitSuccesses.length, 1);
+  assert.equal(submitConflicts.length, 1);
+
+  const reqId = submitSuccesses[0].data!.request.id;
+
+  // 2. Concurrent double approveLeaveRequest race -> strictly 1 approves and deducts quota once
+  const [appA, appB] = await Promise.all([
+    approveLeaveRequest(ctx, leaderJakarta, reqId),
+    approveLeaveRequest(ctx, leaderJakarta, reqId)
+  ]);
+  const appSuccesses = [appA, appB].filter(r => r.success);
+  const appConflicts = [appA, appB].filter(r => !r.success && r.statusCode === 409 && r.code === 'INVALID_STATUS_TRANSITION');
+  assert.equal(appSuccesses.length, 1);
+  assert.equal(appConflicts.length, 1);
+  const qRow = ctx.localQuotas!.find(q => q.userId === 'inst-1' && q.quotaYear === 2026);
+  assert.ok(qRow);
+  assert.equal(qRow!.usedDays, appSuccesses[0].data!.quotaDeductedDays);
+
+  // 3. previewAutoGenerateSchedules reports activeBeforeAssign, offBeforeAssign, and dailyCoverageSummary
+  const previewRes = await previewAutoGenerateSchedules(ctx, leaderJakarta, {
+    startDate: '2026-11-10',
+    endDate: '2026-11-12',
+    overrideRotationMode: 'rotating',
+    overrideWeeklyOffDays: 1,
+    overrideMaxConcurrentOff: 1,
+    overrideMinActiveStaff: 0
+  });
+  assert.equal(previewRes.success, true);
+  assert.ok(Array.isArray(previewRes.data!.dailyCoverageSummary));
+  assert.equal(previewRes.data!.dailyCoverageSummary!.length, 3);
+  const day10Summary = previewRes.data!.dailyCoverageSummary!.find(d => d.date === '2026-11-10');
+  assert.ok(day10Summary);
+  // inst-1 already has CUTI on 2026-11-10, so offBefore should be >= 1
+  assert.ok(day10Summary!.offBefore >= 1);
+  assert.equal(day10Summary!.activeBefore + day10Summary!.offBefore, day10Summary!.totalStaff);
+  assert.equal(day10Summary!.activeAfter + day10Summary!.offAfter, day10Summary!.totalStaff);
+  for (const item of previewRes.data!.items) {
+    assert.equal(typeof item.activeBeforeAssign, 'number');
+    assert.equal(typeof item.offBeforeAssign, 'number');
+  }
+});
+
+
 
 

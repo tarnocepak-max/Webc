@@ -6,6 +6,7 @@ import {
   Save,
   Settings2,
   ShieldCheck,
+  Sparkles,
   Users,
   X
 } from 'lucide-react';
@@ -84,10 +85,13 @@ interface StaffLeaveSettingsModalProps {
   rules: StaffLeaveScheduleRule[];
   holidays: StaffNationalHoliday[];
   manageableStaff: User[];
+  availableAutoRoleOptions?: Array<{ code: string; label: string }>;
 
-  // Save handler (uses existing rule persistence for super_admin + config state)
+  // Save handler & optional immediate Preview trigger
   savingConfig: boolean;
   onSaveConfig: (meta: StaffLeaveSettingsSavePayload) => Promise<void>;
+  onTriggerPreviewFromModal?: () => Promise<void>;
+  previewing?: boolean;
 
   // G1-G4 group update (reuses updateLeaveRoster)
   updatingGroupUserId: string | null;
@@ -147,8 +151,11 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
   rules,
   holidays,
   manageableStaff,
+  availableAutoRoleOptions,
   savingConfig,
   onSaveConfig,
+  onTriggerPreviewFromModal,
+  previewing = false,
   updatingGroupUserId,
   onUpdateStaffGroup,
   directUserId,
@@ -173,7 +180,15 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
   const [ruleScopeType, setRuleScopeType] = useState<ScheduleRuleScopeType>('global');
   const [rulePriority, setRulePriority] = useState<number>(100);
 
-  const activeRules = useMemo(() => (rules || []).filter(r => r.isActive), [rules]);
+  const activeRules = useMemo(
+    () =>
+      (rules || []).filter(r => {
+        if (!r.isActive) return false;
+        if (isSuperAdmin && String(r.roleCode || '').toLowerCase() === 'installer') return false;
+        return true;
+      }),
+    [rules, isSuperAdmin]
+  );
 
   const resolvedActiveRule = useMemo(() => {
     if (selectedRuleId) {
@@ -181,11 +196,11 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
       if (found) return found;
     }
     return resolveRuleForStaffClient(activeRules, {
-      role: autoRoleFilter || 'installer',
+      role: autoRoleFilter || (isLeader ? 'installer' : 'dispatch'),
       contractor: (isSuperAdmin ? filterContractor : currentUser.contractor) || null,
       area: (isSuperAdmin ? filterArea : currentUser.area) || null
     });
-  }, [selectedRuleId, activeRules, autoRoleFilter, isSuperAdmin, filterContractor, filterArea, currentUser]);
+  }, [selectedRuleId, activeRules, autoRoleFilter, isSuperAdmin, isLeader, filterContractor, filterArea, currentUser]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -214,7 +229,9 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
     if (!found) return;
     setAutoRotationMode(found.rotationMode);
     setAutoWeeklyOffDays(found.weeklyOffDays);
-    setAutoFixedWeekdays(Array.isArray(found.fixedWeekdays) && found.fixedWeekdays.length > 0 ? found.fixedWeekdays : [0]);
+    setAutoFixedWeekdays(
+      Array.isArray(found.fixedWeekdays) && found.fixedWeekdays.length > 0 ? found.fixedWeekdays : [0]
+    );
     setAutoMinActive(found.minActiveStaff);
     setAutoMaxOff(found.maxConcurrentOff);
     setAutoRespectHolidays(found.respectNationalHolidays);
@@ -244,10 +261,19 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
 
   if (!isOpen) return null;
 
+  const isAllMode = autoSelectedUserIds.length === 0;
+  const effectiveSelectedCount = isAllMode ? manageableStaff.length : autoSelectedUserIds.length;
+
   const toggleUserSelection = (userId: string) => {
-    setAutoSelectedUserIds(prev =>
-      prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
-    );
+    if (isAllMode) {
+      // Unchecking a single staff from "Semua Staff" selects everyone else explicitly
+      setAutoSelectedUserIds(manageableStaff.map(u => u.id).filter(id => id !== userId));
+      return;
+    }
+    setAutoSelectedUserIds(prev => {
+      const next = prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId];
+      return next.length === manageableStaff.length ? [] : next;
+    });
   };
 
   const selectGroupStaffForAuto = (grp: 'ALL' | 'UNGROUPED' | '1' | '2' | '3' | '4') => {
@@ -276,6 +302,16 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
     });
   };
 
+  const roleSelectOptions = availableAutoRoleOptions && availableAutoRoleOptions.length > 0
+    ? availableAutoRoleOptions
+    : isSuperAdmin
+    ? [
+        { code: 'leader', label: 'LEADER' },
+        { code: 'dispatch', label: 'DISPATCH' },
+        { code: 'super_admin', label: 'SUPER ADMIN' }
+      ]
+    : [{ code: 'installer', label: 'INSTALLER' }];
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
@@ -291,17 +327,17 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
               id="staff-leave-settings-title"
               className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2"
             >
-              <Settings2 className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+              <Settings2 className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF]" />
               <span>Pengaturan Libur Staff</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
-              Atur periode, cakupan contractor/area, rotasi G1–G4, aturan hari OFF, dan batas coverage sebelum Generate Jadwal.
+              Kelola aturan jadwal, pembagian tim &amp; grup G1–G4, serta periode penerapan sebelum Preview &amp; Publish.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 min-h-[38px] min-w-[38px] rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer flex items-center justify-center"
+            className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Tutup Pengaturan Libur Staff"
           >
             <X className="w-4 h-4" />
@@ -310,25 +346,25 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
 
         {/* Sub-Navigation inside Modal */}
         <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-slate-100 dark:border-white/10 shrink-0">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#140B29] overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F5EEFF]/90 dark:bg-[#160D29] overflow-x-auto">
             <button
               type="button"
               onClick={() => setModalTab('config')}
-              className={`px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`px-3 py-2 min-h-[36px] rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 modalTab === 'config'
-                  ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-[#C4B5FD] hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-[#DAB9FF] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Konfigurasi &amp; Aturan Libur
+              Jadwal Otomatis (3 Langkah)
             </button>
             <button
               type="button"
               onClick={() => setModalTab('groups')}
-              className={`px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`px-3 py-2 min-h-[36px] rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 modalTab === 'groups'
-                  ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-[#C4B5FD] hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-[#DAB9FF] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Rotasi Grup G1–G4 ({manageableStaff.length})
@@ -336,10 +372,10 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
             <button
               type="button"
               onClick={() => setModalTab('direct')}
-              className={`px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`px-3 py-2 min-h-[36px] rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 modalTab === 'direct'
-                  ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-[#C4B5FD] hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-[#DAB9FF] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Atur Jadwal Langsung
@@ -351,21 +387,21 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5 text-xs">
           {modalTab === 'config' && (
             <form id="staff-leave-config-form" onSubmit={handleSaveSubmit} className="space-y-5">
-              {/* 1. Aturan Jadwal Tersedia */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 space-y-3">
+              {/* KELOMPOK 1: ATURAN JADWAL */}
+              <div className="p-4 rounded-2xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/80 dark:border-white/10 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    Template Aturan Jadwal Existing
+                  <div className="font-extrabold text-slate-900 dark:text-white">
+                    1. Aturan Jadwal
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-[#A78BFA]">
-                    Aktif untuk cakupan: {resolvedActiveRule.ruleName}
+                  <span className="text-[11px] text-slate-500 dark:text-[#A380FE]">
+                    Preset aktif: {resolvedActiveRule.ruleName}
                   </span>
                 </div>
 
                 {activeRules.length > 0 && (
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                      Muat dari Aturan Terdaftar
+                      Template Aturan Terdaftar
                     </label>
                     <select
                       value={selectedRuleId}
@@ -375,121 +411,22 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                       <option value="">Otomatis Sesuai Scope ({resolvedActiveRule.ruleName})</option>
                       {activeRules.map(r => (
                         <option key={r.id} value={r.id}>
-                          {r.ruleName} ({r.scopeType} · {r.rotationMode} · {r.weeklyOffDays} hr/mgg · Min aktif {r.minActiveStaff} · Maks off {r.maxConcurrentOff})
+                          {r.ruleName} ({r.scopeType} · {r.rotationMode} · Min aktif {r.minActiveStaff} · Maks off {r.maxConcurrentOff})
                         </option>
                       ))}
                     </select>
                   </div>
                 )}
-              </div>
 
-              {/* 2. Periode, Contractor, Area & Role */}
-              <div className="space-y-3">
-                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[#7342FF] dark:text-[#D8B4FE]" />
-                  <span>Periode &amp; Cakupan Tim</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                      Periode Dari Tanggal
-                    </label>
-                    <input
-                      type="date"
-                      value={autoStartDate}
-                      onChange={e => {
-                        setAutoStartDate(e.target.value);
-                        if (e.target.value > autoEndDate) setAutoEndDate(e.target.value);
-                      }}
-                      required
-                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                      Periode Sampai Tanggal
-                    </label>
-                    <input
-                      type="date"
-                      value={autoEndDate}
-                      min={autoStartDate}
-                      onChange={e => setAutoEndDate(e.target.value)}
-                      required
-                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                {isSuperAdmin ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                        Contractor
-                      </label>
-                      <select
-                        value={filterContractor}
-                        onChange={e => onChangeFilterContractor(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                      >
-                        <option value="">Semua Contractor</option>
-                        {contractorsList.map(c => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                        Area
-                      </label>
-                      <select
-                        value={filterArea}
-                        onChange={e => onChangeFilterArea(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                      >
-                        <option value="">Semua Area</option>
-                        {areasList.map(a => (
-                          <option key={a} value={a}>{a}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                        Role Target
-                      </label>
-                      <select
-                        value={autoRoleFilter}
-                        onChange={e => setAutoRoleFilter(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                      >
-                        <option value="">Semua Role Terjadwal</option>
-                        <option value="installer">Installer</option>
-                        <option value="leader">Leader</option>
-                        <option value="dispatch">Dispatch</option>
-                      </select>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8]">
-                    Cakupan Leader: <strong>{currentUser.contractor || '-'}</strong>
-                    {currentUser.area ? ` · Area ${currentUser.area}` : ''} · Role Target: <strong>Installer</strong>
-                  </div>
-                )}
-              </div>
-
-              {/* 3. Aturan Hari OFF, Rotasi, Minimal Staff Aktif & Maksimal Libur */}
-              <div className="space-y-3">
-                <div className="font-bold text-slate-900 dark:text-white">
-                  Aturan Hari OFF &amp; Batas Coverage
-                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                      Mode Rotasi
+                      Mode (Fixed / Rotating)
                     </label>
                     <select
                       value={autoRotationMode}
                       onChange={e => setAutoRotationMode(e.target.value as RotationMode)}
-                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                     >
                       <option value="rotating">Rotating (Giliran)</option>
                       <option value="fixed">Fixed (Hari Tetap)</option>
@@ -497,7 +434,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                      Libur / Minggu
+                      Hari OFF / Minggu
                     </label>
                     <input
                       type="number"
@@ -505,12 +442,12 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                       max={4}
                       value={autoWeeklyOffDays}
                       onChange={e => setAutoWeeklyOffDays(Number(e.target.value))}
-                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                      Minimal Staff Aktif
+                      Minimum Staf Aktif
                     </label>
                     <input
                       type="number"
@@ -518,7 +455,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                       max={100}
                       value={autoMinActive}
                       onChange={e => setAutoMinActive(Number(e.target.value))}
-                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                   <div>
@@ -531,7 +468,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                       max={100}
                       value={autoMaxOff}
                       onChange={e => setAutoMaxOff(Number(e.target.value))}
-                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                 </div>
@@ -539,7 +476,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                 {autoRotationMode === 'fixed' && (
                   <div className="flex items-center gap-1.5 flex-wrap pt-1">
                     <span className="font-semibold text-slate-700 dark:text-[#E9D5FF] mr-1">
-                      Aturan Hari OFF Tetap:
+                      Hari OFF Tetap:
                     </span>
                     {WEEKDAY_OPTIONS.map(wd => {
                       const checked = autoFixedWeekdays.includes(wd.value);
@@ -554,8 +491,8 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                           }
                           className={`px-2.5 py-1.5 min-h-[34px] rounded-lg border cursor-pointer font-semibold ${
                             checked
-                              ? 'bg-[#7342FF] text-white border-[#7342FF]'
-                              : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
+                              ? 'bg-[#7135B5] text-white border-[#7135B5]'
+                              : 'bg-white dark:bg-[#1E1238] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
                           }`}
                         >
                           {wd.label}
@@ -564,56 +501,86 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                     })}
                   </div>
                 )}
-              </div>
 
-              {/* 4. Ketentuan Hari Libur Nasional */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 space-y-2">
-                <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-slate-800 dark:text-white">
+                <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-slate-800 dark:text-white pt-1">
                   <input
                     type="checkbox"
                     checked={autoRespectHolidays}
                     onChange={e => setAutoRespectHolidays(e.target.checked)}
-                    className="w-4 h-4 accent-[#7342FF]"
+                    className="w-4 h-4 accent-[#7135B5]"
                   />
-                  <span>Lewati Hari Libur Nasional saat Generate Jadwal</span>
+                  <span>Lewati Hari Libur Nasional saat simulasi &amp; pembuatan jadwal</span>
                 </label>
-                {holidaysInPeriod.length > 0 ? (
-                  <div className="text-[11px] text-rose-700 dark:text-rose-200 space-y-0.5 pl-6">
-                    <div className="font-semibold">Hari Libur pada periode ini ({holidaysInPeriod.length}):</div>
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {holidaysInPeriod.map(h => (
-                        <span key={h.id} className="tabular-nums">
-                          {formatIndonesianDateShort(h.holidayDate)} ({h.name})
-                        </span>
-                      ))}
-                    </div>
+                {holidaysInPeriod.length > 0 && (
+                  <div className="text-[11px] text-[#BA1A1A] dark:text-rose-200 pl-6">
+                    Libur nasional dalam periode ({holidaysInPeriod.length}):{' '}
+                    {holidaysInPeriod.map(h => `${formatIndonesianDateShort(h.holidayDate)} (${h.name})`).join(', ')}
                   </div>
-                ) : (
-                  <p className="text-[11px] text-slate-500 dark:text-[#A78BFA] pl-6">
-                    Tidak ada hari libur nasional aktif pada rentang tanggal ini.
-                  </p>
+                )}
+
+                {isSuperAdmin && (
+                  <div className="pt-2 border-t border-[#DAB9FF]/50 dark:border-white/10 space-y-2.5">
+                    <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-slate-900 dark:text-white">
+                      <input
+                        type="checkbox"
+                        checked={persistRule}
+                        onChange={e => setPersistRule(e.target.checked)}
+                        className="w-4 h-4 accent-[#7135B5]"
+                      />
+                      <span>Simpan perubahan aturan ke Database Aturan Jadwal (staff_leave_schedule_rules)</span>
+                    </label>
+                    {persistRule && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] text-slate-500 dark:text-[#A380FE] mb-1">
+                            Nama Aturan
+                          </label>
+                          <input
+                            type="text"
+                            value={ruleName}
+                            onChange={e => setRuleName(e.target.value)}
+                            placeholder="Nama Aturan Jadwal"
+                            className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-500 dark:text-[#A380FE] mb-1">
+                            Scope Aturan
+                          </label>
+                          <select
+                            value={ruleScopeType}
+                            onChange={e => setRuleScopeType(e.target.value as ScheduleRuleScopeType)}
+                            className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                          >
+                            <option value="global">Global</option>
+                            <option value="role">Per Role</option>
+                            <option value="contractor">Per Contractor</option>
+                            <option value="contractor_area">Contractor + Area</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
-              {/* 5. Pemilihan Staff atau Grup */}
-              <div className="space-y-2.5">
+              {/* KELOMPOK 2: PEMBAGIAN TIM */}
+              <div className="p-4 rounded-2xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/80 dark:border-white/10 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#7342FF] dark:text-[#D8B4FE]" />
-                    <span>
-                      Pemilihan Staff / Grup ({autoSelectedUserIds.length === 0 ? `Semua ${manageableStaff.length} staff` : `${autoSelectedUserIds.length} staff dipilih`})
-                    </span>
+                  <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF]" />
+                    <span>2. Pembagian Tim ({effectiveSelectedCount}/{manageableStaff.length} teknisi/staf dipilih)</span>
                   </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1 flex-wrap">
                     {(['ALL', '1', '2', '3', '4', 'UNGROUPED'] as const).map(g => (
                       <button
                         key={g}
                         type="button"
                         onClick={() => selectGroupStaffForAuto(g)}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
                           groupFilter === g
-                            ? 'bg-[#7342FF] text-white border-[#7342FF]'
-                            : 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
+                            ? 'bg-[#7135B5] text-white border-[#7135B5]'
+                            : 'bg-white dark:bg-[#1E1238] border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#CEC0E8]'
                         }`}
                       >
                         {g === 'ALL' ? 'Semua' : g === 'UNGROUPED' ? 'Tanpa Grup' : `G${g}`}
@@ -622,22 +589,77 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                   </div>
                 </div>
 
+                {isSuperAdmin ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                        Kontraktor
+                      </label>
+                      <select
+                        value={filterContractor}
+                        onChange={e => onChangeFilterContractor(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Semua Kontraktor</option>
+                        {contractorsList.map(c => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                        Area
+                      </label>
+                      <select
+                        value={filterArea}
+                        onChange={e => onChangeFilterArea(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Semua Area</option>
+                        {areasList.map(a => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                        Role Non-Installer
+                      </label>
+                      <select
+                        value={autoRoleFilter}
+                        onChange={e => setAutoRoleFilter(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Semua Role Non-Installer</option>
+                        {roleSelectOptions.map(opt => (
+                          <option key={opt.code} value={opt.code}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-[#CEC0E8]">
+                    Cakupan Leader: <strong>{currentUser.contractor || '-'}</strong>
+                    {currentUser.area ? ` · Area ${currentUser.area}` : ''} · Role Target: <strong>Installer</strong>
+                  </div>
+                )}
+
                 <input
                   type="text"
                   value={staffSearch}
                   onChange={e => setStaffSearch(e.target.value)}
-                  placeholder="Cari nama atau area staff..."
-                  className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                  placeholder="Cari nama, area, atau grup teknisi/staf..."
+                  className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                 />
 
-                <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/15 divide-y divide-slate-100 dark:divide-white/10">
+                <div className="max-h-40 overflow-y-auto rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 divide-y divide-slate-100 dark:divide-white/10">
                   {filteredStaffForPicker.length === 0 ? (
-                    <div className="p-3 text-center text-slate-500 dark:text-[#A78BFA]">
-                      Tidak ada staff sesuai filter.
+                    <div className="p-3 text-center text-slate-500 dark:text-[#A380FE]">
+                      Tidak ada staf/teknisi yang sesuai filter.
                     </div>
                   ) : (
                     filteredStaffForPicker.map(u => {
-                      const isChecked = autoSelectedUserIds.length === 0 || autoSelectedUserIds.includes(u.id);
+                      const isChecked = isAllMode || autoSelectedUserIds.includes(u.id);
                       return (
                         <label
                           key={u.id}
@@ -646,93 +668,86 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                           <div className="flex items-center gap-2.5 min-w-0">
                             <input
                               type="checkbox"
-                              checked={autoSelectedUserIds.includes(u.id)}
+                              checked={isChecked}
                               onChange={() => toggleUserSelection(u.id)}
-                              className="w-4 h-4 accent-[#7342FF] shrink-0"
+                              className="w-4 h-4 accent-[#7135B5] shrink-0"
                             />
                             <div className="min-w-0">
                               <div className="font-semibold text-slate-900 dark:text-white truncate">{u.name}</div>
-                              <div className="text-[11px] text-slate-500 dark:text-[#A78BFA] truncate">
+                              <div className="text-[11px] text-slate-500 dark:text-[#A380FE] truncate">
                                 {[u.contractor, u.area, u.role].filter(Boolean).join(' · ')}
                               </div>
                             </div>
                           </div>
-                          <span className="text-[11px] font-bold text-slate-600 dark:text-[#CEC0E8] shrink-0">
+                          <span className="text-[11px] font-bold text-[#7135B5] dark:text-[#DAB9FF] shrink-0">
                             {u.leaveGroup ? `G${u.leaveGroup}` : 'Tanpa Grup'}
                           </span>
-                          {autoSelectedUserIds.length === 0 && isChecked && (
-                            <span className="sr-only">Termasuk dalam mode semua staff</span>
-                          )}
                         </label>
                       );
                     })
                   )}
                 </div>
-                {autoSelectedUserIds.length > 0 && (
+
+                {!isAllMode && (
                   <button
                     type="button"
                     onClick={() => {
                       setAutoSelectedUserIds([]);
                       setGroupFilter('ALL');
                     }}
-                    className="text-[11px] font-semibold text-[#7342FF] dark:text-[#D8B4FE] hover:underline cursor-pointer"
+                    className="text-[11px] font-semibold text-[#7135B5] dark:text-[#DAB9FF] hover:underline cursor-pointer"
                   >
-                    Reset ke Semua Staff
+                    Reset ke Semua Staff ({manageableStaff.length})
                   </button>
                 )}
               </div>
 
-              {/* 6. Persist Rule Option (Superadmin only, using existing createScheduleRule/updateScheduleRule) */}
-              {isSuperAdmin && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 space-y-3">
-                  <label className="flex items-center gap-2.5 cursor-pointer font-semibold text-slate-900 dark:text-white">
-                    <input
-                      type="checkbox"
-                      checked={persistRule}
-                      onChange={e => setPersistRule(e.target.checked)}
-                      className="w-4 h-4 accent-[#7342FF]"
-                    />
-                    <span>Simpan perubahan aturan ke Database Aturan Jadwal (staff_leave_schedule_rules)</span>
-                  </label>
-                  {persistRule && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] text-slate-500 dark:text-[#A78BFA] mb-1">
-                          Nama Aturan
-                        </label>
-                        <input
-                          type="text"
-                          value={ruleName}
-                          onChange={e => setRuleName(e.target.value)}
-                          placeholder="Nama Aturan Jadwal"
-                          className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 dark:text-[#A78BFA] mb-1">
-                          Scope Aturan
-                        </label>
-                        <select
-                          value={ruleScopeType}
-                          onChange={e => setRuleScopeType(e.target.value as ScheduleRuleScopeType)}
-                          className="w-full px-3 py-2 min-h-[38px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
-                        >
-                          <option value="global">Global</option>
-                          <option value="role">Per Role</option>
-                          <option value="contractor">Per Contractor</option>
-                          <option value="contractor_area">Contractor + Area</option>
-                        </select>
-                      </div>
-                    </div>
-                  )}
+              {/* KELOMPOK 3: PENERAPAN JADWAL */}
+              <div className="p-4 rounded-2xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/80 dark:border-white/10 space-y-3">
+                <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF]" />
+                  <span>3. Penerapan Jadwal (Periode, Preview &amp; Validasi Konflik)</span>
                 </div>
-              )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Periode Dari Tanggal
+                    </label>
+                    <input
+                      type="date"
+                      value={autoStartDate}
+                      onChange={e => {
+                        setAutoStartDate(e.target.value);
+                        if (e.target.value > autoEndDate) setAutoEndDate(e.target.value);
+                      }}
+                      required
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
+                      Periode Sampai Tanggal
+                    </label>
+                    <input
+                      type="date"
+                      value={autoEndDate}
+                      min={autoStartDate}
+                      onChange={e => setAutoEndDate(e.target.value)}
+                      required
+                      className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-[#CEC0E8] leading-relaxed">
+                  Jadwal tidak dipublikasikan otomatis. Klik <strong>Preview &amp; Validasi Konflik</strong> untuk memeriksa dampak coverage sebelum publish.
+                </p>
+              </div>
 
               {isLeader && (
-                <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/30 text-[11px] text-indigo-800 dark:text-indigo-200 flex items-start gap-2">
+                <div className="p-3 rounded-xl bg-[#F5EEFF] dark:bg-[#7135B5]/20 border border-[#DAB9FF] dark:border-[#A380FE]/30 text-[11px] text-[#7135B5] dark:text-[#DAB9FF] flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
-                    Perubahan parameter akan diterapkan ke konfigurasi Generate Jadwal aktif. Pengaturan aturan global/per-area tetap dikelola oleh Superadmin.
+                    Konfigurasi berlaku untuk simulasi jadwal tim Installer pada cakupan Anda. Aturan global role lain tetap dikelola oleh Superadmin.
                   </span>
                 </div>
               )}
@@ -741,7 +756,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
 
           {modalTab === 'groups' && (
             <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-[#CEC0E8]">
+              <div className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10 text-slate-600 dark:text-[#CEC0E8]">
                 Atur penempatan rotasi siklus 8 hari (<strong>G1–G4</strong>, 2 hari libur berurutan per grup, acuan 1 Des 2026 = G3). Perubahan grup langsung tersimpan ke profil staff.
               </div>
 
@@ -753,7 +768,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                     <div key={u.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 dark:text-white truncate">{u.name}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-[#A78BFA] truncate">
+                        <div className="text-[11px] text-slate-500 dark:text-[#A380FE] truncate">
                           {[u.contractor, u.area, u.role].filter(Boolean).join(' · ')}
                         </div>
                       </div>
@@ -766,10 +781,10 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                               type="button"
                               disabled={isBusy || schemaMissing}
                               onClick={() => void onUpdateStaffGroup(u.id, g)}
-                              className={`px-2.5 py-1.5 min-h-[34px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                              className={`px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                                 active
-                                  ? 'bg-[#7342FF] text-white'
-                                  : 'bg-slate-100 dark:bg-[#140B29] text-slate-700 dark:text-[#CEC0E8] hover:bg-slate-200 dark:hover:bg-[#2B194D]'
+                                  ? 'btn-3d-primary'
+                                  : 'btn-3d-lilac'
                               }`}
                             >
                               G{g}
@@ -780,7 +795,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                           type="button"
                           disabled={isBusy || schemaMissing || currentGrp === null}
                           onClick={() => void onUpdateStaffGroup(u.id, null)}
-                          className="px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-[#140B29] text-slate-600 dark:text-[#A78BFA] hover:bg-slate-200 dark:hover:bg-[#2B194D] disabled:opacity-40 cursor-pointer"
+                          className="btn-3d-secondary px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-bold disabled:opacity-40 cursor-pointer"
                         >
                           Kosongkan
                         </button>
@@ -794,23 +809,23 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
 
           {modalTab === 'direct' && (
             <form onSubmit={onSubmitDirectSchedule} className="space-y-3.5">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-[#CEC0E8] flex items-center gap-2">
-                <CalendarPlus className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE] shrink-0" />
-                <span>Tetapkan jadwal LIBUR, IZIN, CUTI, atau SAKIT secara langsung untuk satu staff pada rentang tanggal tertentu.</span>
+              <div className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10 text-slate-600 dark:text-[#CEC0E8] flex items-center gap-2">
+                <CalendarPlus className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                <span>Tetapkan jadwal LIBUR, IZIN, CUTI, atau SAKIT secara langsung untuk satu staf pada rentang tanggal tertentu.</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-[#E9D5FF] mb-1">
-                    Pilih Staff ({manageableStaff.length} tersedia)
+                    Pilih Staf ({manageableStaff.length} tersedia)
                   </label>
                   <select
                     value={directUserId}
                     onChange={e => setDirectUserId(e.target.value)}
                     required
-                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#160D29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                   >
-                    <option value="">-- Pilih Staff --</option>
+                    <option value="">-- Pilih Staf --</option>
                     {manageableStaff.map(u => (
                       <option key={u.id} value={u.id}>
                         {u.name} ({u.role}) {u.contractor ? `- ${u.contractor}` : ''} {u.area ? `/ ${u.area}` : ''}
@@ -825,7 +840,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                   <select
                     value={directLeaveType}
                     onChange={e => setDirectLeaveType(e.target.value as LeaveType)}
-                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#160D29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                   >
                     <option value="LIBUR">LIBUR (Non-Kuota)</option>
                     <option value="IZIN">IZIN (Non-Kuota)</option>
@@ -846,7 +861,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                       if (e.target.value > directEndDate) setDirectEndDate(e.target.value);
                     }}
                     required
-                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#160D29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
                 <div>
@@ -857,7 +872,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                     min={directStartDate}
                     onChange={e => setDirectEndDate(e.target.value)}
                     required
-                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
+                    className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-slate-50 dark:bg-[#160D29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
               </div>
@@ -871,16 +886,16 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
                   required
                   minLength={3}
                   placeholder="Alasan penjadwalan langsung..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#160D29] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={directSubmitting || schemaMissing}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white font-bold cursor-pointer"
+                className={`btn-3d-primary ${directSubmitting ? 'mj-btn-loading' : ''} w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl font-bold cursor-pointer`}
               >
-                <Check className="w-4 h-4" />
+                <Check className="w-4 h-4 text-white" />
                 <span>{directSubmitting ? 'Menyimpan...' : 'Tetapkan Jadwal Langsung'}</span>
               </button>
             </form>
@@ -888,24 +903,37 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-[#140B29]/70 flex items-center justify-end gap-2 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-white/10 bg-[#FDF7FF]/80 dark:bg-[#160D29]/80 flex flex-wrap items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#2B194D] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-white text-xs font-semibold cursor-pointer"
+            className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
           >
             Tutup
           </button>
           {modalTab === 'config' && (
-            <button
-              type="submit"
-              form="staff-leave-config-form"
-              disabled={savingConfig || schemaMissing}
-              className="flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-[#7342FF] hover:bg-[#5E30E5] disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{savingConfig ? 'Menyimpan...' : 'Simpan'}</span>
-            </button>
+            <>
+              {onTriggerPreviewFromModal && (
+                <button
+                  type="button"
+                  disabled={previewing || savingConfig || schemaMissing}
+                  onClick={() => void onTriggerPreviewFromModal()}
+                  className={`btn-3d-lilac ${previewing ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap`}
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${previewing ? 'animate-spin' : ''}`} />
+                  <span>{previewing ? 'Mensimulasikan...' : 'Preview & Validasi Konflik'}</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                form="staff-leave-config-form"
+                disabled={savingConfig || schemaMissing}
+                className={`btn-3d-primary ${savingConfig ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap`}
+              >
+                <Save className="w-3.5 h-3.5 text-white" />
+                <span>{savingConfig ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>

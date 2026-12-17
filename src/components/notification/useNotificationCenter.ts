@@ -746,7 +746,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
           description: mapped.description,
           timestamp: mapped.timestamp,
           dateWIB: toWIBDateOnly(mapped.timestamp, todayWIB),
-          metaLabel: 'Cuti & Jadwal',
+          metaLabel: 'Jadwal',
           isRead: Boolean(sn.isRead),
           target: {
             type: 'tab',

@@ -1,10 +1,17 @@
 -- =============================================================================
+-- SUPERSEDED / DO NOT EXECUTE
+-- File ini adalah draf awal yang DIGANTIKAN oleh kontrak skema kanonik aktif:
+--   migrations/026_staff_leave_and_schedule_system.sql
+-- Jangan jalankan file ini di Supabase production dan jangan daftarkan ke
+-- server/migrationRunner.ts. Disimpan read-only sebagai arsip non-destruktif.
+-- =============================================================================
 -- MORAJAWS MIGRATION 026 (DRAFT - BELUM DIEKSEKUSI & BELUM DIDAFTARKAN)
 -- STAFF LEAVE, SCHEDULE, HOLIDAYS, SELF-PROFILE & STAFF NOTIFICATIONS
 -- =============================================================================
 -- STATUS:
---   DRAF SAJA. JANGAN DIJALANKAN DI PRODUCTION & JANGAN DIDAFTARKAN DI
---   server/migrationRunner.ts TANPA PERSETUJUAN EKSPLISIT.
+--   SUPERSEDED DRAFT. JANGAN DIJALANKAN DI PRODUCTION & JANGAN DIDAFTARKAN DI
+--   server/migrationRunner.ts. Kontrak skema produksi berada pada:
+--   migrations/026_staff_leave_and_schedule_system.sql.
 --
 -- ATURAN INTI YANG DIKODIFIKASIKAN DALAM DRAF INI:
 --   1. Hanya request_type = 'CUTI' yang memotong public.staff_leave_quotas.

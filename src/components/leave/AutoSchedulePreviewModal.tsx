@@ -38,39 +38,80 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
   minActiveConfigured
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<PreviewTab>('coverage');
+  const [confirmPublishChecked, setConfirmPublishChecked] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    setConfirmPublishChecked(false);
+  }, [previewResult]);
 
   const dateCoverageRows = useMemo(() => {
     if (!previewResult) return [];
+
+    const backendCoverageByDate = new Map(
+      (previewResult.dailyCoverageSummary || []).map(row => [row.date, row])
+    );
+
     const byDate = new Map<
       string,
       {
         date: string;
         proposedOffCount: number;
         staffNames: string[];
+        activeBefore: number | null;
         minActiveAfter: number | null;
         poolSizeMax: number;
+        coverageBeforePct: number | null;
+        coverageAfterPct: number | null;
         warningMessages: string[];
         hasShortage: boolean;
         hasConflict: boolean;
       }
     >();
 
+    for (const row of previewResult.dailyCoverageSummary || []) {
+      byDate.set(row.date, {
+        date: row.date,
+        proposedOffCount: row.proposedOffCount,
+        staffNames: [],
+        activeBefore: row.activeBefore,
+        minActiveAfter: row.activeAfter,
+        poolSizeMax: row.totalStaff,
+        coverageBeforePct: row.coverageBeforePct,
+        coverageAfterPct: row.coverageAfterPct,
+        warningMessages: [],
+        hasShortage: row.hasShortage,
+        hasConflict: false
+      });
+    }
+
     for (const it of previewResult.items) {
+      const backendRow = backendCoverageByDate.get(it.scheduleDate);
       const cur = byDate.get(it.scheduleDate) || {
         date: it.scheduleDate,
         proposedOffCount: 0,
         staffNames: [],
+        activeBefore: typeof it.activeBeforeAssign === 'number' ? it.activeBeforeAssign : null,
         minActiveAfter: null,
         poolSizeMax: 0,
+        coverageBeforePct:
+          typeof it.activeBeforeAssign === 'number' && it.poolSize > 0
+            ? Math.round((it.activeBeforeAssign / it.poolSize) * 100)
+            : null,
+        coverageAfterPct: null,
         warningMessages: [],
         hasShortage: false,
         hasConflict: false
       };
-      cur.proposedOffCount += 1;
+      if (!backendRow) {
+        cur.proposedOffCount += 1;
+        cur.minActiveAfter =
+          cur.minActiveAfter === null ? it.activeAfterAssign : Math.min(cur.minActiveAfter, it.activeAfterAssign);
+        cur.poolSizeMax = Math.max(cur.poolSizeMax, it.poolSize);
+        if (cur.poolSizeMax > 0 && cur.minActiveAfter !== null) {
+          cur.coverageAfterPct = Math.round((cur.minActiveAfter / cur.poolSizeMax) * 100);
+        }
+      }
       cur.staffNames.push(it.userName);
-      cur.minActiveAfter =
-        cur.minActiveAfter === null ? it.activeAfterAssign : Math.min(cur.minActiveAfter, it.activeAfterAssign);
-      cur.poolSizeMax = Math.max(cur.poolSizeMax, it.poolSize);
       byDate.set(it.scheduleDate, cur);
     }
 
@@ -79,8 +120,11 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
         date: w.date,
         proposedOffCount: 0,
         staffNames: [],
+        activeBefore: null,
         minActiveAfter: null,
         poolSizeMax: 0,
+        coverageBeforePct: null,
+        coverageAfterPct: null,
         warningMessages: [],
         hasShortage: false,
         hasConflict: false
@@ -137,6 +181,19 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
     };
   }, [previewResult]);
 
+  const aggregateCoverageStats = useMemo(() => {
+    const rows = dateCoverageRows.filter(r => r.poolSizeMax > 0 && r.minActiveAfter !== null);
+    if (rows.length === 0) return { avgBeforePct: null, avgAfterPct: null, minActiveFound: null };
+    const beforePcts = rows.map(r => r.coverageBeforePct).filter((v): v is number => v !== null);
+    const afterPcts = rows.map(r => r.coverageAfterPct).filter((v): v is number => v !== null);
+    const avgBeforePct =
+      beforePcts.length > 0 ? Math.round(beforePcts.reduce((s, n) => s + n, 0) / beforePcts.length) : null;
+    const avgAfterPct =
+      afterPcts.length > 0 ? Math.round(afterPcts.reduce((s, n) => s + n, 0) / afterPcts.length) : null;
+    const minActiveFound = Math.min(...rows.map(r => r.minActiveAfter as number));
+    return { avgBeforePct, avgAfterPct, minActiveFound };
+  }, [dateCoverageRows]);
+
   if (!isOpen) return null;
 
   const isValidReady = Boolean(previewResult && previewResult.proposedCount > 0 && warningStats.shortage === 0);
@@ -156,7 +213,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
               id="auto-schedule-preview-title"
               className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2"
             >
-              <Sparkles className="w-4 h-4 text-[#7342FF] dark:text-[#D8B4FE]" />
+              <Sparkles className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF]" />
               <span>Preview &amp; Validasi Generate Jadwal</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
@@ -168,7 +225,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="p-2 min-h-[38px] min-w-[38px] rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-white cursor-pointer flex items-center justify-center"
+            className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center shrink-0"
             aria-label="Tutup Preview Jadwal"
           >
             <X className="w-4 h-4" />
@@ -179,7 +236,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 text-xs">
           {previewing && !previewResult ? (
             <div className="space-y-3 py-8">
-              <div className="flex items-center justify-center gap-2 text-sm font-semibold text-[#7342FF] dark:text-[#D8B4FE]">
+              <div className="flex items-center justify-center gap-2 text-sm font-semibold text-[#7135B5] dark:text-[#DAB9FF]">
                 <RefreshCw className="w-4 h-4 animate-spin" />
                 <span>Menjalankan simulasi jadwal otomatis...</span>
               </div>
@@ -187,7 +244,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
               <div className="h-32 rounded-xl bg-slate-200/50 dark:bg-white/5 animate-pulse" />
             </div>
           ) : !previewResult ? (
-            <div className="py-10 text-center text-slate-500 dark:text-[#A78BFA]">
+            <div className="py-10 text-center text-slate-500 dark:text-[#A380FE]">
               Belum ada hasil preview. Tekan Preview Ulang untuk menjalankan simulasi.
             </div>
           ) : (
@@ -196,7 +253,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
               <div
                 className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                   previewResult.proposedCount === 0
-                    ? 'bg-slate-50 dark:bg-[#140B29] border-slate-200 dark:border-white/15 text-slate-800 dark:text-white'
+                    ? 'bg-[#FDF7FF] dark:bg-[#160D29] border-slate-200 dark:border-white/15 text-slate-800 dark:text-white'
                     : isValidReady
                     ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-100'
                     : 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-100'
@@ -214,11 +271,11 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                       {previewResult.proposedCount === 0
                         ? 'Tidak Ada Slot Baru Diusulkan'
                         : isValidReady
-                        ? 'Siap Dipublikasikan'
-                        : 'Siap dengan Catatan Coverage / Konflik'}
+                        ? 'Siap Dipublikasikan (Coverage Terjaga)'
+                        : 'Perlu Tinjauan Konflik / Minimum Aktif'}
                     </div>
                     <div className="opacity-90 mt-0.5">
-                      CUTI, IZIN, SAKIT, manual override, dan jadwal disetujui existing dilindungi &amp; tidak akan ditimpa saat Publish.
+                      Mode simulasi (belum dipublikasikan). CUTI, IZIN, SAKIT, manual override, dan jadwal approved existing tidak akan ditimpa tanpa validasi.
                     </div>
                   </div>
                 </div>
@@ -228,53 +285,55 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                 </span>
               </div>
 
-              {/* KPI Metrics */}
+              {/* KPI Metrics including Before vs After Coverage */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-                  <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Staff Dievaluasi</div>
+                <div className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                  <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Staf Tersedia Dievaluasi</div>
                   <div className="text-lg font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
-                    {previewResult.totalStaffEvaluated}
+                    {previewResult.totalStaffEvaluated} staf
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-                  <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Jadwal OFF Diusulkan</div>
-                  <div className="text-lg font-bold text-sky-700 dark:text-sky-300 tabular-nums mt-0.5">
+                <div className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                  <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Slot OFF Diusulkan</div>
+                  <div className="text-lg font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums mt-0.5">
                     {previewResult.proposedCount} slot
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-                  <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Konflik / Kekurangan Staff</div>
-                  <div className="text-lg font-bold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">
-                    {warningStats.shortage + warningStats.conflicts}
+                <div className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                  <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Coverage Sebelum → Sesudah</div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                    {aggregateCoverageStats.avgBeforePct !== null && aggregateCoverageStats.avgAfterPct !== null
+                      ? `${aggregateCoverageStats.avgBeforePct}% → ${aggregateCoverageStats.avgAfterPct}%`
+                      : '-'}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#140B29] border border-slate-200/80 dark:border-white/10">
-                  <div className="text-[11px] text-slate-500 dark:text-[#A78BFA]">Libur Nasional</div>
-                  <div className="text-lg font-bold text-rose-700 dark:text-rose-300 tabular-nums mt-0.5">
-                    {previewResult.nationalHolidaysInRange.length}
+                <div className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/70 dark:border-white/10">
+                  <div className="text-[11px] text-slate-500 dark:text-[#A380FE]">Konflik / Libur Nasional</div>
+                  <div className="text-lg font-bold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">
+                    {warningStats.shortage + warningStats.conflicts} · {previewResult.nationalHolidaysInRange.length} LN
                   </div>
                 </div>
               </div>
 
               {/* Sub-Tabs */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#140B29] overflow-x-auto">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F5EEFF]/90 dark:bg-[#160D29] overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('coverage')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                     activeSubTab === 'coverage'
-                      ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
+                      ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
                       : 'text-slate-600 dark:text-[#CEC0E8]'
                   }`}
                 >
-                  Coverage per Tanggal ({dateCoverageRows.length})
+                  Coverage Sebelum vs Sesudah ({dateCoverageRows.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('staff')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                     activeSubTab === 'staff'
-                      ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
+                      ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
                       : 'text-slate-600 dark:text-[#CEC0E8]'
                   }`}
                 >
@@ -283,9 +342,9 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('slots')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                     activeSubTab === 'slots'
-                      ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
+                      ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
                       : 'text-slate-600 dark:text-[#CEC0E8]'
                   }`}
                 >
@@ -294,9 +353,9 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('warnings')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                     activeSubTab === 'warnings'
-                      ? 'bg-white dark:bg-[#2B194D] text-[#5B21B6] dark:text-white shadow-sm'
+                      ? 'bg-white dark:bg-[#2B194D] text-[#7135B5] dark:text-white shadow-sm'
                       : 'text-slate-600 dark:text-[#CEC0E8]'
                   }`}
                 >
@@ -304,21 +363,22 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                 </button>
               </div>
 
-              {/* Coverage per Tanggal */}
+              {/* Coverage Sebelum vs Sesudah per Tanggal */}
               {activeSubTab === 'coverage' && (
                 <div className="rounded-xl border border-slate-200 dark:border-white/15 overflow-x-auto">
                   {dateCoverageRows.length === 0 ? (
-                    <div className="p-6 text-center text-slate-500 dark:text-[#A78BFA]">
+                    <div className="p-6 text-center text-slate-500 dark:text-[#A380FE]">
                       Tidak ada data coverage untuk periode ini.
                     </div>
                   ) : (
                     <table className="w-full text-left border-collapse">
-                      <thead className="bg-slate-50 dark:bg-[#140B29] border-b border-slate-200 dark:border-white/10 text-slate-600 dark:text-[#A78BFA]">
+                      <thead className="bg-[#FDF7FF] dark:bg-[#160D29] border-b border-slate-200 dark:border-white/10 text-slate-600 dark:text-[#A380FE]">
                         <tr>
                           <th className="py-2.5 px-3">Tanggal</th>
                           <th className="py-2.5 px-3 text-right">Usulan OFF</th>
-                          <th className="py-2.5 px-3 text-right">Staff Aktif</th>
-                          <th className="py-2.5 px-3">Staff Diliburkan &amp; Catatan</th>
+                          <th className="py-2.5 px-3 text-right">Coverage Sebelum</th>
+                          <th className="py-2.5 px-3 text-right">Coverage Sesudah</th>
+                          <th className="py-2.5 px-3">Staf Diliburkan &amp; Catatan</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -327,19 +387,24 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                             <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
                               {formatIndonesianDateShort(row.date)}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-bold text-sky-700 dark:text-sky-300 tabular-nums whitespace-nowrap">
-                              {row.proposedOffCount}
+                            <td className="py-2.5 px-3 text-right font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums whitespace-nowrap">
+                              +{row.proposedOffCount}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-[#CEC0E8] tabular-nums whitespace-nowrap">
+                              {row.activeBefore !== null
+                                ? `${row.activeBefore}/${row.poolSizeMax} (${row.coverageBeforePct ?? 0}%)`
+                                : '-'}
                             </td>
                             <td className="py-2.5 px-3 text-right font-bold tabular-nums whitespace-nowrap">
                               {row.minActiveAfter !== null ? (
                                 <span
                                   className={
                                     row.minActiveAfter < minActiveConfigured
-                                      ? 'text-amber-600 dark:text-amber-300'
+                                      ? 'text-[#BA1A1A] dark:text-rose-300'
                                       : 'text-emerald-700 dark:text-emerald-300'
                                   }
                                 >
-                                  {row.minActiveAfter}/{row.poolSizeMax}
+                                  {row.minActiveAfter}/{row.poolSizeMax} ({row.coverageAfterPct ?? 0}%)
                                 </span>
                               ) : (
                                 <span className="text-slate-400">-</span>
@@ -370,7 +435,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
               {activeSubTab === 'staff' && (
                 <div className="rounded-xl border border-slate-200 dark:border-white/15 divide-y divide-slate-100 dark:divide-white/10">
                   {staffDistributionRows.length === 0 ? (
-                    <div className="p-6 text-center text-slate-500 dark:text-[#A78BFA]">
+                    <div className="p-6 text-center text-slate-500 dark:text-[#A380FE]">
                       Tidak ada usulan jadwal OFF per staff.
                     </div>
                   ) : (
@@ -383,13 +448,13 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-sky-700 dark:text-sky-300 tabular-nums mr-1">
+                          <span className="font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums mr-1">
                             {st.items.length} hari OFF:
                           </span>
                           {st.items.map(it => (
                             <span
                               key={it.scheduleDate}
-                              className="px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-500/25 text-sky-900 dark:text-sky-100 font-semibold tabular-nums text-[11px]"
+                              className="px-2 py-0.5 rounded bg-[#F5EEFF] dark:bg-[#7135B5]/25 text-[#7135B5] dark:text-[#DAB9FF] font-semibold tabular-nums text-[11px] border border-[#DAB9FF]/70 dark:border-[#A380FE]/30"
                             >
                               {it.scheduleDate}
                             </span>
@@ -405,7 +470,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
               {activeSubTab === 'slots' && (
                 <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/15 divide-y divide-slate-100 dark:divide-white/10">
                   {previewResult.items.length === 0 ? (
-                    <div className="p-6 text-center text-slate-500 dark:text-[#A78BFA]">
+                    <div className="p-6 text-center text-slate-500 dark:text-[#A380FE]">
                       Tidak ada slot jadwal OFF yang diusulkan.
                     </div>
                   ) : (
@@ -418,7 +483,9 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                           </span>
                         </div>
                         <div className="tabular-nums text-slate-700 dark:text-[#E9D5FF] shrink-0">
-                          {formatIndonesianDateShort(it.scheduleDate)} · Aktif: {it.activeAfterAssign}/{it.poolSize}
+                          {formatIndonesianDateShort(it.scheduleDate)} · Aktif:{' '}
+                          {typeof it.activeBeforeAssign === 'number' ? `${it.activeBeforeAssign}→` : ''}
+                          {it.activeAfterAssign}/{it.poolSize}
                         </div>
                       </div>
                     ))
@@ -438,16 +505,16 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                       <div key={`${w.date}-${w.poolKey}-${idx}`} className="px-3 py-2.5 flex items-start justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className="font-semibold text-slate-900 dark:text-white">{w.message}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-[#A78BFA] tabular-nums">
+                          <div className="text-[11px] text-slate-500 dark:text-[#A380FE] tabular-nums">
                             {formatIndonesianDateShort(w.date)} · {w.poolKey}
                           </div>
                         </div>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                             w.reasonCode === 'MIN_ACTIVE_STAFF_GUARD'
-                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/25 dark:text-rose-200'
+                              ? 'bg-rose-100 text-[#93000A] dark:bg-[#93000A]/35 dark:text-rose-200'
                               : w.reasonCode === 'EXISTING_SCHEDULE_CONFLICT'
-                              ? 'bg-violet-100 text-violet-800 dark:bg-violet-500/25 dark:text-violet-200'
+                              ? 'bg-[#F5EEFF] text-[#7135B5] dark:bg-[#7135B5]/25 dark:text-[#DAB9FF]'
                               : 'bg-amber-100 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200'
                           }`}
                         >
@@ -464,17 +531,31 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
                   )}
                 </div>
               )}
+
+              {previewResult.items.length > 0 && (
+                <label className="p-3 rounded-xl bg-[#FDF7FF] dark:bg-[#160D29] border border-[#DAB9FF]/80 dark:border-white/10 flex items-center gap-2.5 cursor-pointer font-semibold text-slate-900 dark:text-white">
+                  <input
+                    type="checkbox"
+                    checked={confirmPublishChecked}
+                    onChange={e => setConfirmPublishChecked(e.target.checked)}
+                    className="w-4 h-4 accent-[#7135B5]"
+                  />
+                  <span>
+                    Saya sudah meninjau coverage sebelum/sesudah serta daftar konflik dan menyetujui publikasi {previewResult.proposedCount} jadwal OFF ini.
+                  </span>
+                </label>
+              )}
             </>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-[#140B29]/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-white/10 bg-[#FDF7FF]/80 dark:bg-[#160D29]/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onOpenSettings}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#2B194D] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="btn-3d-lilac flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               <Settings2 className="w-3.5 h-3.5" />
               <span>Pengaturan Libur Staff</span>
@@ -482,8 +563,11 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
             <button
               type="button"
               disabled={previewing}
-              onClick={() => void onRegeneratePreview()}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white dark:bg-[#2B194D] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              onClick={() => {
+                setConfirmPublishChecked(false);
+                void onRegeneratePreview();
+              }}
+              className={`btn-3d-secondary ${previewing ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${previewing ? 'animate-spin' : ''}`} />
               <span>Preview Ulang</span>
@@ -494,17 +578,23 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-white text-xs font-semibold cursor-pointer"
+              className="btn-3d-secondary px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
             >
               Tutup
             </button>
             <button
               type="button"
-              disabled={publishing || previewing || !previewResult || previewResult.items.length === 0}
+              disabled={
+                publishing ||
+                previewing ||
+                !previewResult ||
+                previewResult.items.length === 0 ||
+                !confirmPublishChecked
+              }
               onClick={() => void onPublish()}
-              className="flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              className={`btn-3d-success ${publishing ? 'mj-btn-loading' : ''} flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap`}
             >
-              <Send className="w-3.5 h-3.5" />
+              <Send className="w-3.5 h-3.5 text-white" />
               <span>
                 {publishing
                   ? 'Menerbitkan...'

@@ -605,7 +605,7 @@ export function getStaffRoleBadgeMeta(role?: string | null): StaffRoleBadgeMeta 
         code: 'dispatch',
         label: 'DISPATCH',
         className:
-          'bg-cyan-100 text-cyan-900 border-cyan-200 dark:bg-cyan-500/25 dark:text-cyan-100 dark:border-cyan-400/35'
+          'bg-[#F5EEFF] text-[#7135B5] border-[#DAB9FF] dark:bg-[#7135B5]/25 dark:text-[#DAB9FF] dark:border-[#A380FE]/40'
       };
     case 'installer':
       return {

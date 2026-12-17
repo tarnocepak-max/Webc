@@ -396,6 +396,16 @@ function createLeaveApiSupabaseMock(initial: {
             error: null
           };
         }
+        if (reqRow.status !== 'PENDING') {
+          return {
+            data: {
+              success: false,
+              code: 'INVALID_STATUS_TRANSITION',
+              message: `Pengajuan sudah berstatus ${reqRow.status}.`
+            },
+            error: null
+          };
+        }
         reqRow.status = 'APPROVED';
         reqRow.reviewed_by_id = params.p_actor_id;
         reqRow.reviewed_by_name = params.p_actor_name;
@@ -1337,3 +1347,62 @@ test('HTTP API: Superadmin global scope sees all active roles, Leader fail-close
     await fx.cleanup();
   }
 });
+
+test('API Concurrency & Preview: duplicate submit rejected 409, double approve rejected 409, and auto-preview returns dailyCoverageSummary', async () => {
+  const fx = await setupServerFixture();
+  try {
+    const startDate = `${fx.currentMonth}-22`;
+    const endDate = `${fx.currentMonth}-23`;
+
+    // 1. Concurrent submit for same user & overlapping dates -> 1 wins (200), 1 fails (409)
+    const [r1, r2] = await Promise.all([
+      httpJson(fx.baseUrl, 'POST', '/api/staff-leave/requests', 'tok-inst-jkt', {
+        leaveType: 'IZIN',
+        startDate,
+        endDate,
+        reason: 'Race submit HTTP 1'
+      }),
+      httpJson(fx.baseUrl, 'POST', '/api/staff-leave/requests', 'tok-inst-jkt', {
+        leaveType: 'IZIN',
+        startDate,
+        endDate,
+        reason: 'Race submit HTTP 2'
+      })
+    ]);
+    const wins = [r1, r2].filter(r => r.status === 200);
+    const dups = [r1, r2].filter(r => r.status === 409);
+    assert.equal(wins.length, 1);
+    assert.equal(dups.length, 1);
+
+    const requestId = wins[0].json.data.request.id;
+
+    // 2. Concurrent approve on same requestId -> 1 wins (200), 1 fails (409 INVALID_STATUS_TRANSITION)
+    const [a1, a2] = await Promise.all([
+      httpJson(fx.baseUrl, 'POST', `/api/staff-leave/requests/${requestId}/approve`, 'tok-leader-jkt'),
+      httpJson(fx.baseUrl, 'POST', `/api/staff-leave/requests/${requestId}/approve`, 'tok-leader-jkt')
+    ]);
+    const appOk = [a1, a2].filter(r => r.status === 200);
+    const appErr = [a1, a2].filter(r => r.status === 409);
+    assert.equal(appOk.length, 1);
+    assert.equal(appErr.length, 1);
+
+    // 3. Auto-preview returns dailyCoverageSummary with before vs after stats
+    const prev = await httpJson(fx.baseUrl, 'POST', '/api/staff-leave/schedules/auto-preview', 'tok-leader-jkt', {
+      startDate: `${fx.currentMonth}-22`,
+      endDate: `${fx.currentMonth}-24`,
+      overrideRotationMode: 'rotating',
+      overrideWeeklyOffDays: 1,
+      overrideMaxConcurrentOff: 1,
+      overrideMinActiveStaff: 0
+    });
+    assert.equal(prev.status, 200);
+    assert.ok(Array.isArray(prev.json.data.dailyCoverageSummary));
+    assert.equal(prev.json.data.dailyCoverageSummary.length, 3);
+    const s22 = prev.json.data.dailyCoverageSummary[0];
+    assert.equal(s22.date, `${fx.currentMonth}-22`);
+    assert.ok(s22.totalStaff >= 1);
+  } finally {
+    await fx.cleanup();
+  }
+});
+

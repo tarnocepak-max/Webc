@@ -159,7 +159,7 @@ export const MENU_SEARCH_ALIASES: Readonly<Record<string, string[]>> = {
   quota_settings: ['pengaturan kuota', 'kuota harian', 'quota'],
   installer_mgmt: ['management installer', 'teknisi', 'pendaftaran teknisi', 'daftar installer'],
   report_installer: ['report installer', 'rekap total wo per kontraktor', 'contractor recap', 'laporan teknisi', 'kinerja teknisi'],
-  staff_leave_schedule: ['cuti & jadwal staf', 'cuti', 'jadwal libur', 'izin staf'],
+  staff_leave_schedule: ['jadwal', 'cuti & jadwal staf', 'cuti', 'jadwal libur', 'izin staf'],
   database_management: ['database application', 'data deletion', 'data_deletion', 'hapus data', 'cadangan database'],
   data_sync: ['sinkronisasi data', 'database sync', 'database_sync', 'offline sync', 'offline_sync', 'google sheets sync', 'sheets_sync', 'sinkronisasi'],
   management_data_portal: ['audit kualitas data & backup', 'management data portal', 'management_data_portal', 'backup data', 'kualitas data'],

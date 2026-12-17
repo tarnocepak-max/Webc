@@ -52,7 +52,7 @@ export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   wo_assignment: 'WO / Assignment',
   overdue_warning: 'Overdue / Warning',
   live_chat: 'Live Chat',
-  leave_schedule: 'Cuti & Jadwal',
+  leave_schedule: 'Jadwal',
   system_database: 'System / Database',
   success: 'Success',
   security: 'Security'

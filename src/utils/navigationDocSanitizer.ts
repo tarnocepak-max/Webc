@@ -135,7 +135,8 @@ export const FASE_1D_MENU_LABELS: Readonly<Record<string, string>> = {
   data_sync: 'Sinkronisasi data',
   management_data_portal: 'Audit Kualitas Data & Backup',
   droplist_management: 'Kategori Report',
-  setting_droplist: 'Kategori Report'
+  setting_droplist: 'Kategori Report',
+  staff_leave_schedule: 'Jadwal'
 };
 
 const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
@@ -195,6 +196,14 @@ const LEGACY_CANONICAL_MENU_LABELS: Readonly<Record<string, Set<string>>> = {
     'setting droplist',
     'droplist management',
     'kategori report'
+  ]),
+  staff_leave_schedule: new Set([
+    'staff_leave_schedule',
+    'cuti & jadwal staf',
+    'cuti & jadwal',
+    'jadwal & cuti staf',
+    'jadwal kerja & cuti staf',
+    'jadwal'
   ])
 };
 
@@ -666,7 +675,7 @@ export function sanitizeSubmenuItems(
       if (item.id === 'staff_leave_schedule') {
         return {
           ...item,
-          label: item.label?.trim() || 'Cuti & Jadwal Staf',
+          label: migrateLegacyMenuLabel('staff_leave_schedule', item.label),
           icon: item.icon || 'Calendar',
           categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
           roles: ['super_admin', 'dispatch', 'leader']
@@ -804,7 +813,7 @@ export function sanitizeSubmenuItems(
     const defaultLeave = DEFAULT_SUBMENU_BY_ID.get('staff_leave_schedule');
     cleaned.push({
       id: 'staff_leave_schedule',
-      label: defaultLeave?.label || 'Cuti & Jadwal Staf',
+      label: defaultLeave?.label || 'Jadwal',
       icon: defaultLeave?.icon || 'Calendar',
       categoryId: defaultContractorCat,
       order: defaultLeave?.order ?? 5,

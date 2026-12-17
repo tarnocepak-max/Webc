@@ -574,7 +574,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   },
   {
     id: 'staff_leave_schedule',
-    label: 'Cuti & Jadwal Staf',
+    label: 'Jadwal',
     icon: 'Calendar',
     categoryId: 'contractor_field_ops',
     order: 5,

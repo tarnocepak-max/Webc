@@ -950,8 +950,8 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
       if (!canAccessStaffLeave) {
         return (
           <AccessDeniedRedirectView
-            title="Akses Ditolak: Jadwal & Cuti Staf"
-            description={`Modul Pengelolaan Jadwal & Cuti Staf hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap.`}
+            title="Akses Ditolak: Jadwal"
+            description="Modul Jadwal hanya tersedia untuk Superadmin, Dispatch, dan Leader/Korlap."
             redirectTarget={getRoleSafeDefaultTab(currentUser.role)}
             onRedirect={tab => navigateTo(tab)}
             delayMs={1200}

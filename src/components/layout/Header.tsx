@@ -95,7 +95,7 @@ const TAB_TITLES: Record<string, string> = {
   installer_whatsapp: 'WhatsApp Pelanggan',
   installer_chat: 'Live Chat Center',
   my_profile: 'Profil Saya',
-  staff_leave_schedule: 'Cuti & Jadwal Staf',
+  staff_leave_schedule: 'Jadwal',
   staff_attendance: 'Absensi & Monitoring Staf'
 };
 

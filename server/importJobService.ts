@@ -6,6 +6,7 @@ import {
   normalizeWoNumber,
   postgresRowToTicket,
   PROTECTED_PRODUCTION_WO_IDS,
+  selectActiveWorkOrdersByInFilterCompat,
   ticketToPostgresRow,
   toDateOnlyString,
   updateWorkOrderInSupabase
@@ -38,7 +39,7 @@ import type {
   ImportTemplateType
 } from '../src/types/index.ts';
 
-export const DEFAULT_IMPORT_BATCH_SIZE = 500;
+export const DEFAULT_IMPORT_BATCH_SIZE = 100;
 export const MIN_IMPORT_BATCH_SIZE = 25;
 export const MAX_IMPORT_BATCH_SIZE = 500;
 export const MAX_STAGE_CHUNK_ROWS = 500;
@@ -342,6 +343,7 @@ export interface ImportPersistenceStore {
   }>;
   upsertStagingRows(rows: InternalStagingRow[]): Promise<void>;
   getStagingRows(jobId: string, opts?: { batchNumber?: number }): Promise<InternalStagingRow[]>;
+  getSucceededStagingWos?(jobId: string, limit?: number): Promise<string[]>;
   syncStagedCount(jobId: string): Promise<ImportJobSummary | null>;
   clearRowErrorsForRows?(jobId: string, rowNumbers: number[]): Promise<void>;
   appendRowErrors(errors: ImportRowErrorRecord[]): Promise<void>;
@@ -1474,6 +1476,21 @@ export function createInMemoryImportTestStore(options?: {
 // - Fails explicitly with 503 MIGRATION_020_REQUIRED if Migration 020 tables or
 //   transactional RPCs are missing from PostgreSQL.
 // ==============================================================================
+const IMPORT_JOB_COLUMNS =
+  'id,import_name,source_file,source_format,template_type,duplicate_policy,auto_register_contractors,batch_size,total_rows,staged_rows,processed_rows,successful_rows,updated_rows,duplicate_rows,failed_rows,total_batches,completed_batches,current_batch,status,error_summary,metadata,created_by,created_by_id,created_at,started_at,updated_at,completed_at,cancelled_at';
+
+const IMPORT_BATCH_COLUMNS =
+  'id,job_id,batch_number,start_row,end_row,row_count,processed_rows,successful_rows,duplicate_rows,failed_rows,status,retry_count,error_message,duration_ms,started_at,processed_at';
+
+const IMPORT_STAGING_ROW_COLUMNS =
+  'id,job_id,batch_number,row_number,wo_number,raw_payload,normalized_payload,validation_status,processing_status,error_code,error_message,created_at,processed_at';
+
+const IMPORT_ROW_ERROR_COLUMNS =
+  'id,job_id,batch_number,row_number,wo_number,error_code,error_message,raw_payload,created_at';
+
+const IMPORT_HISTORY_COLUMNS =
+  'id,job_id,original_job_id,import_name,source_file,imported_by,imported_by_id,total_rows,success_count,duplicate_count,failed_count,status,duration_ms,created_at';
+
 class ProductionImportStore implements ImportPersistenceStore {
   private schemaVerified = false;
 
@@ -1576,7 +1593,7 @@ class ProductionImportStore implements ImportPersistenceStore {
       return msg.includes('IMPORT_JOB_NOT_FOUND');
     };
 
-    // 1. Verify all 5 Migration 020 tables & essential columns exist
+    // 1. Verify all 5 Migration 020 tables & 7 RPCs concurrently in 1 round-trip
     const tableColumnProbes: Array<{ table: string; columns: string }> = [
       { table: 'import_jobs', columns: 'id, updated_rows, metadata, created_by_id, status' },
       { table: 'import_batches', columns: 'id, locked_by, lock_expires_at, updated_rows, status' },
@@ -1585,23 +1602,8 @@ class ProductionImportStore implements ImportPersistenceStore {
       { table: 'import_history', columns: 'id, original_job_id, status' }
     ];
 
-    for (const probe of tableColumnProbes) {
-      const { error } = await client.from(probe.table).select(probe.columns).limit(1);
-      if (error) {
-        throw this.wrapDbError(error, probe.table, 'schema_probe');
-      }
-    }
-
-    // 2. Verify all 7 Migration 020 transactional RPCs exist, match signatures, and grant EXECUTE to service_role (zero writes)
-    const [
-      claimProbe,
-      dupLookupProbe,
-      syncStagedProbe,
-      commitBatchProbe,
-      failBatchProbe,
-      cancelJobProbe,
-      retryJobProbe
-    ] = await Promise.all([
+    const allResults = await Promise.all([
+      ...tableColumnProbes.map(probe => client.from(probe.table).select(probe.columns).limit(1)),
       client.rpc('morajaws_claim_import_batch', {
         p_job_id: probeJobId,
         p_worker_id: 'schema_probe',
@@ -1641,6 +1643,23 @@ class ProductionImportStore implements ImportPersistenceStore {
         p_job_id: probeJobId
       })
     ]);
+
+    for (let i = 0; i < tableColumnProbes.length; i++) {
+      const tableRes = allResults[i];
+      if (tableRes?.error) {
+        throw this.wrapDbError(tableRes.error, tableColumnProbes[i].table, 'schema_probe');
+      }
+    }
+
+    const [
+      claimProbe,
+      dupLookupProbe,
+      syncStagedProbe,
+      commitBatchProbe,
+      failBatchProbe,
+      cancelJobProbe,
+      retryJobProbe
+    ] = allResults.slice(tableColumnProbes.length);
 
     if (claimProbe.error) {
       throw this.wrapDbError(claimProbe.error, 'morajaws_claim_import_batch', 'rpc_probe');
@@ -1719,7 +1738,7 @@ class ProductionImportStore implements ImportPersistenceStore {
     const client = this.getRequiredClient();
     const { data, error } = await client
       .from('import_jobs')
-      .select('*')
+      .select(IMPORT_JOB_COLUMNS)
       .eq('metadata->>clientRequestId', clientRequestId)
       .neq('status', 'cancelled')
       .order('created_at', { ascending: false })
@@ -1735,7 +1754,11 @@ class ProductionImportStore implements ImportPersistenceStore {
 
   async getJob(jobId: string): Promise<ImportJobSummary | null> {
     const client = this.getRequiredClient();
-    const { data, error } = await client.from('import_jobs').select('*').eq('id', jobId).maybeSingle();
+    const { data, error } = await client
+      .from('import_jobs')
+      .select(IMPORT_JOB_COLUMNS)
+      .eq('id', jobId)
+      .maybeSingle();
     if (error) {
       throw this.wrapDbError(error, 'import_jobs', 'getJob');
     }
@@ -1748,7 +1771,7 @@ class ProductionImportStore implements ImportPersistenceStore {
     const client = this.getRequiredClient();
     const { data, error } = await client
       .from('import_jobs')
-      .select('*')
+      .select(IMPORT_JOB_COLUMNS)
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error) {
@@ -1792,7 +1815,7 @@ class ProductionImportStore implements ImportPersistenceStore {
     const client = this.getRequiredClient();
     const { data, error } = await client
       .from('import_batches')
-      .select('*')
+      .select(IMPORT_BATCH_COLUMNS)
       .eq('job_id', jobId)
       .order('batch_number', { ascending: true });
     if (error) {
@@ -1958,7 +1981,7 @@ class ProductionImportStore implements ImportPersistenceStore {
     while (true) {
       let q = client
         .from('import_staging_rows')
-        .select('*')
+        .select(IMPORT_STAGING_ROW_COLUMNS)
         .eq('job_id', jobId)
         .order('row_number', { ascending: true })
         .range(offset, offset + pageSize - 1);
@@ -1973,6 +1996,41 @@ class ProductionImportStore implements ImportPersistenceStore {
       out.push(...data.map(dbRowToStaging));
       if (data.length < pageSize) break;
       offset += pageSize;
+    }
+    return out;
+  }
+
+  async getSucceededStagingWos(jobId: string, limit = 3000): Promise<string[]> {
+    const client = this.getRequiredClient();
+    const maxCap = Math.max(1, Math.min(25000, Math.floor(limit || 3000)));
+    const seen = new Set<string>();
+    const out: string[] = [];
+    let cursorRow = 0;
+    while (out.length < maxCap) {
+      const pageSize = Math.min(1000, maxCap - out.length);
+      const { data, error } = await client
+        .from('import_staging_rows')
+        .select('wo_number, row_number')
+        .eq('job_id', jobId)
+        .eq('processing_status', 'succeeded')
+        .gt('row_number', cursorRow)
+        .order('row_number', { ascending: true })
+        .limit(pageSize);
+      if (error) {
+        throw this.wrapDbError(error, 'import_staging_rows', 'getSucceededStagingWos');
+      }
+      const rows = Array.isArray(data) ? data : [];
+      if (rows.length === 0) break;
+      for (const r of rows) {
+        const rn = Number(r?.row_number || 0);
+        if (rn > cursorRow) cursorRow = rn;
+        const wo = String(r?.wo_number || '').trim();
+        if (wo && !seen.has(wo)) {
+          seen.add(wo);
+          out.push(wo);
+        }
+      }
+      if (rows.length < pageSize) break;
     }
     return out;
   }
@@ -2030,12 +2088,14 @@ class ProductionImportStore implements ImportPersistenceStore {
 
   async getRowErrors(jobId: string, limit = 1000, offset = 0): Promise<ImportRowErrorRecord[]> {
     const client = this.getRequiredClient();
+    const safeLimit = Math.max(1, Math.min(5000, Math.floor(limit || 1000)));
+    const safeOffset = Math.max(0, Math.floor(offset || 0));
     const { data, error } = await client
       .from('import_row_errors')
-      .select('*')
+      .select(IMPORT_ROW_ERROR_COLUMNS)
       .eq('job_id', jobId)
       .order('row_number', { ascending: true })
-      .range(offset, offset + limit - 1);
+      .range(safeOffset, safeOffset + safeLimit - 1);
     if (error) {
       throw this.wrapDbError(error, 'import_row_errors', 'getRowErrors');
     }
@@ -2046,7 +2106,7 @@ class ProductionImportStore implements ImportPersistenceStore {
     const client = this.getRequiredClient();
     const { data, error } = await client
       .from('import_history')
-      .select('*')
+      .select(IMPORT_HISTORY_COLUMNS)
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error) {
@@ -2094,12 +2154,7 @@ class ProductionImportStore implements ImportPersistenceStore {
 
     for (let i = 0; i < cleanWos.length; i += 100) {
       const slice = cleanWos.slice(i, i + 100);
-      const { data, error } = await client
-        .from('work_orders')
-        .select('*')
-        .eq('is_deleted', false)
-        .eq('is_archived', false)
-        .in('wo_number', slice);
+      const { data, error } = await selectActiveWorkOrdersByInFilterCompat(client, 'wo_number', slice);
       if (error) {
         throw this.wrapDbError(error, 'work_orders', 'findActiveWorkOrdersForMerge_wo');
       }
@@ -2111,18 +2166,8 @@ class ProductionImportStore implements ImportPersistenceStore {
     for (let i = 0; i < cleanCids.length; i += 100) {
       const slice = cleanCids.slice(i, i + 100);
       const [byIdCust, byCustId] = await Promise.all([
-        client
-          .from('work_orders')
-          .select('*')
-          .eq('is_deleted', false)
-          .eq('is_archived', false)
-          .in('id_customer', slice),
-        client
-          .from('work_orders')
-          .select('*')
-          .eq('is_deleted', false)
-          .eq('is_archived', false)
-          .in('customer_id', slice)
+        selectActiveWorkOrdersByInFilterCompat(client, 'id_customer', slice),
+        selectActiveWorkOrdersByInFilterCompat(client, 'customer_id', slice)
       ]);
       if (byIdCust.error) {
         throw this.wrapDbError(byIdCust.error, 'work_orders', 'findActiveWorkOrdersForMerge_cid');
@@ -2267,7 +2312,7 @@ class ProductionImportStore implements ImportPersistenceStore {
       })
       .eq('id', jobId)
       .neq('status', 'cancelled')
-      .select('*')
+      .select(IMPORT_JOB_COLUMNS)
       .maybeSingle();
 
     if (error) {
@@ -3587,14 +3632,15 @@ export class EnterpriseImportEngine {
    * Returns active work orders for all succeeded staging rows of a job (used when Update WO preserves original import_batch_id).
    */
   async getSucceededWorkOrdersForJob(jobId: string, limit = 3000): Promise<any[]> {
-    const stagingRows = await this.store.getStagingRows(jobId);
-    const succeededWos = Array.from(
-      new Set(
-        stagingRows
-          .filter(r => r.processingStatus === 'succeeded' && r.woNumber)
-          .map(r => r.woNumber)
-      )
-    ).slice(0, limit);
+    const succeededWos = this.store.getSucceededStagingWos
+      ? await this.store.getSucceededStagingWos(jobId, limit)
+      : Array.from(
+          new Set(
+            (await this.store.getStagingRows(jobId))
+              .filter(r => r.processingStatus === 'succeeded' && r.woNumber)
+              .map(r => r.woNumber)
+          )
+        ).slice(0, limit);
     if (succeededWos.length === 0 || !this.store.findActiveWorkOrdersForMerge) {
       return [];
     }

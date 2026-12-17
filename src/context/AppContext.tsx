@@ -8872,15 +8872,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const ACTIVE_RESCHEDULE_JOB_STORAGE_KEY = 'mj_active_reschedule_job_v1';
 
   const saveActiveRescheduleJobToSession = (job: RescheduleJobState | null) => {
-    if (typeof sessionStorage === 'undefined') return;
+    const isTerminal =
+      !job || job.status === 'COMPLETED' || job.status === 'PARTIAL_FAILED' || job.status === 'FAILED';
+    const payload = isTerminal
+      ? ''
+      : JSON.stringify({ jobId: job.jobId, source: job.source, updatedAt: job.updatedAt });
     try {
-      if (!job || job.status === 'COMPLETED' || job.status === 'PARTIAL_FAILED' || job.status === 'FAILED') {
-        sessionStorage.removeItem(ACTIVE_RESCHEDULE_JOB_STORAGE_KEY);
-      } else {
-        sessionStorage.setItem(
-          ACTIVE_RESCHEDULE_JOB_STORAGE_KEY,
-          JSON.stringify({ jobId: job.jobId, source: job.source, updatedAt: job.updatedAt })
-        );
+      if (typeof sessionStorage !== 'undefined') {
+        if (isTerminal) sessionStorage.removeItem(ACTIVE_RESCHEDULE_JOB_STORAGE_KEY);
+        else sessionStorage.setItem(ACTIVE_RESCHEDULE_JOB_STORAGE_KEY, payload);
+      }
+    } catch {}
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (isTerminal) localStorage.removeItem(ACTIVE_RESCHEDULE_JOB_STORAGE_KEY);
+        else localStorage.setItem(ACTIVE_RESCHEDULE_JOB_STORAGE_KEY, payload);
       }
     } catch {}
   };
@@ -8958,8 +8964,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncStatus('SYNCING');
 
     let safetyLoops = 0;
-    const MAX_STEP_ITERATIONS = 300;
+    const MAX_STEP_ITERATIONS = 400;
     let consecutiveRecoveryFailures = 0;
+    let lockContentionWaits = 0;
 
     while (
       (latestJob.status === 'QUEUED' || latestJob.status === 'PROCESSING') &&
@@ -8970,12 +8977,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (stepRes.success && stepRes.data) {
         consecutiveRecoveryFailures = 0;
+        lockContentionWaits = 0;
         latestJob = stepRes.data.job;
         saveActiveRescheduleJobToSession(latestJob);
         options?.onProgress?.(latestJob);
         mergeRescheduleChunkTickets(stepRes.data.chunkNewTickets, stepRes.data.chunkOldTickets);
         if (!stepRes.data.inProgress) {
           break;
+        }
+        continue;
+      }
+
+      if (stepRes.httpStatus === 409 && lockContentionWaits < 12) {
+        lockContentionWaits++;
+        const waitMs = 700 + Math.min(3000, lockContentionWaits * 250) + Math.floor(Math.random() * 300);
+        await new Promise(resolve => setTimeout(resolve, waitMs));
+        const statusRes = await supabaseDb.getRescheduleJobStatus(latestJob.jobId);
+        if (statusRes.success && statusRes.data) {
+          latestJob = statusRes.data;
+          saveActiveRescheduleJobToSession(latestJob);
+          options?.onProgress?.(latestJob);
+          if (
+            latestJob.status === 'COMPLETED' ||
+            latestJob.status === 'PARTIAL_FAILED' ||
+            latestJob.status === 'FAILED'
+          ) {
+            break;
+          }
         }
         continue;
       }

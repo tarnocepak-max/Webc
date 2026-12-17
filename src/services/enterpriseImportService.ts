@@ -436,6 +436,7 @@ export async function runPendingBatchesLoop(
     options?.onJobUpdate?.(latestJob, `Memulai pemrosesan batch (${latestJob.totalBatches} batch)...`);
 
     let lockWaitAttempts = 0;
+    let gatewayRecoveryAttempts = 0;
     while (true) {
       if (options?.signal?.aborted) {
         break;
@@ -456,9 +457,10 @@ export async function runPendingBatchesLoop(
           body: JSON.stringify({ retryFailed: Boolean(options?.retryFailed) }),
           signal: options?.signal,
           timeoutMs: BATCH_REQUEST_TIMEOUT_MS,
-          maxRetries: 2
+          maxRetries: 0
         });
         lockWaitAttempts = 0;
+        gatewayRecoveryAttempts = 0;
       } catch (err: any) {
         if (
           err instanceof ImportApiError &&
@@ -472,6 +474,54 @@ export async function runPendingBatchesLoop(
           await waitWithAbort(waitMs, options?.signal);
           continue;
         }
+
+        const isGatewayOrTimeout =
+          !options?.signal?.aborted &&
+          (isTransientImportError(err) ||
+            (err instanceof ImportApiError &&
+              (err.status === 504 ||
+                err.status === 502 ||
+                err.status === 503 ||
+                err.status === 408 ||
+                err.code === 'REQUEST_TIMEOUT' ||
+                err.code === 'HTML_PROXY_ERROR')));
+
+        if (isGatewayOrTimeout && gatewayRecoveryAttempts < 5) {
+          gatewayRecoveryAttempts++;
+          options?.onJobUpdate?.(
+            latestJob,
+            `Gateway timeout terdeteksi — merekonsiliasi status job di server (percobaan ${gatewayRecoveryAttempts}/5)...`
+          );
+
+          let reconciledJob: ImportJobSummary | null = null;
+          for (let poll = 0; poll < 4; poll++) {
+            if (options?.signal?.aborted) break;
+            await waitWithAbort(computeBackoffMs(poll, 1000, 8000), options?.signal);
+            try {
+              reconciledJob = await getImportJobDetail(jobId);
+              break;
+            } catch {
+              // Retry reconciliation poll with exponential backoff
+            }
+          }
+
+          if (reconciledJob) {
+            latestJob = reconciledJob;
+            options?.onJobUpdate?.(
+              latestJob,
+              `Status tersinkronisasi (${latestJob.processedRows}/${latestJob.totalRows} baris diproses)...`
+            );
+            if (
+              latestJob.status === 'completed' ||
+              latestJob.status === 'completed_with_errors' ||
+              latestJob.status === 'cancelled' ||
+              latestJob.status === 'failed'
+            ) {
+              break;
+            }
+            continue;
+          }
+        }
         throw err;
       }
 
@@ -481,7 +531,13 @@ export async function runPendingBatchesLoop(
         : 'Menyelesaikan sinkronisasi...';
       options?.onJobUpdate?.(latestJob, batchLabel);
 
-      if (res.done || latestJob.status === 'completed' || latestJob.status === 'cancelled') {
+      if (
+        res.done ||
+        latestJob.status === 'completed' ||
+        latestJob.status === 'completed_with_errors' ||
+        latestJob.status === 'cancelled' ||
+        latestJob.status === 'failed'
+      ) {
         break;
       }
     }
@@ -489,7 +545,8 @@ export async function runPendingBatchesLoop(
     if (
       latestJob.status === 'completed' ||
       latestJob.status === 'completed_with_errors' ||
-      latestJob.status === 'cancelled'
+      latestJob.status === 'cancelled' ||
+      latestJob.status === 'failed'
     ) {
       saveActiveImportJobId(null);
     }
@@ -553,7 +610,7 @@ export async function executeEnterpriseAsyncImport(params: RunEnterpriseImportPa
       templateType: params.templateType,
       duplicatePolicy: importMode === 'update' ? 'update_allowed' : params.duplicatePolicy,
       autoRegisterContractors: params.autoRegisterContractors,
-      batchSize: params.batchSize || 500,
+      batchSize: params.batchSize || 100,
       totalRows: rows.length,
       clientRequestId
     })

@@ -416,6 +416,20 @@ export async function executeBulkReassignApi(payload: {
         continue;
       }
 
+      if (stepRes.status === 409) {
+        await new Promise(resolve => setTimeout(resolve, 750 + Math.floor(Math.random() * 450)));
+        const stRes = await apiFetchJson<any>(`/api/work-orders/bulk-operations/${encodeURIComponent(latestJob.id)}`, {
+          headers: getAuthHeaders(),
+          timeoutMs: 15_000,
+          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
+        });
+        if (stRes.ok && stRes.data?.success && stRes.data?.job) {
+          latestJob = stRes.data.job;
+          if (!['queued', 'processing'].includes(latestJob.status)) break;
+          continue;
+        }
+      }
+
       if (stepRes.timedOut || stepRes.status === 0 || stepRes.status === 502 || stepRes.status === 503 || stepRes.status === 504) {
         let reconciledJob: any = null;
         for (let poll = 0; poll < 3; poll++) {
@@ -455,6 +469,29 @@ export async function executeBulkReassignApi(payload: {
         httpStatus: stepRes.status,
         error: stepRes.error || stepRes.data?.error || 'Bulk reassign terputus pada salah satu batch.'
       };
+    }
+
+    if ((latestJob.failedItems || 0) > failedMap.size) {
+      const failPage = await apiFetchJson<any>(
+        `/api/work-orders/bulk-operations/${encodeURIComponent(latestJob.id)}/items?filter=failed&limit=200`,
+        {
+          headers: getAuthHeaders(),
+          timeoutMs: 15_000,
+          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
+        }
+      );
+      if (failPage.ok && failPage.data?.success && Array.isArray(failPage.data.items)) {
+        for (const it of failPage.data.items) {
+          if (it?.ticketId && !failedMap.has(it.ticketId)) {
+            failedMap.set(it.ticketId, {
+              id: it.ticketId,
+              woNumber: it.woNumber,
+              error: it.error || 'Gagal mengalihkan Work Order.',
+              code: it.code
+            });
+          }
+        }
+      }
     }
 
     const failedArr = Array.from(failedMap.values());

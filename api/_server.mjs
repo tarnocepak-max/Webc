@@ -9,7 +9,7 @@ import http from "http";
 import cookieParser from "cookie-parser";
 import path4 from "path";
 import fs4 from "fs";
-import crypto17 from "crypto";
+import crypto18 from "crypto";
 import { fileURLToPath } from "url";
 
 // server/supabaseClient.ts
@@ -699,7 +699,10 @@ var FORWARD_MIGRATIONS = [
   "022_centralized_deletion_management.sql",
   "022_customer_merge_non_destructive.sql",
   "023_staff_attendance_and_presence.sql",
-  "024_staff_attendance_schema_alignment.sql"
+  "024_staff_attendance_schema_alignment.sql",
+  "025_add_speedtest_photo_evidence_slot.sql",
+  "027_bulk_operation_jobs_architecture.sql",
+  "028_performance_scaling_and_security_hardening.sql"
 ];
 var lastMigrationStatus = {
   databaseUrlConfigured: false,
@@ -9608,6 +9611,8 @@ function ticketToPostgresRow(ticket) {
     rescheduledBy: ticket.rescheduledBy || null,
     rescheduledById: ticket.rescheduledById || null,
     rescheduleReason: ticket.rescheduleReason || null,
+    rescheduleJobId: ticket.rescheduleJobId || null,
+    rescheduleIdempotencyKey: ticket.rescheduleIdempotencyKey || null,
     isRescheduledReplacement: typeof ticket.isRescheduledReplacement === "boolean" ? ticket.isRescheduledReplacement : Boolean(ticket.rescheduledFromWoId),
     isRescheduledSuperseded: typeof ticket.isRescheduledSuperseded === "boolean" ? ticket.isRescheduledSuperseded : Boolean(ticket.rescheduledToWoId),
     ...ticket.payload && typeof ticket.payload === "object" ? ticket.payload : {}
@@ -9926,6 +9931,8 @@ function postgresRowToTicket(row) {
     rescheduledBy: payload.rescheduledBy || row.rescheduled_by || void 0,
     rescheduledById: payload.rescheduledById || row.rescheduled_by_id || void 0,
     rescheduleReason: payload.rescheduleReason || row.reschedule_reason || void 0,
+    rescheduleJobId: payload.rescheduleJobId || void 0,
+    rescheduleIdempotencyKey: payload.rescheduleIdempotencyKey || void 0,
     isRescheduledReplacement: typeof payload.isRescheduledReplacement === "boolean" ? payload.isRescheduledReplacement : typeof row.is_rescheduled_replacement === "boolean" ? row.is_rescheduled_replacement : Boolean(payload.rescheduledFromWoId || row.rescheduled_from_wo_id),
     isRescheduledSuperseded: typeof payload.isRescheduledSuperseded === "boolean" ? payload.isRescheduledSuperseded : typeof row.is_rescheduled_superseded === "boolean" ? row.is_rescheduled_superseded : Boolean(payload.rescheduledToWoId || row.rescheduled_to_wo_id),
     unmappedHeaders: Array.isArray(row.unmapped_headers) ? row.unmapped_headers : [],
@@ -10890,12 +10897,15 @@ async function getWorkOrdersByImportJobFromSupabase(jobId, options = {}) {
     return { success: false, error: { code: "INVALID_JOB_ID", message: "Job ID import tidak valid." } };
   }
   const maxRows = Math.min(5e3, Math.max(1, Number(options.limit || 3e3) || 3e3));
-  const safePrefix = sanitizePostgrestIlikeTerm(`${cleanJobId}_b`);
+  const startOffset = Math.max(0, Number(options.offset || 0) || 0);
+  const rangeStartPrefix = `${cleanJobId}_b`;
+  const rangeEndPrefix = `${cleanJobId}_c`;
+  const safePrefix = sanitizePostgrestIlikeTerm(rangeStartPrefix);
   const chunkSize = 1e3;
   const collected = [];
   let forceWildcardSelect = false;
   try {
-    let offset = 0;
+    let offset = startOffset;
     while (collected.length < maxRows) {
       const fetchSize = Math.min(chunkSize, maxRows - collected.length);
       let pageData = null;
@@ -10904,7 +10914,7 @@ async function getWorkOrdersByImportJobFromSupabase(jobId, options = {}) {
         const selectCols = forceWildcardSelect ? "*" : getCompatWorkOrderListColumns();
         let query = client.from("work_orders").select(selectCols).eq("is_deleted", false).eq("is_archived", false);
         if (!missingWorkOrderColumnsCache.has("import_batch_id")) {
-          query = query.ilike("import_batch_id", `${safePrefix}%`);
+          query = query.gte("import_batch_id", rangeStartPrefix).lt("import_batch_id", rangeEndPrefix);
         } else {
           query = query.ilike("payload->>importBatchId", `${safePrefix}%`);
         }
@@ -11143,44 +11153,72 @@ async function getClassifiedWorkOrdersFromSupabase(options = {}) {
   const canUseLiveView = refDate === liveJakartaToday && !options.includeDeleted && !options.includeArchived;
   if (canUseLiveView) {
     try {
-      let query = client.from("v_work_orders_classified").select("*");
-      if (options.classification) {
-        query = query.eq("wo_classification", options.classification);
-      }
-      if (options.area) {
-        query = query.eq("area", options.area);
-      }
-      if (options.contractorId) {
-        query = query.eq("contractor_id", options.contractorId);
-      }
-      if (options.installerName) {
-        query = query.eq("installer_name", options.installerName);
-      }
-      if (options.appointmentDate) {
-        query = query.eq("appointment_date", options.appointmentDate);
-      }
-      if (options.classification === "OVERDUE") {
-        query = query.order("appointment_date", { ascending: true });
-      } else {
-        query = query.order("created_at", { ascending: false });
-      }
+      const buildViewQuery = () => {
+        let q = client.from("v_work_orders_classified").select("*");
+        if (options.classification) {
+          q = q.eq("wo_classification", options.classification);
+        }
+        if (options.area) {
+          q = q.eq("area", options.area);
+        }
+        if (options.contractorId) {
+          q = q.eq("contractor_id", options.contractorId);
+        }
+        if (options.installerName) {
+          q = q.eq("installer_name", options.installerName);
+        }
+        if (options.appointmentDate) {
+          q = q.eq("appointment_date", options.appointmentDate);
+        }
+        if (options.classification === "OVERDUE") {
+          q = q.order("appointment_date", { ascending: true }).order("id", { ascending: true });
+        } else {
+          q = q.order("created_at", { ascending: false }).order("id", { ascending: true });
+        }
+        return q;
+      };
       if (typeof options.limit === "number" && options.limit > 0) {
-        query = query.limit(options.limit);
-      }
-      if (typeof options.offset === "number" && options.offset > 0) {
-        query = query.range(options.offset, options.offset + (options.limit || 50) - 1);
-      }
-      const { data, error } = await query;
-      if (!error) {
-        const tickets = (data || []).map((row) => attachClassificationMetadata(postgresRowToTicket(row), refDate));
-        return { success: true, data: tickets };
-      }
-      const code = String(error?.code || "");
-      const msg = String(error?.message || "");
-      const viewMissing = code === "42P01" || code === "PGRST205" || msg.toLowerCase().includes("v_work_orders_classified");
-      if (!viewMissing) {
-        const classified = classifySupabaseError(error);
-        console.error("[Supabase DAL] v_work_orders_classified query failed:", classified.message);
+        const start = typeof options.offset === "number" && options.offset >= 0 ? options.offset : 0;
+        const { data, error } = await buildViewQuery().range(start, start + options.limit - 1);
+        if (!error) {
+          const tickets = (data || []).map((row) => attachClassificationMetadata(postgresRowToTicket(row), refDate));
+          return { success: true, data: tickets };
+        }
+        const code = String(error?.code || "");
+        const msg = String(error?.message || "");
+        const viewMissing = code === "42P01" || code === "PGRST205" || msg.toLowerCase().includes("v_work_orders_classified");
+        if (!viewMissing) {
+          const classified = classifySupabaseError(error);
+          console.error("[Supabase DAL] v_work_orders_classified query failed:", classified.message);
+        }
+      } else {
+        const CHUNK_SIZE = 1e3;
+        const MAX_CHUNKS = 25;
+        const allViewRows = [];
+        let viewError = null;
+        for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+          const start = chunkIdx * CHUNK_SIZE;
+          const end = start + CHUNK_SIZE - 1;
+          const { data, error } = await buildViewQuery().range(start, end);
+          if (error) {
+            viewError = error;
+            break;
+          }
+          const rows = Array.isArray(data) ? data : [];
+          allViewRows.push(...rows);
+          if (rows.length < CHUNK_SIZE) break;
+        }
+        if (!viewError) {
+          const tickets = allViewRows.map((row) => attachClassificationMetadata(postgresRowToTicket(row), refDate));
+          return { success: true, data: tickets };
+        }
+        const code = String(viewError?.code || "");
+        const msg = String(viewError?.message || "");
+        const viewMissing = code === "42P01" || code === "PGRST205" || msg.toLowerCase().includes("v_work_orders_classified");
+        if (!viewMissing) {
+          const classified = classifySupabaseError(viewError);
+          console.error("[Supabase DAL] v_work_orders_classified paginated query failed:", classified.message);
+        }
       }
     } catch {
     }
@@ -11189,6 +11227,187 @@ async function getClassifiedWorkOrdersFromSupabase(options = {}) {
   if (!baseRes.success) return baseRes;
   const enriched = (baseRes.data || []).map((t) => attachClassificationMetadata(t, refDate)).filter((t) => !options.classification ? true : classifyWorkOrderServer(t, refDate).classification === options.classification);
   return { success: true, data: enriched };
+}
+async function getWorkOrdersCursorPageFromSupabase(options = {}) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  const limit = Math.min(1e3, Math.max(1, Number(options.limit || 500) || 500));
+  const fetchLimit = limit + 1;
+  const applyFilters = (baseQuery, useExtendedInstallerCols = true) => {
+    let q = baseQuery;
+    if (!options.includeDeleted) {
+      q = q.eq("is_deleted", false);
+    }
+    if (!options.includeArchived) {
+      q = q.eq("is_archived", false);
+    }
+    if (options.area && options.area.toLowerCase() !== "all") {
+      q = q.ilike("area", options.area.trim());
+    }
+    if (options.contractorId) {
+      q = q.eq("contractor_id", options.contractorId.trim());
+    }
+    if (options.contractor && options.contractor.toLowerCase() !== "all") {
+      const cVal = sanitizePostgrestIlikeTerm(options.contractor);
+      if (cVal) {
+        q = q.or(`contractor_name.ilike.%${cVal}%,contactor_name.ilike.%${cVal}%`);
+      }
+    }
+    if (options.installerName) {
+      q = q.ilike("installer_name", options.installerName.trim());
+    }
+    if (options.appointmentDate) {
+      q = q.eq("appointment_date", options.appointmentDate.trim());
+    }
+    if (options.appointmentDateFrom) {
+      q = q.gte("appointment_date", options.appointmentDateFrom.trim());
+    }
+    if (options.appointmentDateTo) {
+      q = q.lte("appointment_date", options.appointmentDateTo.trim());
+    }
+    if (options.statusWOAgent && options.statusWOAgent.toLowerCase() !== "all") {
+      q = q.ilike("status_wo_agent", options.statusWOAgent.trim());
+    }
+    if (options.statusWOInstaller && options.statusWOInstaller.toLowerCase() !== "all") {
+      q = q.ilike("status_wo_installer", options.statusWOInstaller.trim());
+    }
+    if (options.search && options.search.trim()) {
+      const s = sanitizePostgrestIlikeTerm(options.search);
+      if (s) {
+        q = q.or(
+          `wo_number.ilike.%${s}%,id_customer.ilike.%${s}%,customer_name.ilike.%${s}%,area.ilike.%${s}%,contractor_name.ilike.%${s}%,installer_name.ilike.%${s}%`
+        );
+      }
+    }
+    if (options.userRole === "installer" && options.userId) {
+      const candidateUids = Array.from(
+        new Set([options.userId, options.userFirebaseUid].map((v) => String(v || "").trim()).filter(Boolean))
+      );
+      const installerOrParts = [];
+      for (const uid of candidateUids) {
+        const safeUid = sanitizePostgrestQuotedValue(uid);
+        if (useExtendedInstallerCols) {
+          if (!missingWorkOrderColumnsCache.has("installer_id")) installerOrParts.push(`installer_id.eq.${safeUid}`);
+          if (!missingWorkOrderColumnsCache.has("installer_uid")) installerOrParts.push(`installer_uid.eq.${safeUid}`);
+          if (!missingWorkOrderColumnsCache.has("assigned_to_uid")) installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
+        }
+        installerOrParts.push(`payload->>installerId.eq.${safeUid}`, `payload->>installerUid.eq.${safeUid}`);
+      }
+      if (installerOrParts.length > 0) q = q.or(installerOrParts.join(","));
+    } else if (options.userRole === "leader" && options.userContractor) {
+      const lc = sanitizePostgrestIlikeTerm(options.userContractor);
+      if (lc) q = q.or(`contractor_name.ilike.%${lc}%,contactor_name.ilike.%${lc}%`);
+    }
+    if (options.cursorCreatedAt && options.cursorId) {
+      const safeTs = sanitizePostgrestQuotedValue(options.cursorCreatedAt);
+      const safeId = sanitizePostgrestQuotedValue(options.cursorId);
+      q = q.or(`created_at.lt.${safeTs},and(created_at.eq.${safeTs},id.gt.${safeId})`);
+    } else if (options.cursorId) {
+      q = q.gt("id", options.cursorId);
+    }
+    return q;
+  };
+  try {
+    let useExtendedCols = !(missingWorkOrderColumnsCache.has("installer_id") && missingWorkOrderColumnsCache.has("installer_uid") && missingWorkOrderColumnsCache.has("assigned_to_uid"));
+    let forceWildcardSelect = false;
+    let data = null;
+    let error = null;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const selectCols = forceWildcardSelect ? "*" : getCompatWorkOrderListColumns();
+      const query = applyFilters(client.from("work_orders").select(selectCols), useExtendedCols).order("created_at", { ascending: false }).order("id", { ascending: true }).limit(fetchLimit);
+      const res = await query;
+      data = res.data;
+      error = res.error;
+      if (!error || !isMissingSchemaObjectError(error)) break;
+      const recorded = recordMissingWorkOrderColumn(error);
+      if (recorded === "installer_id" && missingWorkOrderColumnsCache.has("installer_uid") && missingWorkOrderColumnsCache.has("assigned_to_uid")) {
+        useExtendedCols = false;
+      }
+      if (!recorded) {
+        if (forceWildcardSelect) break;
+        forceWildcardSelect = true;
+      }
+    }
+    if (error) {
+      return { success: false, error: classifySupabaseError(error) };
+    }
+    const rows = Array.isArray(data) ? data : [];
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const tickets = pageRows.map(postgresRowToTicket);
+    return {
+      success: true,
+      data: {
+        tickets,
+        limit,
+        hasMore,
+        nextCursor: hasMore && lastRow?.id && lastRow?.created_at ? { createdAt: String(lastRow.created_at), id: String(lastRow.id) } : null
+      }
+    };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+async function searchWorkOrdersInSupabase(options) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  const safeTerm = sanitizePostgrestIlikeTerm(options.query || "");
+  if (!safeTerm) {
+    return { success: true, data: [] };
+  }
+  const limit = Math.min(200, Math.max(1, Number(options.limit || 100) || 100));
+  try {
+    let forceWildcardSelect = false;
+    let data = null;
+    let error = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const selectCols = forceWildcardSelect ? "*" : getCompatWorkOrderListColumns();
+      let q = client.from("work_orders").select(selectCols).or(`wo_number.ilike.%${safeTerm}%,work_order_number.ilike.%${safeTerm}%,id_customer.ilike.%${safeTerm}%,customer_id.ilike.%${safeTerm}%`).order("created_at", { ascending: false }).order("id", { ascending: true }).limit(limit);
+      if (!options.includeDeleted) {
+        q = q.eq("is_deleted", false);
+      }
+      const res = await q;
+      data = res.data;
+      error = res.error;
+      if (!error || !isMissingSchemaObjectError(error)) break;
+      const recorded = recordMissingWorkOrderColumn(error);
+      if (!recorded) {
+        if (forceWildcardSelect) break;
+        forceWildcardSelect = true;
+      }
+    }
+    if (error) {
+      return { success: false, error: classifySupabaseError(error) };
+    }
+    return { success: true, data: (data || []).map(postgresRowToTicket) };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+async function selectActiveWorkOrdersByInFilterCompat(client, column, values) {
+  if (!values || values.length === 0) return { data: [], error: null };
+  let forceWildcard = false;
+  let lastError = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const selectCols = forceWildcard ? "*" : getCompatWorkOrderListColumns();
+    const res = await client.from("work_orders").select(selectCols).eq("is_deleted", false).eq("is_archived", false).in(column, values);
+    if (!res.error) {
+      return { data: Array.isArray(res.data) ? res.data : [], error: null };
+    }
+    lastError = res.error;
+    if (!isMissingSchemaObjectError(res.error)) break;
+    const recorded = recordMissingWorkOrderColumn(res.error);
+    if (!recorded) {
+      if (forceWildcard) break;
+      forceWildcard = true;
+    }
+  }
+  return { data: [], error: lastError };
 }
 async function getTicketMyRepublicDailyCandidatesFromSupabase(options) {
   const client = getSupabaseBackendClient();
@@ -11450,7 +11669,7 @@ async function insertWorkOrderToSupabase(ticket) {
     return { success: false, error: classified };
   }
 }
-async function updateWorkOrderInSupabase(id, updates) {
+async function updateWorkOrderInSupabase(id, updates, options = {}) {
   if (!id || typeof id !== "string" || !id.trim()) {
     return { success: false, error: { code: "INVALID_ID", message: "ID Work Order wajib diisi." } };
   }
@@ -11472,15 +11691,22 @@ async function updateWorkOrderInSupabase(id, updates) {
     return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
   }
   try {
-    const { data: existingRow, error: fetchError } = await client.from("work_orders").select("*").eq("id", cleanId).maybeSingle();
-    if (fetchError) {
-      return { success: false, error: classifySupabaseError(fetchError) };
+    let existingRow = options.existingRow || null;
+    if (!existingRow && options.preloadedExistingTicket && String(options.preloadedExistingTicket.id || "") === cleanId) {
+      existingRow = ticketToPostgresRow(options.preloadedExistingTicket);
     }
     if (!existingRow) {
-      return {
-        success: false,
-        error: { code: "NOT_FOUND", isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
-      };
+      const { data: fetchedRow, error: fetchError } = await client.from("work_orders").select("*").eq("id", cleanId).maybeSingle();
+      if (fetchError) {
+        return { success: false, error: classifySupabaseError(fetchError) };
+      }
+      if (!fetchedRow) {
+        return {
+          success: false,
+          error: { code: "NOT_FOUND", isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
+        };
+      }
+      existingRow = fetchedRow;
     }
     const updateRow = {
       updated_at: (/* @__PURE__ */ new Date()).toISOString()
@@ -12013,11 +12239,43 @@ async function appendProgressReportHistoryToSupabase(entry) {
     return { persisted: false, error: classified };
   }
 }
+var WO_PROGRESS_HISTORY_COLUMNS = [
+  "id",
+  "ticket_id",
+  "wo_number",
+  "event_type",
+  "version_number",
+  "contractor_id",
+  "contractor_name",
+  "area",
+  "leader_name",
+  "installer_id",
+  "installer_name",
+  "report_status",
+  "reason_report",
+  "rootcause",
+  "remarks",
+  "report_submitted_at",
+  "report_submitted_by",
+  "report_submitted_by_id",
+  "approval_status",
+  "approval_decision_at",
+  "dispatch_approver_id",
+  "dispatch_approver_name",
+  "approval_notes",
+  "revision_reason",
+  "final_wo_status",
+  "is_check_out_triggered",
+  "payload",
+  "created_at"
+].join(", ");
 async function getProgressReportHistoryFromSupabase(options) {
   const client = getSupabaseBackendClient();
   if (!client) return { success: false, data: [] };
   try {
-    let query = client.from("wo_progress_report_history").select("*").order("created_at", { ascending: false }).limit(options?.limit || 1e3);
+    const safeLimit = Math.min(2e3, Math.max(1, Number(options?.limit || 1e3) || 1e3));
+    const safeOffset = Math.max(0, Number(options?.offset || 0) || 0);
+    let query = client.from("wo_progress_report_history").select(WO_PROGRESS_HISTORY_COLUMNS).order("created_at", { ascending: false }).order("id", { ascending: false }).range(safeOffset, safeOffset + safeLimit - 1);
     if (options?.ticketId) {
       query = query.eq("ticket_id", options.ticketId);
     }
@@ -12711,6 +12969,74 @@ async function listWoNumbersByPrefixFromSupabase(prefix) {
     return { success: false, error: classifySupabaseError(err, { table: "work_orders", operation: "SELECT" }) };
   }
 }
+async function findReplacementWorkOrdersByOriginalIdsInSupabase(originalWoIds) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  const cleanIds = Array.from(new Set((originalWoIds || []).map((id) => String(id || "").trim()).filter(Boolean)));
+  const out = /* @__PURE__ */ new Map();
+  if (cleanIds.length === 0) return { success: true, data: out };
+  try {
+    for (let i = 0; i < cleanIds.length; i += 80) {
+      const slice = cleanIds.slice(i, i + 80);
+      let forceWildcard = false;
+      let data = null;
+      let error = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const selectCols = forceWildcard ? "*" : getCompatWorkOrderListColumns();
+        const res = await client.from("work_orders").select(selectCols).eq("is_deleted", false).in("payload->>rescheduledFromWoId", slice).order("created_at", { ascending: false });
+        data = res.data;
+        error = res.error;
+        if (!error || !isMissingSchemaObjectError(error)) break;
+        const recorded = recordMissingWorkOrderColumn(error);
+        if (!recorded) {
+          if (forceWildcard) break;
+          forceWildcard = true;
+        }
+      }
+      if (error) {
+        return { success: false, error: classifySupabaseError(error, { table: "work_orders", operation: "SELECT" }) };
+      }
+      for (const row of data || []) {
+        const ticket = postgresRowToTicket(row);
+        const origId = String(ticket?.rescheduledFromWoId || row?.payload?.rescheduledFromWoId || "").trim();
+        if (origId && !out.has(origId)) {
+          out.set(origId, ticket);
+        }
+      }
+    }
+    return { success: true, data: out };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err, { table: "work_orders", operation: "SELECT" }) };
+  }
+}
+async function listWoNumbersByPrefixesFromSupabaseBatch(prefixes) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  const cleanPrefixes = Array.from(new Set((prefixes || []).map((p) => normalizeWoNumber(p)).filter(Boolean)));
+  const resultSet = /* @__PURE__ */ new Set();
+  if (cleanPrefixes.length === 0) return { success: true, data: resultSet };
+  try {
+    for (let i = 0; i < cleanPrefixes.length; i += 25) {
+      const slice = cleanPrefixes.slice(i, i + 25);
+      const orClause = slice.map((p) => `wo_number.ilike.${sanitizePostgrestQuotedValue(`${escapePostgrestLikeValue(p)}%`)}`).join(",");
+      const { data, error } = await client.from("work_orders").select("wo_number").eq("is_deleted", false).or(orClause).limit(1e3);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error, { table: "work_orders", operation: "SELECT" }) };
+      }
+      for (const row of data || []) {
+        const w = String(row?.wo_number || "").trim();
+        if (w) resultSet.add(w.toUpperCase().replace(/\s+/g, ""));
+      }
+    }
+    return { success: true, data: resultSet };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err, { table: "work_orders", operation: "SELECT" }) };
+  }
+}
 async function rollbackRescheduleCreatedWorkOrderInSupabase(newWoId, expectedOriginalWoId) {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -12880,8 +13206,8 @@ async function bulkImportWorkOrdersToSupabase(tickets, batchId, importedBy) {
       for (let i = 0; i < incomingCustomerIds.length; i += 100) {
         const cidSlice = incomingCustomerIds.slice(i, i + 100);
         const [byIdCustRes, byCustIdRes] = await Promise.all([
-          client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("id_customer", cidSlice),
-          client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("customer_id", cidSlice)
+          selectActiveWorkOrdersByInFilterCompat(client, "id_customer", cidSlice),
+          selectActiveWorkOrdersByInFilterCompat(client, "customer_id", cidSlice)
         ]);
         const seenRowIds = /* @__PURE__ */ new Set();
         const combinedRows = [...byIdCustRes.data || [], ...byCustIdRes.data || []];
@@ -13175,6 +13501,18 @@ async function insertCoverageAreaToSupabase(area) {
     return { success: false, error: classifySupabaseError(err) };
   }
 }
+var TICKET_MESSAGE_COLUMNS = [
+  "id",
+  "ticket_id",
+  "wo_number",
+  "sender_id",
+  "sender_name",
+  "sender_role",
+  "message_text",
+  "attachments",
+  "payload",
+  "created_at"
+].join(", ");
 async function getTicketMessagesFromSupabase(ticketIdOrWo) {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -13188,7 +13526,7 @@ async function getTicketMessagesFromSupabase(ticketIdOrWo) {
     for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
       const start = chunkIdx * CHUNK_SIZE;
       const end = start + CHUNK_SIZE - 1;
-      const { data, error } = await client.from("ticket_messages").select("*").or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
+      const { data, error } = await client.from("ticket_messages").select(TICKET_MESSAGE_COLUMNS).or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
       if (error) {
         return { success: false, error: classifySupabaseError(error) };
       }
@@ -13224,7 +13562,7 @@ async function getTicketMessagesPaginatedFromSupabase(ticketIdOrWo, options) {
   try {
     const limit = Math.min(Math.max(Number(options?.limit) || 50, 1), 200);
     const before = options?.before ? String(options.before).trim() : "";
-    let query = client.from("ticket_messages").select("*").or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`).order("created_at", { ascending: false }).limit(limit + 1);
+    let query = client.from("ticket_messages").select(TICKET_MESSAGE_COLUMNS).or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
     if (before) {
       query = query.lt("created_at", before);
     }
@@ -13268,7 +13606,7 @@ async function getTicketMessagesForTicketsFromSupabase(ticketIds) {
       for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
         const start = chunkIdx * CHUNK_SIZE;
         const end = start + CHUNK_SIZE - 1;
-        const { data, error } = await client.from("ticket_messages").select("*").in("ticket_id", slice).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
+        const { data, error } = await client.from("ticket_messages").select(TICKET_MESSAGE_COLUMNS).in("ticket_id", slice).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
         if (error) {
           return { success: false, error: classifySupabaseError(error) };
         }
@@ -13316,7 +13654,7 @@ async function getTicketMessagesDeltaForTicketsFromSupabase(ticketIds, sinceIso)
       for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
         const start = chunkIdx * CHUNK_SIZE;
         const end = start + CHUNK_SIZE - 1;
-        const { data, error } = await client.from("ticket_messages").select("*").in("ticket_id", slice).gte("created_at", effectiveSince).order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, end);
+        const { data, error } = await client.from("ticket_messages").select(TICKET_MESSAGE_COLUMNS).in("ticket_id", slice).gte("created_at", effectiveSince).order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, end);
         if (error) {
           return { success: false, error: classifySupabaseError(error) };
         }
@@ -15024,19 +15362,21 @@ async function reassignTicketInSupabase(options) {
     if (!client) {
       return { success: false, error: { code: "NOT_CONFIGURED", httpStatus: 503, message: "Supabase client belum dikonfigurasi.", isUnavailable: true, details: { stage: "DB_CLIENT", requestId } } };
     }
-    let targetTicket = null;
-    const supaGet = await getWorkOrderByIdFromSupabase(cleanKey);
-    if (supaGet.success && supaGet.data) {
-      targetTicket = supaGet.data;
-    } else {
-      const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
-      if (supaByWo.success && supaByWo.data) {
-        targetTicket = supaByWo.data;
+    let targetTicket = options.preloadedTicket || null;
+    if (!targetTicket) {
+      const supaGet = await getWorkOrderByIdFromSupabase(cleanKey);
+      if (supaGet.success && supaGet.data) {
+        targetTicket = supaGet.data;
       } else {
-        if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
-          return { success: false, error: { code: "DATABASE_UNAVAILABLE", httpStatus: 503, message: "Database authoritative Supabase tidak tersedia.", isUnavailable: true, details: { stage: "WO_LOOKUP", requestId } } };
+        const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
+        if (supaByWo.success && supaByWo.data) {
+          targetTicket = supaByWo.data;
+        } else {
+          if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
+            return { success: false, error: { code: "DATABASE_UNAVAILABLE", httpStatus: 503, message: "Database authoritative Supabase tidak tersedia.", isUnavailable: true, details: { stage: "WO_LOOKUP", requestId } } };
+          }
+          return { success: false, error: { code: "NOT_FOUND", httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: "WO_LOOKUP", requestId } } };
         }
-        return { success: false, error: { code: "NOT_FOUND", httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: "WO_LOOKUP", requestId } } };
       }
     }
     if (PROTECTED_PRODUCTION_WO_IDS.has(targetTicket.id) || PROTECTED_PRODUCTION_WO_IDS.has(targetTicket.woNumber)) {
@@ -15107,7 +15447,7 @@ async function reassignTicketInSupabase(options) {
     }
     let resolvedNewInstallerId = (newInstallerId || installerId || "").trim() || void 0;
     let resolvedNewInstallerName = effNewInstaller;
-    const usersRes = await getUsersFromSupabase(false);
+    const usersRes = Array.isArray(options.preloadedUsers) ? { success: true, data: options.preloadedUsers } : await getUsersFromSupabase(false);
     if (!usersRes.success || !Array.isArray(usersRes.data)) {
       return {
         success: false,
@@ -15330,7 +15670,9 @@ async function reassignTicketInSupabase(options) {
       updatedAt: now,
       updatedBy: performedBy
     };
-    const updateRes = await updateWorkOrderInSupabase(targetTicket.id, woUpdates);
+    const updateRes = await updateWorkOrderInSupabase(targetTicket.id, woUpdates, {
+      preloadedExistingTicket: options.preloadedTicket ? targetTicket : void 0
+    });
     if (!updateRes.success) {
       return {
         success: false,
@@ -30958,8 +31300,1014 @@ function startEmailNotificationScheduler() {
 }
 
 // server/importJobService.ts
+import crypto14 from "crypto";
+
+// server/bulkOperationJobStore.ts
 import crypto13 from "crypto";
-var DEFAULT_IMPORT_BATCH_SIZE = 500;
+var BulkJobPersistenceError = class extends Error {
+  constructor(code, message, httpStatus = 500, isUnavailable = false) {
+    super(message);
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.isUnavailable = isUnavailable;
+  }
+};
+var SENSITIVE_FIELD_RE = /(password|token|secret|api[-_]?key|authorization|cookie|service_role)/i;
+function sanitizePublicErrorMessage(err, fallback = "Terjadi kesalahan saat memproses operasi batch. Silakan coba lagi.") {
+  const raw = typeof err === "string" ? err : err && typeof err === "object" && "message" in err ? String(err.message || "") : "";
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('relation "') || lower.includes('column "') || lower.includes("sqlstate") || lower.includes("pg_") || lower.includes("violates ") || lower.includes('constraint "') || lower.includes("syntax error at") || lower.includes("permission denied for") || lower.includes("pgrst") || lower.includes("select ") || lower.includes("insert into ") || lower.includes("update public.") || lower.includes(" at /") || SENSITIVE_FIELD_RE.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed.slice(0, 320);
+}
+function classifyErrorCategory(err) {
+  const code = err && typeof err === "object" && "code" in err ? String(err.code || "").toUpperCase() : "";
+  const msg = err && typeof err === "object" && "message" in err ? String(err.message || "").toLowerCase() : "";
+  if (code.includes("TIMEOUT") || msg.includes("timeout") || msg.includes("504") || msg.includes("aborted")) {
+    return "TIMEOUT";
+  }
+  if (code.includes("LOCK") || code.includes("CONFLICT") || code === "409") {
+    return "CONCURRENCY_CONFLICT";
+  }
+  if (code.includes("FORBIDDEN") || code.includes("SCOPE") || code === "403") {
+    return "AUTHORIZATION";
+  }
+  if (code.includes("INVALID") || code === "400" || code === "22P02") {
+    return "VALIDATION";
+  }
+  if (code === "42P01" || code === "PGRST205") {
+    return "SCHEMA_MIGRATION_MISSING";
+  }
+  if (code.includes("DATABASE") || code.includes("UNAVAILABLE") || code === "503" || msg.includes("fetch")) {
+    return "DB_TRANSIENT";
+  }
+  return "RUNTIME_ERROR";
+}
+function logBulkOpEvent(event) {
+  const safeEvent = {
+    ts: (/* @__PURE__ */ new Date()).toISOString(),
+    component: "morajaws_bulk_job",
+    jobId: String(event.jobId || ""),
+    jobType: String(event.jobType || ""),
+    stage: String(event.stage || "")
+  };
+  if (typeof event.batchNumber === "number") safeEvent.batchNumber = event.batchNumber;
+  if (typeof event.durationMs === "number") safeEvent.durationMs = Math.max(0, Math.round(event.durationMs));
+  if (typeof event.retryCount === "number") safeEvent.retryCount = Math.max(0, event.retryCount);
+  if (event.errorCategory) safeEvent.errorCategory = String(event.errorCategory);
+  if (typeof event.processed === "number") safeEvent.processed = event.processed;
+  if (typeof event.succeeded === "number") safeEvent.succeeded = event.succeeded;
+  if (typeof event.failed === "number") safeEvent.failed = event.failed;
+  if (typeof event.skipped === "number") safeEvent.skipped = event.skipped;
+  if (typeof event.total === "number") safeEvent.total = event.total;
+  if (event.actorRole) safeEvent.actorRole = String(event.actorRole);
+  if (safeEvent.errorCategory && safeEvent.errorCategory !== "CONCURRENCY_CONFLICT") {
+    console.warn("[BULK_OP_EVENT]", JSON.stringify(safeEvent));
+  } else {
+    console.info("[BULK_OP_EVENT]", JSON.stringify(safeEvent));
+  }
+}
+async function runWithBoundedConcurrency(items, concurrency, worker) {
+  const maxConc = Math.max(1, Math.min(12, Math.floor(concurrency || 4)));
+  if (items.length === 0) return [];
+  const results = new Array(items.length);
+  let cursor = 0;
+  const runner = async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) break;
+      results[idx] = await worker(items[idx], idx);
+    }
+  };
+  const workers = Array.from({ length: Math.min(maxConc, items.length) }, () => runner());
+  await Promise.all(workers);
+  return results;
+}
+var BULK_JOB_COLUMNS = "id,job_type,status,fingerprint,idempotency_key,created_by_id,created_by_name,created_by_role,contractor_scope,contractor_id_scope,area_scope,chunk_size,total_items,processed_items,succeeded_items,failed_items,skipped_items,total_batches,completed_batches,retry_count,params,summary,error_code,error_message,created_at,started_at,updated_at,completed_at,cancelled_at";
+var BULK_BATCH_COLUMNS = "id,job_id,batch_number,item_count,processed_count,succeeded_count,failed_count,skipped_count,status,retry_count,duration_ms,error_code,error_message,locked_by,locked_at,lock_expires_at,started_at,completed_at,updated_at";
+var BULK_ITEM_COLUMNS = "id,job_id,batch_number,item_index,target_id,wo_number,status,attempt_count,result_code,result_message,input_payload,result_payload,processed_at,created_at,updated_at";
+var BULK_ITEM_COMPACT_COLUMNS = "id,job_id,batch_number,item_index,target_id,wo_number,status,attempt_count,result_code,result_message,processed_at,created_at,updated_at";
+function isMissingBulkTablesError(error) {
+  const code = String(error?.code || "");
+  const msg = String(error?.message || "").toLowerCase();
+  return code === "42P01" || code === "PGRST205" || code === "42883" || code === "PGRST202" || msg.includes("bulk_operation_jobs") || msg.includes("morajaws_claim_bulk_operation_batch");
+}
+function mapSupabaseJobRow(row) {
+  return {
+    id: String(row.id),
+    jobType: row.job_type,
+    status: row.status,
+    fingerprint: row.fingerprint || null,
+    idempotencyKey: row.idempotency_key || null,
+    createdById: String(row.created_by_id || ""),
+    createdByName: String(row.created_by_name || ""),
+    createdByRole: String(row.created_by_role || ""),
+    contractorScope: row.contractor_scope || null,
+    contractorIdScope: row.contractor_id_scope || null,
+    areaScope: row.area_scope || null,
+    chunkSize: Number(row.chunk_size || 12),
+    totalItems: Number(row.total_items || 0),
+    processedItems: Number(row.processed_items || 0),
+    succeededItems: Number(row.succeeded_items || 0),
+    failedItems: Number(row.failed_items || 0),
+    skippedItems: Number(row.skipped_items || 0),
+    totalBatches: Number(row.total_batches || 0),
+    completedBatches: Number(row.completed_batches || 0),
+    retryCount: Number(row.retry_count || 0),
+    params: row.params && typeof row.params === "object" ? row.params : {},
+    summary: row.summary && typeof row.summary === "object" ? row.summary : {},
+    errorCode: row.error_code || null,
+    errorMessage: row.error_message || null,
+    createdAt: row.created_at,
+    startedAt: row.started_at || null,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at || null,
+    cancelledAt: row.cancelled_at || null
+  };
+}
+function mapSupabaseBatchRow(row) {
+  return {
+    id: String(row.id),
+    jobId: String(row.job_id),
+    batchNumber: Number(row.batch_number),
+    itemCount: Number(row.item_count || 0),
+    processedCount: Number(row.processed_count || 0),
+    succeededCount: Number(row.succeeded_count || 0),
+    failedCount: Number(row.failed_count || 0),
+    skippedCount: Number(row.skipped_count || 0),
+    status: row.status,
+    retryCount: Number(row.retry_count || 0),
+    durationMs: typeof row.duration_ms === "number" ? row.duration_ms : null,
+    errorCode: row.error_code || null,
+    errorMessage: row.error_message || null,
+    lockedBy: row.locked_by || null,
+    lockedAt: row.locked_at || null,
+    lockExpiresAt: row.lock_expires_at || null,
+    startedAt: row.started_at || null,
+    completedAt: row.completed_at || null,
+    updatedAt: row.updated_at
+  };
+}
+function mapSupabaseItemRow(row) {
+  return {
+    id: String(row.id),
+    jobId: String(row.job_id),
+    batchNumber: Number(row.batch_number),
+    itemIndex: Number(row.item_index),
+    targetId: String(row.target_id),
+    woNumber: row.wo_number || null,
+    status: row.status,
+    attemptCount: Number(row.attempt_count || 0),
+    resultCode: row.result_code || null,
+    resultMessage: row.result_message || null,
+    inputPayload: row.input_payload && typeof row.input_payload === "object" ? row.input_payload : {},
+    resultPayload: row.result_payload && typeof row.result_payload === "object" ? row.result_payload : {},
+    processedAt: row.processed_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+function ensureLocalBulkOpBuckets(db2) {
+  if (!db2.bulkOpStore || typeof db2.bulkOpStore !== "object") {
+    db2.bulkOpStore = { jobs: {}, batches: {}, items: {} };
+  }
+  if (!db2.bulkOpStore.jobs) db2.bulkOpStore.jobs = {};
+  if (!db2.bulkOpStore.batches) db2.bulkOpStore.batches = {};
+  if (!db2.bulkOpStore.items) db2.bulkOpStore.items = {};
+  return db2.bulkOpStore;
+}
+function cloneDeep(val) {
+  return JSON.parse(JSON.stringify(val));
+}
+function isActorAllowedToAccessBulkJob(job, actor) {
+  const role = String(actor.role || "").trim().toLowerCase();
+  if (role === "installer") {
+    return {
+      allowed: false,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Teknisi tidak memiliki izin mengakses operasi batch."
+    };
+  }
+  if (job.jobType === "overdue_import_reschedule" || job.jobType === "bulk_soft_delete" || job.jobType === "import_purge") {
+    if (role !== "super_admin") {
+      return {
+        allowed: false,
+        code: "FORBIDDEN_ROLE",
+        error: "Akses Ditolak: Operasi ini hanya dapat diakses oleh Superadmin."
+      };
+    }
+  }
+  if (role === "super_admin") {
+    return { allowed: true };
+  }
+  if (job.createdById !== actor.id) {
+    return {
+      allowed: false,
+      code: "FORBIDDEN_JOB_ACCESS",
+      error: "Anda tidak memiliki akses ke operasi batch milik pengguna lain."
+    };
+  }
+  if (role === "leader") {
+    const uContr = String(actor.contractor || "").trim().toLowerCase();
+    const jContr = String(job.contractorScope || "").trim().toLowerCase();
+    const uContrId = String(actor.contractorId || "").trim();
+    const jContrId = String(job.contractorIdScope || "").trim();
+    if (jContrId && uContrId && jContrId !== uContrId) {
+      return {
+        allowed: false,
+        code: "FORBIDDEN_SCOPE",
+        error: "Akses Ditolak: Operasi batch berada di luar cakupan kontraktor Anda."
+      };
+    }
+    if (jContr && uContr && jContr !== uContr) {
+      return {
+        allowed: false,
+        code: "FORBIDDEN_SCOPE",
+        error: "Akses Ditolak: Operasi batch berada di luar cakupan kontraktor Anda."
+      };
+    }
+  }
+  return { allowed: true };
+}
+async function createBulkOperationJobRecord(bridge, input) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const chunkSize = Math.max(1, Math.min(500, Math.floor(input.chunkSize || 12)));
+  const totalItems = input.items.length;
+  const totalBatches = Math.max(1, Math.ceil(totalItems / chunkSize));
+  const job = {
+    id: input.jobId,
+    jobType: input.jobType,
+    status: "queued",
+    fingerprint: input.fingerprint || null,
+    idempotencyKey: input.idempotencyKey || null,
+    createdById: input.actor.id,
+    createdByName: input.actor.name,
+    createdByRole: input.actor.role,
+    contractorScope: input.actor.contractor || null,
+    contractorIdScope: input.actor.contractorId || null,
+    areaScope: input.actor.area || null,
+    chunkSize,
+    totalItems,
+    processedItems: 0,
+    succeededItems: 0,
+    failedItems: 0,
+    skippedItems: 0,
+    totalBatches,
+    completedBatches: 0,
+    retryCount: 0,
+    params: input.params || {},
+    summary: input.summary || {},
+    errorCode: null,
+    errorMessage: null,
+    createdAt: nowIso,
+    startedAt: null,
+    updatedAt: nowIso,
+    completedAt: null,
+    cancelledAt: null
+  };
+  const batches = [];
+  const items = [];
+  for (let b = 0; b < totalBatches; b++) {
+    const startIdx = b * chunkSize;
+    const endIdx = Math.min(totalItems, startIdx + chunkSize);
+    const batchNumber = b + 1;
+    batches.push({
+      id: `${job.id}_b${batchNumber}`,
+      jobId: job.id,
+      batchNumber,
+      itemCount: endIdx - startIdx,
+      processedCount: 0,
+      succeededCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      status: "pending",
+      retryCount: 0,
+      durationMs: null,
+      errorCode: null,
+      errorMessage: null,
+      lockedBy: null,
+      lockedAt: null,
+      lockExpiresAt: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: nowIso
+    });
+    for (let idx = startIdx; idx < endIdx; idx++) {
+      const it = input.items[idx];
+      items.push({
+        id: `${job.id}_i${idx}`,
+        jobId: job.id,
+        batchNumber,
+        itemIndex: idx,
+        targetId: String(it.targetId),
+        woNumber: it.woNumber || null,
+        status: "pending",
+        attemptCount: 0,
+        resultCode: null,
+        resultMessage: null,
+        inputPayload: it.inputPayload || {},
+        resultPayload: {},
+        processedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      });
+    }
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const { error: jobErr } = await client.from("bulk_operation_jobs").insert({
+      id: job.id,
+      job_type: job.jobType,
+      status: job.status,
+      fingerprint: job.fingerprint,
+      idempotency_key: job.idempotencyKey,
+      created_by_id: job.createdById,
+      created_by_name: job.createdByName,
+      created_by_role: job.createdByRole,
+      contractor_scope: job.contractorScope,
+      contractor_id_scope: job.contractorIdScope,
+      area_scope: job.areaScope,
+      chunk_size: job.chunkSize,
+      total_items: job.totalItems,
+      processed_items: 0,
+      succeeded_items: 0,
+      failed_items: 0,
+      skipped_items: 0,
+      total_batches: job.totalBatches,
+      completed_batches: 0,
+      retry_count: 0,
+      params: job.params,
+      summary: job.summary,
+      created_at: nowIso,
+      updated_at: nowIso
+    });
+    if (jobErr) {
+      if (isMissingBulkTablesError(jobErr)) {
+        throw new BulkJobPersistenceError(
+          "MIGRATION_027_REQUIRED",
+          "Skema antrean batch operasi (Migration 027) belum tersedia di database.",
+          503,
+          true
+        );
+      }
+      throw new BulkJobPersistenceError(
+        "JOB_CREATE_FAILED",
+        sanitizePublicErrorMessage(jobErr, "Gagal membuat pekerjaan bulk di database."),
+        500,
+        false
+      );
+    }
+    for (let i = 0; i < batches.length; i += 200) {
+      const slice = batches.slice(i, i + 200).map((b) => ({
+        id: b.id,
+        job_id: b.jobId,
+        batch_number: b.batchNumber,
+        item_count: b.itemCount,
+        status: b.status,
+        created_at: void 0,
+        updated_at: nowIso
+      }));
+      const cleanSlice = slice.map(({ created_at: _unused, ...rest }) => rest);
+      const { error: batchErr } = await client.from("bulk_operation_batches").insert(cleanSlice);
+      if (batchErr) {
+        throw new BulkJobPersistenceError(
+          "BATCH_CREATE_FAILED",
+          sanitizePublicErrorMessage(batchErr, "Gagal membuat batch operasi bulk."),
+          500
+        );
+      }
+    }
+    for (let i = 0; i < items.length; i += 400) {
+      const slice = items.slice(i, i + 400).map((it) => ({
+        id: it.id,
+        job_id: it.jobId,
+        batch_number: it.batchNumber,
+        item_index: it.itemIndex,
+        target_id: it.targetId,
+        wo_number: it.woNumber,
+        status: it.status,
+        attempt_count: 0,
+        input_payload: it.inputPayload,
+        result_payload: {},
+        created_at: nowIso,
+        updated_at: nowIso
+      }));
+      const { error: itemErr } = await client.from("bulk_operation_items").insert(slice);
+      if (itemErr) {
+        throw new BulkJobPersistenceError(
+          "ITEM_CREATE_FAILED",
+          sanitizePublicErrorMessage(itemErr, "Gagal menyimpan daftar item pekerjaan bulk."),
+          500
+        );
+      }
+    }
+    return { job, batches, items };
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    store.jobs[job.id] = cloneDeep(job);
+    store.batches[job.id] = cloneDeep(batches);
+    store.items[job.id] = cloneDeep(items);
+    bridge.saveDatabaseToDisk();
+    return { job, batches, items };
+  }
+  throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Penyimpanan operasi bulk tidak tersedia.", 503, true);
+}
+async function loadBulkOperationJobHeader(bridge, jobId) {
+  const cleanId = String(jobId || "").trim();
+  if (!cleanId) return null;
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const { data: jobRow, error: jobErr } = await client.from("bulk_operation_jobs").select(BULK_JOB_COLUMNS).eq("id", cleanId).maybeSingle();
+    if (jobErr) {
+      if (isMissingBulkTablesError(jobErr)) {
+        throw new BulkJobPersistenceError(
+          "MIGRATION_027_REQUIRED",
+          "Skema antrean batch operasi (Migration 027) belum tersedia di database.",
+          503,
+          true
+        );
+      }
+      throw new BulkJobPersistenceError("JOB_LOAD_FAILED", sanitizePublicErrorMessage(jobErr), 500);
+    }
+    return jobRow ? mapSupabaseJobRow(jobRow) : null;
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[cleanId];
+    return job ? cloneDeep(job) : null;
+  }
+  return null;
+}
+async function loadBulkOperationJobItemsPage(bridge, jobId, options) {
+  const cleanId = String(jobId || "").trim();
+  const limit = Math.max(1, Math.min(500, Math.floor(options?.limit || 100)));
+  const statuses = options?.status ? Array.isArray(options.status) ? options.status : [options.status] : null;
+  const cursorIndex = typeof options?.cursorIndex === "number" && options.cursorIndex >= 0 ? Math.floor(options.cursorIndex) : null;
+  const offset = cursorIndex === null && typeof options?.offset === "number" && options.offset >= 0 ? Math.floor(options.offset) : 0;
+  if (!cleanId) {
+    return { items: [], hasMore: false, nextCursorIndex: null };
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const cols = options?.includePayloads === false ? BULK_ITEM_COMPACT_COLUMNS : BULK_ITEM_COLUMNS;
+    let q = client.from("bulk_operation_items").select(cols).eq("job_id", cleanId).order("item_index", { ascending: true });
+    if (statuses && statuses.length > 0) {
+      q = q.in("status", statuses);
+    }
+    if (cursorIndex !== null) {
+      q = q.gt("item_index", cursorIndex).limit(limit + 1);
+    } else if (offset > 0) {
+      q = q.range(offset, offset + limit);
+    } else {
+      q = q.limit(limit + 1);
+    }
+    const { data, error } = await q;
+    if (error) {
+      throw new BulkJobPersistenceError("JOB_LOAD_FAILED", sanitizePublicErrorMessage(error), 500);
+    }
+    const rows = Array.isArray(data) ? data : [];
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map(mapSupabaseItemRow);
+    const nextCursorIndex = hasMore && items.length > 0 ? items[items.length - 1].itemIndex : null;
+    return { items, hasMore, nextCursorIndex };
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    let filtered = (store.items[cleanId] || []).slice().sort((a, b) => a.itemIndex - b.itemIndex);
+    if (statuses && statuses.length > 0) {
+      const statusSet = new Set(statuses);
+      filtered = filtered.filter((it) => statusSet.has(it.status));
+    }
+    if (cursorIndex !== null) {
+      filtered = filtered.filter((it) => it.itemIndex > cursorIndex);
+    } else if (offset > 0) {
+      filtered = filtered.slice(offset);
+    }
+    const hasMore = filtered.length > limit;
+    const items = filtered.slice(0, limit).map(cloneDeep);
+    const nextCursorIndex = hasMore && items.length > 0 ? items[items.length - 1].itemIndex : null;
+    return { items, hasMore, nextCursorIndex };
+  }
+  return { items: [], hasMore: false, nextCursorIndex: null };
+}
+async function loadBulkOperationFailedItems(bridge, jobId, limit = 5e3) {
+  const cleanId = String(jobId || "").trim();
+  if (!cleanId) return [];
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const out = [];
+    let cursor;
+    const maxCap = Math.max(1, Math.min(1e4, limit));
+    while (out.length < maxCap) {
+      const pageLimit = Math.min(500, maxCap - out.length);
+      const page = await loadBulkOperationJobItemsPage(bridge, cleanId, {
+        status: "failed",
+        cursorIndex: cursor,
+        limit: pageLimit,
+        includePayloads: true
+      });
+      out.push(...page.items);
+      if (!page.hasMore || page.nextCursorIndex === null) break;
+      cursor = page.nextCursorIndex;
+    }
+    return out;
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    return (store.items[cleanId] || []).filter((it) => it.status === "failed").sort((a, b) => a.itemIndex - b.itemIndex).slice(0, limit).map(cloneDeep);
+  }
+  return [];
+}
+async function loadBulkOperationJobBundle(bridge, jobId, options) {
+  const cleanId = String(jobId || "").trim();
+  if (!cleanId) return null;
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const { data: jobRow, error: jobErr } = await client.from("bulk_operation_jobs").select(BULK_JOB_COLUMNS).eq("id", cleanId).maybeSingle();
+    if (jobErr) {
+      if (isMissingBulkTablesError(jobErr)) {
+        throw new BulkJobPersistenceError(
+          "MIGRATION_027_REQUIRED",
+          "Skema antrean batch operasi (Migration 027) belum tersedia di database.",
+          503,
+          true
+        );
+      }
+      throw new BulkJobPersistenceError("JOB_LOAD_FAILED", sanitizePublicErrorMessage(jobErr), 500);
+    }
+    if (!jobRow) return null;
+    const { data: batchRows, error: batchErr } = await client.from("bulk_operation_batches").select(BULK_BATCH_COLUMNS).eq("job_id", cleanId).order("batch_number", { ascending: true });
+    if (batchErr) {
+      throw new BulkJobPersistenceError("JOB_LOAD_FAILED", sanitizePublicErrorMessage(batchErr), 500);
+    }
+    const items = [];
+    if (options?.includeItems !== false) {
+      const itemCols = options?.includePayloads === false ? BULK_ITEM_COMPACT_COLUMNS : BULK_ITEM_COLUMNS;
+      const maxCap = typeof options?.itemLimit === "number" && options.itemLimit > 0 ? options.itemLimit : Infinity;
+      let offset = 0;
+      const PAGE = Math.min(1e3, Number.isFinite(maxCap) ? maxCap : 1e3);
+      while (items.length < maxCap) {
+        const remaining = Number.isFinite(maxCap) ? maxCap - items.length : PAGE;
+        const pageCount = Math.min(PAGE, remaining);
+        const { data: itemRows, error: itemErr } = await client.from("bulk_operation_items").select(itemCols).eq("job_id", cleanId).order("item_index", { ascending: true }).range(offset, offset + pageCount - 1);
+        if (itemErr) {
+          throw new BulkJobPersistenceError("JOB_LOAD_FAILED", sanitizePublicErrorMessage(itemErr), 500);
+        }
+        const chunk = Array.isArray(itemRows) ? itemRows : [];
+        items.push(...chunk.map(mapSupabaseItemRow));
+        if (chunk.length < pageCount) break;
+        offset += pageCount;
+      }
+    }
+    return {
+      job: mapSupabaseJobRow(jobRow),
+      batches: (batchRows || []).map(mapSupabaseBatchRow),
+      items
+    };
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[cleanId];
+    if (!job) return null;
+    const rawItems = options?.includeItems !== false ? typeof options?.itemLimit === "number" && options.itemLimit > 0 ? (store.items[cleanId] || []).slice(0, options.itemLimit) : store.items[cleanId] || [] : [];
+    return {
+      job: cloneDeep(job),
+      batches: cloneDeep(store.batches[cleanId] || []),
+      items: cloneDeep(rawItems)
+    };
+  }
+  return null;
+}
+async function findActiveOrRecentBulkJob(bridge, criteria) {
+  const types = Array.isArray(criteria.jobType) ? criteria.jobType : [criteria.jobType];
+  const limit = Math.max(1, Math.min(50, criteria.limit || 20));
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) return [];
+    let q = client.from("bulk_operation_jobs").select(BULK_JOB_COLUMNS).in("job_type", types).order("updated_at", { ascending: false }).limit(limit);
+    if (criteria.onlyActive) {
+      q = q.in("status", ["queued", "processing"]);
+    }
+    if (criteria.fingerprint) {
+      q = q.eq("fingerprint", criteria.fingerprint);
+    }
+    if (criteria.idempotencyKey) {
+      q = q.eq("idempotency_key", criteria.idempotencyKey);
+    }
+    if (criteria.actorId && String(criteria.actorRole || "").toLowerCase() !== "super_admin") {
+      q = q.eq("created_by_id", criteria.actorId);
+    }
+    const { data, error } = await q;
+    if (error) {
+      if (isMissingBulkTablesError(error)) {
+        throw new BulkJobPersistenceError(
+          "MIGRATION_027_REQUIRED",
+          "Skema antrean batch operasi (Migration 027) belum tersedia di database.",
+          503,
+          true
+        );
+      }
+      throw new BulkJobPersistenceError("JOB_LIST_FAILED", sanitizePublicErrorMessage(error), 500);
+    }
+    return (data || []).map(mapSupabaseJobRow);
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    return Object.values(store.jobs).filter((j) => {
+      if (!types.includes(j.jobType)) return false;
+      if (criteria.onlyActive && j.status !== "queued" && j.status !== "processing") return false;
+      if (criteria.fingerprint && j.fingerprint !== criteria.fingerprint) return false;
+      if (criteria.idempotencyKey && j.idempotencyKey !== criteria.idempotencyKey) return false;
+      if (criteria.actorId && String(criteria.actorRole || "").toLowerCase() !== "super_admin") {
+        if (j.createdById !== criteria.actorId) return false;
+      }
+      return true;
+    }).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, limit).map(cloneDeep);
+  }
+  return [];
+}
+async function claimNextBulkOperationBatch(bridge, jobId, workerId, leaseSeconds = 45) {
+  const cleanId = String(jobId || "").trim();
+  const safeLease = Math.max(10, Math.min(180, Math.floor(leaseSeconds || 45)));
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const { data, error } = await client.rpc("morajaws_claim_bulk_operation_batch", {
+      p_job_id: cleanId,
+      p_worker_id: workerId,
+      p_lease_seconds: safeLease,
+      p_allow_reclaim_expired: true
+    });
+    if (error) {
+      if (isMissingBulkTablesError(error)) {
+        throw new BulkJobPersistenceError(
+          "MIGRATION_027_REQUIRED",
+          "Skema antrean batch operasi (Migration 027) belum tersedia di database.",
+          503,
+          true
+        );
+      }
+      if (String(error.message || "").includes("BULK_JOB_NOT_FOUND")) {
+        throw new BulkJobPersistenceError("JOB_NOT_FOUND", "Pekerjaan bulk tidak ditemukan.", 404);
+      }
+      throw new BulkJobPersistenceError("BATCH_CLAIM_FAILED", sanitizePublicErrorMessage(error), 500);
+    }
+    return {
+      claimed: Boolean(data?.claimed),
+      conflict: Boolean(data?.conflict),
+      reason: data?.reason ? String(data.reason) : void 0,
+      job: mapSupabaseJobRow(data.job),
+      batch: data?.batch ? mapSupabaseBatchRow(data.batch) : null,
+      items: Array.isArray(data?.items) ? data.items.map(mapSupabaseItemRow) : []
+    };
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[cleanId];
+    if (!job) {
+      throw new BulkJobPersistenceError("JOB_NOT_FOUND", "Pekerjaan bulk tidak ditemukan.", 404);
+    }
+    if (["completed", "completed_with_errors", "failed", "cancelled"].includes(job.status)) {
+      return {
+        claimed: false,
+        conflict: false,
+        reason: "JOB_TERMINAL",
+        job: cloneDeep(job),
+        batch: null,
+        items: []
+      };
+    }
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const lockExpIso = new Date(nowMs + safeLease * 1e3).toISOString();
+    const batches = store.batches[cleanId] || [];
+    const candidate = batches.filter(
+      (b) => b.status === "pending" || b.status === "processing" && (!b.lockExpiresAt || Date.parse(b.lockExpiresAt) < nowMs)
+    ).sort((a, b) => a.batchNumber - b.batchNumber)[0];
+    if (!candidate) {
+      const hasActiveLock = batches.some(
+        (b) => b.status === "processing" && b.lockExpiresAt && Date.parse(b.lockExpiresAt) >= nowMs
+      );
+      return {
+        claimed: false,
+        conflict: hasActiveLock,
+        reason: hasActiveLock ? "BATCH_LOCKED_BY_OTHER_WORKER" : "NO_PENDING_BATCHES",
+        job: cloneDeep(job),
+        batch: null,
+        items: []
+      };
+    }
+    candidate.status = "processing";
+    candidate.lockedBy = workerId;
+    candidate.lockedAt = nowIso;
+    candidate.lockExpiresAt = lockExpIso;
+    if (!candidate.startedAt) candidate.startedAt = nowIso;
+    candidate.updatedAt = nowIso;
+    if (job.status === "queued") job.status = "processing";
+    if (!job.startedAt) job.startedAt = nowIso;
+    job.updatedAt = nowIso;
+    const batchItems = (store.items[cleanId] || []).filter(
+      (it) => it.batchNumber === candidate.batchNumber && (it.status === "pending" || it.status === "processing")
+    );
+    bridge.saveDatabaseToDisk();
+    return {
+      claimed: true,
+      conflict: false,
+      job: cloneDeep(job),
+      batch: cloneDeep(candidate),
+      items: cloneDeep(batchItems)
+    };
+  }
+  throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Penyimpanan operasi bulk tidak tersedia.", 503, true);
+}
+async function checkpointBulkOperationItems(bridge, jobId, batchNumber, workerId, itemResults) {
+  if (!itemResults || itemResults.length === 0) return;
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) return;
+    const { error: rpcErr } = await client.rpc("morajaws_checkpoint_bulk_operation_items", {
+      p_job_id: jobId,
+      p_batch_number: batchNumber,
+      p_worker_id: workerId,
+      p_item_results: itemResults
+    });
+    if (!rpcErr) {
+      return;
+    }
+    const errCode = String(rpcErr?.code || "");
+    const errMsg = String(rpcErr?.message || "").toLowerCase();
+    const isMissingRpc = errCode === "42883" || errCode === "PGRST202" || errMsg.includes("morajaws_checkpoint_bulk_operation_items");
+    if (!isMissingRpc) {
+      return;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const { data: batchRow } = await client.from("bulk_operation_batches").select("locked_by, status").eq("job_id", jobId).eq("batch_number", batchNumber).maybeSingle();
+    if (!batchRow || batchRow.locked_by !== workerId || batchRow.status !== "processing") {
+      return;
+    }
+    await runWithBoundedConcurrency(itemResults, 4, async (r) => {
+      await client.from("bulk_operation_items").update({
+        status: r.status,
+        result_code: r.code || null,
+        result_message: r.message || null,
+        wo_number: r.woNumber || void 0,
+        result_payload: r.resultPayload || {},
+        processed_at: nowIso,
+        updated_at: nowIso
+      }).eq("job_id", jobId).eq("batch_number", batchNumber).eq("item_index", r.itemIndex).in("status", ["pending", "processing", "failed"]);
+    });
+    return;
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const batch = (store.batches[jobId] || []).find((b) => b.batchNumber === batchNumber);
+    if (!batch || batch.lockedBy !== workerId || batch.status !== "processing") return;
+    const items = store.items[jobId] || [];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    for (const r of itemResults) {
+      const it = items.find((x) => x.batchNumber === batchNumber && x.itemIndex === r.itemIndex);
+      if (!it) continue;
+      if (!["succeeded", "skipped", "ineligible"].includes(it.status)) {
+        it.status = r.status;
+        it.resultCode = r.code || null;
+        it.resultMessage = r.message || null;
+        if (r.woNumber) it.woNumber = r.woNumber;
+        if (r.resultPayload) it.resultPayload = r.resultPayload;
+        it.processedAt = nowIso;
+        it.updatedAt = nowIso;
+      }
+    }
+    bridge.saveDatabaseToDisk();
+  }
+}
+async function commitBulkOperationBatch(bridge, jobId, batchNumber, workerId, itemResults, durationMs) {
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const { data, error } = await client.rpc("morajaws_commit_bulk_operation_batch", {
+      p_job_id: jobId,
+      p_batch_number: batchNumber,
+      p_worker_id: workerId,
+      p_item_results: itemResults,
+      p_duration_ms: Math.max(1, Math.round(durationMs))
+    });
+    if (error) {
+      if (String(error.message || "").includes("BULK_BATCH_LOCK_LOST")) {
+        throw new BulkJobPersistenceError(
+          "BATCH_LOCK_LOST",
+          "Lock batch operasi sudah kedaluwarsa atau berpindah ke proses lain.",
+          409
+        );
+      }
+      throw new BulkJobPersistenceError("BATCH_COMMIT_FAILED", sanitizePublicErrorMessage(error), 500);
+    }
+    return {
+      job: mapSupabaseJobRow(data.job),
+      batch: mapSupabaseBatchRow(data.batch),
+      hasMorePending: Boolean(data.hasMorePending)
+    };
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[jobId];
+    const batches = store.batches[jobId] || [];
+    const batch = batches.find((b) => b.batchNumber === batchNumber);
+    if (!job || !batch) {
+      throw new BulkJobPersistenceError("JOB_NOT_FOUND", "Batch pekerjaan tidak ditemukan.", 404);
+    }
+    if (batch.status === "completed") {
+      const hasMore = batches.some((b) => b.status === "pending" || b.status === "processing");
+      return { job: cloneDeep(job), batch: cloneDeep(batch), hasMorePending: hasMore };
+    }
+    if (batch.status !== "processing" || batch.lockedBy !== workerId) {
+      throw new BulkJobPersistenceError("BATCH_LOCK_LOST", "Lock batch operasi sudah berpindah.", 409);
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const allItems = store.items[jobId] || [];
+    for (const r of itemResults) {
+      const it = allItems.find((x) => x.batchNumber === batchNumber && x.itemIndex === r.itemIndex);
+      if (!it) continue;
+      if (!["succeeded", "skipped", "ineligible"].includes(it.status)) {
+        it.status = r.status;
+      }
+      it.attemptCount += 1;
+      if (r.code) it.resultCode = r.code;
+      if (r.message) it.resultMessage = r.message;
+      if (r.woNumber) it.woNumber = r.woNumber;
+      if (r.resultPayload) it.resultPayload = r.resultPayload;
+      it.processedAt = nowIso;
+      it.updatedAt = nowIso;
+    }
+    const batchItems = allItems.filter((x) => x.batchNumber === batchNumber);
+    const batchPending = batchItems.filter((x) => x.status === "pending" || x.status === "processing").length;
+    batch.processedCount = batchItems.filter((x) => !["pending", "processing"].includes(x.status)).length;
+    batch.succeededCount = batchItems.filter((x) => x.status === "succeeded").length;
+    batch.failedCount = batchItems.filter((x) => x.status === "failed").length;
+    batch.skippedCount = batchItems.filter((x) => x.status === "skipped" || x.status === "ineligible").length;
+    batch.status = batchPending > 0 ? "pending" : "completed";
+    batch.durationMs = Math.max(1, Math.round(durationMs));
+    batch.lockedBy = null;
+    batch.lockedAt = null;
+    batch.lockExpiresAt = null;
+    if (batchPending === 0 && !batch.completedAt) batch.completedAt = nowIso;
+    batch.updatedAt = nowIso;
+    job.processedItems = allItems.filter((x) => !["pending", "processing"].includes(x.status)).length;
+    job.succeededItems = allItems.filter((x) => x.status === "succeeded").length;
+    job.failedItems = allItems.filter((x) => x.status === "failed").length;
+    job.skippedItems = allItems.filter((x) => x.status === "skipped" || x.status === "ineligible").length;
+    job.completedBatches = batches.filter((b) => b.status === "completed").length;
+    const pendingBatches = batches.filter((b) => b.status === "pending" || b.status === "processing").length;
+    if (job.status !== "cancelled") {
+      if (pendingBatches === 0) {
+        job.completedAt = job.completedAt || nowIso;
+        if (job.failedItems > 0 && job.succeededItems === 0 && job.skippedItems === 0) {
+          job.status = "failed";
+        } else if (job.failedItems > 0) {
+          job.status = "completed_with_errors";
+        } else {
+          job.status = "completed";
+        }
+      } else {
+        job.status = "processing";
+      }
+    }
+    job.updatedAt = nowIso;
+    bridge.saveDatabaseToDisk();
+    return {
+      job: cloneDeep(job),
+      batch: cloneDeep(batch),
+      hasMorePending: pendingBatches > 0
+    };
+  }
+  throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Penyimpanan operasi bulk tidak tersedia.", 503, true);
+}
+async function retryFailedBulkOperationItems(bridge, jobId) {
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Database Supabase tidak tersedia.", 503, true);
+    }
+    const { data, error } = await client.rpc("morajaws_retry_failed_bulk_operation_items", {
+      p_job_id: jobId
+    });
+    if (error) {
+      if (String(error.message || "").includes("BULK_JOB_NOT_FOUND")) {
+        throw new BulkJobPersistenceError("JOB_NOT_FOUND", "Pekerjaan bulk tidak ditemukan.", 404);
+      }
+      if (String(error.message || "").includes("BULK_JOB_CANCELLED")) {
+        throw new BulkJobPersistenceError("JOB_CANCELLED", "Pekerjaan sudah dibatalkan.", 409);
+      }
+      throw new BulkJobPersistenceError("JOB_RETRY_FAILED", sanitizePublicErrorMessage(error), 500);
+    }
+    return {
+      job: mapSupabaseJobRow(data.job),
+      retriedCount: Number(data?.retriedCount || 0)
+    };
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[jobId];
+    if (!job) {
+      throw new BulkJobPersistenceError("JOB_NOT_FOUND", "Pekerjaan bulk tidak ditemukan.", 404);
+    }
+    if (job.status === "cancelled") {
+      throw new BulkJobPersistenceError("JOB_CANCELLED", "Pekerjaan sudah dibatalkan.", 409);
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const items = store.items[jobId] || [];
+    const failedItems = items.filter((it) => it.status === "failed");
+    if (failedItems.length === 0) {
+      return { job: cloneDeep(job), retriedCount: 0 };
+    }
+    const batchSet = /* @__PURE__ */ new Set();
+    for (const it of failedItems) {
+      it.status = "pending";
+      it.resultCode = null;
+      it.resultMessage = null;
+      it.processedAt = null;
+      it.updatedAt = nowIso;
+      batchSet.add(it.batchNumber);
+    }
+    const batches = store.batches[jobId] || [];
+    for (const b of batches) {
+      if (batchSet.has(b.batchNumber)) {
+        b.status = "pending";
+        b.retryCount += 1;
+        b.lockedBy = null;
+        b.lockedAt = null;
+        b.lockExpiresAt = null;
+        b.errorCode = null;
+        b.errorMessage = null;
+        b.completedAt = null;
+        b.updatedAt = nowIso;
+      }
+    }
+    job.status = "processing";
+    job.retryCount += 1;
+    job.completedAt = null;
+    job.errorCode = null;
+    job.errorMessage = null;
+    job.updatedAt = nowIso;
+    bridge.saveDatabaseToDisk();
+    return { job: cloneDeep(job), retriedCount: failedItems.length };
+  }
+  throw new BulkJobPersistenceError("DATABASE_UNAVAILABLE", "Penyimpanan operasi bulk tidak tersedia.", 503, true);
+}
+async function updateBulkOperationJobMetadata(bridge, jobId, patch) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) return;
+    const upd = { updated_at: nowIso };
+    if (patch.summary !== void 0) upd.summary = patch.summary;
+    if (patch.errorCode !== void 0) upd.error_code = patch.errorCode;
+    if (patch.errorMessage !== void 0) upd.error_message = patch.errorMessage;
+    if (patch.status !== void 0) upd.status = patch.status;
+    await client.from("bulk_operation_jobs").update(upd).eq("id", jobId);
+    return;
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[jobId];
+    if (!job) return;
+    if (patch.summary !== void 0) job.summary = { ...job.summary || {}, ...patch.summary };
+    if (patch.errorCode !== void 0) job.errorCode = patch.errorCode;
+    if (patch.errorMessage !== void 0) job.errorMessage = patch.errorMessage;
+    if (patch.status !== void 0) job.status = patch.status;
+    job.updatedAt = nowIso;
+    bridge.saveDatabaseToDisk();
+  }
+}
+function makeWorkerLockId(prefix = "wrk") {
+  return `${prefix}_${Date.now().toString(36)}_${crypto13.randomBytes(4).toString("hex")}`;
+}
+
+// server/importJobService.ts
+var DEFAULT_IMPORT_BATCH_SIZE = 100;
 var MIN_IMPORT_BATCH_SIZE = 25;
 var MAX_IMPORT_BATCH_SIZE = 500;
 var MAX_STAGE_CHUNK_ROWS = 500;
@@ -31073,7 +32421,7 @@ function clampBatchSize(size) {
   return Math.max(MIN_IMPORT_BATCH_SIZE, Math.min(MAX_IMPORT_BATCH_SIZE, Math.floor(n)));
 }
 function makeId(prefix) {
-  return `${prefix}_${Date.now()}_${crypto13.randomBytes(4).toString("hex")}`;
+  return `${prefix}_${Date.now()}_${crypto14.randomBytes(4).toString("hex")}`;
 }
 function computeProgressPercent(job) {
   if (job.totalRows <= 0) {
@@ -31210,6 +32558,11 @@ function dbRowToHistory(r) {
     createdAt: r.created_at
   };
 }
+var IMPORT_JOB_COLUMNS = "id,import_name,source_file,source_format,template_type,duplicate_policy,auto_register_contractors,batch_size,total_rows,staged_rows,processed_rows,successful_rows,updated_rows,duplicate_rows,failed_rows,total_batches,completed_batches,current_batch,status,error_summary,metadata,created_by,created_by_id,created_at,started_at,updated_at,completed_at,cancelled_at";
+var IMPORT_BATCH_COLUMNS = "id,job_id,batch_number,start_row,end_row,row_count,processed_rows,successful_rows,duplicate_rows,failed_rows,status,retry_count,error_message,duration_ms,started_at,processed_at";
+var IMPORT_STAGING_ROW_COLUMNS = "id,job_id,batch_number,row_number,wo_number,raw_payload,normalized_payload,validation_status,processing_status,error_code,error_message,created_at,processed_at";
+var IMPORT_ROW_ERROR_COLUMNS = "id,job_id,batch_number,row_number,wo_number,error_code,error_message,raw_payload,created_at";
+var IMPORT_HISTORY_COLUMNS = "id,job_id,original_job_id,import_name,source_file,imported_by,imported_by_id,total_rows,success_count,duplicate_count,failed_count,status,duration_ms,created_at";
 var ProductionImportStore = class {
   constructor() {
     this.schemaVerified = false;
@@ -31300,21 +32653,8 @@ var ProductionImportStore = class {
       { table: "import_row_errors", columns: "id, batch_number, error_code" },
       { table: "import_history", columns: "id, original_job_id, status" }
     ];
-    for (const probe of tableColumnProbes) {
-      const { error } = await client.from(probe.table).select(probe.columns).limit(1);
-      if (error) {
-        throw this.wrapDbError(error, probe.table, "schema_probe");
-      }
-    }
-    const [
-      claimProbe,
-      dupLookupProbe,
-      syncStagedProbe,
-      commitBatchProbe,
-      failBatchProbe,
-      cancelJobProbe,
-      retryJobProbe
-    ] = await Promise.all([
+    const allResults = await Promise.all([
+      ...tableColumnProbes.map((probe) => client.from(probe.table).select(probe.columns).limit(1)),
       client.rpc("morajaws_claim_import_batch", {
         p_job_id: probeJobId,
         p_worker_id: "schema_probe",
@@ -31354,6 +32694,21 @@ var ProductionImportStore = class {
         p_job_id: probeJobId
       })
     ]);
+    for (let i = 0; i < tableColumnProbes.length; i++) {
+      const tableRes = allResults[i];
+      if (tableRes?.error) {
+        throw this.wrapDbError(tableRes.error, tableColumnProbes[i].table, "schema_probe");
+      }
+    }
+    const [
+      claimProbe,
+      dupLookupProbe,
+      syncStagedProbe,
+      commitBatchProbe,
+      failBatchProbe,
+      cancelJobProbe,
+      retryJobProbe
+    ] = allResults.slice(tableColumnProbes.length);
     if (claimProbe.error) {
       throw this.wrapDbError(claimProbe.error, "morajaws_claim_import_batch", "rpc_probe");
     }
@@ -31426,7 +32781,7 @@ var ProductionImportStore = class {
     if (!clientRequestId) return null;
     await this.ensureSchemaReady();
     const client = this.getRequiredClient();
-    const { data, error } = await client.from("import_jobs").select("*").eq("metadata->>clientRequestId", clientRequestId).neq("status", "cancelled").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const { data, error } = await client.from("import_jobs").select(IMPORT_JOB_COLUMNS).eq("metadata->>clientRequestId", clientRequestId).neq("status", "cancelled").order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error) {
       throw this.wrapDbError(error, "import_jobs", "findJobByClientRequestId");
     }
@@ -31436,7 +32791,7 @@ var ProductionImportStore = class {
   }
   async getJob(jobId) {
     const client = this.getRequiredClient();
-    const { data, error } = await client.from("import_jobs").select("*").eq("id", jobId).maybeSingle();
+    const { data, error } = await client.from("import_jobs").select(IMPORT_JOB_COLUMNS).eq("id", jobId).maybeSingle();
     if (error) {
       throw this.wrapDbError(error, "import_jobs", "getJob");
     }
@@ -31446,7 +32801,7 @@ var ProductionImportStore = class {
   }
   async listJobs(limit = 30) {
     const client = this.getRequiredClient();
-    const { data, error } = await client.from("import_jobs").select("*").order("created_at", { ascending: false }).limit(limit);
+    const { data, error } = await client.from("import_jobs").select(IMPORT_JOB_COLUMNS).order("created_at", { ascending: false }).limit(limit);
     if (error) {
       throw this.wrapDbError(error, "import_jobs", "listJobs");
     }
@@ -31482,17 +32837,66 @@ var ProductionImportStore = class {
   }
   async getBatches(jobId) {
     const client = this.getRequiredClient();
-    const { data, error } = await client.from("import_batches").select("*").eq("job_id", jobId).order("batch_number", { ascending: true });
+    const { data, error } = await client.from("import_batches").select(IMPORT_BATCH_COLUMNS).eq("job_id", jobId).order("batch_number", { ascending: true });
     if (error) {
       throw this.wrapDbError(error, "import_batches", "getBatches");
     }
     return (data || []).map(dbRowToBatch);
   }
-  async getStagingLookupIndex(jobId) {
+  async getStagingLookupIndex(jobId, opts) {
     const client = this.getRequiredClient();
     const rowNumbers = /* @__PURE__ */ new Set();
     const canonicalWos = /* @__PURE__ */ new Set();
     let maxRowNumber = 0;
+    if (opts && (opts.targetWoStrings !== void 0 || opts.rowRangeStart !== void 0 || opts.explicitRowNumbers !== void 0)) {
+      const { data: maxRowData, error: maxRowErr } = await client.from("import_staging_rows").select("row_number").eq("job_id", jobId).order("row_number", { ascending: false }).limit(1).maybeSingle();
+      if (maxRowErr) {
+        throw this.wrapDbError(maxRowErr, "import_staging_rows", "getStagingLookupIndex_maxRow");
+      }
+      maxRowNumber = Number(maxRowData?.row_number || 0) || 0;
+      if (opts.rowRangeStart !== void 0 && opts.rowRangeEnd !== void 0 && maxRowNumber >= opts.rowRangeStart) {
+        const { data: rangeRows, error: rangeErr } = await client.from("import_staging_rows").select("row_number").eq("job_id", jobId).gte("row_number", opts.rowRangeStart).lte("row_number", opts.rowRangeEnd);
+        if (rangeErr) {
+          throw this.wrapDbError(rangeErr, "import_staging_rows", "getStagingLookupIndex_rowRange");
+        }
+        for (const r of rangeRows || []) {
+          const rn = Number(r.row_number);
+          if (Number.isFinite(rn)) rowNumbers.add(rn);
+        }
+      } else if (Array.isArray(opts.explicitRowNumbers) && opts.explicitRowNumbers.length > 0 && maxRowNumber > 0) {
+        for (let i = 0; i < opts.explicitRowNumbers.length; i += 200) {
+          const slice = opts.explicitRowNumbers.slice(i, i + 200);
+          const { data: expRows, error: expErr } = await client.from("import_staging_rows").select("row_number").eq("job_id", jobId).in("row_number", slice);
+          if (expErr) {
+            throw this.wrapDbError(expErr, "import_staging_rows", "getStagingLookupIndex_explicitRows");
+          }
+          for (const r of expRows || []) {
+            const rn = Number(r.row_number);
+            if (Number.isFinite(rn)) rowNumbers.add(rn);
+          }
+        }
+      }
+      const uniqueWoVariants = Array.from(
+        new Set(
+          (opts.targetWoStrings || []).flatMap((w) => {
+            const s = String(w || "").trim();
+            return s ? [s, s.toUpperCase(), s.toLowerCase()] : [];
+          })
+        )
+      );
+      for (let i = 0; i < uniqueWoVariants.length; i += 150) {
+        const slice = uniqueWoVariants.slice(i, i + 150);
+        const { data: woRows, error: woErr } = await client.from("import_staging_rows").select("wo_number").eq("job_id", jobId).in("wo_number", slice);
+        if (woErr) {
+          throw this.wrapDbError(woErr, "import_staging_rows", "getStagingLookupIndex_woIn");
+        }
+        for (const r of woRows || []) {
+          const canon = canonicalWoKey(r.wo_number);
+          if (canon) canonicalWos.add(canon);
+        }
+      }
+      return { rowNumbers, canonicalWos, maxRowNumber };
+    }
     let offset = 0;
     const pageSize = 1e3;
     while (true) {
@@ -31546,7 +32950,7 @@ var ProductionImportStore = class {
     let offset = 0;
     const pageSize = 500;
     while (true) {
-      let q = client.from("import_staging_rows").select("*").eq("job_id", jobId).order("row_number", { ascending: true }).range(offset, offset + pageSize - 1);
+      let q = client.from("import_staging_rows").select(IMPORT_STAGING_ROW_COLUMNS).eq("job_id", jobId).order("row_number", { ascending: true }).range(offset, offset + pageSize - 1);
       if (typeof opts?.batchNumber === "number") {
         q = q.eq("batch_number", opts.batchNumber);
       }
@@ -31558,6 +32962,33 @@ var ProductionImportStore = class {
       out.push(...data.map(dbRowToStaging));
       if (data.length < pageSize) break;
       offset += pageSize;
+    }
+    return out;
+  }
+  async getSucceededStagingWos(jobId, limit = 3e3) {
+    const client = this.getRequiredClient();
+    const maxCap = Math.max(1, Math.min(25e3, Math.floor(limit || 3e3)));
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    let cursorRow = 0;
+    while (out.length < maxCap) {
+      const pageSize = Math.min(1e3, maxCap - out.length);
+      const { data, error } = await client.from("import_staging_rows").select("wo_number, row_number").eq("job_id", jobId).eq("processing_status", "succeeded").gt("row_number", cursorRow).order("row_number", { ascending: true }).limit(pageSize);
+      if (error) {
+        throw this.wrapDbError(error, "import_staging_rows", "getSucceededStagingWos");
+      }
+      const rows = Array.isArray(data) ? data : [];
+      if (rows.length === 0) break;
+      for (const r of rows) {
+        const rn = Number(r?.row_number || 0);
+        if (rn > cursorRow) cursorRow = rn;
+        const wo = String(r?.wo_number || "").trim();
+        if (wo && !seen.has(wo)) {
+          seen.add(wo);
+          out.push(wo);
+        }
+      }
+      if (rows.length < pageSize) break;
     }
     return out;
   }
@@ -31607,7 +33038,9 @@ var ProductionImportStore = class {
   }
   async getRowErrors(jobId, limit = 1e3, offset = 0) {
     const client = this.getRequiredClient();
-    const { data, error } = await client.from("import_row_errors").select("*").eq("job_id", jobId).order("row_number", { ascending: true }).range(offset, offset + limit - 1);
+    const safeLimit = Math.max(1, Math.min(5e3, Math.floor(limit || 1e3)));
+    const safeOffset = Math.max(0, Math.floor(offset || 0));
+    const { data, error } = await client.from("import_row_errors").select(IMPORT_ROW_ERROR_COLUMNS).eq("job_id", jobId).order("row_number", { ascending: true }).range(safeOffset, safeOffset + safeLimit - 1);
     if (error) {
       throw this.wrapDbError(error, "import_row_errors", "getRowErrors");
     }
@@ -31615,7 +33048,7 @@ var ProductionImportStore = class {
   }
   async listHistory(limit = 50) {
     const client = this.getRequiredClient();
-    const { data, error } = await client.from("import_history").select("*").order("created_at", { ascending: false }).limit(limit);
+    const { data, error } = await client.from("import_history").select(IMPORT_HISTORY_COLUMNS).order("created_at", { ascending: false }).limit(limit);
     if (error) {
       throw this.wrapDbError(error, "import_history", "listHistory");
     }
@@ -31652,7 +33085,7 @@ var ProductionImportStore = class {
     const cleanCids = Array.from(new Set(customerIds.map((c) => canonicalCustomerKey(c)).filter(Boolean)));
     for (let i = 0; i < cleanWos.length; i += 100) {
       const slice = cleanWos.slice(i, i + 100);
-      const { data, error } = await client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("wo_number", slice);
+      const { data, error } = await selectActiveWorkOrdersByInFilterCompat(client, "wo_number", slice);
       if (error) {
         throw this.wrapDbError(error, "work_orders", "findActiveWorkOrdersForMerge_wo");
       }
@@ -31663,8 +33096,8 @@ var ProductionImportStore = class {
     for (let i = 0; i < cleanCids.length; i += 100) {
       const slice = cleanCids.slice(i, i + 100);
       const [byIdCust, byCustId] = await Promise.all([
-        client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("id_customer", slice),
-        client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("customer_id", slice)
+        selectActiveWorkOrdersByInFilterCompat(client, "id_customer", slice),
+        selectActiveWorkOrdersByInFilterCompat(client, "customer_id", slice)
       ]);
       if (byIdCust.error) {
         throw this.wrapDbError(byIdCust.error, "work_orders", "findActiveWorkOrdersForMerge_cid");
@@ -31683,19 +33116,23 @@ var ProductionImportStore = class {
     const client = this.getRequiredClient();
     let updatedCount = 0;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    for (const p of patches) {
-      if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) continue;
+    await runWithBoundedConcurrency(patches, 4, async (p) => {
+      if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) return;
       const hasCamel = p.camelPatch && Object.keys(p.camelPatch).length > 0;
       const hasPg = p.postgresPatch && Object.keys(p.postgresPatch).length > 0;
-      if (!hasCamel && !hasPg) continue;
+      if (!hasCamel && !hasPg) return;
       if (hasCamel) {
-        const res = await updateWorkOrderInSupabase(p.id, {
-          ...p.camelPatch,
-          updatedBy: p.updatedBy || "ImportUpdate"
-        });
+        const res = await updateWorkOrderInSupabase(
+          p.id,
+          {
+            ...p.camelPatch,
+            updatedBy: p.updatedBy || "ImportUpdate"
+          },
+          p.existingRow ? { existingRow: p.existingRow } : void 0
+        );
         if (res.success) {
           updatedCount++;
-          continue;
+          return;
         }
       }
       if (hasPg) {
@@ -31708,7 +33145,7 @@ var ProductionImportStore = class {
           updatedCount++;
         }
       }
-    }
+    });
     return updatedCount;
   }
   async getAuthUsersAndContractors() {
@@ -31775,7 +33212,7 @@ var ProductionImportStore = class {
       status: "processing",
       started_at: existing.startedAt || (/* @__PURE__ */ new Date()).toISOString(),
       updated_at: (/* @__PURE__ */ new Date()).toISOString()
-    }).eq("id", jobId).neq("status", "cancelled").select("*").maybeSingle();
+    }).eq("id", jobId).neq("status", "cancelled").select(IMPORT_JOB_COLUMNS).maybeSingle();
     if (error) {
       throw this.wrapDbError(error, "import_jobs", "startJobAtomic");
     }
@@ -32027,14 +33464,15 @@ var EnterpriseImportEngine = class {
         400
       );
     }
-    const stagingIdx = await this.store.getStagingLookupIndex(jobId);
-    const seenCanonicalInJob = stagingIdx.canonicalWos;
-    const existingRowNums = stagingIdx.rowNumbers;
     const importMode = job.importMode === "update" ? "update" : "new";
     const normalizedCandidates = [];
     const woStrings = [];
+    const explicitRowNumbers = [];
     let anyRowHasInstallerInput = false;
     for (const r of rows) {
+      if (r?.rowNumber !== void 0 && Number.isInteger(Number(r.rowNumber))) {
+        explicitRowNumbers.push(Number(r.rowNumber));
+      }
       const m = r?.mapped && typeof r.mapped === "object" ? r.mapped : r;
       const rawObj = r?.raw && typeof r.raw === "object" ? r.raw : void 0;
       const rawExtracted = rawObj ? extractWhitelistPayloadWithConflicts(rawObj, { sourceHeaders: Object.keys(rawObj) }).payload : {};
@@ -32052,16 +33490,25 @@ var EnterpriseImportEngine = class {
         }
       }
     }
-    const existingInDbSet = await this.store.findExistingWoNumbers(normalizedCandidates);
+    const [stagingIdx, existingInDbSet, activeList, authMetaForUpdate] = await Promise.all([
+      this.store.getStagingLookupIndex(jobId, {
+        targetWoStrings: woStrings,
+        rowRangeStart: opts?.startRowNumber,
+        rowRangeEnd: opts?.startRowNumber !== void 0 ? opts.startRowNumber + rows.length + 25 : void 0,
+        explicitRowNumbers: explicitRowNumbers.length > 0 ? explicitRowNumbers : void 0
+      }),
+      this.store.findExistingWoNumbers(normalizedCandidates),
+      importMode === "update" && woStrings.length > 0 && this.store.findActiveWorkOrdersForMerge ? this.store.findActiveWorkOrdersForMerge(woStrings, []) : Promise.resolve([]),
+      importMode === "update" && anyRowHasInstallerInput ? this.store.getAuthUsersAndContractors() : Promise.resolve({ users: [], contractors: [] })
+    ]);
+    const seenCanonicalInJob = stagingIdx.canonicalWos;
+    const existingRowNums = stagingIdx.rowNumbers;
     const activeWoMap = /* @__PURE__ */ new Map();
-    if (importMode === "update" && woStrings.length > 0 && this.store.findActiveWorkOrdersForMerge) {
-      const activeList = await this.store.findActiveWorkOrdersForMerge(woStrings, []);
-      for (const rec of activeList) {
-        const k = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
-        if (k && !activeWoMap.has(k)) activeWoMap.set(k, rec);
-      }
+    for (const rec of activeList || []) {
+      const k = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
+      if (k && !activeWoMap.has(k)) activeWoMap.set(k, rec);
     }
-    const authUsersForUpdate = importMode === "update" && anyRowHasInstallerInput ? (await this.store.getAuthUsersAndContractors()).users || [] : [];
+    const authUsersForUpdate = authMetaForUpdate.users || [];
     const baseStart = opts?.startRowNumber ?? stagingIdx.maxRowNumber + 1;
     const strictMode = importMode === "new" && opts?.validationMode !== "standard" && job.templateType !== "ASSIGNED_TEKNISI";
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -32519,12 +33966,14 @@ var EnterpriseImportEngine = class {
             nowIso
           });
           if ((Object.keys(patchRes.camelPatch).length > 0 || Object.keys(patchRes.postgresPatch).length > 0) && existingActive.id) {
+            const existingRowSnapshot = { ...existingActive };
             Object.assign(existingActive, patchRes.postgresPatch);
             updateWoPatches.push({
               id: existingActive.id,
               postgresPatch: patchRes.postgresPatch,
               camelPatch: patchRes.camelPatch,
-              updatedBy: user.name || "Import Update WO"
+              updatedBy: user.name || "Import Update WO",
+              existingRow: existingRowSnapshot
             });
           }
           verifiedTicketsForCommit.push({
@@ -32592,12 +34041,14 @@ var EnterpriseImportEngine = class {
             }
             const mergeRes = computeNonDestructiveCustomerMerge(existingRow, ticket);
             if (Object.keys(mergeRes.postgresPatch).length > 0 && existingRow.id) {
+              const existingRowSnapshot = { ...existingRow };
               Object.assign(existingRow, mergeRes.postgresPatch);
               customerMergePatches.push({
                 id: existingRow.id,
                 postgresPatch: mergeRes.postgresPatch,
                 camelPatch: mergeRes.camelPatch,
-                updatedBy: user.name || "ImportMerge"
+                updatedBy: user.name || "ImportMerge",
+                existingRow: existingRowSnapshot
               });
             }
           }
@@ -32776,10 +34227,9 @@ var EnterpriseImportEngine = class {
    * Returns active work orders for all succeeded staging rows of a job (used when Update WO preserves original import_batch_id).
    */
   async getSucceededWorkOrdersForJob(jobId, limit = 3e3) {
-    const stagingRows = await this.store.getStagingRows(jobId);
-    const succeededWos = Array.from(
+    const succeededWos = this.store.getSucceededStagingWos ? await this.store.getSucceededStagingWos(jobId, limit) : Array.from(
       new Set(
-        stagingRows.filter((r) => r.processingStatus === "succeeded" && r.woNumber).map((r) => r.woNumber)
+        (await this.store.getStagingRows(jobId)).filter((r) => r.processingStatus === "succeeded" && r.woNumber).map((r) => r.woNumber)
       )
     ).slice(0, limit);
     if (succeededWos.length === 0 || !this.store.findActiveWorkOrdersForMerge) {
@@ -32791,7 +34241,7 @@ var EnterpriseImportEngine = class {
 };
 
 // server/centralizedDeletionService.ts
-import crypto14 from "crypto";
+import crypto15 from "crypto";
 var ALL_DELETION_CATEGORIES = [
   "work_orders",
   "assignment_history",
@@ -32894,10 +34344,10 @@ function isCategoryAllowedForRole(role, category, _subEntity) {
   return false;
 }
 function makeTxId(prefix) {
-  return `${prefix}_${Date.now()}_${crypto14.randomBytes(6).toString("hex")}`;
+  return `${prefix}_${Date.now()}_${crypto15.randomBytes(6).toString("hex")}`;
 }
 function makeLogId() {
-  return `dellog_${Date.now()}_${crypto14.randomBytes(6).toString("hex")}`;
+  return `dellog_${Date.now()}_${crypto15.randomBytes(6).toString("hex")}`;
 }
 function ensureLocalCollections(db2) {
   if (!Array.isArray(db2.tickets)) db2.tickets = [];
@@ -34543,19 +35993,56 @@ async function listDeletionHistory(bridge, params) {
   const dateFromQ = sanitizeDateOnly(params.dateFrom);
   const dateToQ = sanitizeDateOnly(params.dateTo);
   const sortDir = params.sortDir === "asc" ? "asc" : "desc";
+  const DELETION_LOG_COLUMNS = "id, transaction_id, deletion_type, category, source_table, record_id, wo_number, actor_user_id, actor_name, actor_role, reason, related_counts, status, error_message, metadata, created_at";
   let logs = [];
+  let supaSucceeded = false;
+  let supaTotal = null;
   if (bridge.isSupabaseMode()) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        let q = client.from("deletion_logs").select("*");
+        let q = client.from("deletion_logs").select(DELETION_LOG_COLUMNS, { count: "exact" });
         if (params.category && params.category !== "all") q = q.eq("category", params.category);
         if (params.deletionType && params.deletionType !== "all") q = q.eq("deletion_type", params.deletionType);
         if (params.status && params.status !== "all") q = q.eq("status", params.status);
         if (dateFromQ) q = q.gte("created_at", `${dateFromQ}T00:00:00.000Z`);
         if (dateToQ) q = q.lte("created_at", `${dateToQ}T23:59:59.999Z`);
-        const { data, error } = await q.order("created_at", { ascending: sortDir === "asc" }).limit(2e3);
+        if (actorQ && actorQ !== "all") {
+          const escActor = quotePostgrestFilterVal(`%${escapePostgrestIlike(actorQ)}%`);
+          q = q.or(`actor_name.ilike.${escActor},actor_role.ilike.${escActor}`);
+        }
+        if (txIdQ) {
+          q = q.ilike("transaction_id", `%${escapePostgrestIlike(txIdQ)}%`);
+        }
+        if (woOrRecordQ) {
+          const escWo = quotePostgrestFilterVal(`%${escapePostgrestIlike(woOrRecordQ)}%`);
+          q = q.or(`wo_number.ilike.${escWo},record_id.ilike.${escWo}`);
+        }
+        if (reasonQ) {
+          const escReason = quotePostgrestFilterVal(`%${escapePostgrestIlike(reasonQ)}%`);
+          q = q.or(`reason.ilike.${escReason},error_message.ilike.${escReason}`);
+        }
+        if (search) {
+          const escSearch = quotePostgrestFilterVal(`%${escapePostgrestIlike(search)}%`);
+          q = q.or(
+            [
+              `transaction_id.ilike.${escSearch}`,
+              `record_id.ilike.${escSearch}`,
+              `wo_number.ilike.${escSearch}`,
+              `actor_name.ilike.${escSearch}`,
+              `actor_role.ilike.${escSearch}`,
+              `reason.ilike.${escSearch}`,
+              `error_message.ilike.${escSearch}`,
+              `source_table.ilike.${escSearch}`
+            ].join(",")
+          );
+        }
+        const startIdx = (page - 1) * pageSize;
+        const endIdx = startIdx + pageSize - 1;
+        const { data, error, count } = await q.order("created_at", { ascending: sortDir === "asc" }).order("id", { ascending: sortDir === "asc" }).range(startIdx, endIdx);
         if (!error && Array.isArray(data)) {
+          supaSucceeded = true;
+          supaTotal = typeof count === "number" ? count : data.length;
           logs = data.map((r) => ({
             id: r.id,
             transactionId: r.transaction_id,
@@ -34578,6 +36065,19 @@ async function listDeletionHistory(bridge, params) {
       } catch {
       }
     }
+  }
+  if (supaSucceeded) {
+    const total2 = Math.max(logs.length, supaTotal ?? logs.length);
+    const totalPages2 = Math.max(1, Math.ceil(total2 / pageSize));
+    const safePage2 = Math.min(page, totalPages2);
+    return {
+      logs,
+      items: logs,
+      total: total2,
+      page: safePage2,
+      pageSize,
+      totalPages: totalPages2
+    };
   }
   if (logs.length === 0 && bridge.isLocalJsonModeAllowed()) {
     ensureLocalCollections(bridge.db);
@@ -35791,11 +37291,11 @@ function makeOperationId(clientProvided) {
   if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
     return clean;
   }
-  return `op_pd_${Date.now()}_${crypto14.randomBytes(6).toString("hex")}`;
+  return `op_pd_${Date.now()}_${crypto15.randomBytes(6).toString("hex")}`;
 }
 function buildOperationFingerprint(actorId, targets, reason, confirmText) {
   const canonicalTargets = targets.map((t) => `${t.category}:${t.subEntity || "main"}:${t.recordId}`).sort().join("|");
-  return crypto14.createHash("sha256").update(`${actorId}::${canonicalTargets}::${reason}::${confirmText.trim().toUpperCase()}`).digest("hex").slice(0, 32);
+  return crypto15.createHash("sha256").update(`${actorId}::${canonicalTargets}::${reason}::${confirmText.trim().toUpperCase()}`).digest("hex").slice(0, 32);
 }
 function acquireOperationStepMutex(operationId, actorId) {
   const cur = OPERATION_STEP_MUTEX.get(operationId);
@@ -36744,39 +38244,18 @@ async function executeSingleRestore(bridge, actor, target, cleanReason, txId) {
 }
 
 // server/softDeleteJobService.ts
-import crypto15 from "crypto";
+import crypto16 from "crypto";
 var DEFAULT_SOFT_DELETE_CHUNK_SIZE = 80;
-var SOFT_DELETE_OP_PREFIX = "soft_delete_op:";
-var SOFT_DELETE_OP_MUTEX = /* @__PURE__ */ new Map();
-var SOFT_DELETE_OP_HOT_CACHE = /* @__PURE__ */ new Map();
-var SOFT_DELETE_STEP_LOCK_TTL_MS = 6e4;
 function makeSoftDeleteOperationId(clientProvided) {
   const clean = String(clientProvided || "").trim();
   if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
     return clean;
   }
-  return `op_sd_${Date.now()}_${crypto15.randomBytes(6).toString("hex")}`;
+  return `op_sd_${Date.now()}_${crypto16.randomBytes(6).toString("hex")}`;
 }
 function buildSoftDeleteFingerprint(actorId, mode, targetIds, reason, importDate) {
   const canonicalIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean))).sort().join("|");
-  return crypto15.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
-}
-function ensureLocalSoftDeleteCollection(db2) {
-  if (!db2 || typeof db2 !== "object") return;
-  if (!Array.isArray(db2.softDeleteOperations)) {
-    db2.softDeleteOperations = [];
-  }
-}
-function acquireSoftDeleteStepMutex(operationId, actorId) {
-  const cur = SOFT_DELETE_OP_MUTEX.get(operationId);
-  if (cur && Date.now() - cur.startedAt < SOFT_DELETE_STEP_LOCK_TTL_MS) {
-    return false;
-  }
-  SOFT_DELETE_OP_MUTEX.set(operationId, { startedAt: Date.now(), actorId });
-  return true;
-}
-function releaseSoftDeleteStepMutex(operationId) {
-  SOFT_DELETE_OP_MUTEX.delete(operationId);
+  return crypto16.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
 }
 function validateImportDateRetentionWIB(importDate) {
   const cleanDate = String(importDate || "").trim().slice(0, 10);
@@ -36827,123 +38306,110 @@ function matchesTicketImportDate(ticket, cleanDate) {
   const d = ticket.importDate || (ticket.importedAt ? String(ticket.importedAt).includes("T") ? String(ticket.importedAt).split("T")[0] : String(ticket.importedAt).slice(0, 10) : "") || (ticket.createdAt ? String(ticket.createdAt).includes("T") ? String(ticket.createdAt).split("T")[0] : String(ticket.createdAt).slice(0, 10) : "") || (ticket.date ? String(ticket.date).includes("T") ? String(ticket.date).split("T")[0] : String(ticket.date).slice(0, 10) : "");
   return d === cleanDate || ticket.date === cleanDate;
 }
-async function saveSoftDeleteOperation(bridge, op) {
-  const snapshot = JSON.parse(JSON.stringify(op));
-  SOFT_DELETE_OP_HOT_CACHE.set(op.operationId, snapshot);
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    const list = bridge.db.softDeleteOperations;
-    const idx = list.findIndex((x) => x.operationId === op.operationId);
-    if (idx >= 0) list[idx] = snapshot;
-    else {
-      list.unshift(snapshot);
-      if (list.length > 100) list.length = 100;
-    }
-    bridge.saveDatabaseToDisk();
+function mapJobStatusToSoftDeleteStatus(status) {
+  switch (status) {
+    case "queued":
+      return "preparing";
+    case "processing":
+      return "processing";
+    case "completed":
+      return "completed";
+    case "completed_with_errors":
+      return "partial";
+    case "failed":
+    case "cancelled":
+      return "failed";
+    default:
+      return "processing";
   }
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        await client.from("app_settings").upsert(
-          {
-            setting_key: `${SOFT_DELETE_OP_PREFIX}${op.operationId}`,
-            setting_value: sanitizeDeletionPayload(snapshot),
-            description: `Soft Delete Operation (${op.mode}, ${op.totalCount} records) by ${op.actorName}`,
-            updated_by: op.actorName,
-            updated_at: op.updatedAt
-          },
-          { onConflict: "setting_key" }
-        );
-      } catch {
-      }
+}
+function mapBundleToSoftDeleteState(job, items) {
+  const mode = job.jobType === "import_purge" ? "import_purge" : "bulk_soft_delete";
+  const params = job.params || {};
+  const summary = job.summary || {};
+  const targetIds = items.map((it) => it.targetId);
+  const deletedIds = [];
+  const alreadyDeletedIds = [];
+  const failedItems = [];
+  let protectedCount = 0;
+  let notFoundCount = 0;
+  let nextIndex = items.length;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.status === "pending" || it.status === "processing") {
+      if (nextIndex === items.length) nextIndex = i;
+      continue;
+    }
+    if (it.status === "succeeded") {
+      deletedIds.push(it.targetId);
+    } else if (it.status === "skipped") {
+      alreadyDeletedIds.push(it.targetId);
+      if (it.resultCode === "NOT_FOUND") notFoundCount++;
+    } else {
+      if (it.resultCode === "PROTECTED_RECORD") protectedCount++;
+      failedItems.push({
+        id: it.targetId,
+        woNumber: it.woNumber || void 0,
+        code: it.resultCode || "DELETE_FAILED",
+        error: it.resultMessage || "Gagal menandai soft delete Work Order."
+      });
     }
   }
+  const totalCount = Math.max(job.totalItems, items.length);
+  const succeededCount = items.length > 0 ? deletedIds.length : job.succeededItems;
+  const alreadyDeletedCount = items.length > 0 ? alreadyDeletedIds.length : job.skippedItems;
+  const failedCount = items.length > 0 ? failedItems.length : job.failedItems;
+  const processedCount = Math.min(totalCount, succeededCount + alreadyDeletedCount + failedCount);
+  const status = mapJobStatusToSoftDeleteStatus(job.status);
+  const stageLabel = summary.stageLabel || (status === "preparing" ? `Menyiapkan soft delete ${totalCount} Work Order...` : status === "processing" ? `Menghapus ${processedCount} dari ${totalCount} WO...` : status === "completed" ? `Selesai: ${succeededCount} WO berhasil dihapus.` : status === "partial" ? `Sebagian berhasil: ${succeededCount} dihapus, ${failedCount} gagal.` : `Gagal menghapus ${failedCount} WO.`);
+  return {
+    operationId: job.id,
+    fingerprint: job.fingerprint || "",
+    mode,
+    importDate: params.importDate,
+    status,
+    stageLabel,
+    actorUserId: job.createdById,
+    actorName: job.createdByName,
+    actorRole: job.createdByRole,
+    reason: String(params.reason || ""),
+    totalCount,
+    processedCount,
+    succeededCount,
+    alreadyDeletedCount,
+    protectedCount,
+    notFoundCount,
+    failedCount,
+    chunkSize: job.chunkSize,
+    nextIndex,
+    targetIds,
+    deletedIds,
+    alreadyDeletedIds,
+    failedItems,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    completedAt: job.completedAt || null,
+    lastError: job.errorMessage || failedItems[0]?.error || null,
+    auditLogged: Boolean(summary.auditLogged)
+  };
 }
 async function loadSoftDeleteOperation(bridge, operationId) {
-  const cleanId = String(operationId || "").trim();
-  if (!cleanId) return null;
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client.from("app_settings").select("setting_value").eq("setting_key", `${SOFT_DELETE_OP_PREFIX}${cleanId}`).maybeSingle();
-        if (data?.setting_value && typeof data.setting_value === "object") {
-          const loaded = data.setting_value;
-          SOFT_DELETE_OP_HOT_CACHE.set(cleanId, loaded);
-          return JSON.parse(JSON.stringify(loaded));
-        }
-      } catch {
-      }
-    }
+  const bundle = await loadBulkOperationJobBundle(bridge, operationId, { includeItems: true });
+  if (!bundle) return null;
+  if (bundle.job.jobType !== "import_purge" && bundle.job.jobType !== "bulk_soft_delete") {
+    return null;
   }
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    const found = (bridge.db.softDeleteOperations || []).find(
-      (x) => x.operationId === cleanId
-    );
-    if (found) return JSON.parse(JSON.stringify(found));
-  }
-  const cached = SOFT_DELETE_OP_HOT_CACHE.get(cleanId);
-  return cached ? JSON.parse(JSON.stringify(cached)) : null;
-}
-async function findInFlightSoftDeleteByFingerprint(bridge, fingerprint) {
-  const now = Date.now();
-  const MAX_ACTIVE_AGE_MS = 10 * 6e4;
-  for (const op of SOFT_DELETE_OP_HOT_CACHE.values()) {
-    if (op.fingerprint === fingerprint && (op.status === "preparing" || op.status === "processing") && now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
-      return JSON.parse(JSON.stringify(op));
-    }
-  }
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${SOFT_DELETE_OP_PREFIX}%`).order("updated_at", { ascending: false }).limit(20);
-        for (const row of data || []) {
-          const op = row?.setting_value;
-          if (op && op.fingerprint === fingerprint && (op.status === "preparing" || op.status === "processing") && now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
-            return op;
-          }
-        }
-      } catch {
-      }
-    }
-  }
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    const found = (bridge.db.softDeleteOperations || []).find(
-      (op) => op.fingerprint === fingerprint && (op.status === "preparing" || op.status === "processing") && now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
-    );
-    if (found) return JSON.parse(JSON.stringify(found));
-  }
-  return null;
+  return mapBundleToSoftDeleteState(bundle.job, bundle.items);
 }
 async function getActiveOrRecentSoftDeleteOperations(bridge, actor) {
   if (actor.role !== "super_admin") return [];
-  const map = /* @__PURE__ */ new Map();
-  for (const op of SOFT_DELETE_OP_HOT_CACHE.values()) {
-    map.set(op.operationId, JSON.parse(JSON.stringify(op)));
-  }
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${SOFT_DELETE_OP_PREFIX}%`).order("updated_at", { ascending: false }).limit(15);
-        for (const row of data || []) {
-          const op = row?.setting_value;
-          if (op?.operationId) map.set(op.operationId, op);
-        }
-      } catch {
-      }
-    }
-  } else if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    for (const op of (bridge.db.softDeleteOperations || []).slice(0, 15)) {
-      if (op?.operationId) map.set(op.operationId, JSON.parse(JSON.stringify(op)));
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, 10);
+  const jobs = await findActiveOrRecentBulkJob(bridge, {
+    jobType: ["import_purge", "bulk_soft_delete"],
+    actorId: actor.id,
+    actorRole: actor.role,
+    limit: 10
+  });
+  return jobs.map((j) => mapBundleToSoftDeleteState(j, []));
 }
 async function startImportPurgeOperation(bridge, actor, importDate, reason, options) {
   if (actor.role !== "super_admin") {
@@ -36972,89 +38438,107 @@ async function startImportPurgeOperation(bridge, actor, importDate, reason, opti
       error: retention.error
     };
   }
-  if (options?.operationId) {
-    const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
-    if (existingById) {
-      return { success: true, reused: true, operation: existingById };
+  try {
+    if (options?.operationId) {
+      const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
+      if (existingById) {
+        return { success: true, reused: true, operation: existingById };
+      }
     }
-  }
-  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
-    return {
-      success: false,
-      statusCode: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: "Database authoritative Supabase belum dikonfigurasi pada server."
-    };
-  }
-  let targetIds = [];
-  if (bridge.isSupabaseMode()) {
-    const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
-    if (!lookupRes.success || !lookupRes.data) {
+    if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
       return {
         success: false,
-        statusCode: lookupRes.error?.isUnavailable ? 503 : 500,
-        code: lookupRes.error?.code || "QUERY_FAILED",
-        error: lookupRes.error?.message || `Gagal mengambil daftar Work Order tanggal import ${retention.cleanDate} dari Supabase.`
+        statusCode: 503,
+        code: "DATABASE_UNAVAILABLE",
+        error: "Database authoritative Supabase belum dikonfigurasi pada server."
       };
     }
-    targetIds = lookupRes.data.map((r) => r.id);
-  } else if (bridge.isLocalJsonModeAllowed()) {
-    targetIds = (bridge.db?.tickets || []).filter((t) => matchesTicketImportDate(t, retention.cleanDate)).map((t) => String(t.id));
-  }
-  const cleanTargetIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean)));
-  if (cleanTargetIds.length === 0) {
+    let targetIds = [];
+    if (bridge.isSupabaseMode()) {
+      const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
+      if (!lookupRes.success || !lookupRes.data) {
+        return {
+          success: false,
+          statusCode: lookupRes.error?.isUnavailable ? 503 : 500,
+          code: lookupRes.error?.code || "QUERY_FAILED",
+          error: sanitizePublicErrorMessage(
+            lookupRes.error?.message,
+            `Gagal mengambil daftar Work Order tanggal import ${retention.cleanDate} dari Supabase.`
+          )
+        };
+      }
+      targetIds = lookupRes.data.map((r) => r.id);
+    } else if (bridge.isLocalJsonModeAllowed()) {
+      targetIds = (bridge.db?.tickets || []).filter((t) => matchesTicketImportDate(t, retention.cleanDate)).map((t) => String(t.id));
+    }
+    const cleanTargetIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean)));
+    if (cleanTargetIds.length === 0) {
+      return {
+        success: false,
+        statusCode: 404,
+        code: "NO_MATCHING_WORK_ORDERS",
+        error: `Tidak ditemukan Work Order aktif yang diimpor pada tanggal ${retention.cleanDate}.`
+      };
+    }
+    const fingerprint = buildSoftDeleteFingerprint(
+      actor.id,
+      "import_purge",
+      cleanTargetIds,
+      cleanReason,
+      retention.cleanDate
+    );
+    const inFlight = await findActiveOrRecentBulkJob(bridge, {
+      jobType: "import_purge",
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (inFlight.length > 0) {
+      const full = await loadSoftDeleteOperation(bridge, inFlight[0].id);
+      if (full) return { success: true, reused: true, operation: full };
+    }
+    const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
+    const operationId = makeSoftDeleteOperationId(options?.operationId);
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: operationId,
+      jobType: "import_purge",
+      fingerprint,
+      actor,
+      chunkSize,
+      params: {
+        reason: cleanReason,
+        importDate: retention.cleanDate
+      },
+      summary: {
+        stageLabel: `Menyiapkan penghapusan ${cleanTargetIds.length} WO tanggal ${retention.cleanDate}...`,
+        auditLogged: false
+      },
+      items: cleanTargetIds.map((id) => ({
+        targetId: id,
+        inputPayload: { targetId: id, importDate: retention.cleanDate }
+      }))
+    });
+    logBulkOpEvent({
+      jobId: operationId,
+      jobType: "import_purge",
+      stage: "job_created",
+      total: cleanTargetIds.length,
+      actorRole: actor.role
+    });
+    return {
+      success: true,
+      reused: false,
+      operation: mapBundleToSoftDeleteState(created.job, created.items)
+    };
+  } catch (err) {
+    const pErr = err;
     return {
       success: false,
-      statusCode: 404,
-      code: "NO_MATCHING_WORK_ORDERS",
-      error: `Tidak ditemukan Work Order aktif yang diimpor pada tanggal ${retention.cleanDate}.`
+      statusCode: pErr.httpStatus || 500,
+      code: pErr.code || "SOFT_DELETE_START_FAILED",
+      error: sanitizePublicErrorMessage(err, "Gagal menyiapkan operasi hapus batch import.")
     };
   }
-  const fingerprint = buildSoftDeleteFingerprint(
-    actor.id,
-    "import_purge",
-    cleanTargetIds,
-    cleanReason,
-    retention.cleanDate
-  );
-  const inFlight = await findInFlightSoftDeleteByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, operation: inFlight };
-  }
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
-  const op = {
-    operationId: makeSoftDeleteOperationId(options?.operationId),
-    fingerprint,
-    mode: "import_purge",
-    importDate: retention.cleanDate,
-    status: "preparing",
-    stageLabel: `Menyiapkan penghapusan ${cleanTargetIds.length} WO tanggal ${retention.cleanDate}...`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: cleanReason,
-    totalCount: cleanTargetIds.length,
-    processedCount: 0,
-    succeededCount: 0,
-    alreadyDeletedCount: 0,
-    protectedCount: 0,
-    notFoundCount: 0,
-    failedCount: 0,
-    chunkSize,
-    nextIndex: 0,
-    targetIds: cleanTargetIds,
-    deletedIds: [],
-    alreadyDeletedIds: [],
-    failedItems: [],
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-  await saveSoftDeleteOperation(bridge, op);
-  return { success: true, reused: false, operation: op };
 }
 async function startBulkSoftDeleteOperation(bridge, actor, ticketIds, reason, options) {
   if (actor.role !== "super_admin") {
@@ -37085,65 +38569,78 @@ async function startBulkSoftDeleteOperation(bridge, actor, ticketIds, reason, op
       error: "Daftar ID Work Order yang akan dihapus wajib disertakan."
     };
   }
-  if (options?.operationId) {
-    const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
-    if (existingById) {
-      return { success: true, reused: true, operation: existingById };
+  try {
+    if (options?.operationId) {
+      const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
+      if (existingById) {
+        return { success: true, reused: true, operation: existingById };
+      }
     }
-  }
-  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+    if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        statusCode: 503,
+        code: "DATABASE_UNAVAILABLE",
+        error: "Database authoritative Supabase belum dikonfigurasi pada server."
+      };
+    }
+    const fingerprint = buildSoftDeleteFingerprint(
+      actor.id,
+      "bulk_soft_delete",
+      cleanTargetIds,
+      cleanReason
+    );
+    const inFlight = await findActiveOrRecentBulkJob(bridge, {
+      jobType: "bulk_soft_delete",
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (inFlight.length > 0) {
+      const full = await loadSoftDeleteOperation(bridge, inFlight[0].id);
+      if (full) return { success: true, reused: true, operation: full };
+    }
+    const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
+    const operationId = makeSoftDeleteOperationId(options?.operationId);
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: operationId,
+      jobType: "bulk_soft_delete",
+      fingerprint,
+      actor,
+      chunkSize,
+      params: { reason: cleanReason },
+      summary: {
+        stageLabel: `Menyiapkan soft delete ${cleanTargetIds.length} Work Order...`,
+        auditLogged: false
+      },
+      items: cleanTargetIds.map((id) => ({
+        targetId: id,
+        inputPayload: { targetId: id }
+      }))
+    });
+    logBulkOpEvent({
+      jobId: operationId,
+      jobType: "bulk_soft_delete",
+      stage: "job_created",
+      total: cleanTargetIds.length,
+      actorRole: actor.role
+    });
+    return {
+      success: true,
+      reused: false,
+      operation: mapBundleToSoftDeleteState(created.job, created.items)
+    };
+  } catch (err) {
+    const pErr = err;
     return {
       success: false,
-      statusCode: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: "Database authoritative Supabase belum dikonfigurasi pada server."
+      statusCode: pErr.httpStatus || 500,
+      code: pErr.code || "SOFT_DELETE_START_FAILED",
+      error: sanitizePublicErrorMessage(err, "Gagal menyiapkan operasi hapus massal Work Order.")
     };
   }
-  const fingerprint = buildSoftDeleteFingerprint(
-    actor.id,
-    "bulk_soft_delete",
-    cleanTargetIds,
-    cleanReason
-  );
-  const inFlight = await findInFlightSoftDeleteByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, operation: inFlight };
-  }
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
-  const op = {
-    operationId: makeSoftDeleteOperationId(options?.operationId),
-    fingerprint,
-    mode: "bulk_soft_delete",
-    status: "preparing",
-    stageLabel: `Menyiapkan soft delete ${cleanTargetIds.length} Work Order...`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: cleanReason,
-    totalCount: cleanTargetIds.length,
-    processedCount: 0,
-    succeededCount: 0,
-    alreadyDeletedCount: 0,
-    protectedCount: 0,
-    notFoundCount: 0,
-    failedCount: 0,
-    chunkSize,
-    nextIndex: 0,
-    targetIds: cleanTargetIds,
-    deletedIds: [],
-    alreadyDeletedIds: [],
-    failedItems: [],
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-  await saveSoftDeleteOperation(bridge, op);
-  return { success: true, reused: false, operation: op };
 }
-async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChunkSize) {
+async function stepSoftDeleteOperation(bridge, actor, operationId, _requestedChunkSize) {
   if (actor.role !== "super_admin") {
     return {
       success: false,
@@ -37152,8 +38649,8 @@ async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChun
       error: "Hanya Superadmin yang dapat mengeksekusi operasi soft delete."
     };
   }
-  const op = await loadSoftDeleteOperation(bridge, operationId);
-  if (!op) {
+  const loaded = await loadSoftDeleteOperation(bridge, operationId);
+  if (!loaded) {
     return {
       success: false,
       statusCode: 404,
@@ -37161,220 +38658,198 @@ async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChun
       error: "Operasi penghapusan tidak ditemukan."
     };
   }
-  if (op.status === "completed" || op.nextIndex >= op.totalCount) {
-    return { success: true, operation: op };
+  if (loaded.status === "completed" || loaded.status === "partial" || loaded.nextIndex >= loaded.totalCount) {
+    return { success: true, operation: loaded };
   }
-  if (!acquireSoftDeleteStepMutex(op.operationId, actor.id)) {
-    return { success: true, inProgress: true, operation: op };
+  const workerId = makeWorkerLockId("sd");
+  const startedMs = Date.now();
+  const claimRes = await claimNextBulkOperationBatch(bridge, operationId, workerId, 45);
+  if (!claimRes.claimed || !claimRes.batch) {
+    const fresh = await loadSoftDeleteOperation(bridge, operationId) || loaded;
+    return {
+      success: true,
+      inProgress: Boolean(claimRes.conflict),
+      operation: fresh
+    };
   }
-  try {
-    const chunkSize = Math.max(
-      10,
-      Math.min(100, Number(requestedChunkSize || op.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE)
+  const batch = claimRes.batch;
+  const claimedItems = claimRes.items;
+  const pendingSlice = claimedItems.map((it) => it.targetId);
+  const itemByTargetId = new Map(claimedItems.map((it) => [it.targetId, it]));
+  const commitResults = [];
+  const handledIdxSet = /* @__PURE__ */ new Set();
+  const recordItem = (targetId, status, code, message, woNumber) => {
+    const item = itemByTargetId.get(targetId);
+    if (!item || handledIdxSet.has(item.itemIndex)) return;
+    handledIdxSet.add(item.itemIndex);
+    commitResults.push({
+      itemIndex: item.itemIndex,
+      status,
+      code,
+      message,
+      woNumber
+    });
+  };
+  if (pendingSlice.length > 0 && bridge.isSupabaseMode()) {
+    const batchRes = await softDeleteWorkOrdersBatchInSupabase(
+      pendingSlice,
+      loaded.reason,
+      loaded.actorName
     );
-    const totalBatches = Math.max(1, Math.ceil(op.totalCount / chunkSize));
-    const currentBatchNum = Math.min(totalBatches, Math.floor(op.nextIndex / chunkSize) + 1);
-    const chunkEnd = Math.min(op.totalCount, op.nextIndex + chunkSize);
-    const rawSlice = op.targetIds.slice(op.nextIndex, chunkEnd);
-    op.status = "processing";
-    op.stageLabel = `Menghapus batch ${currentBatchNum}/${totalBatches} (${chunkEnd} dari ${op.totalCount} WO)...`;
-    op.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    await saveSoftDeleteOperation(bridge, op);
-    const alreadyProcessedSet = /* @__PURE__ */ new Set([
-      ...op.deletedIds,
-      ...op.alreadyDeletedIds
-    ]);
-    const pendingSlice = rawSlice.filter((id) => !alreadyProcessedSet.has(id));
-    const deletedSet = new Set(op.deletedIds);
-    const alreadyDeletedSet = new Set(op.alreadyDeletedIds);
-    const failedById = /* @__PURE__ */ new Map();
-    for (const f of op.failedItems) {
-      failedById.set(f.id, f);
-    }
-    if (pendingSlice.length > 0 && bridge.isSupabaseMode()) {
-      const batchRes = await softDeleteWorkOrdersBatchInSupabase(
-        pendingSlice,
-        op.reason,
-        op.actorName
+    if (batchRes.error && batchRes.succeededIds.length === 0 && batchRes.alreadyDeletedIds.length === 0) {
+      const safeMsg = sanitizePublicErrorMessage(
+        batchRes.error.message,
+        "Gagal menghubungi database Supabase saat memproses batch."
       );
-      if (batchRes.error && batchRes.succeededIds.length === 0 && batchRes.alreadyDeletedIds.length === 0) {
-        op.lastError = batchRes.error.message || "Gagal menghubungi database Supabase saat memproses batch.";
-        op.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        if (!batchRes.error.isUnavailable) {
-          op.status = "failed";
-          op.stageLabel = `Gagal pada batch ${currentBatchNum}/${totalBatches}`;
-        } else {
-          op.stageLabel = `Menunggu retry batch ${currentBatchNum}/${totalBatches} (koneksi terputus)`;
-        }
-        await saveSoftDeleteOperation(bridge, op);
-        return {
-          success: false,
-          statusCode: batchRes.error.isUnavailable ? 503 : 500,
-          code: batchRes.error.code || "SOFT_DELETE_STEP_FAILED",
-          error: op.lastError,
-          operation: op
-        };
+      for (const it of claimedItems) {
+        recordItem(it.targetId, "failed", batchRes.error.code || "SOFT_DELETE_STEP_FAILED", safeMsg);
       }
-      for (const id of batchRes.succeededIds) {
-        deletedSet.add(id);
-        failedById.delete(id);
-      }
-      for (const id of batchRes.alreadyDeletedIds) {
-        alreadyDeletedSet.add(id);
-        failedById.delete(id);
-      }
-      for (const id of batchRes.protectedIds) {
-        op.protectedCount += 1;
-        failedById.set(id, {
-          id,
-          code: "PROTECTED_RECORD",
-          error: "Record WO produksi dilindungi secara mutlak."
-        });
-      }
-      for (const id of batchRes.lockedIds) {
-        failedById.set(id, {
-          id,
-          code: "ACTIVE_IMPORT_IN_PROGRESS",
-          error: "Work Order terkait job import yang masih aktif."
-        });
-      }
-      for (const id of batchRes.notFoundIds) {
-        op.notFoundCount += 1;
-        alreadyDeletedSet.add(id);
-      }
-      for (const f of batchRes.failed) {
-        failedById.set(f.id, {
-          id: f.id,
-          code: f.code,
-          error: f.message
-        });
-      }
-      for (const updatedTicket of batchRes.updatedTickets) {
-        if (updatedTicket) {
-          bridge.broadcastSupabaseChange("work_orders", "DELETE", updatedTicket);
-        }
+      await commitBulkOperationBatch(
+        bridge,
+        operationId,
+        batch.batchNumber,
+        workerId,
+        commitResults,
+        Math.max(1, Date.now() - startedMs)
+      );
+      const updatedOp2 = await loadSoftDeleteOperation(bridge, operationId) || loaded;
+      return {
+        success: false,
+        statusCode: batchRes.error.isUnavailable ? 503 : 500,
+        code: batchRes.error.code || "SOFT_DELETE_STEP_FAILED",
+        error: safeMsg,
+        operation: updatedOp2
+      };
+    }
+    for (const id of batchRes.succeededIds) recordItem(id, "succeeded", "DELETED");
+    for (const id of batchRes.alreadyDeletedIds) recordItem(id, "skipped", "ALREADY_DELETED");
+    for (const id of batchRes.notFoundIds) recordItem(id, "skipped", "NOT_FOUND");
+    for (const id of batchRes.protectedIds) {
+      recordItem(id, "failed", "PROTECTED_RECORD", "Record WO produksi dilindungi secara mutlak.");
+    }
+    for (const id of batchRes.lockedIds) {
+      recordItem(id, "failed", "ACTIVE_IMPORT_IN_PROGRESS", "Work Order terkait job import yang masih aktif.");
+    }
+    for (const f of batchRes.failed) {
+      recordItem(f.id, "failed", f.code, sanitizePublicErrorMessage(f.message));
+    }
+    for (const updatedTicket of batchRes.updatedTickets) {
+      if (updatedTicket) {
+        bridge.broadcastSupabaseChange("work_orders", "DELETE", updatedTicket);
       }
     }
-    if (pendingSlice.length > 0 && bridge.isLocalJsonModeAllowed()) {
-      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const targetSet = new Set(pendingSlice);
-      const ticketsList = bridge.db?.tickets || [];
-      const foundLocal = /* @__PURE__ */ new Set();
-      for (const t of ticketsList) {
-        if (!t || !targetSet.has(String(t.id)) && !targetSet.has(String(t.woNumber || ""))) {
+  }
+  if (pendingSlice.length > 0 && bridge.isLocalJsonModeAllowed()) {
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const targetSet = new Set(pendingSlice);
+    const ticketsList = bridge.db?.tickets || [];
+    const foundLocal = /* @__PURE__ */ new Set();
+    for (const t of ticketsList) {
+      if (!t || !targetSet.has(String(t.id)) && !targetSet.has(String(t.woNumber || ""))) continue;
+      const tId = String(t.id);
+      foundLocal.add(tId);
+      if (t.woNumber) foundLocal.add(String(t.woNumber));
+      if (!bridge.isSupabaseMode()) {
+        if (PROTECTED_PRODUCTION_WO_IDS.has(tId) || PROTECTED_PRODUCTION_WO_IDS.has(String(t.woNumber || "")) || PROTECTED_WO_NUMBERS.has(String(t.woNumber || "").toUpperCase())) {
+          recordItem(tId, "failed", "PROTECTED_RECORD", "Record WO produksi dilindungi secara mutlak.", t.woNumber);
           continue;
         }
-        const tId = String(t.id);
-        foundLocal.add(tId);
-        if (t.woNumber) foundLocal.add(String(t.woNumber));
+        if (t.isDeleted) {
+          recordItem(tId, "skipped", "ALREADY_DELETED", void 0, t.woNumber);
+          continue;
+        }
+      }
+      if (!bridge.isSupabaseMode() || handledIdxSet.has(itemByTargetId.get(tId)?.itemIndex ?? -1)) {
+        t.isDeleted = true;
+        t.deletedAt = nowIso;
+        t.deletedBy = loaded.actorName;
+        t.deletionReason = loaded.reason;
+        t.updatedAt = nowIso;
+        t.updatedBy = loaded.actorName;
         if (!bridge.isSupabaseMode()) {
-          if (PROTECTED_PRODUCTION_WO_IDS.has(tId) || PROTECTED_PRODUCTION_WO_IDS.has(String(t.woNumber || "")) || PROTECTED_WO_NUMBERS.has(String(t.woNumber || "").toUpperCase())) {
-            op.protectedCount += 1;
-            failedById.set(tId, {
-              id: tId,
-              woNumber: t.woNumber,
-              code: "PROTECTED_RECORD",
-              error: "Record WO produksi dilindungi secara mutlak."
-            });
-            continue;
-          }
-          if (t.isDeleted) {
-            alreadyDeletedSet.add(tId);
-            continue;
-          }
+          recordItem(tId, "succeeded", "DELETED", void 0, t.woNumber);
         }
-        if (!bridge.isSupabaseMode() || deletedSet.has(tId)) {
-          t.isDeleted = true;
-          t.deletedAt = nowIso;
-          t.deletedBy = op.actorName;
-          t.deletionReason = op.reason;
-          t.updatedAt = nowIso;
-          t.updatedBy = op.actorName;
-          if (!bridge.isSupabaseMode()) {
-            deletedSet.add(tId);
-          }
-        }
-      }
-      if (!bridge.isSupabaseMode()) {
-        for (const id of pendingSlice) {
-          if (!foundLocal.has(id) && !deletedSet.has(id) && !alreadyDeletedSet.has(id) && !failedById.has(id)) {
-            op.notFoundCount += 1;
-            alreadyDeletedSet.add(id);
-          }
-        }
-      }
-      bridge.saveDatabaseToDisk();
-    }
-    op.deletedIds = Array.from(deletedSet);
-    op.alreadyDeletedIds = Array.from(alreadyDeletedSet);
-    op.failedItems = Array.from(failedById.values());
-    op.nextIndex = chunkEnd;
-    op.succeededCount = op.deletedIds.length;
-    op.alreadyDeletedCount = op.alreadyDeletedIds.length;
-    op.failedCount = op.failedItems.length;
-    op.processedCount = Math.min(
-      op.totalCount,
-      op.succeededCount + op.alreadyDeletedCount + op.failedCount
-    );
-    op.lastError = op.failedItems[0]?.error || null;
-    op.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    if (op.nextIndex >= op.totalCount) {
-      const anySuccess = op.succeededCount + op.alreadyDeletedCount > 0;
-      if (op.failedCount === 0) {
-        op.status = "completed";
-        op.stageLabel = `Selesai: ${op.succeededCount} WO berhasil dihapus.`;
-      } else if (anySuccess) {
-        op.status = "partial";
-        op.stageLabel = `Sebagian berhasil: ${op.succeededCount} dihapus, ${op.failedCount} gagal.`;
-      } else {
-        op.status = "failed";
-        op.stageLabel = `Gagal menghapus ${op.failedCount} WO.`;
-      }
-      op.completedAt = (/* @__PURE__ */ new Date()).toISOString();
-      if (!op.auditLogged) {
-        op.auditLogged = true;
-        await recordDeletionLog(bridge, {
-          transactionId: op.operationId,
-          deletionType: "soft_delete",
-          category: "work_orders",
-          sourceTable: "work_orders",
-          recordId: op.mode === "import_purge" ? String(op.importDate || op.deletedIds[0] || op.operationId) : op.deletedIds.slice(0, 10).join(",") || op.operationId,
-          actorUserId: op.actorUserId,
-          actorName: op.actorName,
-          actorRole: op.actorRole,
-          reason: op.reason,
-          relatedCounts: {
-            total: op.totalCount,
-            succeeded: op.succeededCount,
-            alreadyDeleted: op.alreadyDeletedCount,
-            protected: op.protectedCount,
-            failed: op.failedCount
-          },
-          status: op.status === "failed" ? "failed" : "success",
-          metadata: {
-            mode: op.mode,
-            importDate: op.importDate || null,
-            chunkSize
-          }
-        });
-        await bridge.logServerAuditAsync(
-          op.mode === "import_purge" ? "Imported Tickets Soft Deleted by Date" : "Bulk WO Soft Deleted",
-          op.mode === "import_purge" ? "import_batch" : "ticket",
-          op.importDate || `${op.succeededCount} items`,
-          `Super Admin ${op.actorName} menandai soft delete ${op.succeededCount} dari ${op.totalCount} WO (${op.mode}${op.importDate ? ` tanggal ${op.importDate}` : ""}). Alasan: ${op.reason}`,
-          { id: op.actorUserId, name: op.actorName, role: op.actorRole }
-        );
       }
     }
-    await saveSoftDeleteOperation(bridge, op);
-    return { success: true, operation: op };
-  } finally {
-    releaseSoftDeleteStepMutex(op.operationId);
+    if (!bridge.isSupabaseMode()) {
+      for (const id of pendingSlice) {
+        if (!foundLocal.has(id)) {
+          recordItem(id, "skipped", "NOT_FOUND");
+        }
+      }
+    }
+    bridge.saveDatabaseToDisk();
   }
+  for (const it of claimedItems) {
+    if (!handledIdxSet.has(it.itemIndex)) {
+      recordItem(it.targetId, "skipped", "ALREADY_HANDLED");
+    }
+  }
+  const durationMs = Math.max(1, Date.now() - startedMs);
+  const committed = await commitBulkOperationBatch(
+    bridge,
+    operationId,
+    batch.batchNumber,
+    workerId,
+    commitResults,
+    durationMs
+  );
+  const updatedOp = await loadSoftDeleteOperation(bridge, operationId) || mapBundleToSoftDeleteState(committed.job, []);
+  if (!committed.hasMorePending && !updatedOp.auditLogged) {
+    await updateBulkOperationJobMetadata(bridge, operationId, {
+      summary: { ...committed.job.summary || {}, auditLogged: true, stageLabel: updatedOp.stageLabel }
+    });
+    updatedOp.auditLogged = true;
+    await recordDeletionLog(bridge, {
+      transactionId: updatedOp.operationId,
+      deletionType: "soft_delete",
+      category: "work_orders",
+      sourceTable: "work_orders",
+      recordId: updatedOp.mode === "import_purge" ? String(updatedOp.importDate || updatedOp.deletedIds[0] || updatedOp.operationId) : updatedOp.deletedIds.slice(0, 10).join(",") || updatedOp.operationId,
+      actorUserId: updatedOp.actorUserId,
+      actorName: updatedOp.actorName,
+      actorRole: updatedOp.actorRole,
+      reason: updatedOp.reason,
+      relatedCounts: {
+        total: updatedOp.totalCount,
+        succeeded: updatedOp.succeededCount,
+        alreadyDeleted: updatedOp.alreadyDeletedCount,
+        protected: updatedOp.protectedCount,
+        failed: updatedOp.failedCount
+      },
+      status: updatedOp.status === "failed" ? "failed" : "success",
+      metadata: {
+        mode: updatedOp.mode,
+        importDate: updatedOp.importDate || null,
+        chunkSize: updatedOp.chunkSize
+      }
+    });
+    await bridge.logServerAuditAsync(
+      updatedOp.mode === "import_purge" ? "Imported Tickets Soft Deleted by Date" : "Bulk WO Soft Deleted",
+      updatedOp.mode === "import_purge" ? "import_batch" : "ticket",
+      updatedOp.importDate || `${updatedOp.succeededCount} items`,
+      `Super Admin ${updatedOp.actorName} menandai soft delete ${updatedOp.succeededCount} dari ${updatedOp.totalCount} WO (${updatedOp.mode}${updatedOp.importDate ? ` tanggal ${updatedOp.importDate}` : ""}). Alasan: ${updatedOp.reason}`,
+      { id: updatedOp.actorUserId, name: updatedOp.actorName, role: updatedOp.actorRole }
+    );
+  }
+  logBulkOpEvent({
+    jobId: operationId,
+    jobType: committed.job.jobType,
+    stage: committed.hasMorePending ? "batch_committed" : "job_completed",
+    batchNumber: batch.batchNumber,
+    durationMs,
+    processed: updatedOp.processedCount,
+    succeeded: updatedOp.succeededCount,
+    failed: updatedOp.failedCount,
+    skipped: updatedOp.alreadyDeletedCount,
+    total: updatedOp.totalCount,
+    actorRole: actor.role
+  });
+  return { success: true, operation: updatedOp };
 }
 
 // server/rescheduleJobService.ts
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 
 // src/utils/overdueImportHelpers.ts
 var MONTH_NAME_MAP = {
@@ -37639,15 +39114,12 @@ function parseImportAppointmentDateStrict(input) {
 }
 
 // server/rescheduleJobService.ts
-var DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE = 8;
-var MAX_RESCHEDULE_JOB_CHUNK_SIZE = 25;
-var MAX_RESCHEDULE_JOB_ITEMS = 1500;
+var DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE = 16;
+var MAX_RESCHEDULE_JOB_CHUNK_SIZE = 50;
+var MAX_RESCHEDULE_JOB_ITEMS = 5e3;
+var RESCHEDULE_INLINE_ITEMS_CAP = 250;
+var RESCHEDULE_BATCH_CONCURRENCY = 4;
 var DEFAULT_STEP_TIME_BUDGET_MS = 18e3;
-var RESCHEDULE_JOB_PREFIX = "reschedule_job:";
-var RESCHEDULE_JOB_MUTEX = /* @__PURE__ */ new Map();
-var RESCHEDULE_JOB_HOT_CACHE = /* @__PURE__ */ new Map();
-var RESCHEDULE_JOB_IDEM_CACHE = /* @__PURE__ */ new Map();
-var RESCHEDULE_STEP_LOCK_TTL_MS = 45e3;
 var INELIGIBLE_RESCHEDULE_CODES = /* @__PURE__ */ new Set([
   "WO_ACTIVE_CHECKIN",
   "WO_ALREADY_COMPLETED",
@@ -37670,179 +39142,217 @@ function makeRescheduleJobId(clientProvided) {
   if (/^[A-Za-z0-9_-]{8,90}$/.test(clean)) {
     return clean;
   }
-  return `job_rs_${Date.now()}_${crypto16.randomBytes(5).toString("hex")}`;
+  return `job_rs_${Date.now()}_${crypto17.randomBytes(5).toString("hex")}`;
 }
 function buildJobFingerprint(actorId, source, items, reason, slotTime, parentJobId) {
   const canonical = items.map((i) => `${i.ticketId}:${i.newAppointmentDate}:${i.slotTime || ""}`).sort().join("|");
-  return crypto16.createHash("sha256").update(`${actorId}::${source}::${parentJobId || ""}::${slotTime || ""}::${reason.trim()}::${canonical}`).digest("hex").slice(0, 32);
+  return crypto17.createHash("sha256").update(`${actorId}::${source}::${parentJobId || ""}::${slotTime || ""}::${reason.trim()}::${canonical}`).digest("hex").slice(0, 32);
 }
-function ensureLocalRescheduleCollection(db2) {
-  if (!db2 || typeof db2 !== "object") return;
-  if (!Array.isArray(db2.rescheduleJobs)) {
-    db2.rescheduleJobs = [];
+function mapStoreStatusToRescheduleStatus(status) {
+  switch (status) {
+    case "queued":
+      return "QUEUED";
+    case "processing":
+      return "PROCESSING";
+    case "completed":
+      return "COMPLETED";
+    case "completed_with_errors":
+      return "PARTIAL_FAILED";
+    case "failed":
+    case "cancelled":
+      return "FAILED";
+    default:
+      return "PROCESSING";
   }
 }
-function acquireRescheduleStepMutex(jobId, actorId) {
-  const cur = RESCHEDULE_JOB_MUTEX.get(jobId);
-  if (cur && Date.now() - cur.startedAt < RESCHEDULE_STEP_LOCK_TTL_MS) {
-    return false;
-  }
-  RESCHEDULE_JOB_MUTEX.set(jobId, { startedAt: Date.now(), actorId });
-  return true;
+function mapBulkItemToResult(it, defaultAppointmentDate) {
+  if (it.status === "pending" || it.status === "processing") return null;
+  const rp = it.resultPayload || {};
+  const statusMapped = it.status === "succeeded" ? "succeeded" : it.status === "ineligible" || it.status === "skipped" ? "ineligible" : "failed";
+  return {
+    ticketId: String(rp.ticketId || it.targetId),
+    ...typeof it.inputPayload?.rowNumber === "number" ? { rowNumber: it.inputPayload.rowNumber } : {},
+    woNumber: rp.woNumber || it.woNumber || it.inputPayload?.woNumber,
+    customerName: rp.customerName || it.inputPayload?.customerName,
+    oldAppointmentDate: rp.oldAppointmentDate ?? it.inputPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(rp.newAppointmentDate || it.inputPayload?.newAppointmentDate || defaultAppointmentDate || ""),
+    slotTime: rp.slotTime || it.inputPayload?.slotTime || void 0,
+    status: statusMapped,
+    ...it.resultCode ? { code: it.resultCode } : {},
+    ...it.resultMessage ? { error: it.resultMessage } : {},
+    ...rp.newWoId ? { newWoId: rp.newWoId } : {},
+    ...rp.newWoNumber ? { newWoNumber: rp.newWoNumber } : {},
+    ...typeof rp.idempotent === "boolean" ? { idempotent: rp.idempotent } : {},
+    processedAt: it.processedAt || it.updatedAt
+  };
 }
-function releaseRescheduleStepMutex(jobId) {
-  RESCHEDULE_JOB_MUTEX.delete(jobId);
-}
-function recomputeJobCounters(job) {
-  let succeeded = 0;
-  let failed = 0;
-  let ineligible = 0;
-  for (const r of job.results) {
-    if (r.status === "succeeded") succeeded++;
-    else if (r.status === "ineligible" || r.status === "skipped") ineligible++;
-    else failed++;
-  }
-  job.succeededCount = succeeded;
-  job.failedCount = failed;
-  job.ineligibleCount = ineligible;
-  job.processedCount = job.results.length;
-  job.remainingCount = Math.max(0, job.totalItems - job.processedCount);
-  job.progressPercent = job.totalItems > 0 ? Math.min(100, Math.round(job.processedCount / job.totalItems * 100)) : 100;
-}
-async function saveRescheduleJob(bridge, job) {
-  recomputeJobCounters(job);
-  const snapshot = JSON.parse(JSON.stringify(job));
-  RESCHEDULE_JOB_HOT_CACHE.set(job.jobId, snapshot);
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalRescheduleCollection(bridge.db);
-    const list = bridge.db.rescheduleJobs;
-    const idx = list.findIndex((x) => x.jobId === job.jobId);
-    if (idx >= 0) list[idx] = snapshot;
-    else {
-      list.unshift(snapshot);
-      if (list.length > 80) list.length = 80;
+function mapJobBundleToRescheduleState(job, items, _batches, options) {
+  const params = job.params || {};
+  const summary = job.summary || {};
+  const source = job.jobType === "overdue_import_reschedule" ? "superadmin_import" : "bulk_selection";
+  const mappedItems = items.map((it) => ({
+    ticketId: it.targetId,
+    woNumber: it.woNumber || it.inputPayload?.woNumber,
+    customerName: it.inputPayload?.customerName,
+    oldAppointmentDate: it.inputPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(it.inputPayload?.newAppointmentDate || params.defaultAppointmentDate || ""),
+    ...it.inputPayload?.slotTime ? { slotTime: it.inputPayload.slotTime } : {},
+    ...it.inputPayload?.reason ? { reason: it.inputPayload.reason } : {},
+    ...typeof it.inputPayload?.rowNumber === "number" ? { rowNumber: it.inputPayload.rowNumber } : {}
+  }));
+  const mappedResults = [];
+  let succeededCount = 0;
+  let failedCount = 0;
+  let ineligibleCount = 0;
+  let firstPendingIdx = items.length;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.status === "pending" || it.status === "processing") {
+      if (firstPendingIdx === items.length) firstPendingIdx = i;
+      continue;
     }
-    bridge.saveDatabaseToDisk();
+    const mapped = mapBulkItemToResult(it, params.defaultAppointmentDate);
+    if (!mapped) continue;
+    if (mapped.status === "succeeded") succeededCount++;
+    else if (mapped.status === "ineligible") ineligibleCount++;
+    else failedCount++;
+    mappedResults.push(mapped);
   }
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        await client.from("app_settings").upsert(
-          {
-            setting_key: `${RESCHEDULE_JOB_PREFIX}${job.jobId}`,
-            setting_value: snapshot,
-            description: `Reschedule Job (${job.source}, ${job.totalItems} items) by ${job.actorName}`,
-            updated_by: job.actorName,
-            updated_at: job.updatedAt
-          },
-          { onConflict: "setting_key" }
-        );
-      } catch {
-      }
-    }
-  }
-}
-async function loadRescheduleJob(bridge, jobId) {
-  const cleanId = String(jobId || "").trim();
-  if (!cleanId) return null;
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client.from("app_settings").select("setting_value").eq("setting_key", `${RESCHEDULE_JOB_PREFIX}${cleanId}`).maybeSingle();
-        if (data?.setting_value && typeof data.setting_value === "object") {
-          const loaded = data.setting_value;
-          RESCHEDULE_JOB_HOT_CACHE.set(cleanId, loaded);
-          return JSON.parse(JSON.stringify(loaded));
-        }
-      } catch {
-      }
+  const isTruncated = Boolean(
+    options?.itemsTruncated ?? (items.length < job.totalItems && job.totalItems > 0)
+  );
+  if (items.length === 0 && job.totalItems > 0) {
+    succeededCount = job.succeededItems;
+    failedCount = job.failedItems;
+    ineligibleCount = job.skippedItems;
+    firstPendingIdx = Math.min(job.totalItems, job.processedItems);
+    if (Array.isArray(options?.recentResults) && options.recentResults.length > 0) {
+      mappedResults.push(...options.recentResults);
     }
   }
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalRescheduleCollection(bridge.db);
-    const found = (bridge.db.rescheduleJobs || []).find(
-      (x) => x.jobId === cleanId
-    );
-    if (found) return JSON.parse(JSON.stringify(found));
-  }
-  const cached = RESCHEDULE_JOB_HOT_CACHE.get(cleanId);
-  return cached ? JSON.parse(JSON.stringify(cached)) : null;
+  const totalItems = Math.max(job.totalItems, mappedItems.length);
+  const processedCount = items.length > 0 ? succeededCount + failedCount + ineligibleCount : job.processedItems;
+  const remainingCount = Math.max(0, totalItems - processedCount);
+  const progressPercent = totalItems > 0 ? Math.min(100, Math.round(processedCount / totalItems * 100)) : 100;
+  const status = mapStoreStatusToRescheduleStatus(job.status);
+  const stageLabel = summary.stageLabel || (status === "QUEUED" ? `Antrean siap (${totalItems} WO)` : status === "PROCESSING" ? `Diproses ${processedCount}/${totalItems} WO (${succeededCount} berhasil)...` : status === "COMPLETED" ? `Selesai: ${succeededCount} WO berhasil di-reschedule.` : status === "PARTIAL_FAILED" ? `Selesai sebagian: ${succeededCount} berhasil, ${failedCount} gagal, ${ineligibleCount} dilewati.` : `Gagal: ${succeededCount}/${totalItems} WO berhasil diproses.`);
+  return {
+    jobId: job.id,
+    fingerprint: job.fingerprint || "",
+    source,
+    status,
+    stageLabel,
+    actorUserId: job.createdById,
+    actorName: job.createdByName,
+    actorRole: job.createdByRole,
+    reason: String(params.reason || ""),
+    defaultAppointmentDate: params.defaultAppointmentDate,
+    slotTime: params.slotTime ?? null,
+    operationalDateWIB: String(params.operationalDateWIB || getJakartaDateStringServer()),
+    chunkSize: job.chunkSize,
+    totalItems,
+    nextIndex: firstPendingIdx,
+    processedCount,
+    succeededCount,
+    failedCount,
+    ineligibleCount,
+    remainingCount,
+    progressPercent,
+    ...isTruncated ? { itemsTruncated: true } : {},
+    items: mappedItems,
+    results: mappedResults,
+    ...params.importMeta ? { importMeta: params.importMeta } : {},
+    ...params.parentJobId ? { parentJobId: params.parentJobId } : {},
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    startedAt: job.startedAt || null,
+    completedAt: job.completedAt || null,
+    lastError: job.errorMessage || null,
+    auditLogged: Boolean(summary.auditLogged)
+  };
 }
-async function findInFlightRescheduleJobByFingerprint(bridge, fingerprint) {
-  const now = Date.now();
-  const MAX_ACTIVE_AGE_MS = 15 * 6e4;
-  for (const job of RESCHEDULE_JOB_HOT_CACHE.values()) {
-    if (job.fingerprint === fingerprint && (job.status === "QUEUED" || job.status === "PROCESSING") && now - (Date.parse(job.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
-      return JSON.parse(JSON.stringify(job));
-    }
+async function loadRescheduleJob(bridge, jobId, options) {
+  const job = await loadBulkOperationJobHeader(bridge, jobId);
+  if (!job) return null;
+  if (job.jobType !== "bulk_reschedule" && job.jobType !== "overdue_import_reschedule") {
+    return null;
   }
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${RESCHEDULE_JOB_PREFIX}%`).order("updated_at", { ascending: false }).limit(20);
-        for (const row of data || []) {
-          const job = row?.setting_value;
-          if (job && job.fingerprint === fingerprint && (job.status === "QUEUED" || job.status === "PROCESSING") && now - (Date.parse(job.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
-            RESCHEDULE_JOB_HOT_CACHE.set(job.jobId, job);
-            return JSON.parse(JSON.stringify(job));
-          }
-        }
-      } catch {
-      }
-    }
+  const shouldLoadFullItems = options?.includeItems === true || options?.includeItems !== false && job.totalItems <= RESCHEDULE_INLINE_ITEMS_CAP;
+  if (shouldLoadFullItems) {
+    const bundle = await loadBulkOperationJobBundle(bridge, jobId, { includeItems: true });
+    if (!bundle) return null;
+    return mapJobBundleToRescheduleState(bundle.job, bundle.items, bundle.batches, { itemsTruncated: false });
   }
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalRescheduleCollection(bridge.db);
-    const found = (bridge.db.rescheduleJobs || []).find(
-      (job) => job.fingerprint === fingerprint && (job.status === "QUEUED" || job.status === "PROCESSING") && now - (Date.parse(job.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
-    );
-    if (found) return JSON.parse(JSON.stringify(found));
+  const recentIssuePage = await loadBulkOperationJobItemsPage(bridge, jobId, {
+    status: ["failed", "ineligible", "skipped"],
+    limit: 100,
+    includePayloads: true
+  });
+  const recentResults = recentIssuePage.items.map((it) => mapBulkItemToResult(it, job.params?.defaultAppointmentDate)).filter((r) => Boolean(r));
+  return mapJobBundleToRescheduleState(job, [], void 0, {
+    recentResults,
+    itemsTruncated: job.totalItems > 0
+  });
+}
+async function loadRescheduleJobItemsPage(bridge, jobId, actor, options) {
+  const job = await loadBulkOperationJobHeader(bridge, jobId);
+  if (!job || job.jobType !== "bulk_reschedule" && job.jobType !== "overdue_import_reschedule") {
+    return {
+      success: false,
+      statusCode: 404,
+      code: "JOB_NOT_FOUND",
+      error: "Job Bulk Reschedule tidak ditemukan."
+    };
   }
-  return null;
+  const accessCheck = isActorAllowedToAccessBulkJob(job, actor);
+  if (!accessCheck.allowed) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: accessCheck.code || "FORBIDDEN_JOB_ACCESS",
+      error: accessCheck.error || "Anda tidak memiliki akses ke item job ini."
+    };
+  }
+  const page = await loadBulkOperationJobItemsPage(bridge, jobId, {
+    status: options?.status,
+    cursorIndex: options?.cursorIndex,
+    offset: options?.offset,
+    limit: options?.limit || 100,
+    includePayloads: true
+  });
+  const results = page.items.map((it) => {
+    const mapped = mapBulkItemToResult(it, job.params?.defaultAppointmentDate);
+    if (mapped) return mapped;
+    return {
+      ticketId: it.targetId,
+      ...typeof it.inputPayload?.rowNumber === "number" ? { rowNumber: it.inputPayload.rowNumber } : {},
+      woNumber: it.woNumber || it.inputPayload?.woNumber,
+      customerName: it.inputPayload?.customerName,
+      oldAppointmentDate: it.inputPayload?.oldAppointmentDate ?? null,
+      newAppointmentDate: String(it.inputPayload?.newAppointmentDate || job.params?.defaultAppointmentDate || ""),
+      slotTime: it.inputPayload?.slotTime || void 0,
+      status: "failed",
+      code: "PENDING",
+      error: "Belum selesai diproses"
+    };
+  });
+  return {
+    success: true,
+    results,
+    total: job.totalItems,
+    hasMore: page.hasMore,
+    nextCursorIndex: page.nextCursorIndex
+  };
 }
 async function listRescheduleJobsForActor(bridge, actor, options) {
-  const map = /* @__PURE__ */ new Map();
-  const matchesActor = (job) => {
-    if (!job?.jobId) return false;
-    if (actor.role === "super_admin" || job.actorUserId === actor.id) {
-      if (options?.onlyActive) {
-        return job.status === "QUEUED" || job.status === "PROCESSING";
-      }
-      return true;
-    }
-    return false;
-  };
-  for (const job of RESCHEDULE_JOB_HOT_CACHE.values()) {
-    if (matchesActor(job)) {
-      map.set(job.jobId, JSON.parse(JSON.stringify(job)));
-    }
-  }
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${RESCHEDULE_JOB_PREFIX}%`).order("updated_at", { ascending: false }).limit(20);
-        for (const row of data || []) {
-          const job = row?.setting_value;
-          if (matchesActor(job)) {
-            map.set(job.jobId, job);
-          }
-        }
-      } catch {
-      }
-    }
-  } else if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalRescheduleCollection(bridge.db);
-    for (const job of (bridge.db.rescheduleJobs || []).slice(0, 25)) {
-      if (matchesActor(job)) {
-        map.set(job.jobId, JSON.parse(JSON.stringify(job)));
-      }
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, 12);
+  const rows = await findActiveOrRecentBulkJob(bridge, {
+    jobType: ["bulk_reschedule", "overdue_import_reschedule"],
+    actorId: actor.id,
+    actorRole: actor.role,
+    onlyActive: Boolean(options?.onlyActive),
+    limit: 12
+  });
+  return rows.filter((j) => isActorAllowedToAccessBulkJob(j, actor).allowed).map((j) => mapJobBundleToRescheduleState(j, []));
 }
 async function previewOverdueImportRows(bridge, actor, params, nowDate = /* @__PURE__ */ new Date()) {
   if (actor.role !== "super_admin") {
@@ -37878,6 +39388,7 @@ async function previewOverdueImportRows(bridge, actor, params, nowDate = /* @__P
       error: `Maksimal ${MAX_RESCHEDULE_JOB_ITEMS} baris per file import.`
     };
   }
+  const startedMs = Date.now();
   const todayWIB = getJakartaDateStringServer(nowDate);
   const woNumbersToFetch = [];
   const woIdsToFetch = [];
@@ -37903,7 +39414,10 @@ async function previewOverdueImportRows(bridge, actor, params, nowDate = /* @__P
         success: false,
         statusCode: batchRes.error?.isUnavailable ? 503 : 500,
         code: batchRes.error?.code || "DB_LOOKUP_FAILED",
-        error: batchRes.error?.message || "Gagal memvalidasi Work Order terhadap database Supabase."
+        error: sanitizePublicErrorMessage(
+          batchRes.error?.message,
+          "Gagal memvalidasi Work Order terhadap database Supabase."
+        )
       };
     }
     dbTicketsPool = batchRes.data;
@@ -37912,10 +39426,8 @@ async function previewOverdueImportRows(bridge, actor, params, nowDate = /* @__P
   }
   const activeByWoNumber = /* @__PURE__ */ new Map();
   const deletedByWoNumber = /* @__PURE__ */ new Map();
-  const byTicketId = /* @__PURE__ */ new Map();
   for (const t of dbTicketsPool) {
     if (!t) continue;
-    if (t.id) byTicketId.set(String(t.id), t);
     const key = normalizeWoKey(t.woNumber || t.workOrderNumber);
     if (!key) continue;
     if (t.isDeleted) {
@@ -38105,6 +39617,16 @@ async function previewOverdueImportRows(bridge, actor, params, nowDate = /* @__P
       oldDate
     );
   });
+  logBulkOpEvent({
+    jobId: "preview",
+    jobType: "overdue_import_reschedule",
+    stage: "preview_completed",
+    durationMs: Date.now() - startedMs,
+    total: summary.totalRows,
+    succeeded: summary.readyCount,
+    skipped: summary.skippedOrErrorCount,
+    actorRole: actor.role
+  });
   return {
     success: true,
     preview: {
@@ -38156,78 +39678,106 @@ async function startBulkRescheduleJob(bridge, actor, params, nowDate = /* @__PUR
   const cleanReason = String(params.reason || "").trim().slice(0, 500);
   const cleanSlotTime = params.slotTime ? String(params.slotTime).trim().slice(0, 60) : void 0;
   const cleanIdem = String(params.idempotencyKey || "").trim();
-  if (params.jobId) {
-    const existingById = await loadRescheduleJob(bridge, params.jobId);
-    if (existingById) {
-      return { success: true, reused: true, job: existingById };
+  try {
+    if (params.jobId) {
+      const existingById = await loadRescheduleJob(bridge, params.jobId);
+      if (existingById) {
+        return { success: true, reused: true, job: existingById };
+      }
     }
-  }
-  if (cleanIdem) {
-    const idemHit = RESCHEDULE_JOB_IDEM_CACHE.get(`${actor.id}::${cleanIdem}`);
-    if (idemHit && Date.now() - idemHit.ts < 15 * 6e4) {
-      const existingJob = await loadRescheduleJob(bridge, idemHit.jobId);
-      if (existingJob) return { success: true, reused: true, job: existingJob };
+    if (cleanIdem) {
+      const persistedIdem = await findActiveOrRecentBulkJob(bridge, {
+        jobType: "bulk_reschedule",
+        idempotencyKey: cleanIdem,
+        actorId: actor.id,
+        actorRole: actor.role,
+        limit: 1
+      });
+      if (persistedIdem.length > 0) {
+        const full = await loadRescheduleJob(bridge, persistedIdem[0].id);
+        if (full) return { success: true, reused: true, job: full };
+      }
     }
+    const items = cleanIds.map((ticketId) => ({
+      ticketId,
+      newAppointmentDate: parsedDate.date,
+      ...cleanSlotTime ? { slotTime: cleanSlotTime } : {},
+      ...cleanReason ? { reason: cleanReason } : {}
+    }));
+    const fingerprint = buildJobFingerprint(
+      actor.id,
+      "bulk_selection",
+      items,
+      cleanReason,
+      cleanSlotTime
+    );
+    const activeByFingerprint = await findActiveOrRecentBulkJob(bridge, {
+      jobType: "bulk_reschedule",
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (activeByFingerprint.length > 0) {
+      const full = await loadRescheduleJob(bridge, activeByFingerprint[0].id);
+      if (full) return { success: true, reused: true, job: full };
+    }
+    const todayWIB = getJakartaDateStringServer(nowDate);
+    const chunkSize = Math.max(
+      1,
+      Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(params.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
+    );
+    const newJobId = makeRescheduleJobId(params.jobId);
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: newJobId,
+      jobType: "bulk_reschedule",
+      fingerprint,
+      idempotencyKey: cleanIdem || void 0,
+      actor,
+      chunkSize,
+      params: {
+        reason: cleanReason,
+        defaultAppointmentDate: parsedDate.date,
+        slotTime: cleanSlotTime || null,
+        operationalDateWIB: todayWIB
+      },
+      summary: {
+        stageLabel: `Antrean siap (${items.length} WO \u2192 ${parsedDate.date})`,
+        auditLogged: false
+      },
+      items: items.map((it) => ({
+        targetId: it.ticketId,
+        woNumber: it.woNumber,
+        inputPayload: {
+          newAppointmentDate: it.newAppointmentDate,
+          ...it.slotTime ? { slotTime: it.slotTime } : {},
+          ...it.reason ? { reason: it.reason } : {}
+        }
+      }))
+    });
+    logBulkOpEvent({
+      jobId: newJobId,
+      jobType: "bulk_reschedule",
+      stage: "job_created",
+      total: items.length,
+      actorRole: actor.role
+    });
+    const inlineItems = created.items.length <= RESCHEDULE_INLINE_ITEMS_CAP ? created.items : [];
+    return {
+      success: true,
+      reused: false,
+      job: mapJobBundleToRescheduleState(created.job, inlineItems, created.batches, {
+        itemsTruncated: created.items.length > RESCHEDULE_INLINE_ITEMS_CAP
+      })
+    };
+  } catch (err) {
+    const persistenceErr = err;
+    return {
+      success: false,
+      statusCode: persistenceErr.httpStatus || 500,
+      code: persistenceErr.code || "JOB_START_FAILED",
+      error: sanitizePublicErrorMessage(err, "Gagal membuat pekerjaan Bulk Reschedule.")
+    };
   }
-  const items = cleanIds.map((ticketId) => ({
-    ticketId,
-    newAppointmentDate: parsedDate.date,
-    ...cleanSlotTime ? { slotTime: cleanSlotTime } : {},
-    ...cleanReason ? { reason: cleanReason } : {}
-  }));
-  const fingerprint = buildJobFingerprint(
-    actor.id,
-    "bulk_selection",
-    items,
-    cleanReason,
-    cleanSlotTime
-  );
-  const inFlight = await findInFlightRescheduleJobByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, job: inFlight };
-  }
-  const nowIso = nowDate.toISOString();
-  const todayWIB = getJakartaDateStringServer(nowDate);
-  const chunkSize = Math.max(
-    1,
-    Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(params.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
-  );
-  const job = {
-    jobId: makeRescheduleJobId(params.jobId),
-    fingerprint,
-    source: "bulk_selection",
-    status: "QUEUED",
-    stageLabel: `Antrean siap (${items.length} WO \u2192 ${parsedDate.date})`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: cleanReason,
-    defaultAppointmentDate: parsedDate.date,
-    slotTime: cleanSlotTime || null,
-    operationalDateWIB: todayWIB,
-    chunkSize,
-    totalItems: items.length,
-    nextIndex: 0,
-    processedCount: 0,
-    succeededCount: 0,
-    failedCount: 0,
-    ineligibleCount: 0,
-    remainingCount: items.length,
-    progressPercent: 0,
-    items,
-    results: [],
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    startedAt: null,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-  await saveRescheduleJob(bridge, job);
-  if (cleanIdem) {
-    RESCHEDULE_JOB_IDEM_CACHE.set(`${actor.id}::${cleanIdem}`, { jobId: job.jobId, ts: Date.now() });
-  }
-  return { success: true, reused: false, job };
 }
 async function startOverdueImportRescheduleJob(bridge, actor, params, nowDate = /* @__PURE__ */ new Date()) {
   if (actor.role !== "super_admin") {
@@ -38239,119 +39789,153 @@ async function startOverdueImportRescheduleJob(bridge, actor, params, nowDate = 
     };
   }
   const cleanIdem = String(params.idempotencyKey || "").trim();
-  if (params.jobId) {
-    const existingById = await loadRescheduleJob(bridge, params.jobId);
-    if (existingById) return { success: true, reused: true, job: existingById };
-  }
-  if (cleanIdem) {
-    const idemHit = RESCHEDULE_JOB_IDEM_CACHE.get(`${actor.id}::${cleanIdem}`);
-    if (idemHit && Date.now() - idemHit.ts < 15 * 6e4) {
-      const existingJob = await loadRescheduleJob(bridge, idemHit.jobId);
-      if (existingJob) return { success: true, reused: true, job: existingJob };
+  try {
+    if (params.jobId) {
+      const existingById = await loadRescheduleJob(bridge, params.jobId);
+      if (existingById) return { success: true, reused: true, job: existingById };
     }
-  }
-  const previewRes = await previewOverdueImportRows(
-    bridge,
-    actor,
-    { fileName: params.fileName, rows: params.rows },
-    nowDate
-  );
-  if (!previewRes.success || !previewRes.preview) {
+    if (cleanIdem) {
+      const persistedIdem = await findActiveOrRecentBulkJob(bridge, {
+        jobType: "overdue_import_reschedule",
+        idempotencyKey: cleanIdem,
+        actorId: actor.id,
+        actorRole: actor.role,
+        limit: 1
+      });
+      if (persistedIdem.length > 0) {
+        const full = await loadRescheduleJob(bridge, persistedIdem[0].id);
+        if (full) return { success: true, reused: true, job: full };
+      }
+    }
+    const previewRes = await previewOverdueImportRows(
+      bridge,
+      actor,
+      { fileName: params.fileName, rows: params.rows },
+      nowDate
+    );
+    if (!previewRes.success || !previewRes.preview) {
+      return {
+        success: false,
+        statusCode: previewRes.statusCode || 400,
+        code: previewRes.code || "PREVIEW_FAILED",
+        error: previewRes.error || "Validasi file import gagal."
+      };
+    }
+    const preview = previewRes.preview;
+    const readyRows = preview.rows.filter(
+      (r) => r.validationStatus === "READY" && r.ticketId && r.newAppointmentDate
+    );
+    const skippedRows = preview.rows.filter((r) => !r.eligibleForExecution);
+    if (readyRows.length === 0) {
+      return {
+        success: false,
+        statusCode: 400,
+        code: "NO_READY_ROWS",
+        error: "Tidak ada baris valid (READY) yang siap di-reschedule dari file ini.",
+        preview
+      };
+    }
+    const cleanReason = String(params.reason || "").trim().slice(0, 500) || `Import Reschedule Massal (${params.fileName || "Excel"})`;
+    const items = readyRows.map((r) => ({
+      ticketId: r.ticketId,
+      woNumber: r.woNumber,
+      customerName: r.customerName,
+      oldAppointmentDate: r.oldAppointmentDate,
+      newAppointmentDate: r.newAppointmentDate,
+      ...r.slotTime ? { slotTime: r.slotTime } : {},
+      reason: cleanReason,
+      rowNumber: r.rowNumber
+    }));
+    const fingerprint = buildJobFingerprint(
+      actor.id,
+      "superadmin_import",
+      items,
+      cleanReason
+    );
+    const activeByFingerprint = await findActiveOrRecentBulkJob(bridge, {
+      jobType: "overdue_import_reschedule",
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (activeByFingerprint.length > 0) {
+      const full = await loadRescheduleJob(bridge, activeByFingerprint[0].id);
+      if (full) return { success: true, reused: true, job: full, preview };
+    }
+    const chunkSize = Math.max(
+      1,
+      Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(params.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
+    );
+    const newJobId = makeRescheduleJobId(params.jobId);
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: newJobId,
+      jobType: "overdue_import_reschedule",
+      fingerprint,
+      idempotencyKey: cleanIdem || void 0,
+      actor,
+      chunkSize,
+      params: {
+        reason: cleanReason,
+        defaultAppointmentDate: items[0]?.newAppointmentDate,
+        slotTime: null,
+        operationalDateWIB: preview.operationalDateWIB,
+        importMeta: {
+          fileName: params.fileName,
+          totalFileRows: preview.summary.totalRows,
+          skippedOrErrorCount: preview.summary.skippedOrErrorCount,
+          noChangeCount: preview.summary.noChangeCount,
+          summary: preview.summary,
+          skippedRows: skippedRows.slice(0, 500)
+        }
+      },
+      summary: {
+        stageLabel: `Antrean import siap (${items.length} WO valid dari ${preview.summary.totalRows} baris)`,
+        auditLogged: false
+      },
+      items: items.map((it) => ({
+        targetId: it.ticketId,
+        woNumber: it.woNumber,
+        inputPayload: {
+          woNumber: it.woNumber,
+          customerName: it.customerName,
+          oldAppointmentDate: it.oldAppointmentDate,
+          newAppointmentDate: it.newAppointmentDate,
+          ...it.slotTime ? { slotTime: it.slotTime } : {},
+          ...it.reason ? { reason: it.reason } : {},
+          ...typeof it.rowNumber === "number" ? { rowNumber: it.rowNumber } : {}
+        }
+      }))
+    });
+    logBulkOpEvent({
+      jobId: newJobId,
+      jobType: "overdue_import_reschedule",
+      stage: "job_created",
+      total: items.length,
+      skipped: preview.summary.skippedOrErrorCount,
+      actorRole: actor.role
+    });
+    const inlineItems = created.items.length <= RESCHEDULE_INLINE_ITEMS_CAP ? created.items : [];
     return {
-      success: false,
-      statusCode: previewRes.statusCode || 400,
-      code: previewRes.code || "PREVIEW_FAILED",
-      error: previewRes.error || "Validasi file import gagal."
-    };
-  }
-  const preview = previewRes.preview;
-  const readyRows = preview.rows.filter(
-    (r) => r.validationStatus === "READY" && r.ticketId && r.newAppointmentDate
-  );
-  const skippedRows = preview.rows.filter((r) => !r.eligibleForExecution);
-  if (readyRows.length === 0) {
-    return {
-      success: false,
-      statusCode: 400,
-      code: "NO_READY_ROWS",
-      error: "Tidak ada baris valid (READY) yang siap di-reschedule dari file ini.",
+      success: true,
+      reused: false,
+      job: mapJobBundleToRescheduleState(created.job, inlineItems, created.batches, {
+        itemsTruncated: created.items.length > RESCHEDULE_INLINE_ITEMS_CAP
+      }),
       preview
     };
+  } catch (err) {
+    const persistenceErr = err;
+    return {
+      success: false,
+      statusCode: persistenceErr.httpStatus || 500,
+      code: persistenceErr.code || "JOB_START_FAILED",
+      error: sanitizePublicErrorMessage(err, "Gagal membuat pekerjaan Import Reschedule.")
+    };
   }
-  const cleanReason = String(params.reason || "").trim().slice(0, 500) || `Import Reschedule Massal (${params.fileName || "Excel"})`;
-  const items = readyRows.map((r) => ({
-    ticketId: r.ticketId,
-    woNumber: r.woNumber,
-    customerName: r.customerName,
-    oldAppointmentDate: r.oldAppointmentDate,
-    newAppointmentDate: r.newAppointmentDate,
-    ...r.slotTime ? { slotTime: r.slotTime } : {},
-    reason: cleanReason,
-    rowNumber: r.rowNumber
-  }));
-  const fingerprint = buildJobFingerprint(
-    actor.id,
-    "superadmin_import",
-    items,
-    cleanReason
-  );
-  const inFlight = await findInFlightRescheduleJobByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, job: inFlight, preview };
-  }
-  const nowIso = nowDate.toISOString();
-  const chunkSize = Math.max(
-    1,
-    Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(params.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
-  );
-  const job = {
-    jobId: makeRescheduleJobId(params.jobId),
-    fingerprint,
-    source: "superadmin_import",
-    status: "QUEUED",
-    stageLabel: `Antrean import siap (${items.length} WO valid dari ${preview.summary.totalRows} baris)`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: cleanReason,
-    defaultAppointmentDate: items[0]?.newAppointmentDate,
-    slotTime: null,
-    operationalDateWIB: preview.operationalDateWIB,
-    chunkSize,
-    totalItems: items.length,
-    nextIndex: 0,
-    processedCount: 0,
-    succeededCount: 0,
-    failedCount: 0,
-    ineligibleCount: 0,
-    remainingCount: items.length,
-    progressPercent: 0,
-    items,
-    results: [],
-    importMeta: {
-      fileName: params.fileName,
-      totalFileRows: preview.summary.totalRows,
-      skippedOrErrorCount: preview.summary.skippedOrErrorCount,
-      noChangeCount: preview.summary.noChangeCount,
-      summary: preview.summary,
-      skippedRows
-    },
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    startedAt: null,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-  await saveRescheduleJob(bridge, job);
-  if (cleanIdem) {
-    RESCHEDULE_JOB_IDEM_CACHE.set(`${actor.id}::${cleanIdem}`, { jobId: job.jobId, ts: Date.now() });
-  }
-  return { success: true, reused: false, job, preview };
 }
 async function retryFailedRescheduleJob(bridge, actor, sourceJobId, options, nowDate = /* @__PURE__ */ new Date()) {
-  const sourceJob = await loadRescheduleJob(bridge, sourceJobId);
-  if (!sourceJob) {
+  const sourceHeader = await loadBulkOperationJobHeader(bridge, sourceJobId);
+  if (!sourceHeader || sourceHeader.jobType !== "bulk_reschedule" && sourceHeader.jobType !== "overdue_import_reschedule") {
     return {
       success: false,
       statusCode: 404,
@@ -38359,26 +39943,29 @@ async function retryFailedRescheduleJob(bridge, actor, sourceJobId, options, now
       error: "Job Bulk Reschedule sumber tidak ditemukan."
     };
   }
-  if (actor.role !== "super_admin" && sourceJob.actorUserId !== actor.id) {
+  const accessCheck = isActorAllowedToAccessBulkJob(sourceHeader, actor);
+  if (!accessCheck.allowed) {
     return {
       success: false,
       statusCode: 403,
-      code: "FORBIDDEN_JOB_ACCESS",
-      error: "Anda tidak memiliki akses mengulang job Reschedule milik pengguna lain."
+      code: accessCheck.code || "FORBIDDEN_JOB_ACCESS",
+      error: accessCheck.error || "Anda tidak memiliki akses mengulang job Reschedule milik pengguna lain."
     };
   }
-  if (sourceJob.source === "superadmin_import" && actor.role !== "super_admin") {
-    return {
-      success: false,
-      statusCode: 403,
-      code: "FORBIDDEN_ROLE",
-      error: "Hanya Superadmin yang dapat mengulang job Import Reschedule."
-    };
-  }
-  const failedTicketIds = new Set(
-    sourceJob.results.filter((r) => r.status === "failed").map((r) => r.ticketId)
-  );
-  const retryItems = sourceJob.items.filter((item) => failedTicketIds.has(item.ticketId));
+  const sourceParams = sourceHeader.params || {};
+  const failedRecords = await loadBulkOperationFailedItems(bridge, sourceJobId, MAX_RESCHEDULE_JOB_ITEMS);
+  const retryItems = failedRecords.map((it) => ({
+    ticketId: it.targetId,
+    woNumber: it.woNumber || it.inputPayload?.woNumber,
+    customerName: it.inputPayload?.customerName,
+    oldAppointmentDate: it.inputPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(
+      it.inputPayload?.newAppointmentDate || sourceParams.defaultAppointmentDate || ""
+    ),
+    ...it.inputPayload?.slotTime ? { slotTime: it.inputPayload.slotTime } : {},
+    ...it.inputPayload?.reason ? { reason: it.inputPayload.reason } : {},
+    ...typeof it.inputPayload?.rowNumber === "number" ? { rowNumber: it.inputPayload.rowNumber } : {}
+  }));
   if (retryItems.length === 0) {
     return {
       success: false,
@@ -38387,79 +39974,99 @@ async function retryFailedRescheduleJob(bridge, actor, sourceJobId, options, now
       error: "Tidak ada WO berstatus Gagal yang perlu diulang pada job ini."
     };
   }
+  const sourceKind = sourceHeader.jobType === "overdue_import_reschedule" ? "superadmin_import" : "bulk_selection";
+  const sourceReason = String(sourceParams.reason || "");
+  const sourceSlotTime = sourceParams.slotTime ?? null;
   const fingerprint = buildJobFingerprint(
     actor.id,
-    sourceJob.source,
+    sourceKind,
     retryItems,
-    sourceJob.reason,
-    sourceJob.slotTime,
-    sourceJob.jobId
+    sourceReason,
+    sourceSlotTime,
+    sourceHeader.id
   );
-  const inFlight = await findInFlightRescheduleJobByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, job: inFlight };
+  const jobType = sourceHeader.jobType;
+  try {
+    const inFlight = await findActiveOrRecentBulkJob(bridge, {
+      jobType,
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (inFlight.length > 0) {
+      const full = await loadRescheduleJob(bridge, inFlight[0].id);
+      if (full) return { success: true, reused: true, job: full };
+    }
+    const todayWIB = getJakartaDateStringServer(nowDate);
+    const chunkSize = Math.max(
+      1,
+      Math.min(
+        MAX_RESCHEDULE_JOB_CHUNK_SIZE,
+        Number(options?.chunkSize) || sourceHeader.chunkSize || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE
+      )
+    );
+    const retryJobId = makeRescheduleJobId();
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: retryJobId,
+      jobType,
+      fingerprint,
+      idempotencyKey: options?.idempotencyKey,
+      actor,
+      chunkSize,
+      params: {
+        reason: sourceReason,
+        defaultAppointmentDate: sourceParams.defaultAppointmentDate,
+        slotTime: sourceSlotTime,
+        operationalDateWIB: todayWIB,
+        parentJobId: sourceHeader.id
+      },
+      summary: {
+        stageLabel: `Retry WO gagal siap (${retryItems.length} WO dari job sebelumnya)`,
+        auditLogged: false
+      },
+      items: retryItems.map((it) => ({
+        targetId: it.ticketId,
+        woNumber: it.woNumber,
+        inputPayload: {
+          woNumber: it.woNumber,
+          customerName: it.customerName,
+          oldAppointmentDate: it.oldAppointmentDate,
+          newAppointmentDate: it.newAppointmentDate,
+          ...it.slotTime ? { slotTime: it.slotTime } : {},
+          ...it.reason ? { reason: it.reason } : {},
+          ...typeof it.rowNumber === "number" ? { rowNumber: it.rowNumber } : {}
+        }
+      }))
+    });
+    logBulkOpEvent({
+      jobId: retryJobId,
+      jobType,
+      stage: "retry_job_created",
+      total: retryItems.length,
+      retryCount: 1,
+      actorRole: actor.role
+    });
+    const inlineItems = created.items.length <= RESCHEDULE_INLINE_ITEMS_CAP ? created.items : [];
+    return {
+      success: true,
+      reused: false,
+      job: mapJobBundleToRescheduleState(created.job, inlineItems, created.batches, {
+        itemsTruncated: created.items.length > RESCHEDULE_INLINE_ITEMS_CAP
+      })
+    };
+  } catch (err) {
+    const persistenceErr = err;
+    return {
+      success: false,
+      statusCode: persistenceErr.httpStatus || 500,
+      code: persistenceErr.code || "RETRY_CREATE_FAILED",
+      error: sanitizePublicErrorMessage(err, "Gagal menyiapkan job retry untuk WO yang gagal.")
+    };
   }
-  const nowIso = nowDate.toISOString();
-  const todayWIB = getJakartaDateStringServer(nowDate);
-  const chunkSize = Math.max(
-    1,
-    Math.min(
-      MAX_RESCHEDULE_JOB_CHUNK_SIZE,
-      Number(options?.chunkSize) || sourceJob.chunkSize || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE
-    )
-  );
-  const retryJob = {
-    jobId: makeRescheduleJobId(),
-    fingerprint,
-    source: sourceJob.source,
-    status: "QUEUED",
-    stageLabel: `Retry WO gagal siap (${retryItems.length} WO dari job sebelumnya)`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: sourceJob.reason,
-    defaultAppointmentDate: sourceJob.defaultAppointmentDate,
-    slotTime: sourceJob.slotTime || null,
-    operationalDateWIB: todayWIB,
-    chunkSize,
-    totalItems: retryItems.length,
-    nextIndex: 0,
-    processedCount: 0,
-    succeededCount: 0,
-    failedCount: 0,
-    ineligibleCount: 0,
-    remainingCount: retryItems.length,
-    progressPercent: 0,
-    items: retryItems,
-    results: [],
-    parentJobId: sourceJob.jobId,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    startedAt: null,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-  await saveRescheduleJob(bridge, retryJob);
-  return { success: true, reused: false, job: retryJob };
-}
-function finalizeJobTerminalStatus(job, nowIso) {
-  if (job.failedCount === 0 && job.ineligibleCount === 0 && job.succeededCount > 0) {
-    job.status = "COMPLETED";
-    job.stageLabel = `Selesai: ${job.succeededCount} WO berhasil di-reschedule.`;
-  } else if (job.succeededCount > 0) {
-    job.status = "PARTIAL_FAILED";
-    job.stageLabel = `Selesai sebagian: ${job.succeededCount} berhasil, ${job.failedCount} gagal, ${job.ineligibleCount} dilewati.`;
-  } else {
-    job.status = "FAILED";
-    job.stageLabel = `Gagal: 0 dari ${job.totalItems} WO berhasil diproses.`;
-  }
-  job.completedAt = nowIso;
-  return job.status;
 }
 async function stepRescheduleJob(bridge, actor, jobId, options, delegates) {
-  const loaded = await loadRescheduleJob(bridge, jobId);
-  if (!loaded) {
+  const initialJob = await loadBulkOperationJobHeader(bridge, jobId);
+  if (!initialJob || initialJob.jobType !== "bulk_reschedule" && initialJob.jobType !== "overdue_import_reschedule") {
     return {
       success: false,
       statusCode: 404,
@@ -38467,202 +40074,284 @@ async function stepRescheduleJob(bridge, actor, jobId, options, delegates) {
       error: "Job Bulk Reschedule tidak ditemukan."
     };
   }
-  if (actor.role !== "super_admin" && loaded.actorUserId !== actor.id) {
+  const accessCheck = isActorAllowedToAccessBulkJob(initialJob, actor);
+  if (!accessCheck.allowed) {
     return {
       success: false,
       statusCode: 403,
-      code: "FORBIDDEN_JOB_ACCESS",
-      error: "Anda tidak memiliki akses mengeksekusi job Reschedule milik pengguna lain."
+      code: accessCheck.code || "FORBIDDEN_JOB_ACCESS",
+      error: accessCheck.error || "Anda tidak memiliki akses mengeksekusi job Reschedule milik pengguna lain."
     };
   }
-  if (loaded.source === "superadmin_import" && actor.role !== "super_admin") {
+  if (["completed", "completed_with_errors", "failed", "cancelled"].includes(initialJob.status)) {
+    const terminalJob = await loadRescheduleJob(bridge, jobId);
     return {
-      success: false,
-      statusCode: 403,
-      code: "FORBIDDEN_ROLE",
-      error: "Hanya Superadmin yang dapat mengeksekusi job Import Reschedule."
+      success: true,
+      inProgress: false,
+      job: terminalJob || mapJobBundleToRescheduleState(initialJob, []),
+      chunkNewTickets: [],
+      chunkOldTickets: []
     };
   }
-  if (loaded.status === "COMPLETED" || loaded.status === "PARTIAL_FAILED" || loaded.status === "FAILED" || loaded.nextIndex >= loaded.totalItems) {
-    return { success: true, inProgress: false, job: loaded, chunkNewTickets: [], chunkOldTickets: [] };
-  }
-  if (!acquireRescheduleStepMutex(loaded.jobId, actor.id)) {
-    return { success: true, inProgress: true, job: loaded, chunkNewTickets: [], chunkOldTickets: [] };
-  }
+  const workerId = makeWorkerLockId("rs");
   const startedMs = Date.now();
   const timeBudgetMs = Math.max(2e3, Math.min(22e3, Number(options.timeBudgetMs) || DEFAULT_STEP_TIME_BUDGET_MS));
+  let claimRes;
   try {
-    const job = await loadRescheduleJob(bridge, jobId) || loaded;
-    const nowStartIso = delegates.getNow().toISOString();
-    if (!job.startedAt) job.startedAt = nowStartIso;
-    const chunkSize = Math.max(
-      1,
-      Math.min(MAX_RESCHEDULE_JOB_CHUNK_SIZE, Number(options.chunkSize || job.chunkSize) || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE)
-    );
-    const totalBatches = Math.max(1, Math.ceil(job.totalItems / chunkSize));
-    const currentBatchNum = Math.min(totalBatches, Math.floor(job.nextIndex / chunkSize) + 1);
-    const targetChunkEnd = Math.min(job.totalItems, job.nextIndex + chunkSize);
-    job.status = "PROCESSING";
-    job.stageLabel = `Memproses batch ${currentBatchNum}/${totalBatches} (${job.processedCount}/${job.totalItems} WO)...`;
-    job.updatedAt = nowStartIso;
-    await saveRescheduleJob(bridge, job);
-    const processedResultByTicketId = /* @__PURE__ */ new Map();
-    const reservedUpper = /* @__PURE__ */ new Set();
-    for (const r of job.results) {
-      processedResultByTicketId.set(r.ticketId, r);
-      if (r.newWoNumber) reservedUpper.add(normalizeWoKey(r.newWoNumber));
+    claimRes = await claimNextBulkOperationBatch(bridge, jobId, workerId, 45);
+  } catch (err) {
+    const pErr = err;
+    return {
+      success: false,
+      statusCode: pErr.httpStatus || 500,
+      code: pErr.code || "BATCH_CLAIM_FAILED",
+      error: sanitizePublicErrorMessage(err, "Gagal mengklaim batch reschedule.")
+    };
+  }
+  if (!claimRes.claimed || !claimRes.batch) {
+    const latestState = await loadRescheduleJob(bridge, jobId);
+    if (claimRes.conflict) {
+      return {
+        success: false,
+        statusCode: 409,
+        code: "JOB_BATCH_CONTENTION",
+        error: "Batch sedang diproses oleh request lain. Silakan tunggu sejenak.",
+        job: latestState || mapJobBundleToRescheduleState(claimRes.job, [])
+      };
     }
-    const { users: authUsers, contractors: authContractors } = await delegates.loadAuthMetadata();
-    const chunkNewTickets = [];
-    const chunkOldTickets = [];
-    let actualCursor = job.nextIndex;
-    let itemsAttemptedThisStep = 0;
-    for (let idx = job.nextIndex; idx < targetChunkEnd; idx++) {
-      if (itemsAttemptedThisStep > 0 && Date.now() - startedMs >= timeBudgetMs) {
-        break;
-      }
-      const item = job.items[idx];
-      actualCursor = idx + 1;
-      if (!item || !item.ticketId) continue;
-      if (processedResultByTicketId.has(item.ticketId)) {
-        continue;
-      }
-      itemsAttemptedThisStep++;
-      const itemIdemKey = `${job.jobId}::${item.ticketId}`;
+    return {
+      success: true,
+      inProgress: false,
+      job: latestState || mapJobBundleToRescheduleState(claimRes.job, []),
+      chunkNewTickets: [],
+      chunkOldTickets: []
+    };
+  }
+  const batch = claimRes.batch;
+  const claimedItems = claimRes.items;
+  const params = claimRes.job.params || {};
+  const source = claimRes.job.jobType === "overdue_import_reschedule" ? "superadmin_import" : "bulk_selection";
+  const { users: authUsers, contractors: authContractors } = await delegates.loadAuthMetadata();
+  const targetIdsForPreload = claimedItems.map((it) => it.targetId).filter(Boolean);
+  const preloadCtx = delegates.preloadBatchContext ? await delegates.preloadBatchContext(targetIdsForPreload) : void 0;
+  const reservedUpper = new Set(preloadCtx?.reservedPrefixNumbers || []);
+  const chunkNewTickets = [];
+  const chunkOldTickets = [];
+  const commitResults = [];
+  const pendingCheckpointBuffer = [];
+  await runWithBoundedConcurrency(claimedItems, RESCHEDULE_BATCH_CONCURRENCY, async (item) => {
+    if (commitResults.length > 0 && Date.now() - startedMs >= timeBudgetMs) {
+      return;
+    }
+    const input = item.inputPayload || {};
+    const ticketId = item.targetId;
+    const itemIdemKey = `${jobId}::${ticketId}`;
+    const preloadedTicket = preloadCtx?.ticketsById.get(ticketId) || preloadCtx?.ticketsByWoUpper.get(normalizeWoKey(ticketId)) || void 0;
+    const resolvedTicketId = preloadedTicket?.id ? String(preloadedTicket.id) : ticketId;
+    const preloadedReplacement = preloadCtx ? preloadCtx.replacementsByOriginalId.get(resolvedTicketId) ?? null : void 0;
+    try {
       const execRes = await delegates.executeSingleReschedule({
-        cleanId: item.ticketId,
+        cleanId: ticketId,
         user: actor,
-        normalizedNewDate: item.newAppointmentDate,
-        reason: item.reason ?? job.reason ?? "",
-        slotTimeOverride: item.slotTime || job.slotTime || void 0,
+        normalizedNewDate: String(input.newAppointmentDate || params.defaultAppointmentDate || ""),
+        reason: String(input.reason ?? params.reason ?? ""),
+        slotTimeOverride: input.slotTime || params.slotTime || void 0,
         rawIdemKey: itemIdemKey,
         extraReservedUpper: reservedUpper,
         preloadedAuthUsers: authUsers,
         preloadedAuthContractors: authContractors,
-        forceInsertFailure: Boolean(options.forceInsertFailIds?.has(item.ticketId)),
-        forceOldUpdateFailure: Boolean(options.forceOldUpdateFailIds?.has(item.ticketId)),
-        auditSource: job.source === "superadmin_import" ? "overdue_import_reschedule_job" : "bulk_reschedule_job",
+        preloadedTicket,
+        preloadedExistingReplacement: preloadedReplacement,
+        skipPrefixDbLookup: Boolean(preloadCtx),
+        deferLocalSave: true,
+        forceInsertFailure: Boolean(options.forceInsertFailIds?.has(ticketId)),
+        forceOldUpdateFailure: Boolean(options.forceOldUpdateFailIds?.has(ticketId)),
+        auditSource: source === "superadmin_import" ? "overdue_import_reschedule_job" : "bulk_reschedule_job",
         deferNotification: true,
         deferAuditWrite: true,
-        rescheduleJobId: job.jobId
+        rescheduleJobId: jobId
       });
-      const itemDoneIso = delegates.getNow().toISOString();
+      let commitItem;
       if ("responsePayload" in execRes) {
         const p = execRes.responsePayload;
-        if (p.newTicket?.woNumber) {
-          reservedUpper.add(normalizeWoKey(p.newTicket.woNumber));
-        }
+        if (p.newTicket?.woNumber) reservedUpper.add(normalizeWoKey(p.newTicket.woNumber));
         chunkNewTickets.push(p.newTicket);
         chunkOldTickets.push(p.oldTicket);
-        const resItem = {
-          ticketId: p.oldTicket?.id || item.ticketId,
-          rowNumber: item.rowNumber,
-          woNumber: p.oldTicket?.woNumber || item.woNumber,
-          customerName: p.oldTicket?.customerName || item.customerName,
-          oldAppointmentDate: p.oldAppointmentDate ?? item.oldAppointmentDate ?? null,
-          newAppointmentDate: p.newAppointmentDate,
-          slotTime: p.newTicket?.slotTime || item.slotTime || void 0,
+        commitItem = {
+          itemIndex: item.itemIndex,
           status: "succeeded",
-          newWoId: p.newTicket?.id,
-          newWoNumber: p.newTicket?.woNumber,
-          idempotent: Boolean(execRes.idempotent || p.idempotent),
-          processedAt: itemDoneIso
+          woNumber: p.oldTicket?.woNumber || input.woNumber || item.woNumber || void 0,
+          resultPayload: {
+            ticketId: p.oldTicket?.id || ticketId,
+            woNumber: p.oldTicket?.woNumber || input.woNumber,
+            customerName: p.oldTicket?.customerName || input.customerName,
+            oldAppointmentDate: p.oldAppointmentDate ?? input.oldAppointmentDate ?? null,
+            newAppointmentDate: p.newAppointmentDate,
+            slotTime: p.newTicket?.slotTime || input.slotTime || void 0,
+            newWoId: p.newTicket?.id,
+            newWoNumber: p.newTicket?.woNumber,
+            idempotent: Boolean(execRes.idempotent || p.idempotent)
+          }
         };
-        processedResultByTicketId.set(item.ticketId, resItem);
-        job.results.push(resItem);
-      } else if (execRes.code === "WO_ALREADY_RESCHEDULED" && execRes.existingReplacement && (execRes.existingReplacement.additionalFields?.rescheduleJobId === job.jobId || execRes.existingReplacement.rescheduleJobId === job.jobId)) {
+      } else if (execRes.code === "WO_ALREADY_RESCHEDULED" && execRes.existingReplacement && (execRes.existingReplacement.additionalFields?.rescheduleJobId === jobId || execRes.existingReplacement.rescheduleJobId === jobId)) {
         const repl = execRes.existingReplacement;
         if (repl.woNumber) reservedUpper.add(normalizeWoKey(repl.woNumber));
         chunkNewTickets.push(repl);
-        const resItem = {
-          ticketId: execRes.ticketMeta?.ticketId || item.ticketId,
-          rowNumber: item.rowNumber,
-          woNumber: execRes.ticketMeta?.woNumber || item.woNumber,
-          customerName: execRes.ticketMeta?.customerName || item.customerName,
-          oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? item.oldAppointmentDate ?? null,
-          newAppointmentDate: item.newAppointmentDate,
-          slotTime: repl.slotTime || item.slotTime || void 0,
+        commitItem = {
+          itemIndex: item.itemIndex,
           status: "succeeded",
-          newWoId: repl.id,
-          newWoNumber: repl.woNumber,
-          idempotent: true,
-          processedAt: itemDoneIso
+          woNumber: execRes.ticketMeta?.woNumber || input.woNumber || item.woNumber || void 0,
+          resultPayload: {
+            ticketId: execRes.ticketMeta?.ticketId || ticketId,
+            woNumber: execRes.ticketMeta?.woNumber || input.woNumber,
+            customerName: execRes.ticketMeta?.customerName || input.customerName,
+            oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? input.oldAppointmentDate ?? null,
+            newAppointmentDate: String(input.newAppointmentDate || params.defaultAppointmentDate || ""),
+            slotTime: repl.slotTime || input.slotTime || void 0,
+            newWoId: repl.id,
+            newWoNumber: repl.woNumber,
+            idempotent: true
+          }
         };
-        processedResultByTicketId.set(item.ticketId, resItem);
-        job.results.push(resItem);
       } else {
         const isIneligible = INELIGIBLE_RESCHEDULE_CODES.has(execRes.code);
-        const resItem = {
-          ticketId: execRes.ticketMeta?.ticketId || item.ticketId,
-          rowNumber: item.rowNumber,
-          woNumber: execRes.ticketMeta?.woNumber || item.woNumber,
-          customerName: execRes.ticketMeta?.customerName || item.customerName,
-          oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? item.oldAppointmentDate ?? null,
-          newAppointmentDate: item.newAppointmentDate,
-          slotTime: item.slotTime || job.slotTime || void 0,
+        commitItem = {
+          itemIndex: item.itemIndex,
           status: isIneligible ? "ineligible" : "failed",
           code: execRes.code,
-          error: execRes.error,
-          processedAt: itemDoneIso
+          message: sanitizePublicErrorMessage(execRes.error, "Gagal memproses reschedule WO."),
+          woNumber: execRes.ticketMeta?.woNumber || input.woNumber || item.woNumber || void 0,
+          resultPayload: {
+            ticketId: execRes.ticketMeta?.ticketId || ticketId,
+            woNumber: execRes.ticketMeta?.woNumber || input.woNumber,
+            customerName: execRes.ticketMeta?.customerName || input.customerName,
+            oldAppointmentDate: execRes.ticketMeta?.oldAppointmentDate ?? input.oldAppointmentDate ?? null,
+            newAppointmentDate: String(input.newAppointmentDate || params.defaultAppointmentDate || ""),
+            slotTime: input.slotTime || params.slotTime || void 0
+          }
         };
-        processedResultByTicketId.set(item.ticketId, resItem);
-        job.results.push(resItem);
       }
-      if (itemsAttemptedThisStep % 4 === 0 && idx + 1 < targetChunkEnd) {
-        job.nextIndex = actualCursor;
-        job.updatedAt = itemDoneIso;
-        await saveRescheduleJob(bridge, job);
+      commitResults.push(commitItem);
+      pendingCheckpointBuffer.push(commitItem);
+      if (pendingCheckpointBuffer.length >= 4 && claimedItems.length > 6) {
+        const flushSlice = pendingCheckpointBuffer.splice(0, pendingCheckpointBuffer.length);
+        await checkpointBulkOperationItems(bridge, jobId, batch.batchNumber, workerId, flushSlice).catch(() => {
+        });
       }
-    }
-    const nowEndIso = delegates.getNow().toISOString();
-    job.nextIndex = actualCursor;
-    job.updatedAt = nowEndIso;
-    recomputeJobCounters(job);
-    job.lastError = job.results.find((r) => r.status === "failed")?.error || null;
-    if (chunkNewTickets.length > 0) {
-      await delegates.notifyChunkLeaders(chunkNewTickets, authUsers).catch(() => {
+    } catch (itemErr) {
+      commitResults.push({
+        itemIndex: item.itemIndex,
+        status: "failed",
+        code: "ITEM_EXECUTION_ERROR",
+        message: sanitizePublicErrorMessage(itemErr, "Terjadi error saat memproses WO ini."),
+        woNumber: input.woNumber || item.woNumber || void 0,
+        resultPayload: {
+          ticketId,
+          woNumber: input.woNumber,
+          customerName: input.customerName,
+          newAppointmentDate: String(input.newAppointmentDate || params.defaultAppointmentDate || "")
+        }
       });
     }
-    const finished = job.nextIndex >= job.totalItems;
-    if (finished) {
-      finalizeJobTerminalStatus(job, nowEndIso);
-      if (!job.auditLogged) {
-        job.auditLogged = true;
-        await bridge.logServerAuditAsync(
-          job.source === "superadmin_import" ? "Overdue WO Import Rescheduled" : "Overdue WO Bulk Rescheduled",
-          "work_order",
-          job.jobId,
-          `${job.source === "superadmin_import" ? "Import Reschedule" : "Bulk Reschedule"} (${job.status}) oleh ${actor.name} (${actor.role}): ${job.succeededCount}/${job.totalItems} berhasil, ${job.ineligibleCount} tidak memenuhi syarat, ${job.failedCount} gagal.${job.reason ? ` Alasan: ${job.reason}` : ""}`,
-          actor,
-          {
-            metadata: {
-              jobId: job.jobId,
-              source: job.source,
-              parentJobId: job.parentJobId || null,
-              totalItems: job.totalItems,
-              succeededCount: job.succeededCount,
-              failedCount: job.failedCount,
-              ineligibleCount: job.ineligibleCount,
-              fileName: job.importMeta?.fileName || null,
-              reason: job.reason || null
-            }
-          }
-        );
-      }
-    } else {
-      job.stageLabel = `Diproses ${job.processedCount}/${job.totalItems} WO (${job.succeededCount} berhasil)...`;
-    }
-    await saveRescheduleJob(bridge, job);
-    return {
-      success: true,
-      inProgress: !finished,
-      job,
-      chunkNewTickets,
-      chunkOldTickets
-    };
-  } finally {
-    releaseRescheduleStepMutex(jobId);
+  });
+  if (delegates.persistLocalBatchFlush) {
+    delegates.persistLocalBatchFlush();
   }
+  const durationMs = Math.max(1, Date.now() - startedMs);
+  const committed = await commitBulkOperationBatch(
+    bridge,
+    jobId,
+    batch.batchNumber,
+    workerId,
+    commitResults,
+    durationMs
+  );
+  if (chunkNewTickets.length > 0) {
+    await delegates.notifyChunkLeaders(chunkNewTickets, authUsers).catch(() => {
+    });
+  }
+  const stepResultsMapped = commitResults.map((cr) => ({
+    ticketId: String(cr.resultPayload?.ticketId || ""),
+    woNumber: cr.woNumber,
+    customerName: cr.resultPayload?.customerName,
+    oldAppointmentDate: cr.resultPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(cr.resultPayload?.newAppointmentDate || params.defaultAppointmentDate || ""),
+    slotTime: cr.resultPayload?.slotTime,
+    status: cr.status === "succeeded" ? "succeeded" : cr.status === "ineligible" || cr.status === "skipped" ? "ineligible" : "failed",
+    ...cr.code ? { code: cr.code } : {},
+    ...cr.message ? { error: cr.message } : {},
+    ...cr.resultPayload?.newWoId ? { newWoId: cr.resultPayload.newWoId } : {},
+    ...cr.resultPayload?.newWoNumber ? { newWoNumber: cr.resultPayload.newWoNumber } : {},
+    ...typeof cr.resultPayload?.idempotent === "boolean" ? { idempotent: cr.resultPayload.idempotent } : {},
+    processedAt: (/* @__PURE__ */ new Date()).toISOString()
+  }));
+  let finalJobState;
+  if (committed.job.totalItems <= RESCHEDULE_INLINE_ITEMS_CAP) {
+    const fullState = await loadRescheduleJob(bridge, jobId, { includeItems: true });
+    finalJobState = fullState || mapJobBundleToRescheduleState(committed.job, [], [committed.batch], {
+      recentResults: stepResultsMapped,
+      itemsTruncated: true
+    });
+  } else {
+    finalJobState = mapJobBundleToRescheduleState(committed.job, [], [committed.batch], {
+      recentResults: stepResultsMapped,
+      itemsTruncated: true
+    });
+  }
+  const finished = !committed.hasMorePending;
+  if (finished && !finalJobState.auditLogged) {
+    await updateBulkOperationJobMetadata(bridge, jobId, {
+      summary: {
+        ...committed.job.summary || {},
+        auditLogged: true,
+        stageLabel: finalJobState.stageLabel
+      },
+      errorMessage: finalJobState.results.find((r) => r.status === "failed")?.error || (finalJobState.failedCount > 0 ? `${finalJobState.failedCount} Work Order gagal diproses.` : null)
+    });
+    finalJobState.auditLogged = true;
+    await bridge.logServerAuditAsync(
+      source === "superadmin_import" ? "Overdue WO Import Rescheduled" : "Overdue WO Bulk Rescheduled",
+      "work_order",
+      finalJobState.jobId,
+      `${source === "superadmin_import" ? "Import Reschedule" : "Bulk Reschedule"} (${finalJobState.status}) oleh ${actor.name} (${actor.role}): ${finalJobState.succeededCount}/${finalJobState.totalItems} berhasil, ${finalJobState.ineligibleCount} tidak memenuhi syarat, ${finalJobState.failedCount} gagal.${finalJobState.reason ? ` Alasan: ${finalJobState.reason}` : ""}`,
+      actor,
+      {
+        metadata: {
+          jobId: finalJobState.jobId,
+          source: finalJobState.source,
+          parentJobId: finalJobState.parentJobId || null,
+          totalItems: finalJobState.totalItems,
+          succeededCount: finalJobState.succeededCount,
+          failedCount: finalJobState.failedCount,
+          ineligibleCount: finalJobState.ineligibleCount,
+          fileName: finalJobState.importMeta?.fileName || null,
+          reason: finalJobState.reason || null
+        }
+      }
+    );
+  }
+  logBulkOpEvent({
+    jobId,
+    jobType: claimRes.job.jobType,
+    stage: finished ? "job_completed" : "batch_committed",
+    batchNumber: batch.batchNumber,
+    durationMs,
+    retryCount: batch.retryCount,
+    processed: finalJobState.processedCount,
+    succeeded: finalJobState.succeededCount,
+    failed: finalJobState.failedCount,
+    skipped: finalJobState.ineligibleCount,
+    total: finalJobState.totalItems,
+    actorRole: actor.role,
+    ...finalJobState.failedCount > 0 ? { errorCategory: classifyErrorCategory({ message: finalJobState.lastError }) } : {}
+  });
+  return {
+    success: true,
+    inProgress: !finished,
+    job: finalJobState,
+    chunkNewTickets,
+    chunkOldTickets
+  };
 }
 
 // server.ts
@@ -40168,8 +41857,6 @@ function getOperationalDate(baseDate = /* @__PURE__ */ new Date()) {
   }
   return { date: getJakartaDateStringServer2(baseDate), isAuto: true, timezone: "Asia/Jakarta" };
 }
-var isSyncInProgress = false;
-var currentSyncJobId = null;
 function normalizePhoneNumber(phone) {
   if (!phone) return "";
   let digits = String(phone).replace(/\D/g, "");
@@ -42298,7 +43985,7 @@ async function createExpressApp(options) {
     res.json({ success: true });
   });
   const handleLogin = async (req, res) => {
-    const requestId = `auth_login_${crypto17.randomBytes(6).toString("hex")}`;
+    const requestId = `auth_login_${crypto18.randomBytes(6).toString("hex")}`;
     try {
       const { identifier, username, email, password } = req.body || {};
       const targetIdent = identifier || username || email;
@@ -42513,7 +44200,7 @@ async function createExpressApp(options) {
   app.post("/api/auth/login", handleLogin);
   app.post("/api/auth/supabase-login", handleLogin);
   const handleRefresh = async (req, res) => {
-    const requestId = `auth_refresh_${crypto17.randomBytes(6).toString("hex")}`;
+    const requestId = `auth_refresh_${crypto18.randomBytes(6).toString("hex")}`;
     const tokenFromCookie = req.cookies?.mora_refresh_token;
     const tokenFromBody = req.body?.refreshToken;
     const refreshToken = tokenFromCookie || tokenFromBody;
@@ -43006,7 +44693,7 @@ async function createExpressApp(options) {
     }
     const passwordHash = await hashPasswordWithBcrypt(password);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const userId = "u-" + Date.now() + "-" + crypto17.randomBytes(3).toString("hex");
+    const userId = "u-" + Date.now() + "-" + crypto18.randomBytes(3).toString("hex");
     const newUser = {
       id: userId,
       name: cleanName,
@@ -43335,9 +45022,54 @@ async function createExpressApp(options) {
     if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
       return;
     }
+    const hasExplicitPage = req.query.page !== void 0 || req.query.limit !== void 0;
+    const requestedLightweight = req.query.lightweight === "true";
+    if (hasExplicitPage && isSupabaseMode() && user.role !== "installer") {
+      const page = Math.max(1, Number(req.query.page || 1) || 1);
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit || 50) || 50));
+      const pagedRes = await getWorkOrdersFromSupabasePaginated({
+        page,
+        limit,
+        includeArchived: req.query.includeArchived === "true",
+        lightweight: requestedLightweight,
+        userRole: user.role,
+        userId: user.id,
+        userFirebaseUid: user.firebaseUid,
+        userContractor: user.contractor || user.contractorId
+      });
+      if (pagedRes.success && pagedRes.data) {
+        const scopedPaged = scopeTicketsForUser(pagedRes.data.tickets, user, todayWIB).map(
+          (t) => attachClassificationMetadata(t, todayWIB)
+        );
+        return res.json({
+          success: true,
+          tickets: scopedPaged,
+          count: scopedPaged.length,
+          total: pagedRes.data.total,
+          page: pagedRes.data.page,
+          limit: pagedRes.data.limit,
+          totalPages: pagedRes.data.totalPages,
+          operationalDateWIB: todayWIB,
+          timezone: "Asia/Jakarta",
+          activeOnly: true,
+          role: user.role,
+          user: user.name,
+          serverTime: getNow().toISOString()
+        });
+      }
+      if (!isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: "Database Supabase tidak dapat diakses dan mode lokal JSON tidak diizinkan di lingkungan produksi.",
+          code: "SUPABASE_UNAVAILABLE"
+        });
+      }
+    }
     let ticketsToScope = [];
     if (isSupabaseMode()) {
-      const sbResult = await getWorkOrdersFromSupabase();
+      const sbResult = await getWorkOrdersFromSupabase({
+        lightweight: requestedLightweight
+      });
       if (!sbResult.success) {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({
@@ -43402,9 +45134,14 @@ async function createExpressApp(options) {
     }
     const qLower = q.toLowerCase();
     const today = getJakartaDateStringServer2(getNow());
+    const searchLimit = Math.min(200, Math.max(1, Number(req.query.limit || 100) || 100));
     let pool = [];
     if (isSupabaseMode()) {
-      const sbRes = await getWorkOrdersFromSupabase();
+      const sbRes = await searchWorkOrdersInSupabase({
+        query: q,
+        includeDeleted: false,
+        limit: searchLimit
+      });
       if (sbRes.success && sbRes.data) {
         pool = sbRes.data;
       } else if (!isLocalJsonModeAllowed()) {
@@ -43427,11 +45164,11 @@ async function createExpressApp(options) {
       pool = db.tickets;
     }
     const matched = pool.filter((t) => {
-      if (t.isDeleted) return false;
+      if (!t || t.isDeleted) return false;
       const wo = (t.woNumber || t.workOrderNumber || "").trim().toLowerCase();
       const cid = (t.idCustomer || t.customerId || "").trim().toLowerCase();
       return wo.includes(qLower) || cid.includes(qLower);
-    }).map((t) => {
+    }).slice(0, searchLimit).map((t) => {
       const woDate = getBackendTicketWODate(t);
       let dateTag = "today";
       if (woDate) {
@@ -44166,20 +45903,21 @@ async function createExpressApp(options) {
   app.put("/api/tickets/:id", requireAuth, handleUpdateTicket);
   app.patch("/api/tickets/:id", requireAuth, handleUpdateTicket);
   const inFlightRescheduleLocks = /* @__PURE__ */ new Map();
-  const recentRescheduleIdempotencyCache = /* @__PURE__ */ new Map();
   const normalizeWoKeyForReschedule = (val) => String(val || "").trim().toUpperCase().replace(/\s+/g, "");
-  const generateUniqueRescheduleWoNumberServer = async (oldWoNumber, localTickets, extraReservedUpper = /* @__PURE__ */ new Set()) => {
+  const generateUniqueRescheduleWoNumberServer = async (oldWoNumber, localTickets, extraReservedUpper = /* @__PURE__ */ new Set(), options2) => {
     const cleaned = String(oldWoNumber || "").trim() || `WO-${Date.now().toString(36).toUpperCase()}`;
     const baseWithoutSuffix = cleaned.replace(/-RS\d+$/i, "").trim() || cleaned;
     const prefix = `${baseWithoutSuffix}-RS`;
     const takenUpper = new Set(extraReservedUpper);
     takenUpper.add(normalizeWoKeyForReschedule(cleaned));
-    for (const t of localTickets || []) {
-      if (!t || t.isDeleted) continue;
-      const n = normalizeWoKeyForReschedule(t.woNumber || t.workOrderNumber);
-      if (n) takenUpper.add(n);
+    if (!options2?.skipLocalArrayScan) {
+      for (const t of localTickets || []) {
+        if (!t || t.isDeleted) continue;
+        const n = normalizeWoKeyForReschedule(t.woNumber || t.workOrderNumber);
+        if (n) takenUpper.add(n);
+      }
     }
-    if (isSupabaseMode()) {
+    if (isSupabaseMode() && !options2?.skipPrefixDbLookup) {
       const prefixRes = await listWoNumbersByPrefixFromSupabase(prefix);
       if (prefixRes.success && Array.isArray(prefixRes.data)) {
         for (const existingWo of prefixRes.data) {
@@ -44190,11 +45928,81 @@ async function createExpressApp(options) {
     }
     for (let seq = 1; seq <= 999; seq++) {
       const candidate = `${prefix}${seq}`;
-      if (!takenUpper.has(normalizeWoKeyForReschedule(candidate))) {
+      const normCand = normalizeWoKeyForReschedule(candidate);
+      if (!takenUpper.has(normCand)) {
+        extraReservedUpper.add(normCand);
         return candidate;
       }
     }
-    return `${prefix}${Date.now().toString(36).toUpperCase()}`;
+    const fallbackCand = `${prefix}${Date.now().toString(36).toUpperCase()}`;
+    extraReservedUpper.add(normalizeWoKeyForReschedule(fallbackCand));
+    return fallbackCand;
+  };
+  const preloadRescheduleBatchContext = async (ticketIds) => {
+    const ticketsById = /* @__PURE__ */ new Map();
+    const ticketsByWoUpper = /* @__PURE__ */ new Map();
+    const replacementsByOriginalId = /* @__PURE__ */ new Map();
+    const reservedPrefixNumbers = /* @__PURE__ */ new Set();
+    const cleanIds = Array.from(new Set((ticketIds || []).map((x) => String(x || "").trim()).filter(Boolean)));
+    if (cleanIds.length === 0) {
+      return { ticketsById, ticketsByWoUpper, replacementsByOriginalId, reservedPrefixNumbers };
+    }
+    if (isSupabaseMode()) {
+      const woRes = await getWorkOrdersByWoNumbersInSupabase(cleanIds, {
+        woIds: cleanIds,
+        includeDeleted: false
+      });
+      const fetched = woRes.success && Array.isArray(woRes.data) ? woRes.data : [];
+      const resolvedIds = [];
+      const prefixes = [];
+      for (const t of fetched) {
+        if (!t) continue;
+        if (t.id) {
+          ticketsById.set(String(t.id), t);
+          resolvedIds.push(String(t.id));
+        }
+        const wk = normalizeWoKeyForReschedule(t.woNumber || t.workOrderNumber);
+        if (wk) {
+          ticketsByWoUpper.set(wk, t);
+          reservedPrefixNumbers.add(wk);
+          const cleanedWo = String(t.woNumber || t.workOrderNumber || "").trim();
+          const base = cleanedWo.replace(/-RS\d+$/i, "").trim() || cleanedWo;
+          if (base) prefixes.push(`${base}-RS`);
+        }
+      }
+      const [replRes, prefRes] = await Promise.all([
+        findReplacementWorkOrdersByOriginalIdsInSupabase(resolvedIds),
+        listWoNumbersByPrefixesFromSupabaseBatch(prefixes)
+      ]);
+      if (replRes.success && replRes.data) {
+        for (const [k, v] of replRes.data.entries()) {
+          replacementsByOriginalId.set(k, v);
+        }
+      }
+      if (prefRes.success && prefRes.data) {
+        for (const w of prefRes.data) {
+          reservedPrefixNumbers.add(w);
+        }
+      }
+    } else if (isLocalJsonModeAllowed()) {
+      const wantedSet = new Set(cleanIds);
+      const wantedUpper = new Set(cleanIds.map(normalizeWoKeyForReschedule));
+      for (const t of db.tickets || []) {
+        if (!t || t.isDeleted) continue;
+        const wk = normalizeWoKeyForReschedule(t.woNumber || t.workOrderNumber);
+        if (wk) reservedPrefixNumbers.add(wk);
+        if (t.id && wantedSet.has(String(t.id))) {
+          ticketsById.set(String(t.id), t);
+        }
+        if (wk && wantedUpper.has(wk)) {
+          ticketsByWoUpper.set(wk, t);
+        }
+        if (t.rescheduledFromWoId && wantedSet.has(String(t.rescheduledFromWoId))) {
+          replacementsByOriginalId.set(String(t.rescheduledFromWoId), t);
+        }
+      }
+    }
+    return { ticketsById, ticketsByWoUpper, replacementsByOriginalId, reservedPrefixNumbers };
   };
   const buildRescheduledReplacementTicket = (params) => {
     const {
@@ -44208,7 +46016,8 @@ async function createExpressApp(options) {
       nowIso,
       authUsers,
       authContractors,
-      rescheduleJobId
+      rescheduleJobId,
+      rescheduleIdempotencyKey
     } = params;
     const cleanSlotTimeOverride = slotTimeOverride ? String(slotTimeOverride).trim().slice(0, 60) : "";
     const baseAdditionalFields = existing.additionalFields && typeof existing.additionalFields === "object" ? { ...existing.additionalFields } : {};
@@ -44397,6 +46206,7 @@ async function createExpressApp(options) {
       rescheduledById: actor.id,
       rescheduleReason: reason || void 0,
       rescheduleJobId: rescheduleJobId || void 0,
+      rescheduleIdempotencyKey: rescheduleIdempotencyKey || void 0,
       isRescheduledReplacement: true,
       isRescheduledSuperseded: false,
       isArchived: false,
@@ -44417,6 +46227,10 @@ async function createExpressApp(options) {
       extraReservedUpper = /* @__PURE__ */ new Set(),
       preloadedAuthUsers,
       preloadedAuthContractors,
+      preloadedTicket,
+      preloadedExistingReplacement,
+      skipPrefixDbLookup = false,
+      deferLocalSave = false,
       forceInsertFailure = false,
       forceOldUpdateFailure = false,
       auditSource = "reschedule_appointment_endpoint",
@@ -44473,8 +46287,8 @@ async function createExpressApp(options) {
       }
       return { ticket: found, localIndex: idx };
     };
-    const initialLookup = await fetchAuthoritativeTicket();
-    if (initialLookup.errorStatus) {
+    const initialLookup = preloadedTicket ? { ticket: preloadedTicket, localIndex: -1 } : await fetchAuthoritativeTicket();
+    if ("errorStatus" in initialLookup && initialLookup.errorStatus) {
       return {
         success: false,
         status: initialLookup.errorStatus,
@@ -44526,7 +46340,6 @@ async function createExpressApp(options) {
         ticketMeta: buildMeta(initialExisting)
       };
     }
-    const cacheKey = rawIdemKey ? `${initialExisting.id}::${rawIdemKey}` : "";
     const lockKey = initialExisting.id;
     const prevLock = inFlightRescheduleLocks.get(lockKey);
     const hadPreExistingLock = Boolean(prevLock);
@@ -44540,19 +46353,6 @@ async function createExpressApp(options) {
     });
     inFlightRescheduleLocks.set(lockKey, currentLockPromise);
     try {
-      const nowMs = Date.now();
-      for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
-        if (nowMs - v.ts > 5 * 60 * 1e3) recentRescheduleIdempotencyCache.delete(k);
-      }
-      if (cacheKey && recentRescheduleIdempotencyCache.has(cacheKey)) {
-        const cached = recentRescheduleIdempotencyCache.get(cacheKey);
-        return {
-          success: true,
-          status: 200,
-          idempotent: true,
-          responsePayload: { ...cached.response, idempotent: true }
-        };
-      }
       let existing = initialExisting;
       if (hadPreExistingLock) {
         const freshLookup = await fetchAuthoritativeTicket();
@@ -44568,16 +46368,48 @@ async function createExpressApp(options) {
         existing = freshLookup.ticket || initialExisting;
       }
       const oldAppointmentDate = getStrictAppointmentDateServer(existing) || (existing.appointmentDate ? String(existing.appointmentDate).trim() : null);
+      const buildPersistentIdempotentReplay = (oldRow, replRow) => {
+        if (!rawIdemKey || !replRow) return null;
+        const storedKey = String(replRow.rescheduleIdempotencyKey || replRow.payload?.rescheduleIdempotencyKey || "").trim();
+        if (!storedKey || storedKey !== rawIdemKey) return null;
+        const replBy = String(replRow.rescheduledById || replRow.payload?.rescheduledById || "").trim();
+        if (replBy && replBy !== user.id) return null;
+        const todayWIB2 = getJakartaDateStringServer2(getNow());
+        const enrichedRepl = attachClassificationMetadata(replRow, todayWIB2);
+        const enrichedOld2 = attachClassificationMetadata(oldRow, todayWIB2);
+        return {
+          success: true,
+          status: 200,
+          idempotent: true,
+          responsePayload: {
+            success: true,
+            ticket: enrichedRepl,
+            data: enrichedRepl,
+            newTicket: enrichedRepl,
+            oldTicket: enrichedOld2,
+            oldAppointmentDate,
+            newAppointmentDate: String(replRow.appointmentDate || normalizedNewDate),
+            operationalDateWIB: todayWIB2,
+            idempotent: true
+          }
+        };
+      };
       const freshTargetCheck = validateRescheduleTargetTicketServer(existing);
       if (!freshTargetCheck.valid) {
-        let existingReplacement2 = void 0;
+        let existingReplacement2 = preloadedExistingReplacement !== void 0 ? preloadedExistingReplacement : void 0;
         if (freshTargetCheck.code === "WO_ALREADY_RESCHEDULED") {
-          if (isSupabaseMode()) {
-            const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
-            if (replRes.success && replRes.data) existingReplacement2 = replRes.data;
+          if (existingReplacement2 === void 0) {
+            if (isSupabaseMode()) {
+              const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
+              if (replRes.success && replRes.data) existingReplacement2 = replRes.data;
+            }
+            if (!existingReplacement2 && isLocalJsonModeAllowed()) {
+              existingReplacement2 = (db.tickets || []).find((t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || void 0;
+            }
           }
-          if (!existingReplacement2) {
-            existingReplacement2 = (db.tickets || []).find((t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || void 0;
+          const replayResult = buildPersistentIdempotentReplay(existing, existingReplacement2);
+          if (replayResult) {
+            return replayResult;
           }
         }
         return {
@@ -44598,15 +46430,21 @@ async function createExpressApp(options) {
           ticketMeta: buildMeta(existing, oldAppointmentDate)
         };
       }
-      let existingReplacement = null;
-      if (isSupabaseMode()) {
-        const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
-        if (replRes.success && replRes.data) existingReplacement = replRes.data;
-      }
-      if (!existingReplacement) {
-        existingReplacement = (db.tickets || []).find((t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || null;
+      let existingReplacement = preloadedExistingReplacement !== void 0 ? preloadedExistingReplacement : null;
+      if (preloadedExistingReplacement === void 0) {
+        if (isSupabaseMode()) {
+          const replRes = await findReplacementWorkOrderByOriginalIdInSupabase(existing.id);
+          if (replRes.success && replRes.data) existingReplacement = replRes.data;
+        }
+        if (!existingReplacement && isLocalJsonModeAllowed()) {
+          existingReplacement = (db.tickets || []).find((t) => t && !t.isDeleted && t.rescheduledFromWoId === existing.id) || null;
+        }
       }
       if (existingReplacement) {
+        const replayResult = buildPersistentIdempotentReplay(existing, existingReplacement);
+        if (replayResult) {
+          return replayResult;
+        }
         return {
           success: false,
           status: 409,
@@ -44636,10 +46474,14 @@ async function createExpressApp(options) {
           const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
             existing.woNumber,
             db.tickets,
-            extraReservedUpper
+            extraReservedUpper,
+            {
+              skipPrefixDbLookup: skipPrefixDbLookup && attempt === 0,
+              skipLocalArrayScan: skipPrefixDbLookup
+            }
           );
           extraReservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto17.randomBytes(4).toString("hex")}`;
+          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto18.randomBytes(4).toString("hex")}`;
           const candidateNewTicket = buildRescheduledReplacementTicket({
             existing,
             newWoId: candidateId,
@@ -44651,7 +46493,8 @@ async function createExpressApp(options) {
             nowIso,
             authUsers,
             authContractors,
-            rescheduleJobId
+            rescheduleJobId,
+            rescheduleIdempotencyKey: rawIdemKey || void 0
           });
           if (forceInsertFailure && process.env.NODE_ENV === "test") {
             insertErr = { code: "TEST_INSERT_FAIL", message: "Simulasi gagal insert WO baru", isUnavailable: true };
@@ -44674,7 +46517,7 @@ async function createExpressApp(options) {
             success: false,
             status: statusCode,
             code: insertErr?.code || "SUPABASE_INSERT_ERROR",
-            error: insertErr?.message || "Gagal membuat Work Order baru hasil reschedule di Supabase.",
+            error: sanitizePublicErrorMessage(insertErr?.message, "Gagal membuat Work Order baru hasil reschedule di Supabase."),
             ticketMeta: buildMeta(existing, oldAppointmentDate)
           };
         }
@@ -44695,7 +46538,7 @@ async function createExpressApp(options) {
           isRescheduledSuperseded: true,
           updatedBy: user.name
         };
-        const updOldRes = forceOldUpdateFailure && process.env.NODE_ENV === "test" ? { success: false, error: { code: "TEST_OLD_UPDATE_FAIL", message: "Simulasi gagal update WO lama", isUnavailable: true } } : await updateWorkOrderInSupabase(existing.id, oldWoUpdates);
+        const updOldRes = forceOldUpdateFailure && process.env.NODE_ENV === "test" ? { success: false, error: { code: "TEST_OLD_UPDATE_FAIL", message: "Simulasi gagal update WO lama", isUnavailable: true } } : await updateWorkOrderInSupabase(existing.id, oldWoUpdates, { preloadedExistingTicket: existing });
         if (!updOldRes.success || !updOldRes.data) {
           await rollbackRescheduleCreatedWorkOrderInSupabase(savedNewTicket.id, existing.id).catch(() => {
           });
@@ -44704,7 +46547,10 @@ async function createExpressApp(options) {
             success: false,
             status: statusCode,
             code: updOldRes.error?.code || "RESCHEDULE_OLD_UPDATE_FAILED",
-            error: updOldRes.error?.message || "Gagal memperbarui histori WO lama; pembuatan WO baru telah di-rollback.",
+            error: sanitizePublicErrorMessage(
+              updOldRes.error?.message,
+              "Gagal memperbarui histori WO lama; pembuatan WO baru telah di-rollback."
+            ),
             ticketMeta: buildMeta(existing, oldAppointmentDate)
           };
         }
@@ -44713,10 +46559,14 @@ async function createExpressApp(options) {
         const candidateWoNumber = await generateUniqueRescheduleWoNumberServer(
           existing.woNumber,
           db.tickets,
-          extraReservedUpper
+          extraReservedUpper,
+          {
+            skipPrefixDbLookup: true,
+            skipLocalArrayScan: skipPrefixDbLookup
+          }
         );
         extraReservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-        const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto17.randomBytes(4).toString("hex")}`;
+        const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto18.randomBytes(4).toString("hex")}`;
         const candidateNewTicket = buildRescheduledReplacementTicket({
           existing,
           newWoId: candidateId,
@@ -44728,7 +46578,8 @@ async function createExpressApp(options) {
           nowIso,
           authUsers,
           authContractors,
-          rescheduleJobId
+          rescheduleJobId,
+          rescheduleIdempotencyKey: rawIdemKey || void 0
         });
         const oldCloseNote = `Di-reschedule oleh ${user.name} (${user.role}) pada ${nowIso} ke WO baru ${candidateNewTicket.woNumber} (Appointment: ${normalizedNewDate})${reason ? ` | Alasan: ${reason}` : ""}`;
         const updatedOldTicket = {
@@ -44763,7 +46614,9 @@ async function createExpressApp(options) {
           if (refreshedOldIdx >= 0) {
             db.tickets[refreshedOldIdx] = updatedOldTicket;
           }
-          saveDatabaseToDisk();
+          if (!deferLocalSave) {
+            saveDatabaseToDisk();
+          }
           savedNewTicket = candidateNewTicket;
           savedOldTicket = updatedOldTicket;
         } catch (txErr) {
@@ -44788,7 +46641,7 @@ async function createExpressApp(options) {
         const newIdx = db.tickets.findIndex((t) => t.id === savedNewTicket.id);
         if (newIdx >= 0) db.tickets[newIdx] = savedNewTicket;
         else db.tickets.unshift(savedNewTicket);
-        if (isLocalJsonModeAllowed()) {
+        if (isLocalJsonModeAllowed() && !deferLocalSave) {
           saveDatabaseToDisk();
         }
       }
@@ -44867,9 +46720,6 @@ async function createExpressApp(options) {
         newAppointmentDate: normalizedNewDate,
         operationalDateWIB: todayWIB
       };
-      if (cacheKey) {
-        recentRescheduleIdempotencyCache.set(cacheKey, { ts: Date.now(), response: responsePayload });
-      }
       return {
         success: true,
         status: 200,
@@ -44956,6 +46806,7 @@ async function createExpressApp(options) {
     }
   });
   const MAX_BULK_RESCHEDULE_BATCH = 200;
+  const MAX_SYNC_BULK_RESCHEDULE_BATCH = 25;
   const INELIGIBLE_RESCHEDULE_CODES2 = /* @__PURE__ */ new Set([
     "WO_ACTIVE_CHECKIN",
     "WO_ALREADY_COMPLETED",
@@ -45041,6 +46892,13 @@ async function createExpressApp(options) {
           error: `Maksimal ${MAX_BULK_RESCHEDULE_BATCH} Work Order per batch Bulk Reschedule.`
         });
       }
+      if (uniqueIds.length > MAX_SYNC_BULK_RESCHEDULE_BATCH) {
+        return res.status(400).json({
+          success: false,
+          code: "USE_ASYNC_JOB",
+          error: `Bulk Reschedule > ${MAX_SYNC_BULK_RESCHEDULE_BATCH} Work Order wajib menggunakan endpoint resumable /api/work-orders/reschedule-jobs/start agar aman dari HTTP 504.`
+        });
+      }
       const rawNewDate = req.body?.appointmentDate ?? req.body?.newAppointmentDate;
       const newDateStr = rawNewDate === null || rawNewDate === void 0 ? "" : String(rawNewDate).trim();
       if (!newDateStr) {
@@ -45061,15 +46919,6 @@ async function createExpressApp(options) {
       const reason = String(req.body?.reason || "").trim().slice(0, 500);
       const rawSlotTime = req.body?.slotTime !== void 0 && req.body?.slotTime !== null ? String(req.body.slotTime).trim().slice(0, 60) : "";
       const rawBulkIdemKey = String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim();
-      const bulkCacheKey = rawBulkIdemKey ? `${user.id}::bulk::${rawBulkIdemKey}` : "";
-      const nowMs = Date.now();
-      for (const [k, v] of recentRescheduleIdempotencyCache.entries()) {
-        if (nowMs - v.ts > 5 * 60 * 1e3) recentRescheduleIdempotencyCache.delete(k);
-      }
-      if (bulkCacheKey && recentRescheduleIdempotencyCache.has(bulkCacheKey)) {
-        const cached = recentRescheduleIdempotencyCache.get(bulkCacheKey);
-        return res.json({ ...cached.response, idempotent: true });
-      }
       let authUsers = db.users || [];
       let authContractors = db.contractors || [];
       if (isSupabaseMode()) {
@@ -45086,15 +46935,19 @@ async function createExpressApp(options) {
       const forceOldUpdateFailIds = new Set(
         process.env.NODE_ENV === "test" && Array.isArray(req.body?.__testForceOldUpdateFailureTicketIds) ? req.body.__testForceOldUpdateFailureTicketIds.map((x) => String(x)) : []
       );
-      const batchReservedUpper = /* @__PURE__ */ new Set();
-      const results = [];
+      const batchPreload = await preloadRescheduleBatchContext(uniqueIds);
+      const batchReservedUpper = new Set(batchPreload.reservedPrefixNumbers);
+      const results = new Array(uniqueIds.length);
       const newTickets = [];
       const oldTickets = [];
       let succeededCount = 0;
       let failedCount = 0;
       let ineligibleCount = 0;
-      for (const ticketId of uniqueIds) {
+      const indexedIds = uniqueIds.map((ticketId, idx) => ({ ticketId, idx }));
+      await runWithBoundedConcurrency(indexedIds, 4, async ({ ticketId, idx }) => {
         const itemIdemKey = rawBulkIdemKey ? `${rawBulkIdemKey}::${ticketId}` : void 0;
+        const preTicket = batchPreload.ticketsById.get(ticketId) || batchPreload.ticketsByWoUpper.get(normalizeWoKeyForReschedule(ticketId));
+        const preRepl = preTicket?.id ? batchPreload.replacementsByOriginalId.get(String(preTicket.id)) ?? null : void 0;
         const execRes = await executeSingleRescheduleAppointmentServer({
           cleanId: ticketId,
           user,
@@ -45105,6 +46958,10 @@ async function createExpressApp(options) {
           extraReservedUpper: batchReservedUpper,
           preloadedAuthUsers: authUsers,
           preloadedAuthContractors: authContractors,
+          preloadedTicket: preTicket,
+          preloadedExistingReplacement: preRepl,
+          skipPrefixDbLookup: true,
+          deferLocalSave: true,
           forceInsertFailure: forceInsertFailIds.has(ticketId),
           forceOldUpdateFailure: forceOldUpdateFailIds.has(ticketId),
           auditSource: "bulk_reschedule_appointment_endpoint",
@@ -45116,7 +46973,7 @@ async function createExpressApp(options) {
           const payload = execRes.responsePayload;
           newTickets.push(payload.newTicket);
           oldTickets.push(payload.oldTicket);
-          results.push({
+          results[idx] = {
             ticketId: payload.oldTicket?.id || ticketId,
             woNumber: payload.oldTicket?.woNumber,
             customerName: payload.oldTicket?.customerName,
@@ -45126,12 +46983,12 @@ async function createExpressApp(options) {
             idempotent: Boolean(execRes.idempotent || payload.idempotent),
             newTicket: payload.newTicket,
             oldTicket: payload.oldTicket
-          });
+          };
         } else {
           const isIneligible = INELIGIBLE_RESCHEDULE_CODES2.has(execRes.code);
           if (isIneligible) ineligibleCount++;
           else failedCount++;
-          results.push({
+          results[idx] = {
             ticketId: execRes.ticketMeta?.ticketId || ticketId,
             woNumber: execRes.ticketMeta?.woNumber,
             customerName: execRes.ticketMeta?.customerName,
@@ -45140,10 +46997,14 @@ async function createExpressApp(options) {
             status: isIneligible ? "ineligible" : "failed",
             code: execRes.code,
             error: execRes.error
-          });
+          };
         }
+      });
+      const isPureIdempotentReplay = rawBulkIdemKey.length > 0 && succeededCount === uniqueIds.length && uniqueIds.length > 0 && results.every((r) => r && r.status === "succeeded" && r.idempotent === true);
+      if (isLocalJsonModeAllowed() && succeededCount > 0 && !isPureIdempotentReplay) {
+        saveDatabaseToDisk();
       }
-      if (newTickets.length > 0) {
+      if (newTickets.length > 0 && !isPureIdempotentReplay) {
         await runNotificationInServerless(
           () => triggerNewWoLeaderNotifications({ tickets: newTickets, users: authUsers }),
           "BulkRescheduleNewWoLeaderNotification"
@@ -45152,32 +47013,34 @@ async function createExpressApp(options) {
       const todayWIB = getJakartaDateStringServer2(getNow());
       const allSucceeded = succeededCount === uniqueIds.length && uniqueIds.length > 0;
       const partialSuccess = succeededCount > 0 && (failedCount > 0 || ineligibleCount > 0);
-      await logServerAuditAsync(
-        "Overdue WO Bulk Rescheduled",
-        "work_order",
-        `bulk_${uniqueIds.length}_wo`,
-        `Bulk Reschedule oleh ${user.name} (${user.role}) \u2192 ${normalizedNewDate}: ${succeededCount}/${uniqueIds.length} berhasil, ${ineligibleCount} tidak memenuhi syarat, ${failedCount} gagal.${reason ? ` Alasan: ${reason}` : ""}`,
-        user,
-        {
-          metadata: {
-            source: "bulk_reschedule_appointment_endpoint",
-            totalSelected: uniqueIds.length,
-            succeededCount,
-            failedCount,
-            ineligibleCount,
-            newAppointmentDate: normalizedNewDate,
-            slotTime: rawSlotTime || null,
-            reason: reason || null,
-            succeededWoNumbers: results.filter((r) => r.status === "succeeded").map((r) => r.woNumber || r.ticketId).slice(0, 50),
-            failedItems: results.filter((r) => r.status !== "succeeded").map((r) => ({
-              ticketId: r.ticketId,
-              woNumber: r.woNumber,
-              status: r.status,
-              code: r.code
-            }))
+      if (!isPureIdempotentReplay) {
+        await logServerAuditAsync(
+          "Overdue WO Bulk Rescheduled",
+          "work_order",
+          `bulk_${uniqueIds.length}_wo`,
+          `Bulk Reschedule oleh ${user.name} (${user.role}) \u2192 ${normalizedNewDate}: ${succeededCount}/${uniqueIds.length} berhasil, ${ineligibleCount} tidak memenuhi syarat, ${failedCount} gagal.${reason ? ` Alasan: ${reason}` : ""}`,
+          user,
+          {
+            metadata: {
+              source: "bulk_reschedule_appointment_endpoint",
+              totalSelected: uniqueIds.length,
+              succeededCount,
+              failedCount,
+              ineligibleCount,
+              newAppointmentDate: normalizedNewDate,
+              slotTime: rawSlotTime || null,
+              reason: reason || null,
+              succeededWoNumbers: results.filter((r) => r.status === "succeeded").map((r) => r.woNumber || r.ticketId).slice(0, 50),
+              failedItems: results.filter((r) => r.status !== "succeeded").map((r) => ({
+                ticketId: r.ticketId,
+                woNumber: r.woNumber,
+                status: r.status,
+                code: r.code
+              }))
+            }
           }
-        }
-      );
+        );
+      }
       const bulkResponse = {
         success: failedCount === 0 && ineligibleCount === 0,
         allSucceeded,
@@ -45191,11 +47054,9 @@ async function createExpressApp(options) {
         operationalDateWIB: todayWIB,
         results,
         newTickets,
-        oldTickets
+        oldTickets,
+        ...isPureIdempotentReplay ? { idempotent: true } : {}
       };
-      if (bulkCacheKey) {
-        recentRescheduleIdempotencyCache.set(bulkCacheKey, { ts: Date.now(), response: bulkResponse });
-      }
       return res.json(bulkResponse);
     } catch (err) {
       console.error("[API /api/work-orders/bulk-reschedule-appointment] Error:", err);
@@ -45275,8 +47136,29 @@ async function createExpressApp(options) {
         "ChunkRescheduleNewWoLeaderNotification"
       );
     },
-    getNow
+    getNow,
+    preloadBatchContext: preloadRescheduleBatchContext,
+    persistLocalBatchFlush: () => {
+      if (isLocalJsonModeAllowed()) {
+        saveDatabaseToDisk();
+      }
+    }
   });
+  const handleBulkOpRouteError = (res, err, fallbackMessage) => {
+    if (err instanceof BulkJobPersistenceError) {
+      return res.status(err.httpStatus).json({
+        success: false,
+        code: err.code,
+        retryable: err.isUnavailable,
+        error: err.message
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      code: "INTERNAL_ERROR",
+      error: sanitizePublicErrorMessage(err, fallbackMessage)
+    });
+  };
   app.post("/api/work-orders/reschedule-jobs/start", requireAuth, async (req, res) => {
     try {
       const user = req.user;
@@ -45313,12 +47195,8 @@ async function createExpressApp(options) {
         job: result.job
       });
     } catch (err) {
-      console.error("[API /api/work-orders/reschedule-jobs/start] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal memulai job Bulk Reschedule."
-      });
+      console.error("[API /api/work-orders/reschedule-jobs/start] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal memulai job Bulk Reschedule.");
     }
   });
   app.get("/api/work-orders/reschedule-jobs/active", requireAuth, async (req, res) => {
@@ -45335,19 +47213,18 @@ async function createExpressApp(options) {
       const jobs = await listRescheduleJobsForActor(deletionStoreBridge, user, { onlyActive });
       return res.json({ success: true, jobs });
     } catch (err) {
-      console.error("[API /api/work-orders/reschedule-jobs/active] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal mengambil daftar Reschedule Job aktif."
-      });
+      console.error("[API /api/work-orders/reschedule-jobs/active] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal mengambil daftar Reschedule Job aktif.");
     }
   });
   app.get("/api/work-orders/reschedule-jobs/:jobId", requireAuth, async (req, res) => {
     try {
       const user = req.user;
       const jobId = String(req.params.jobId || "").trim();
-      const job = await loadRescheduleJob(deletionStoreBridge, jobId);
+      const includeItems = req.query.includeItems === "true" ? true : req.query.includeItems === "false" ? false : void 0;
+      const job = await loadRescheduleJob(deletionStoreBridge, jobId, {
+        includeItems
+      });
       if (!job) {
         return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Job Reschedule tidak ditemukan." });
       }
@@ -45360,12 +47237,43 @@ async function createExpressApp(options) {
       }
       return res.json({ success: true, job });
     } catch (err) {
-      console.error("[API /api/work-orders/reschedule-jobs/:jobId] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal membaca status job Reschedule."
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal membaca status job Reschedule.");
+    }
+  });
+  app.get("/api/work-orders/reschedule-jobs/:jobId/items", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      const rawFilter = String(req.query.filter || req.query.status || "all").trim().toLowerCase();
+      const statusParam = rawFilter === "succeeded" ? "succeeded" : rawFilter === "failed" ? "failed" : rawFilter === "ineligible" || rawFilter === "skipped" ? ["ineligible", "skipped"] : rawFilter === "pending" || rawFilter === "processing" ? rawFilter : void 0;
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit || req.query.pageSize || 100) || 100));
+      const pageNum = Number(req.query.page || 0);
+      const offset = req.query.offset !== void 0 ? Math.max(0, Number(req.query.offset) || 0) : pageNum > 1 ? (pageNum - 1) * limit : 0;
+      const cursorIndex = req.query.cursorIndex !== void 0 ? Math.max(0, Number(req.query.cursorIndex) || 0) : void 0;
+      const pageRes = await loadRescheduleJobItemsPage(deletionStoreBridge, jobId, user, {
+        status: statusParam,
+        limit,
+        offset,
+        cursorIndex
       });
+      if (!pageRes.success) {
+        return res.status(pageRes.statusCode || 400).json({
+          success: false,
+          code: pageRes.code,
+          error: pageRes.error
+        });
+      }
+      return res.json({
+        success: true,
+        items: pageRes.results || [],
+        total: pageRes.total ?? (pageRes.results || []).length,
+        hasMore: Boolean(pageRes.hasMore),
+        nextCursorIndex: pageRes.nextCursorIndex ?? null
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId/items] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal memuat daftar item Reschedule Job.");
     }
   });
   app.post("/api/work-orders/reschedule-jobs/:jobId/step", requireAuth, async (req, res) => {
@@ -45410,12 +47318,8 @@ async function createExpressApp(options) {
         chunkOldTickets: stepRes.chunkOldTickets || []
       });
     } catch (err) {
-      console.error("[API /api/work-orders/reschedule-jobs/:jobId/step] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal mengeksekusi batch Reschedule."
-      });
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId/step] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal mengeksekusi batch Reschedule.");
     }
   });
   app.post("/api/work-orders/reschedule-jobs/:jobId/retry-failed", requireAuth, async (req, res) => {
@@ -45449,12 +47353,8 @@ async function createExpressApp(options) {
         job: retryRes.job
       });
     } catch (err) {
-      console.error("[API /api/work-orders/reschedule-jobs/:jobId/retry-failed] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal menyiapkan job retry WO gagal."
-      });
+      console.error("[API /api/work-orders/reschedule-jobs/:jobId/retry-failed] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal menyiapkan job retry WO gagal.");
     }
   });
   app.post("/api/work-orders/overdue-import/preview", requireAuth, async (req, res) => {
@@ -45492,12 +47392,8 @@ async function createExpressApp(options) {
       }
       return res.json(previewRes.preview);
     } catch (err) {
-      console.error("[API /api/work-orders/overdue-import/preview] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal memvalidasi file Import Reschedule Massal."
-      });
+      console.error("[API /api/work-orders/overdue-import/preview] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal memvalidasi file Import Reschedule Massal.");
     }
   });
   app.post("/api/work-orders/overdue-import/start", requireAuth, async (req, res) => {
@@ -45545,12 +47441,8 @@ async function createExpressApp(options) {
         preview: startRes.preview
       });
     } catch (err) {
-      console.error("[API /api/work-orders/overdue-import/start] Error:", err);
-      return res.status(500).json({
-        success: false,
-        code: "INTERNAL_ERROR",
-        error: err?.message || "Gagal memulai job Import Reschedule Massal."
-      });
+      console.error("[API /api/work-orders/overdue-import/start] Error:", sanitizePublicErrorMessage(err));
+      return handleBulkOpRouteError(res, err, "Gagal memulai job Import Reschedule Massal.");
     }
   });
   app.post("/api/tickets/assign", requireLeaderOrAdminForAssignment, async (req, res) => {
@@ -45606,10 +47498,11 @@ async function createExpressApp(options) {
         const errors = [];
         const prevTicketsById = /* @__PURE__ */ new Map();
         const sbPreClient = getSupabaseBackendClient();
+        const preSelectCols = getCompatWorkOrderListColumns();
         if (sbPreClient && assignedIds.length > 0) {
           try {
             for (let i = 0; i < assignedIds.length; i += 120) {
-              const { data: preRows } = await sbPreClient.from("work_orders").select("*").in("id", assignedIds.slice(i, i + 120));
+              const { data: preRows } = await sbPreClient.from("work_orders").select(preSelectCols).in("id", assignedIds.slice(i, i + 120));
               for (const row of preRows || []) {
                 const snap = postgresRowToTicket(row);
                 if (snap?.id) prevTicketsById.set(String(snap.id), snap);
@@ -45619,58 +47512,70 @@ async function createExpressApp(options) {
           } catch {
           }
         }
-        for (const id of assignedIds) {
-          if (!prevTicketsById.has(id)) {
-            const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
-            if (preFetch?.success && preFetch.data) {
-              prevTicketsById.set(String(preFetch.data.id), preFetch.data);
-              if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+        const slotResults = new Array(assignedIds.length);
+        const slotErrors = new Array(assignedIds.length);
+        await runWithBoundedConcurrency(
+          assignedIds.map((id, idx) => ({ id, idx })),
+          4,
+          async ({ id, idx }) => {
+            if (!prevTicketsById.has(id)) {
+              const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
+              if (preFetch?.success && preFetch.data) {
+                prevTicketsById.set(String(preFetch.data.id), preFetch.data);
+                if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+              }
             }
-          }
-          const assignRes = await assignTicketInSupabase({
-            workOrderIdOrWoNumber: id,
-            installerId: cleanInstallerId || void 0,
-            installerName: cleanInstallerName || void 0,
-            slotTime: cleanSlotTime,
-            remarks: cleanRemarks,
-            reason: cleanReason,
-            performedBy: req.user.name,
-            performedByRole: req.user.role,
-            performedById: req.user.id,
-            userContractor: req.user.contractor,
-            userContractorId: req.user.contractorId,
-            userArea: req.user.area,
-            userRole: req.user.role,
-            requestId,
-            requireUnassigned,
-            idempotencyKey,
-            leaveOverride: wantLeaveOverride,
-            leaveOverrideReason: cleanLeaveOverrideReason
-          });
-          if (assignRes.success && assignRes.data) {
-            results.push(assignRes.data);
-            if (assignRes.data.history?.leave_override || assignRes.data.history?.payload?.leaveOverride) {
-              await logServerAuditAsync(
-                "WO_LEAVE_BLOCK_OVERRIDDEN",
-                "assignment",
-                assignRes.data.workOrder?.woNumber || id,
-                `Superadmin ${req.user.name} melakukan override blokir cuti/libur pada WO ${assignRes.data.workOrder?.woNumber || id} ke teknisi ${assignRes.data.workOrder?.installerName || effInstallerInput}. Alasan: ${cleanLeaveOverrideReason || "-"}`,
-                req.user,
-                { level: "critical" }
-              );
-            }
-          } else {
-            const preSnap = prevTicketsById.get(id);
-            errors.push({
-              id,
-              woNumber: assignRes.error?.details?.woNumber || preSnap?.woNumber,
-              error: assignRes.error?.message || "Gagal menugaskan Work Order",
-              code: assignRes.error?.code,
-              stage: assignRes.error?.details?.stage,
-              isUnavailable: assignRes.error?.isUnavailable,
-              details: assignRes.error?.details
+            const assignRes = await assignTicketInSupabase({
+              workOrderIdOrWoNumber: id,
+              installerId: cleanInstallerId || void 0,
+              installerName: cleanInstallerName || void 0,
+              slotTime: cleanSlotTime,
+              remarks: cleanRemarks,
+              reason: cleanReason,
+              performedBy: req.user.name,
+              performedByRole: req.user.role,
+              performedById: req.user.id,
+              userContractor: req.user.contractor,
+              userContractorId: req.user.contractorId,
+              userArea: req.user.area,
+              userRole: req.user.role,
+              requestId,
+              requireUnassigned,
+              idempotencyKey,
+              leaveOverride: wantLeaveOverride,
+              leaveOverrideReason: cleanLeaveOverrideReason
             });
+            if (assignRes.success && assignRes.data) {
+              slotResults[idx] = assignRes.data;
+              if (assignRes.data.history?.leave_override || assignRes.data.history?.payload?.leaveOverride) {
+                await logServerAuditAsync(
+                  "WO_LEAVE_BLOCK_OVERRIDDEN",
+                  "assignment",
+                  assignRes.data.workOrder?.woNumber || id,
+                  `Superadmin ${req.user.name} melakukan override blokir cuti/libur pada WO ${assignRes.data.workOrder?.woNumber || id} ke teknisi ${assignRes.data.workOrder?.installerName || effInstallerInput}. Alasan: ${cleanLeaveOverrideReason || "-"}`,
+                  req.user,
+                  { level: "critical" }
+                );
+              }
+            } else {
+              const preSnap = prevTicketsById.get(id);
+              slotErrors[idx] = {
+                id,
+                woNumber: assignRes.error?.details?.woNumber || preSnap?.woNumber,
+                error: sanitizePublicErrorMessage(assignRes.error?.message, "Gagal menugaskan Work Order"),
+                code: assignRes.error?.code,
+                stage: assignRes.error?.details?.stage,
+                isUnavailable: assignRes.error?.isUnavailable,
+                details: assignRes.error?.details
+              };
+            }
           }
+        );
+        for (const r of slotResults) {
+          if (r !== void 0) results.push(r);
+        }
+        for (const e of slotErrors) {
+          if (e !== void 0) errors.push(e);
         }
         if (assignedIds.length === 1 && errors.length > 0) {
           if (!isLocalJsonModeAllowed()) {
@@ -48129,7 +50034,7 @@ async function createExpressApp(options) {
     }
     return ticket;
   };
-  const syncLocalTicketSnapshot = (updatedTicket) => {
+  const syncLocalTicketSnapshot = (updatedTicket, skipDiskFlush = false) => {
     if (!isLocalJsonModeAllowed()) return;
     const localIdx = db.tickets.findIndex(
       (t) => t.id === updatedTicket.id || t.woNumber === updatedTicket.woNumber
@@ -48137,9 +50042,33 @@ async function createExpressApp(options) {
     if (localIdx !== -1) {
       db.tickets[localIdx] = updatedTicket;
     }
-    saveDatabaseToDisk();
+    if (!skipDiskFlush) {
+      saveDatabaseToDisk();
+    }
   };
-  const executeSingleVerifyWorkOrder = async (rawTicketId, user, remarks) => {
+  const preloadTicketsByIdOrWoMap = async (keys) => {
+    const out = /* @__PURE__ */ new Map();
+    const cleanKeys = Array.from(new Set((keys || []).map((k) => String(k || "").trim()).filter(Boolean)));
+    if (cleanKeys.length === 0) return out;
+    if (isSupabaseMode()) {
+      const res = await getWorkOrdersByWoNumbersInSupabase(cleanKeys, { woIds: cleanKeys, includeDeleted: false });
+      if (res.success && Array.isArray(res.data)) {
+        for (const t of res.data) {
+          if (t?.id) out.set(String(t.id), t);
+          if (t?.woNumber) out.set(String(t.woNumber), t);
+        }
+      }
+    } else if (isLocalJsonModeAllowed()) {
+      const wanted = new Set(cleanKeys);
+      for (const t of db.tickets || []) {
+        if (!t) continue;
+        if (t.id && wanted.has(String(t.id))) out.set(String(t.id), t);
+        if (t.woNumber && wanted.has(String(t.woNumber))) out.set(String(t.woNumber), t);
+      }
+    }
+    return out;
+  };
+  const executeSingleVerifyWorkOrder = async (rawTicketId, user, remarks, options2) => {
     const cleanId = String(rawTicketId || "").trim();
     if (!cleanId) {
       return { ok: false, status: 400, code: "INVALID_INPUT", error: "ID Work Order tidak valid." };
@@ -48152,7 +50081,7 @@ async function createExpressApp(options) {
         error: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah."
       };
     }
-    const ticket = await resolveWorkOrderByIdOrWo(cleanId);
+    const ticket = options2?.preloadedTicket || await resolveWorkOrderByIdOrWo(cleanId);
     if (!ticket) {
       return { ok: false, status: 404, code: "NOT_FOUND", error: `Work Order ${cleanId} tidak ditemukan.` };
     }
@@ -48233,7 +50162,7 @@ async function createExpressApp(options) {
     };
     let updatedTicket = { ...ticket, ...verifyUpdates };
     if (isSupabaseMode()) {
-      const supaRes = await updateWorkOrderInSupabase(ticket.id, verifyUpdates);
+      const supaRes = await updateWorkOrderInSupabase(ticket.id, verifyUpdates, { preloadedExistingTicket: ticket });
       if (!supaRes.success && !isLocalJsonModeAllowed()) {
         return {
           ok: false,
@@ -48297,7 +50226,7 @@ async function createExpressApp(options) {
         };
       }
     }
-    syncLocalTicketSnapshot(updatedTicket);
+    syncLocalTicketSnapshot(updatedTicket, Boolean(options2?.skipLocalDiskFlush));
     broadcastSupabaseChange("work_orders", "UPDATE", updatedTicket, { previousRecord: ticket });
     broadcastSupabaseChange(
       "progress_reports",
@@ -48350,7 +50279,7 @@ async function createExpressApp(options) {
     approveInFlightTicketIds.add(cleanId);
     let resolvedTicketId = "";
     try {
-      const ticket = await resolveWorkOrderByIdOrWo(cleanId);
+      const ticket = options2?.preloadedTicket || await resolveWorkOrderByIdOrWo(cleanId);
       if (!ticket) {
         return { ok: false, status: 404, code: "NOT_FOUND", error: `Work Order ${cleanId} tidak ditemukan.` };
       }
@@ -48543,7 +50472,7 @@ async function createExpressApp(options) {
       };
       let updatedTicket = { ...ticket, ...approvalUpdates };
       if (isSupabaseMode()) {
-        const supaRes = await updateWorkOrderInSupabase(ticket.id, approvalUpdates);
+        const supaRes = await updateWorkOrderInSupabase(ticket.id, approvalUpdates, { preloadedExistingTicket: ticket });
         if (!supaRes.success && !isLocalJsonModeAllowed()) {
           return {
             ok: false,
@@ -48626,7 +50555,7 @@ async function createExpressApp(options) {
           };
         }
       }
-      syncLocalTicketSnapshot(updatedTicket);
+      syncLocalTicketSnapshot(updatedTicket, Boolean(options2?.skipLocalDiskFlush));
       broadcastSupabaseChange("work_orders", "UPDATE", updatedTicket, { previousRecord: ticket });
       broadcastSupabaseChange(
         "progress_reports",
@@ -48912,20 +50841,38 @@ async function createExpressApp(options) {
         error: "Pilih minimal satu Work Order untuk dilakukan verifikasi."
       });
     }
+    if (ticketIds.length > 25) {
+      return res.status(400).json({
+        success: false,
+        code: "USE_ASYNC_JOB",
+        error: "Bulk Verifikasi > 25 Work Order wajib diproses melalui endpoint resumable /api/work-orders/bulk-operations/start."
+      });
+    }
+    const preloadedMap = await preloadTicketsByIdOrWoMap(ticketIds);
     const updatedTickets = [];
-    const results = [];
+    const results = new Array(ticketIds.length);
     const errors = [];
     let firstErrorStatus = 400;
-    for (const id of ticketIds) {
-      const r = await executeSingleVerifyWorkOrder(id, user, remarksCheck.trimmed);
-      if (r.ok === false) {
-        if (errors.length === 0) firstErrorStatus = r.status;
-        errors.push({ ticketId: id, error: r.error, code: r.code });
-        results.push({ ticketId: id, success: false, error: r.error, code: r.code });
-      } else {
-        updatedTickets.push(r.ticket);
-        results.push({ ticketId: id, success: true, historyEntryId: r.historyEntryId });
+    await runWithBoundedConcurrency(
+      ticketIds.map((id, idx) => ({ id, idx })),
+      4,
+      async ({ id, idx }) => {
+        const r = await executeSingleVerifyWorkOrder(id, user, remarksCheck.trimmed, {
+          preloadedTicket: preloadedMap.get(id),
+          skipLocalDiskFlush: true
+        });
+        if (r.ok === false) {
+          if (errors.length === 0) firstErrorStatus = r.status;
+          errors.push({ ticketId: id, error: r.error, code: r.code });
+          results[idx] = { ticketId: id, success: false, error: r.error, code: r.code };
+        } else {
+          updatedTickets.push(r.ticket);
+          results[idx] = { ticketId: id, success: true, historyEntryId: r.historyEntryId };
+        }
       }
+    );
+    if (isLocalJsonModeAllowed() && updatedTickets.length > 0) {
+      saveDatabaseToDisk();
     }
     const status = updatedTickets.length === 0 ? firstErrorStatus : errors.length > 0 ? 207 : 200;
     return res.status(status).json({
@@ -48974,25 +50921,42 @@ async function createExpressApp(options) {
         error: "Pilih minimal satu Work Order untuk disetujui (Approve)."
       });
     }
+    if (ticketIds.length > 25) {
+      return res.status(400).json({
+        success: false,
+        code: "USE_ASYNC_JOB",
+        error: "Bulk Approval > 25 Work Order wajib diproses melalui endpoint resumable /api/work-orders/bulk-operations/start."
+      });
+    }
     const rawWoAgentStatus = req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
     const remarksAgentInput = typeof req.body?.remarksAgent === "string" && req.body.remarksAgent.trim() !== "" ? req.body.remarksAgent.trim() : void 0;
+    const preloadedMap = await preloadTicketsByIdOrWoMap(ticketIds);
     const updatedTickets = [];
-    const results = [];
+    const results = new Array(ticketIds.length);
     const errors = [];
     let firstErrorStatus = 400;
-    for (const id of ticketIds) {
-      const r = await executeSingleApproveWorkOrder(id, user, remarksCheck.trimmed, {
-        rawWoAgentStatus,
-        remarksAgentInput
-      });
-      if (r.ok === false) {
-        if (errors.length === 0) firstErrorStatus = r.status;
-        errors.push({ ticketId: id, error: r.error, code: r.code });
-        results.push({ ticketId: id, success: false, error: r.error, code: r.code });
-      } else {
-        updatedTickets.push(r.ticket);
-        results.push({ ticketId: id, success: true, historyEntryId: r.historyEntryId });
+    await runWithBoundedConcurrency(
+      ticketIds.map((id, idx) => ({ id, idx })),
+      4,
+      async ({ id, idx }) => {
+        const r = await executeSingleApproveWorkOrder(id, user, remarksCheck.trimmed, {
+          rawWoAgentStatus,
+          remarksAgentInput,
+          preloadedTicket: preloadedMap.get(id),
+          skipLocalDiskFlush: true
+        });
+        if (r.ok === false) {
+          if (errors.length === 0) firstErrorStatus = r.status;
+          errors.push({ ticketId: id, error: r.error, code: r.code });
+          results[idx] = { ticketId: id, success: false, error: r.error, code: r.code };
+        } else {
+          updatedTickets.push(r.ticket);
+          results[idx] = { ticketId: id, success: true, historyEntryId: r.historyEntryId };
+        }
       }
+    );
+    if (isLocalJsonModeAllowed() && updatedTickets.length > 0) {
+      saveDatabaseToDisk();
     }
     const status = updatedTickets.length === 0 ? firstErrorStatus : errors.length > 0 ? 207 : 200;
     return res.status(status).json({
@@ -49005,6 +50969,541 @@ async function createExpressApp(options) {
       errors,
       message: errors.length === 0 ? `${updatedTickets.length} Work Order berhasil di-approve dengan Remarks.` : `${updatedTickets.length} berhasil di-approve, ${errors.length} gagal.`
     });
+  });
+  const canActorRunBulkOpType = (user, jobType) => {
+    if (jobType === "bulk_verify" || jobType === "bulk_approve") {
+      return user.role === "dispatch" || user.role === "super_admin";
+    }
+    if (jobType === "bulk_reassign") {
+      return user.role === "leader" || user.role === "super_admin";
+    }
+    return false;
+  };
+  app.post("/api/work-orders/bulk-operations/start", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobType = String(req.body?.jobType || "").trim();
+      if (jobType !== "bulk_verify" && jobType !== "bulk_approve" && jobType !== "bulk_reassign") {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_JOB_TYPE",
+          error: "Tipe operasi bulk tidak valid (bulk_verify / bulk_approve / bulk_reassign)."
+        });
+      }
+      if (!canActorRunBulkOpType(user, jobType)) {
+        return res.status(403).json({
+          success: false,
+          code: "FORBIDDEN_ROLE",
+          error: `Role ${user.role} tidak diizinkan menjalankan operasi ${jobType}.`
+        });
+      }
+      const rawIds = Array.isArray(req.body?.ticketIds) ? req.body.ticketIds : [];
+      const ticketIds = Array.from(
+        new Set(rawIds.map((id) => typeof id === "string" || typeof id === "number" ? String(id).trim() : "").filter(Boolean))
+      );
+      if (ticketIds.length === 0) {
+        return res.status(400).json({ success: false, code: "EMPTY_TICKET_IDS", error: "Pilih minimal 1 Work Order." });
+      }
+      if (ticketIds.length > 5e3) {
+        return res.status(400).json({ success: false, code: "BATCH_LIMIT_EXCEEDED", error: "Maksimal 5000 WO per pekerjaan bulk." });
+      }
+      const paramsPayload = {};
+      if (jobType === "bulk_verify" || jobType === "bulk_approve") {
+        const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+        if (!remarksCheck.valid) {
+          return res.status(400).json({ success: false, code: "MANDATORY_REMARKS_REQUIRED", error: remarksCheck.error });
+        }
+        paramsPayload.remarks = remarksCheck.trimmed;
+        if (jobType === "bulk_approve") {
+          paramsPayload.rawWoAgentStatus = req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status ?? null;
+          paramsPayload.remarksAgentInput = typeof req.body?.remarksAgent === "string" && req.body.remarksAgent.trim() !== "" ? req.body.remarksAgent.trim() : null;
+        }
+      } else {
+        const cleanTargetName = typeof req.body?.newInstallerName === "string" ? req.body.newInstallerName.trim() : "";
+        const cleanTargetId = typeof req.body?.newInstallerId === "string" ? req.body.newInstallerId.trim() : "";
+        const cleanReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+        if (!cleanTargetName && !cleanTargetId) {
+          return res.status(400).json({ success: false, code: "INVALID_INPUT", error: "Teknisi tujuan wajib dipilih." });
+        }
+        if (cleanReason.length < 5) {
+          return res.status(400).json({ success: false, code: "INVALID_REASON", error: "Alasan bulk reassign wajib minimal 5 karakter." });
+        }
+        paramsPayload.newInstallerName = cleanTargetName || null;
+        paramsPayload.newInstallerId = cleanTargetId || null;
+        paramsPayload.reason = cleanReason;
+        paramsPayload.leaveOverride = Boolean(req.body?.leaveOverride);
+        paramsPayload.leaveOverrideReason = typeof req.body?.leaveOverrideReason === "string" ? req.body.leaveOverrideReason.trim() : null;
+      }
+      const chunkSize = Math.min(40, Math.max(5, Number(req.body?.chunkSize || 16) || 16));
+      const idempotencyKey = String(req.body?.idempotencyKey || req.headers["x-idempotency-key"] || "").trim() || void 0;
+      if (idempotencyKey) {
+        const existingJobs = await findActiveOrRecentBulkJob(deletionStoreBridge, {
+          jobType,
+          idempotencyKey,
+          actorId: user.id,
+          actorRole: user.role,
+          limit: 1
+        });
+        if (existingJobs.length > 0) {
+          const existingJob = existingJobs[0];
+          const access = isActorAllowedToAccessBulkJob(existingJob, user);
+          if (!access.allowed) {
+            return res.status(403).json({
+              success: false,
+              code: access.code || "FORBIDDEN_JOB_ACCESS",
+              error: access.error || "Akses ke job bulk ditolak."
+            });
+          }
+          logBulkOpEvent({
+            stage: "job_reused",
+            jobId: existingJob.id,
+            jobType: existingJob.jobType,
+            total: existingJob.totalItems,
+            processed: existingJob.processedItems,
+            actorRole: user.role
+          });
+          return res.json({ success: true, reused: true, job: existingJob });
+        }
+      }
+      const jobId = `bulk_${Date.now().toString(36)}_${crypto18.randomBytes(4).toString("hex")}`;
+      const created = await createBulkOperationJobRecord(deletionStoreBridge, {
+        jobId,
+        jobType,
+        actor: {
+          id: user.id,
+          name: user.name,
+          role: user.role,
+          contractor: user.contractor,
+          contractorId: user.contractorId,
+          area: user.area
+        },
+        chunkSize,
+        idempotencyKey,
+        params: paramsPayload,
+        items: ticketIds.map((id) => ({
+          targetId: id,
+          inputPayload: { ticketId: id }
+        }))
+      });
+      logBulkOpEvent({
+        stage: "job_started",
+        jobId: created.job.id,
+        jobType: created.job.jobType,
+        total: created.job.totalItems,
+        actorRole: user.role
+      });
+      return res.json({ success: true, reused: false, job: created.job });
+    } catch (err) {
+      return handleBulkOpRouteError(res, err, "Gagal memulai job operasi bulk.");
+    }
+  });
+  app.get("/api/work-orders/bulk-operations/active", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const onlyActive = String(req.query?.onlyActive ?? "true") !== "false";
+      const jobs = await findActiveOrRecentBulkJob(deletionStoreBridge, {
+        jobType: ["bulk_verify", "bulk_approve", "bulk_reassign"],
+        actorId: user.id,
+        actorRole: user.role,
+        onlyActive,
+        limit: 20
+      });
+      const scopedJobs = jobs.filter((j) => isActorAllowedToAccessBulkJob(j, user).allowed);
+      return res.json({ success: true, jobs: scopedJobs });
+    } catch (err) {
+      return handleBulkOpRouteError(res, err, "Gagal memuat daftar pekerjaan bulk aktif.");
+    }
+  });
+  app.get("/api/work-orders/bulk-operations/:jobId", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      const jobHeader = await loadBulkOperationJobHeader(deletionStoreBridge, jobId);
+      if (!jobHeader) {
+        return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Pekerjaan bulk tidak ditemukan." });
+      }
+      const access = isActorAllowedToAccessBulkJob(jobHeader, user);
+      if (!access.allowed) {
+        return res.status(403).json({
+          success: false,
+          code: access.code || "FORBIDDEN_JOB_ACCESS",
+          error: access.error || "Akses ke job milik pengguna lain ditolak."
+        });
+      }
+      const includeItems = req.query.includeItems === "true";
+      if (!includeItems && jobHeader.totalItems > RESCHEDULE_INLINE_ITEMS_CAP) {
+        const failedSample = await loadBulkOperationFailedItems(deletionStoreBridge, jobId, 100);
+        return res.json({
+          success: true,
+          job: jobHeader,
+          itemsTruncated: true,
+          items: failedSample.map((it) => ({
+            itemIndex: it.itemIndex,
+            ticketId: it.targetId,
+            woNumber: it.woNumber,
+            status: it.status,
+            code: it.resultCode,
+            error: it.resultMessage
+          }))
+        });
+      }
+      const bundle = await loadBulkOperationJobBundle(deletionStoreBridge, jobId, {
+        includeItems: true
+      });
+      if (!bundle) {
+        return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Pekerjaan bulk tidak ditemukan." });
+      }
+      return res.json({
+        success: true,
+        job: bundle.job,
+        itemsTruncated: false,
+        items: (bundle.items || []).map((it) => ({
+          itemIndex: it.itemIndex,
+          ticketId: it.targetId,
+          woNumber: it.woNumber,
+          status: it.status,
+          code: it.resultCode,
+          error: it.resultMessage
+        }))
+      });
+    } catch (err) {
+      return handleBulkOpRouteError(res, err, "Gagal memuat status pekerjaan bulk.");
+    }
+  });
+  app.get("/api/work-orders/bulk-operations/:jobId/items", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      const jobHeader = await loadBulkOperationJobHeader(deletionStoreBridge, jobId);
+      if (!jobHeader) {
+        return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Pekerjaan bulk tidak ditemukan." });
+      }
+      const access = isActorAllowedToAccessBulkJob(jobHeader, user);
+      if (!access.allowed) {
+        return res.status(403).json({
+          success: false,
+          code: access.code || "FORBIDDEN_JOB_ACCESS",
+          error: access.error || "Akses ke job milik pengguna lain ditolak."
+        });
+      }
+      const rawFilter = String(req.query.filter || req.query.status || "all").trim().toLowerCase();
+      const statusParam = rawFilter === "succeeded" || rawFilter === "failed" || rawFilter === "pending" || rawFilter === "processing" ? rawFilter : rawFilter === "ineligible" || rawFilter === "skipped" ? ["ineligible", "skipped"] : void 0;
+      const limit = Math.min(500, Math.max(1, Number(req.query.limit || req.query.pageSize || 100) || 100));
+      const pageNum = Number(req.query.page || 0);
+      const offset = req.query.offset !== void 0 ? Math.max(0, Number(req.query.offset) || 0) : pageNum > 1 ? (pageNum - 1) * limit : 0;
+      const cursorIndex = req.query.cursorIndex !== void 0 ? Math.max(0, Number(req.query.cursorIndex) || 0) : void 0;
+      const paged = await loadBulkOperationJobItemsPage(deletionStoreBridge, jobId, {
+        status: statusParam,
+        limit,
+        offset,
+        cursorIndex
+      });
+      return res.json({
+        success: true,
+        jobId,
+        total: jobHeader.totalItems,
+        hasMore: paged.hasMore,
+        nextCursorIndex: paged.nextCursorIndex,
+        items: paged.items.map((it) => ({
+          itemIndex: it.itemIndex,
+          ticketId: it.targetId,
+          woNumber: it.woNumber,
+          status: it.status,
+          code: it.resultCode,
+          error: it.resultMessage
+        }))
+      });
+    } catch (err) {
+      return handleBulkOpRouteError(res, err, "Gagal memuat daftar item pekerjaan bulk.");
+    }
+  });
+  app.post("/api/work-orders/bulk-operations/:jobId/step", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      const preJob = await loadBulkOperationJobHeader(deletionStoreBridge, jobId);
+      if (!preJob) {
+        return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Pekerjaan bulk tidak ditemukan." });
+      }
+      const preAccess = isActorAllowedToAccessBulkJob(preJob, user);
+      if (!preAccess.allowed || !canActorRunBulkOpType(user, preJob.jobType)) {
+        return res.status(403).json({
+          success: false,
+          code: preAccess.code || "FORBIDDEN_JOB_ACCESS",
+          error: preAccess.error || "Akses ke job bulk ditolak."
+        });
+      }
+      const workerId = makeWorkerLockId("bulk_op");
+      const claim = await claimNextBulkOperationBatch(deletionStoreBridge, jobId, workerId, 90);
+      if (!claim.claimed) {
+        if (claim.conflict) {
+          return res.status(409).json({
+            success: false,
+            code: "JOB_BATCH_CONTENTION",
+            error: "Batch sedang diproses instance lain.",
+            job: claim.job
+          });
+        }
+        return res.json({ success: true, inProgress: false, job: claim.job, updatedTickets: [], errors: [] });
+      }
+      const batchStartedAt = Date.now();
+      const batch = claim.batch;
+      const items = claim.items;
+      const ticketKeys = items.map((it) => it.targetId);
+      const preloadedMap = await preloadTicketsByIdOrWoMap(ticketKeys);
+      const preloadedUsersRes = claim.job.jobType === "bulk_reassign" && isSupabaseMode() ? await getUsersFromSupabase(false).catch(() => null) : null;
+      const preloadedUsers = preloadedUsersRes?.success && Array.isArray(preloadedUsersRes.data) ? preloadedUsersRes.data : void 0;
+      let localTargetInstaller = null;
+      let localTargetInstallerScopeError = null;
+      const localTicketByKey = /* @__PURE__ */ new Map();
+      if (claim.job.jobType === "bulk_reassign" && !isSupabaseMode() && isLocalJsonModeAllowed()) {
+        const normStr2 = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+        const cleanTargetName = String(claim.job.params?.newInstallerName || "").trim();
+        const cleanTargetId = String(claim.job.params?.newInstallerId || "").trim();
+        localTargetInstaller = (db.users || []).find(
+          (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (cleanTargetId && u.id === cleanTargetId || cleanTargetName && normStr2(u.name) === normStr2(cleanTargetName) || cleanTargetName && normStr2(u.username) === normStr2(cleanTargetName))
+        ) || null;
+        if (!localTargetInstaller || user.role === "leader" && !isLeaderAllowedToManageInstaller(user, localTargetInstaller)) {
+          localTargetInstallerScopeError = `Teknisi "${cleanTargetName || cleanTargetId}" tidak aktif atau di luar cakupan Contractor Anda.`;
+        }
+        for (const t of db.tickets || []) {
+          if (!t) continue;
+          if (t.id) localTicketByKey.set(String(t.id), t);
+          if (t.woNumber) localTicketByKey.set(String(t.woNumber), t);
+        }
+      }
+      const updatedTickets = [];
+      const itemCommits = [];
+      const errors = [];
+      await runWithBoundedConcurrency(items, 4, async (it) => {
+        const key = it.targetId;
+        if (claim.job.jobType === "bulk_verify") {
+          const r = await executeSingleVerifyWorkOrder(key, user, String(claim.job.params?.remarks || ""), {
+            preloadedTicket: preloadedMap.get(key),
+            skipLocalDiskFlush: true
+          });
+          if (r.ok === false) {
+            errors.push({ ticketId: key, code: r.code, error: r.error });
+            itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: r.code, message: r.error });
+          } else {
+            updatedTickets.push(r.ticket);
+            itemCommits.push({
+              itemIndex: it.itemIndex,
+              status: "succeeded",
+              woNumber: r.ticket?.woNumber,
+              resultPayload: { historyEntryId: r.historyEntryId }
+            });
+          }
+        } else if (claim.job.jobType === "bulk_approve") {
+          const r = await executeSingleApproveWorkOrder(key, user, String(claim.job.params?.remarks || ""), {
+            rawWoAgentStatus: claim.job.params?.rawWoAgentStatus,
+            remarksAgentInput: claim.job.params?.remarksAgentInput || void 0,
+            preloadedTicket: preloadedMap.get(key),
+            skipLocalDiskFlush: true
+          });
+          if (r.ok === false) {
+            errors.push({ ticketId: key, code: r.code, error: r.error });
+            itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: r.code, message: r.error });
+          } else {
+            updatedTickets.push(r.ticket);
+            itemCommits.push({
+              itemIndex: it.itemIndex,
+              status: "succeeded",
+              woNumber: r.ticket?.woNumber,
+              resultPayload: { historyEntryId: r.historyEntryId }
+            });
+          }
+        } else if (claim.job.jobType === "bulk_reassign" && isSupabaseMode()) {
+          const r = await reassignTicketInSupabase({
+            workOrderIdOrWoNumber: key,
+            newInstallerName: claim.job.params?.newInstallerName || void 0,
+            newInstallerId: claim.job.params?.newInstallerId || void 0,
+            reason: String(claim.job.params?.reason || ""),
+            contractorName: user.contractor,
+            performedBy: user.name,
+            performedByRole: user.role,
+            performedById: user.id,
+            userContractor: user.contractor,
+            userContractorId: user.contractorId,
+            userArea: user.area,
+            userRole: user.role,
+            leaveOverride: Boolean(claim.job.params?.leaveOverride),
+            leaveOverrideReason: claim.job.params?.leaveOverrideReason || void 0,
+            preloadedTicket: preloadedMap.get(key) || null,
+            preloadedUsers
+          });
+          if (r.success && r.data?.workOrder) {
+            updatedTickets.push(r.data.workOrder);
+            itemCommits.push({
+              itemIndex: it.itemIndex,
+              status: "succeeded",
+              woNumber: r.data.workOrder?.woNumber,
+              resultPayload: { historyId: r.data.history?.id }
+            });
+          } else {
+            const msg = sanitizePublicErrorMessage(r.error?.message, "Gagal mereassign Work Order.");
+            const code = r.error?.code || "REASSIGN_FAILED";
+            errors.push({ ticketId: key, code, error: msg });
+            itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code, message: msg });
+          }
+        } else if (claim.job.jobType === "bulk_reassign" && isLocalJsonModeAllowed()) {
+          if (localTargetInstallerScopeError || !localTargetInstaller) {
+            const errMsg = localTargetInstallerScopeError || "Teknisi tujuan tidak ditemukan.";
+            errors.push({ ticketId: key, code: "SCOPE_MISMATCH", error: errMsg });
+            itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: "SCOPE_MISMATCH", message: errMsg });
+            return;
+          }
+          const ticket = localTicketByKey.get(key);
+          if (!ticket) {
+            errors.push({ ticketId: key, code: "NOT_FOUND", error: "Work Order tidak ditemukan." });
+            itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: "NOT_FOUND", message: "Work Order tidak ditemukan." });
+            return;
+          }
+          if (!checkTicketAccess(ticket, user)) {
+            errors.push({ ticketId: key, code: "SCOPE_MISMATCH", error: "Di luar cakupan Contractor/Area Leader." });
+            itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: "SCOPE_MISMATCH", message: "Di luar cakupan Contractor/Area Leader." });
+            return;
+          }
+          const targetDateWIB = normalizeDateToIsoServer(ticket.appointmentDate || ticket.date) || getJakartaDateWib2(getNow());
+          const localLeaveRes = await getUserActiveLeaveForDate(
+            {
+              isSupabaseMode: false,
+              isLocalJsonModeAllowed: true,
+              localUsers: db.users,
+              localWorkSchedules: db.staffWorkSchedules ||= [],
+              localHolidays: db.staffNationalHolidays ||= []
+            },
+            localTargetInstaller.id,
+            targetDateWIB,
+            "installer"
+          );
+          if (localLeaveRes.schedule) {
+            const wantLeaveOverride = Boolean(claim.job.params?.leaveOverride);
+            const cleanLeaveOverrideReason = String(claim.job.params?.leaveOverrideReason || "").trim();
+            if (!wantLeaveOverride) {
+              const msg = `Teknisi ${localTargetInstaller.name} sedang ${localLeaveRes.schedule.leaveType} pada tanggal ${targetDateWIB}.`;
+              errors.push({ ticketId: key, code: "INSTALLER_ON_LEAVE", error: msg });
+              itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: "INSTALLER_ON_LEAVE", message: msg });
+              return;
+            }
+            if (user.role !== "super_admin" || cleanLeaveOverrideReason.length < 5) {
+              const msg = "Override blokir cuti membutuhkan Superadmin & alasan minimal 5 karakter.";
+              errors.push({ ticketId: key, code: "FORBIDDEN_LEAVE_OVERRIDE", error: msg });
+              itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: "FORBIDDEN_LEAVE_OVERRIDE", message: msg });
+              return;
+            }
+          }
+          const now = (/* @__PURE__ */ new Date()).toISOString();
+          const prevInstallerSnapshot = ticket.installerName || null;
+          const prevStatusSnapshot = ticket.statusWOInstaller || "Assigned";
+          const preservedStatus = ticket.checkInAt ? ticket.statusWOInstaller || "Assigned" : "Assigned";
+          const cleanReason = String(claim.job.params?.reason || "");
+          ticket.installerName = localTargetInstaller.name;
+          ticket.installerId = localTargetInstaller.id;
+          ticket.installerUid = localTargetInstaller.id;
+          ticket.installerEmail = localTargetInstaller.email || localTargetInstaller.altEmail || ticket.installerEmail;
+          ticket.assignedTo = localTargetInstaller.name;
+          ticket.assignedToUid = localTargetInstaller.id;
+          ticket.statusWOInstaller = preservedStatus;
+          ticket.reassignedAt = now;
+          ticket.reassignedBy = user.name;
+          ticket.reassignmentReason = cleanReason;
+          ticket.updatedAt = now;
+          ticket.updatedBy = user.name;
+          const histEntry = {
+            id: "hist_reassign_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+            woNumber: ticket.woNumber,
+            ticketId: ticket.id,
+            previousInstallerName: prevInstallerSnapshot,
+            newInstallerName: localTargetInstaller.name,
+            newInstallerId: localTargetInstaller.id,
+            leaderName: user.name,
+            leaderId: user.id,
+            contractorName: user.contractor || "Mitra Lapangan",
+            timestamp: now,
+            reason: cleanReason,
+            previousStatus: prevStatusSnapshot,
+            newStatus: preservedStatus,
+            sourceAction: prevInstallerSnapshot ? "reassign" : "initial_assignment"
+          };
+          db.assignmentHistory.unshift(histEntry);
+          updatedTickets.push(ticket);
+          itemCommits.push({
+            itemIndex: it.itemIndex,
+            status: "succeeded",
+            woNumber: ticket.woNumber,
+            resultPayload: { historyId: histEntry.id }
+          });
+        } else {
+          errors.push({ ticketId: key, code: "UNSUPPORTED_MODE", error: "Mode penyimpanan tidak mendukung operasi ini." });
+          itemCommits.push({ itemIndex: it.itemIndex, status: "failed", code: "UNSUPPORTED_MODE", message: "Mode penyimpanan tidak mendukung operasi ini." });
+        }
+      });
+      if (isLocalJsonModeAllowed() && updatedTickets.length > 0) {
+        saveDatabaseToDisk();
+      }
+      await checkpointBulkOperationItems(deletionStoreBridge, jobId, batch.batchNumber, workerId, itemCommits);
+      const committed = await commitBulkOperationBatch(
+        deletionStoreBridge,
+        jobId,
+        batch.batchNumber,
+        workerId,
+        itemCommits,
+        Date.now() - batchStartedAt
+      );
+      const succeededItems = itemCommits.filter((c) => c.status === "succeeded").length;
+      logBulkOpEvent({
+        stage: committed.hasMorePending ? "batch_committed" : "job_completed",
+        jobId,
+        jobType: claim.job.jobType,
+        batchNumber: batch.batchNumber,
+        durationMs: Date.now() - batchStartedAt,
+        succeeded: succeededItems,
+        failed: errors.length,
+        processed: committed.job.processedItems,
+        total: committed.job.totalItems,
+        actorRole: user.role
+      });
+      return res.json({
+        success: true,
+        inProgress: committed.hasMorePending,
+        job: committed.job,
+        updatedTickets,
+        errors
+      });
+    } catch (err) {
+      return handleBulkOpRouteError(res, err, "Gagal mengeksekusi batch operasi bulk.");
+    }
+  });
+  app.post("/api/work-orders/bulk-operations/:jobId/retry-failed", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      const bundle = await loadBulkOperationJobBundle(deletionStoreBridge, jobId, { includeItems: false });
+      if (!bundle) {
+        return res.status(404).json({ success: false, code: "JOB_NOT_FOUND", error: "Pekerjaan bulk tidak ditemukan." });
+      }
+      const access = isActorAllowedToAccessBulkJob(bundle.job, user);
+      if (!access.allowed || !canActorRunBulkOpType(user, bundle.job.jobType)) {
+        return res.status(403).json({
+          success: false,
+          code: access.code || "FORBIDDEN_JOB_ACCESS",
+          error: access.error || "Akses ke job bulk ditolak."
+        });
+      }
+      const retried = await retryFailedBulkOperationItems(deletionStoreBridge, jobId);
+      logBulkOpEvent({
+        stage: "retry_failed_prepared",
+        jobId,
+        jobType: bundle.job.jobType,
+        retryCount: retried.job.retryCount,
+        total: retried.retriedCount,
+        actorRole: user.role
+      });
+      return res.json({ success: true, job: retried.job, retriedCount: retried.retriedCount });
+    } catch (err) {
+      return handleBulkOpRouteError(res, err, "Gagal menyiapkan retry pekerjaan bulk.");
+    }
   });
   app.post("/api/work-orders/:id/approve-report", requireAuth, async (req, res) => {
     const user = req.user;
@@ -50055,10 +52554,12 @@ async function createExpressApp(options) {
         dateTo = ""
       } = req.query;
       let rawTickets = [];
+      const cleanTicketId = ticketId.trim();
       if (isSupabaseMode()) {
-        const sbResult = await getWorkOrdersFromSupabase({
+        const sbResult = cleanTicketId ? await getWorkOrdersByWoNumbersInSupabase([cleanTicketId], { woIds: [cleanTicketId], includeDeleted: false }) : await getWorkOrdersFromSupabase({
           includeArchived: user.role !== "installer",
-          includeDeleted: false
+          includeDeleted: false,
+          lightweight: true
         });
         if (sbResult.success) {
           rawTickets = sbResult.data || [];
@@ -50188,10 +52689,19 @@ async function createExpressApp(options) {
           (h) => String(h.woNumber || "").toLowerCase().includes(q) || String(h.installerName || "").toLowerCase().includes(q) || String(h.vendorName || "").toLowerCase().includes(q) || String(h.area || "").toLowerCase().includes(q) || String(h.remarks || "").toLowerCase().includes(q) || String(h.approvalNotes || "").toLowerCase().includes(q) || String(h.revisionReason || "").toLowerCase().includes(q) || String(h.dispatchApprover || "").toLowerCase().includes(q) || String(h.actorUsername || "").toLowerCase().includes(q)
         );
       }
+      if (req.query.page !== void 0) {
+        const page = Math.max(1, Number(req.query.page || 1) || 1);
+        const limit = Math.min(500, Math.max(1, Number(req.query.limit || 50) || 50));
+        const total = history.length;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const safePage = Math.min(page, totalPages);
+        const paged = history.slice((safePage - 1) * limit, safePage * limit);
+        return res.json({ success: true, data: paged, count: total, page: safePage, limit, totalPages });
+      }
       return res.json({ success: true, data: history, count: history.length });
     } catch (err) {
-      console.error("[API /api/work-orders/progress-history] Error:", err);
-      return res.status(500).json({ success: false, error: err?.message || "Gagal memuat History Progress Report." });
+      console.error("[API /api/work-orders/progress-history] Error:", sanitizePublicErrorMessage(err));
+      return res.status(500).json({ success: false, error: sanitizePublicErrorMessage(err, "Gagal memuat History Progress Report.") });
     }
   });
   app.delete("/api/tickets/:id", requireManagementData, async (req, res) => {
@@ -51953,7 +54463,7 @@ async function createExpressApp(options) {
           code: "INTEGRITY_SIZE_MISMATCH"
         });
       }
-      const hash = crypto17.createHash("sha256");
+      const hash = crypto18.createHash("sha256");
       const fileBuffer = fs4.readFileSync(BACKUP_FILE_PATH);
       hash.update(fileBuffer);
       const actualHash = hash.digest("hex");
@@ -52222,9 +54732,58 @@ async function createExpressApp(options) {
     }
     return (db.tickets || []).filter((t) => !t?.isDeleted).length;
   };
+  const SHEETS_SYNC_LOCK_KEY = "google_sheets_sync_lock";
+  const SHEETS_SYNC_LOCK_TTL_MS = 120 * 1e3;
+  const readSheetsSyncLock = async () => {
+    let raw = db.sheetsSyncLock || null;
+    if (isSupabaseMode()) {
+      try {
+        const r = await readGlobalConfigUnified(SHEETS_SYNC_LOCK_KEY);
+        if (r.success && r.value && typeof r.value === "object") {
+          raw = r.value;
+        }
+      } catch {
+      }
+    }
+    const now = Date.now();
+    if (raw && raw.active && Number(raw.expiresAt || 0) > now && raw.jobId) {
+      return {
+        active: true,
+        jobId: String(raw.jobId),
+        acquiredAt: String(raw.acquiredAt || ""),
+        expiresAt: Number(raw.expiresAt),
+        actorId: raw.actorId ? String(raw.actorId) : null
+      };
+    }
+    return { active: false, jobId: null, acquiredAt: null, expiresAt: 0, actorId: null };
+  };
+  const writeSheetsSyncLock = async (state, actor) => {
+    db.sheetsSyncLock = state;
+    if (isSupabaseMode()) {
+      const lockActor = actor || {
+        id: "system",
+        name: "System",
+        username: "system",
+        email: "system@morajaws.local",
+        role: "super_admin",
+        active: true,
+        passwordHash: "",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await saveGlobalConfigUnified(SHEETS_SYNC_LOCK_KEY, state, lockActor, {
+        forceOverwrite: true,
+        module: SHEETS_SYNC_LOCK_KEY,
+        description: state.active ? `Google Sheets sync lock acquired (${state.jobId})` : "Google Sheets sync lock released"
+      }).catch(() => {
+      });
+    }
+  };
   app.get("/api/integrations/google-sheets/status", requireAuth, async (_req, res) => {
-    const cfg = await loadSheetsConfigPersistent();
-    const recordsCount = await getTotalWorkOrderCountPersistent();
+    const [cfg, recordsCount, syncLock] = await Promise.all([
+      loadSheetsConfigPersistent(),
+      getTotalWorkOrderCountPersistent(),
+      readSheetsSyncLock()
+    ]);
     const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       success: true,
@@ -52252,8 +54811,8 @@ async function createExpressApp(options) {
         destSheetName: cfg.destSheetName || "Work_Orders"
       },
       recordsCount,
-      isSyncing: isSyncInProgress,
-      currentJobId: currentSyncJobId
+      isSyncing: syncLock.active,
+      currentJobId: syncLock.jobId
     });
   });
   app.post("/api/integrations/google-sheets/test", requireSuperAdmin, async (req, res) => {
@@ -52366,11 +54925,12 @@ async function createExpressApp(options) {
     }
   });
   app.post("/api/integrations/google-sheets/sync", requireSuperAdmin, async (req, res) => {
-    if (isSyncInProgress) {
+    const existingSyncLock = await readSheetsSyncLock();
+    if (existingSyncLock.active) {
       return res.status(409).json({
-        error: `Sinkronisasi sedang berlangsung (Job ID: ${currentSyncJobId}).`,
+        error: `Sinkronisasi sedang berlangsung (Job ID: ${existingSyncLock.jobId}).`,
         code: "SYNC_IN_PROGRESS",
-        jobId: currentSyncJobId
+        jobId: existingSyncLock.jobId
       });
     }
     const {
@@ -52395,8 +54955,16 @@ async function createExpressApp(options) {
     const jobId = "sync_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6);
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
     const startMs = Date.now();
-    isSyncInProgress = true;
-    currentSyncJobId = jobId;
+    await writeSheetsSyncLock(
+      {
+        active: true,
+        jobId,
+        acquiredAt: startedAt,
+        expiresAt: Date.now() + SHEETS_SYNC_LOCK_TTL_MS,
+        actorId: req.user.id
+      },
+      req.user
+    );
     try {
       const headers = {};
       if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -52609,13 +55177,14 @@ async function createExpressApp(options) {
               throw new Error(bulkRes.data.failedErrors[0] || `Sebagian (${bulkRes.data.failedCount}) WO dari Google Sheets gagal disimpan ke Supabase.`);
             }
           }
-          for (const [id, updates] of updatedSupabaseMap.entries()) {
+          const updateEntries = Array.from(updatedSupabaseMap.entries());
+          await runWithBoundedConcurrency(updateEntries, 4, async ([id, updates]) => {
             const upRes = await updateWorkOrderInSupabase(id, updates);
             if (!upRes.success) {
               throw new Error(upRes.error?.message || `Gagal memperbarui WO ${id} di Supabase.`);
             }
             updatedCount++;
-          }
+          });
           if (newCount > 0 || updatedCount > 0) {
             broadcastSupabaseChange("work_orders", "INSERT", { batchId: jobId, imported: newCount, updated: updatedCount });
           }
@@ -52780,7 +55349,7 @@ async function createExpressApp(options) {
     } catch (err) {
       const durationMs = Date.now() - startMs;
       const completedAt = (/* @__PURE__ */ new Date()).toISOString();
-      const errMsg = err?.message || "Kegagalan sinkronisasi dengan Google Sheets.";
+      const errMsg = sanitizePublicErrorMessage(err, "Kegagalan sinkronisasi dengan Google Sheets.");
       await saveSheetsConfigPersistent({
         ...persistedSheetsCfg,
         lastSyncAt: completedAt,
@@ -52813,8 +55382,10 @@ async function createExpressApp(options) {
         durationMs
       });
     } finally {
-      isSyncInProgress = false;
-      currentSyncJobId = null;
+      await writeSheetsSyncLock(
+        { active: false, jobId: null, acquiredAt: null, expiresAt: 0, actorId: null },
+        req.user
+      );
     }
   });
   app.post("/api/attachments", requireAuth, async (req, res) => {
@@ -54963,7 +57534,7 @@ async function createExpressApp(options) {
           templateType: typeof body.templateType === "string" ? body.templateType : "CUSTOM",
           duplicatePolicy: importMode === "update" ? "update_allowed" : body.duplicatePolicy === "update_allowed" ? "update_allowed" : "skip",
           autoRegisterContractors: body.autoRegisterContractors !== false,
-          batchSize: Number(body.batchSize) || 500,
+          batchSize: Number(body.batchSize) || DEFAULT_IMPORT_BATCH_SIZE,
           totalRows,
           clientRequestId: typeof body.clientRequestId === "string" ? body.clientRequestId.trim() : void 0
         },
@@ -54974,6 +57545,21 @@ async function createExpressApp(options) {
       return handleImportRouteError(res, err, "CREATE_JOB_FAILED", "Gagal membuat import job.");
     }
   });
+  const authorizeImportJobAccess = async (jobId, user, res) => {
+    const job = await enterpriseImportEngine.getImportJobDetail(jobId);
+    if (!job) {
+      res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Import job tidak ditemukan." } });
+      return null;
+    }
+    if (user.role !== "super_admin" && job.createdById && job.createdById !== user.id) {
+      res.status(403).json({
+        success: false,
+        error: { code: "FORBIDDEN_JOB_ACCESS", message: "Anda tidak memiliki akses ke import job milik pengguna lain." }
+      });
+      return null;
+    }
+    return job;
+  };
   app.post("/api/imports/jobs/:jobId/stage", requireImportPermission, async (req, res) => {
     try {
       if (!ensureImportDbAvailable(res)) return;
@@ -55017,6 +57603,8 @@ async function createExpressApp(options) {
           error: { code: "STAGE_CHUNK_TOO_LARGE", message: `Maksimal ${MAX_STAGE_CHUNK_ROWS} baris per request staging.` }
         });
       }
+      const authJob = await authorizeImportJobAccess(jobId, req.user, res);
+      if (!authJob) return;
       const stageRes = await enterpriseImportEngine.stageJobRows(jobId, rows, {
         startRowNumber: typeof startRowNumber === "number" ? startRowNumber : void 0,
         validationMode: validationMode === "standard" ? "standard" : "strict"
@@ -55033,6 +57621,8 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
+      const authJob = await authorizeImportJobAccess(jobId, req.user, res);
+      if (!authJob) return;
       const job = await enterpriseImportEngine.startJob(jobId);
       return res.json({ success: true, data: job });
     } catch (err) {
@@ -55047,6 +57637,8 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
+      const authJob = await authorizeImportJobAccess(jobId, user, res);
+      if (!authJob) return;
       const { batchNumber, retryFailed } = req.body || {};
       if (batchNumber !== void 0 && (!Number.isInteger(batchNumber) || batchNumber < 1)) {
         return res.status(400).json({
@@ -55075,6 +57667,8 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
+      const authJob = await authorizeImportJobAccess(jobId, user, res);
+      if (!authJob) return;
       const job = await enterpriseImportEngine.cancelImportJob(jobId, { id: user.id, name: user.name, role: user.role });
       await logServerAuditAsync("Enterprise Import Job Cancelled", "import_batch", jobId, `Job ${jobId} dibatalkan oleh ${user.name}`, user);
       return res.json({ success: true, data: job });
@@ -55090,6 +57684,8 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
+      const authJob = await authorizeImportJobAccess(jobId, user, res);
+      if (!authJob) return;
       const job = await enterpriseImportEngine.retryFailedBatches(jobId, { id: user.id, name: user.name, role: user.role });
       return res.json({ success: true, data: job });
     } catch (err) {
@@ -55099,9 +57695,11 @@ async function createExpressApp(options) {
   app.get("/api/imports/jobs", requireImportPermission, async (req, res) => {
     try {
       if (!ensureImportDbAvailable(res)) return;
+      const user = req.user;
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
       const jobs = await enterpriseImportEngine.listImportJobs(limit);
-      return res.json({ success: true, data: jobs });
+      const scopedJobs = user.role === "super_admin" ? jobs : jobs.filter((j) => !j.createdById || j.createdById === user.id);
+      return res.json({ success: true, data: scopedJobs });
     } catch (err) {
       return handleImportRouteError(res, err, "LIST_JOBS_FAILED", "Gagal mengambil daftar import job.");
     }
@@ -55113,10 +57711,8 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
-      const job = await enterpriseImportEngine.getImportJobDetail(jobId);
-      if (!job) {
-        return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Import job tidak ditemukan." } });
-      }
+      const job = await authorizeImportJobAccess(jobId, req.user, res);
+      if (!job) return;
       return res.json({ success: true, data: job });
     } catch (err) {
       return handleImportRouteError(res, err, "GET_JOB_FAILED", "Gagal mengambil detail import job.");
@@ -55129,6 +57725,8 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
+      const authJob = await authorizeImportJobAccess(jobId, req.user, res);
+      if (!authJob) return;
       const format = String(req.query.format || "json").toLowerCase();
       if (format === "csv") {
         const csv = await enterpriseImportEngine.formatJobErrorsCsv(jobId);
@@ -55152,26 +57750,30 @@ async function createExpressApp(options) {
       if (!isValidImportJobId(jobId)) {
         return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
       }
-      const job = await enterpriseImportEngine.getImportJobDetail(jobId);
-      if (!job) {
-        return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Import job tidak ditemukan." } });
-      }
-      const limit = Math.min(5e3, Math.max(1, Number(req.query.limit) || 3e3));
+      const job = await authorizeImportJobAccess(jobId, user, res);
+      if (!job) return;
+      const limit = Math.min(5e3, Math.max(1, Number(req.query.limit) || 1e3));
+      const offset = Math.max(0, Number(req.query.offset) || 0);
       let rawTickets = [];
+      let hasMore = false;
       if (job.importMode === "update") {
-        rawTickets = await enterpriseImportEngine.getSucceededWorkOrdersForJob(jobId, limit);
+        const allUpdated = await enterpriseImportEngine.getSucceededWorkOrdersForJob(jobId, offset + limit + 1);
+        hasMore = allUpdated.length > offset + limit;
+        rawTickets = allUpdated.slice(offset, offset + limit);
       } else {
-        const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit });
+        const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit: limit + 1, offset });
         if (!woRes.success) {
           return res.status(503).json({
             success: false,
             error: {
               code: woRes.error?.code || "BATCH_WO_QUERY_FAILED",
-              message: woRes.error?.message || "Gagal mengambil daftar WO hasil import dari database."
+              message: sanitizePublicErrorMessage(woRes.error?.message, "Gagal mengambil daftar WO hasil import dari database.")
             }
           });
         }
-        rawTickets = woRes.data || [];
+        const fetched = woRes.data || [];
+        hasMore = fetched.length > limit;
+        rawTickets = hasMore ? fetched.slice(0, limit) : fetched;
       }
       const todayWIB = getJakartaDateStringServer2();
       const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
@@ -55180,7 +57782,10 @@ async function createExpressApp(options) {
         data: {
           job,
           tickets: scoped,
-          total: scoped.length
+          total: scoped.length,
+          offset,
+          limit,
+          hasMore
         }
       });
     } catch (err) {
@@ -55190,9 +57795,11 @@ async function createExpressApp(options) {
   app.get("/api/imports/history", requireImportPermission, async (req, res) => {
     try {
       if (!ensureImportDbAvailable(res)) return;
+      const user = req.user;
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
       const history = await enterpriseImportEngine.listImportHistory(limit);
-      return res.json({ success: true, data: history });
+      const scopedHistory = user.role === "super_admin" ? history : history.filter((h) => !h.importedById || h.importedById === user.id);
+      return res.json({ success: true, data: scopedHistory });
     } catch (err) {
       return handleImportRouteError(res, err, "LIST_HISTORY_FAILED", "Gagal mengambil riwayat impor.");
     }
@@ -56182,7 +58789,7 @@ async function createExpressApp(options) {
       }
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const newInstaller = {
-        id: `usr_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`,
+        id: `usr_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`,
         name: cleanName,
         username: cleanUsername,
         email: cleanEmail,
@@ -58172,7 +60779,266 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         serverTime: getNow().toISOString()
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err?.message || "Gagal memuat work orders secara bertahap." });
+      return res.status(500).json({ success: false, error: sanitizePublicErrorMessage(err, "Gagal memuat work orders secara bertahap.") });
+    }
+  });
+  app.get("/api/work-orders/export", requireAuth, async (req, res) => {
+    try {
+      const todayWIB = getJakartaDateStringServer2(getNow());
+      if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
+        return;
+      }
+      if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
+        return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
+      }
+      const modeRaw = String(req.query.mode || "all").toLowerCase();
+      const mode = modeRaw === "report_data" || modeRaw === "overdue" || modeRaw === "exception" ? modeRaw : "all";
+      const format = String(req.query.format || "json").toLowerCase() === "csv" ? "csv" : "json";
+      const limit = Math.min(1e3, Math.max(1, Number(req.query.limit || 500) || 500));
+      const includeArchived = req.user.role === "installer" ? false : req.query.includeArchived === "true";
+      const cursorCreatedAt = String(req.query.cursorCreatedAt || "").trim() || void 0;
+      const cursorId = String(req.query.cursorId || "").trim() || void 0;
+      if (cursorCreatedAt && !cursorId || !cursorCreatedAt && cursorId) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_CURSOR",
+          error: "Parameter cursorCreatedAt dan cursorId harus disertakan bersamaan."
+        });
+      }
+      const qSearch = String(req.query.search || "").trim();
+      const qArea = String(req.query.area || "").trim();
+      const qContractor = String(req.query.contractor || "").trim();
+      const qStatusAgent = String(req.query.statusWOAgent || "").trim();
+      const qStatusInstaller = String(req.query.statusWOInstaller || "").trim();
+      const qApptDateRaw = req.user.role === "installer" ? "" : String(req.query.appointmentDate || "").trim();
+      const qApptDateFromRaw = req.user.role === "installer" ? "" : String(req.query.appointmentDateFrom || req.query.startDate || req.query.dateFrom || "").trim();
+      const qApptDateToRaw = req.user.role === "installer" ? "" : String(req.query.appointmentDateTo || req.query.endDate || req.query.dateTo || "").trim();
+      const qApptDate = qApptDateRaw ? normalizeAppointmentDate(qApptDateRaw) || "" : "";
+      if (qApptDateRaw && !qApptDate) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_FORMAT", error: `Format appointmentDate "${qApptDateRaw}" tidak valid.` });
+      }
+      const qApptDateFrom = qApptDateFromRaw ? normalizeAppointmentDate(qApptDateFromRaw) || "" : "";
+      if (qApptDateFromRaw && !qApptDateFrom) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_FORMAT", error: `Format Tanggal Mulai "${qApptDateFromRaw}" tidak valid.` });
+      }
+      const qApptDateTo = qApptDateToRaw ? normalizeAppointmentDate(qApptDateToRaw) || "" : "";
+      if (qApptDateToRaw && !qApptDateTo) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_FORMAT", error: `Format Tanggal Akhir "${qApptDateToRaw}" tidak valid.` });
+      }
+      if (qApptDateFrom && qApptDateTo && qApptDateTo < qApptDateFrom) {
+        return res.status(400).json({ success: false, code: "INVALID_DATE_RANGE", error: "Tanggal Akhir tidak boleh lebih kecil daripada Tanggal Mulai." });
+      }
+      const matchesModeFilter = (ticket) => {
+        if (mode === "overdue") return ticket.woClassification === "overdue";
+        if (mode === "exception") return ticket.woClassification === "exception";
+        return true;
+      };
+      const streamCsv = format === "csv" && req.query.stream === "true";
+      const csvEscape = (val) => {
+        const s = String(val ?? "");
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const csvHeaders = [
+        "WO Number",
+        "Customer ID",
+        "Customer Name",
+        "Phone",
+        "Address",
+        "Area",
+        "Contractor",
+        "Leader",
+        "Installer",
+        "Appointment Date",
+        "Slot Time",
+        "Status WO Agent",
+        "Status WO Installer",
+        "Approval Status",
+        "Ticket Result",
+        "Classification",
+        "Created At",
+        "Updated At"
+      ];
+      const ticketToCsvLine = (t) => [
+        t.woNumber,
+        t.idCustomer || t.customerId || "",
+        t.customerName,
+        t.customerPhone,
+        t.address,
+        t.area,
+        t.contactorName || t.contractorName || t.contractor,
+        t.leaderName,
+        t.installerName,
+        t.appointmentDate || t.date || "",
+        t.slotTime || "",
+        t.statusWOAgent || "",
+        t.statusWOInstaller || "",
+        t.approvalStatus || "",
+        t.ticketResult || "",
+        t.woClassification || "",
+        t.createdAt || "",
+        t.updatedAt || ""
+      ].map(csvEscape).join(",");
+      const fetchExportCursorPage = async (curTs, curId) => {
+        if (isSupabaseMode()) {
+          const batchCollected = [];
+          let pageHasMore2 = false;
+          let pageNextCursor = null;
+          let localTs = curTs;
+          let localId = curId;
+          const maxSeeks = mode === "overdue" || mode === "exception" ? 5 : 1;
+          for (let seek = 0; seek < maxSeeks; seek++) {
+            const pageRes = await getWorkOrdersCursorPageFromSupabase({
+              limit,
+              includeArchived,
+              area: qArea && qArea.toLowerCase() !== "all" ? qArea : void 0,
+              contractor: qContractor && qContractor.toLowerCase() !== "all" ? qContractor : void 0,
+              statusWOAgent: qStatusAgent && qStatusAgent.toLowerCase() !== "all" ? qStatusAgent : void 0,
+              statusWOInstaller: qStatusInstaller && qStatusInstaller.toLowerCase() !== "all" ? qStatusInstaller : void 0,
+              appointmentDate: qApptDate || void 0,
+              appointmentDateFrom: qApptDateFrom || void 0,
+              appointmentDateTo: qApptDateTo || void 0,
+              search: qSearch || void 0,
+              cursorCreatedAt: localTs,
+              cursorId: localId,
+              userRole: req.user.role,
+              userId: req.user.id,
+              userFirebaseUid: req.user.firebaseUid,
+              userContractor: req.user.contractor || req.user.contractorId
+            });
+            if (!pageRes.success || !pageRes.data) {
+              return { error: pageRes.error, rows: [], hasMore: false, nextCursor: null };
+            }
+            const scopedBatch = scopeTicketsForUser(pageRes.data.tickets, req.user, todayWIB).map((t) => attachClassificationMetadata(t, todayWIB)).filter(matchesModeFilter);
+            batchCollected.push(...scopedBatch);
+            pageHasMore2 = pageRes.data.hasMore;
+            pageNextCursor = pageRes.data.nextCursor;
+            if (!pageHasMore2 || !pageNextCursor || batchCollected.length >= limit) break;
+            localTs = pageNextCursor.createdAt;
+            localId = pageNextCursor.id;
+          }
+          return { error: null, rows: batchCollected, hasMore: pageHasMore2, nextCursor: pageNextCursor };
+        }
+        const sortedLocal = (db.tickets || []).filter((t) => t && !t.isDeleted && (includeArchived || !t.isArchived)).slice().sort((a, b) => {
+          const ta = String(a?.createdAt || "");
+          const tb = String(b?.createdAt || "");
+          if (ta !== tb) return tb.localeCompare(ta);
+          return String(a?.id || "").localeCompare(String(b?.id || ""));
+        });
+        const keysetFiltered = curTs && curId ? sortedLocal.filter((t) => {
+          const tc = String(t?.createdAt || "");
+          const tid = String(t?.id || "");
+          return tc < curTs || tc === curTs && tid > curId;
+        }) : sortedLocal;
+        const scopedAll = scopeTicketsForUser(keysetFiltered, req.user, todayWIB).map(
+          (t) => attachClassificationMetadata(t, todayWIB)
+        );
+        const qSearchLower = qSearch.toLowerCase();
+        const filteredLocal = scopedAll.filter((t) => {
+          if (qArea && qArea.toLowerCase() !== "all" && String(t.area || "").toLowerCase() !== qArea.toLowerCase()) return false;
+          if (qContractor && qContractor.toLowerCase() !== "all") {
+            const c = String(t.contractor || t.contractorName || "").toLowerCase();
+            if (c !== qContractor.toLowerCase()) return false;
+          }
+          if (qStatusAgent && qStatusAgent.toLowerCase() !== "all" && String(t.statusWOAgent || "").toLowerCase() !== qStatusAgent.toLowerCase()) return false;
+          if (qStatusInstaller && qStatusInstaller.toLowerCase() !== "all" && String(t.statusWOInstaller || "").toLowerCase() !== qStatusInstaller.toLowerCase()) return false;
+          if (qApptDate && String(getStrictAppointmentDateServer(t) || "") !== qApptDate) return false;
+          if (qApptDateFrom || qApptDateTo) {
+            const woDate = getStrictAppointmentDateServer(t);
+            if (!woDate) return false;
+            if (qApptDateFrom && woDate < qApptDateFrom) return false;
+            if (qApptDateTo && woDate > qApptDateTo) return false;
+          }
+          if (qSearchLower) {
+            const hay = [t.woNumber, t.idCustomer, t.customerName, t.customerPhone, t.address, t.area, t.contractor, t.installerName].filter(Boolean).join(" ").toLowerCase();
+            if (!hay.includes(qSearchLower)) return false;
+          }
+          return matchesModeFilter(t);
+        });
+        const pageSlice = filteredLocal.slice(0, limit);
+        const pageHasMore = filteredLocal.length > limit;
+        const last = pageSlice.length > 0 ? pageSlice[pageSlice.length - 1] : null;
+        return {
+          error: null,
+          rows: pageSlice,
+          hasMore: pageHasMore,
+          nextCursor: pageHasMore && last?.id && last?.createdAt ? { createdAt: String(last.createdAt), id: String(last.id) } : null
+        };
+      };
+      if (streamCsv) {
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="morajaws_export_${mode}_${todayWIB}.csv"`);
+        res.setHeader("Transfer-Encoding", "chunked");
+        res.status(200);
+        res.write(csvHeaders.join(","));
+        let curTs = cursorCreatedAt;
+        let curId = cursorId;
+        const seenStreamIds = /* @__PURE__ */ new Set();
+        const MAX_STREAM_PAGES = 200;
+        for (let pageIdx = 0; pageIdx < MAX_STREAM_PAGES; pageIdx++) {
+          const page = await fetchExportCursorPage(curTs, curId);
+          if (page.error) {
+            if (pageIdx === 0) {
+              return res.status(503).json({
+                success: false,
+                code: page.error.code || "DATABASE_UNAVAILABLE",
+                error: sanitizePublicErrorMessage(page.error.message, "Database authoritative Supabase tidak dapat diakses.")
+              });
+            }
+            break;
+          }
+          const uniqueRows = page.rows.filter((r) => {
+            const rid = String(r?.id || "");
+            if (!rid || seenStreamIds.has(rid)) return false;
+            seenStreamIds.add(rid);
+            return true;
+          });
+          if (uniqueRows.length > 0) {
+            res.write("\r\n" + uniqueRows.map(ticketToCsvLine).join("\r\n"));
+          }
+          if (!page.hasMore || !page.nextCursor) {
+            break;
+          }
+          if (page.nextCursor.createdAt === curTs && page.nextCursor.id === curId) {
+            break;
+          }
+          curTs = page.nextCursor.createdAt;
+          curId = page.nextCursor.id;
+        }
+        return res.end();
+      }
+      const firstPage = await fetchExportCursorPage(cursorCreatedAt, cursorId);
+      if (firstPage.error) {
+        return res.status(503).json({
+          success: false,
+          code: firstPage.error.code || "DATABASE_UNAVAILABLE",
+          error: sanitizePublicErrorMessage(firstPage.error.message, "Database authoritative Supabase tidak dapat diakses.")
+        });
+      }
+      const collected = firstPage.rows;
+      const hasMore = firstPage.hasMore;
+      const nextCursor = firstPage.nextCursor;
+      if (format === "csv") {
+        const lines = [csvHeaders.join(","), ...collected.map(ticketToCsvLine)];
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("X-Has-More", hasMore ? "true" : "false");
+        if (nextCursor) {
+          res.setHeader("X-Next-Cursor-Created-At", nextCursor.createdAt);
+          res.setHeader("X-Next-Cursor-Id", nextCursor.id);
+        }
+        return res.status(200).send(lines.join("\r\n"));
+      }
+      return res.json({
+        success: true,
+        mode,
+        limit,
+        count: collected.length,
+        hasMore,
+        nextCursor,
+        operationalDateWIB: todayWIB,
+        tickets: collected
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: sanitizePublicErrorMessage(err, "Gagal mengekspor data work order.") });
     }
   });
   app.get("/api/work-orders", requireAuth, async (req, res) => {
@@ -58184,9 +61050,42 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
         return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
       }
+      const hasExplicitPage = req.query.page !== void 0 || req.query.limit !== void 0;
+      const requestedLightweight = req.query.lightweight === "true";
+      if (hasExplicitPage && isSupabaseMode() && req.user.role !== "installer") {
+        const page = Math.max(1, Number(req.query.page || 1) || 1);
+        const limit = Math.min(500, Math.max(1, Number(req.query.limit || 50) || 50));
+        const pagedRes = await getWorkOrdersFromSupabasePaginated({
+          page,
+          limit,
+          includeArchived: req.query.includeArchived === "true",
+          lightweight: requestedLightweight,
+          userRole: req.user.role,
+          userId: req.user.id,
+          userFirebaseUid: req.user.firebaseUid,
+          userContractor: req.user.contractor || req.user.contractorId
+        });
+        if (pagedRes.success && pagedRes.data) {
+          const scopedPaged = scopeTicketsForUser(pagedRes.data.tickets, req.user, todayWIB);
+          return res.json({
+            success: true,
+            workOrders: scopedPaged,
+            count: scopedPaged.length,
+            total: pagedRes.data.total,
+            page: pagedRes.data.page,
+            limit: pagedRes.data.limit,
+            totalPages: pagedRes.data.totalPages
+          });
+        }
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
+        }
+      }
       let tickets = [];
       if (isSupabaseMode()) {
-        const supaRes = await getWorkOrdersFromSupabase();
+        const supaRes = await getWorkOrdersFromSupabase({
+          lightweight: requestedLightweight
+        });
         if (supaRes.success && supaRes.data) {
           tickets = supaRes.data;
         } else if (!isLocalJsonModeAllowed()) {
@@ -58202,7 +61101,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       );
       res.json({ success: true, workOrders: scopedTickets, count: scopedTickets.length });
     } catch (err) {
-      res.status(500).json({ success: false, error: err?.message || "Gagal memuat work orders." });
+      res.status(500).json({ success: false, error: sanitizePublicErrorMessage(err, "Gagal memuat work orders.") });
     }
   });
   app.get(["/api/work-orders/:id", "/api/tickets/:id"], requireAuth, async (req, res) => {
@@ -58768,7 +61667,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
       const requestedSessionId = String(req.body?.sessionId || req.body?.session_id || "").trim();
-      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto17.randomBytes(12).toString("hex")}`;
+      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto18.randomBytes(12).toString("hex")}`;
       const ensured = await ensureInstallerTrackingSession({
         installer: {
           id: user.id,
@@ -59357,7 +62256,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(400).json({ success: false, error: "Pesan atau catatan tindakan wajib diisi." });
       }
       const record = {
-        id: `sla_act_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`,
+        id: `sla_act_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`,
         actionType,
         ticketId: ticketId ? String(ticketId) : void 0,
         woNumber: woNumber ? String(woNumber) : void 0,
@@ -59390,7 +62289,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (postToLiveChat && ticketId) {
         const msgCategory = actionType === "ESCALATE_DISPATCH" || actionType === "BYPASS_PERMIT" ? "ISSUE" : "GENERAL";
         const chatText = `[SLA Governance: ${actionType}] ${record.message}`;
-        const msgId = `msg_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`;
+        const msgId = `msg_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`;
         const nowIso = record.createdAt;
         let savedSlaMsg = {
           id: msgId,
@@ -59657,27 +62556,16 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       const prevSnapshotMap = /* @__PURE__ */ new Map();
       if (isSupabaseMode()) {
         const cleanReassignKeys = Array.from(new Set(ticketIds.map((id) => String(id || "").trim()).filter(Boolean)));
-        const sbReassignClient = getSupabaseBackendClient();
-        if (sbReassignClient && cleanReassignKeys.length > 0) {
-          try {
-            for (let i = 0; i < cleanReassignKeys.length; i += 120) {
-              const { data: preRows } = await sbReassignClient.from("work_orders").select("*").in("id", cleanReassignKeys.slice(i, i + 120));
-              for (const row of preRows || []) {
-                const snap = postgresRowToTicket(row);
-                if (snap?.id) prevSnapshotMap.set(String(snap.id), snap);
-                if (snap?.woNumber) prevSnapshotMap.set(String(snap.woNumber), snap);
-              }
-            }
-          } catch {
-          }
+        const [preloadedTicketsMap, usersRes] = await Promise.all([
+          preloadTicketsByIdOrWoMap(cleanReassignKeys),
+          getUsersFromSupabase(false).catch(() => null)
+        ]);
+        for (const [k, snap] of preloadedTicketsMap.entries()) {
+          prevSnapshotMap.set(k, snap);
         }
-        for (const key of cleanReassignKeys) {
-          if (!prevSnapshotMap.has(key)) {
-            const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
-            if (preFetch?.success && preFetch.data) {
-              prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
-            }
-          }
+        const preloadedUsers = usersRes?.success && Array.isArray(usersRes.data) ? usersRes.data : void 0;
+        await runWithBoundedConcurrency(cleanReassignKeys, 4, async (key) => {
+          const preloadedTicket = prevSnapshotMap.get(key) || null;
           const r = await reassignTicketInSupabase({
             workOrderIdOrWoNumber: key,
             newInstallerName: cleanTargetName || void 0,
@@ -59692,7 +62580,9 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
             userArea: user.area,
             userRole: user.role,
             leaveOverride: wantLeaveOverride,
-            leaveOverrideReason: cleanLeaveOverrideReason
+            leaveOverrideReason: cleanLeaveOverrideReason,
+            preloadedTicket,
+            preloadedUsers
           });
           if (r.success && r.data) {
             reassigned.push({
@@ -59712,12 +62602,12 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           } else {
             failed.push({
               id: key,
-              error: r.error?.message || "Gagal mereassign Work Order.",
+              error: sanitizePublicErrorMessage(r.error?.message, "Gagal mereassign Work Order."),
               code: r.error?.code,
               details: r.error?.details
             });
           }
-        }
+        });
       } else if (isLocalJsonModeAllowed()) {
         const normStr2 = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
         const targetInstaller = db.users.find(
@@ -59730,19 +62620,23 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
             code: "SCOPE_MISMATCH"
           });
         }
-        for (const rawId of ticketIds) {
-          let targetStatusIfCheckedIn = function(st) {
-            return st || "Assigned";
-          };
+        const localTicketByKey = /* @__PURE__ */ new Map();
+        for (const t of db.tickets || []) {
+          if (!t) continue;
+          if (t.id) localTicketByKey.set(String(t.id), t);
+          if (t.woNumber) localTicketByKey.set(String(t.woNumber), t);
+        }
+        const targetStatusIfCheckedIn = (st) => st || "Assigned";
+        await runWithBoundedConcurrency(ticketIds, 4, async (rawId) => {
           const key = String(rawId || "").trim();
-          const ticket = db.tickets.find((t) => t.id === key || t.woNumber === key);
+          const ticket = localTicketByKey.get(key);
           if (!ticket) {
             failed.push({ id: key, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
-            continue;
+            return;
           }
           if (!checkTicketAccess(ticket, user)) {
             failed.push({ id: key, error: "Di luar cakupan Contractor/Area Leader.", code: "SCOPE_MISMATCH" });
-            continue;
+            return;
           }
           const targetDateWIB = normalizeDateToIsoServer(ticket.appointmentDate || ticket.date) || getJakartaDateWib2(getNow());
           const localLeaveRes = await getUserActiveLeaveForDate(
@@ -59761,11 +62655,11 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
             if (wantLeaveOverride) {
               if (user.role !== "super_admin") {
                 failed.push({ id: key, error: "Hanya Superadmin yang berwenang melakukan override blokir cuti/libur.", code: "FORBIDDEN_LEAVE_OVERRIDE" });
-                continue;
+                return;
               }
               if (!cleanLeaveOverrideReason || cleanLeaveOverrideReason.length < 5) {
                 failed.push({ id: key, error: "Alasan override wajib minimal 5 karakter.", code: "INVALID_OVERRIDE_REASON" });
-                continue;
+                return;
               }
               await logServerAuditAsync(
                 "WO_LEAVE_BLOCK_OVERRIDDEN",
@@ -59792,7 +62686,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
                   canOverride: user.role === "super_admin"
                 }
               });
-              continue;
+              return;
             }
           }
           prevSnapshotMap.set(String(ticket.id), { ...ticket });
@@ -59829,8 +62723,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           };
           db.assignmentHistory.unshift(histEntry);
           reassigned.push({ workOrder: ticket, historyEntry: histEntry });
+        });
+        if (reassigned.length > 0) {
+          saveDatabaseToDisk();
         }
-        saveDatabaseToDisk();
       }
       const resolvedBulkLabel = reassigned[0]?.workOrder?.installerName || cleanTargetName || cleanTargetId;
       if (reassigned.length > 0) {
@@ -59953,8 +62849,11 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
   });
   app.get("/api/sync/status", requireAuth, async (_req, res) => {
-    const cfg = await loadSheetsConfigPersistent();
-    const recordsCount = await getTotalWorkOrderCountPersistent();
+    const [cfg, recordsCount, syncLock] = await Promise.all([
+      loadSheetsConfigPersistent(),
+      getTotalWorkOrderCountPersistent(),
+      readSheetsSyncLock()
+    ]);
     const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       appDbStatus: isSupabaseMode() ? "Connected" : isLocalJsonModeAllowed() ? "Connected" : "Disconnected",
@@ -59966,8 +62865,8 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       totalRecordsProcessed: recordsCount,
       totalRecordsFailed: 0,
       pendingChangesCount: 0,
-      isSyncing: isSyncInProgress,
-      currentJobId: currentSyncJobId
+      isSyncing: syncLock.active,
+      currentJobId: syncLock.jobId
     });
   });
   app.post("/api/sync/check-connection", requireAuth, async (_req, res) => {
@@ -60005,7 +62904,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     const startMs = Date.now();
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const jobId = "sync_" + Date.now() + "_" + crypto17.randomBytes(4).toString("hex");
+    const jobId = "sync_" + Date.now() + "_" + crypto18.randomBytes(4).toString("hex");
     try {
       const cfg = await loadSheetsConfigPersistent();
       let resultMessage = "";
@@ -60496,33 +63395,9 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       let allTickets = [];
       let messagesList = [];
       if (isSupabaseMode()) {
-        const PAGE_LIMIT = 500;
-        const MAX_PAGES = 40;
-        const collected = [];
-        let supaOk = true;
-        for (let page = 1; page <= MAX_PAGES; page++) {
-          const pageRes = await getWorkOrdersFromSupabasePaginated({
-            page,
-            limit: PAGE_LIMIT,
-            userRole: user.role,
-            userId: user.id,
-            userFirebaseUid: user.firebaseUid,
-            userContractor: user.contractor,
-            lightweight: true
-          });
-          if (!pageRes.success || !pageRes.data) {
-            supaOk = false;
-            break;
-          }
-          const pageTickets = Array.isArray(pageRes.data.tickets) ? pageRes.data.tickets : [];
-          collected.push(...pageTickets);
-          const totalPages = Math.max(1, Number(pageRes.data.totalPages || 1));
-          if (page >= totalPages || pageTickets.length < PAGE_LIMIT) {
-            break;
-          }
-        }
-        if (supaOk) {
-          allTickets = collected;
+        const headsRes = await getScopedActiveWorkOrderHeadsFromSupabase();
+        if (headsRes.success && Array.isArray(headsRes.data)) {
+          allTickets = headsRes.data;
         } else if (isLocalJsonModeAllowed()) {
           allTickets = db.tickets;
         } else {
@@ -60558,7 +63433,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     } catch (err) {
       return res.status(500).json({
         success: false,
-        error: err?.message || "Gagal menghitung ringkasan pesan belum dibaca."
+        error: sanitizePublicErrorMessage(err, "Gagal menghitung ringkasan pesan belum dibaca.")
       });
     }
   });
@@ -61302,7 +64177,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (cronSecret && bearerToken) {
         const expectedBuf = Buffer.from(cronSecret, "utf8");
         const actualBuf = Buffer.from(bearerToken, "utf8");
-        if (expectedBuf.length === actualBuf.length && crypto17.timingSafeEqual(expectedBuf, actualBuf)) {
+        if (expectedBuf.length === actualBuf.length && crypto18.timingSafeEqual(expectedBuf, actualBuf)) {
           authorizedViaSecret = true;
         }
       }
@@ -61371,10 +64246,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(400).json({ received: false });
     }
   });
-  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto17.randomUUID());
+  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto18.randomUUID());
   app.use("/api/deletion", (req, res, next) => {
     const incoming = String(req.headers["x-request-id"] || "").trim();
-    const requestId = incoming || crypto17.randomUUID();
+    const requestId = incoming || crypto18.randomUUID();
     req.deletionRequestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     res.setHeader("Cache-Control", "no-store");

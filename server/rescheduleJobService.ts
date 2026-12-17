@@ -18,7 +18,10 @@ import {
   createBulkOperationJobRecord,
   findActiveOrRecentBulkJob,
   isActorAllowedToAccessBulkJob,
+  loadBulkOperationFailedItems,
   loadBulkOperationJobBundle,
+  loadBulkOperationJobHeader,
+  loadBulkOperationJobItemsPage,
   logBulkOpEvent,
   makeWorkerLockId,
   runWithBoundedConcurrency,
@@ -124,9 +127,9 @@ export interface RescheduleExecutionDelegates {
 export const DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE = 16;
 export const MAX_RESCHEDULE_JOB_CHUNK_SIZE = 50;
 export const MAX_RESCHEDULE_JOB_ITEMS = 5000;
+export const RESCHEDULE_INLINE_ITEMS_CAP = 250;
 export const RESCHEDULE_BATCH_CONCURRENCY = 4;
 const DEFAULT_STEP_TIME_BUDGET_MS = 18_000;
-const RESCHEDULE_JOB_IDEM_CACHE = new Map<string, { jobId: string; ts: number }>();
 
 const INELIGIBLE_RESCHEDULE_CODES = new Set([
   'WO_ACTIVE_CHECKIN',
@@ -193,10 +196,42 @@ function mapStoreStatusToRescheduleStatus(status: BulkOperationJobRecord['status
   }
 }
 
+function mapBulkItemToResult(
+  it: BulkOperationItemRecord,
+  defaultAppointmentDate?: string
+): RescheduleJobItemResult | null {
+  if (it.status === 'pending' || it.status === 'processing') return null;
+  const rp = it.resultPayload || {};
+  const statusMapped: RescheduleJobItemResult['status'] =
+    it.status === 'succeeded'
+      ? 'succeeded'
+      : it.status === 'ineligible' || it.status === 'skipped'
+        ? 'ineligible'
+        : 'failed';
+
+  return {
+    ticketId: String(rp.ticketId || it.targetId),
+    ...(typeof it.inputPayload?.rowNumber === 'number' ? { rowNumber: it.inputPayload.rowNumber } : {}),
+    woNumber: rp.woNumber || it.woNumber || it.inputPayload?.woNumber,
+    customerName: rp.customerName || it.inputPayload?.customerName,
+    oldAppointmentDate: rp.oldAppointmentDate ?? it.inputPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(rp.newAppointmentDate || it.inputPayload?.newAppointmentDate || defaultAppointmentDate || ''),
+    slotTime: rp.slotTime || it.inputPayload?.slotTime || undefined,
+    status: statusMapped,
+    ...(it.resultCode ? { code: it.resultCode } : {}),
+    ...(it.resultMessage ? { error: it.resultMessage } : {}),
+    ...(rp.newWoId ? { newWoId: rp.newWoId } : {}),
+    ...(rp.newWoNumber ? { newWoNumber: rp.newWoNumber } : {}),
+    ...(typeof rp.idempotent === 'boolean' ? { idempotent: rp.idempotent } : {}),
+    processedAt: it.processedAt || it.updatedAt
+  };
+}
+
 function mapJobBundleToRescheduleState(
   job: BulkOperationJobRecord,
   items: BulkOperationItemRecord[],
-  _batches?: BulkOperationBatchRecord[]
+  _batches?: BulkOperationBatchRecord[],
+  options?: { recentResults?: RescheduleJobItemResult[]; itemsTruncated?: boolean }
 ): RescheduleJobState {
   const params = job.params || {};
   const summary = job.summary || {};
@@ -226,45 +261,30 @@ function mapJobBundleToRescheduleState(
       if (firstPendingIdx === items.length) firstPendingIdx = i;
       continue;
     }
-    const rp = it.resultPayload || {};
-    const statusMapped: RescheduleJobItemResult['status'] =
-      it.status === 'succeeded'
-        ? 'succeeded'
-        : it.status === 'ineligible' || it.status === 'skipped'
-          ? 'ineligible'
-          : 'failed';
-
-    if (statusMapped === 'succeeded') succeededCount++;
-    else if (statusMapped === 'ineligible') ineligibleCount++;
+    const mapped = mapBulkItemToResult(it, params.defaultAppointmentDate);
+    if (!mapped) continue;
+    if (mapped.status === 'succeeded') succeededCount++;
+    else if (mapped.status === 'ineligible') ineligibleCount++;
     else failedCount++;
-
-    mappedResults.push({
-      ticketId: String(rp.ticketId || it.targetId),
-      ...(typeof it.inputPayload?.rowNumber === 'number' ? { rowNumber: it.inputPayload.rowNumber } : {}),
-      woNumber: rp.woNumber || it.woNumber || it.inputPayload?.woNumber,
-      customerName: rp.customerName || it.inputPayload?.customerName,
-      oldAppointmentDate: rp.oldAppointmentDate ?? it.inputPayload?.oldAppointmentDate ?? null,
-      newAppointmentDate: String(rp.newAppointmentDate || it.inputPayload?.newAppointmentDate || params.defaultAppointmentDate || ''),
-      slotTime: rp.slotTime || it.inputPayload?.slotTime || undefined,
-      status: statusMapped,
-      ...(it.resultCode ? { code: it.resultCode } : {}),
-      ...(it.resultMessage ? { error: it.resultMessage } : {}),
-      ...(rp.newWoId ? { newWoId: rp.newWoId } : {}),
-      ...(rp.newWoNumber ? { newWoNumber: rp.newWoNumber } : {}),
-      ...(typeof rp.idempotent === 'boolean' ? { idempotent: rp.idempotent } : {}),
-      processedAt: it.processedAt || it.updatedAt
-    });
+    mappedResults.push(mapped);
   }
 
-  // Fallback for list views where items were not loaded
+  // Lightweight summary path when items were intentionally omitted (large jobs or list views)
+  const isTruncated = Boolean(
+    options?.itemsTruncated ?? (items.length < job.totalItems && job.totalItems > 0)
+  );
   if (items.length === 0 && job.totalItems > 0) {
     succeededCount = job.succeededItems;
     failedCount = job.failedItems;
     ineligibleCount = job.skippedItems;
+    firstPendingIdx = Math.min(job.totalItems, job.processedItems);
+    if (Array.isArray(options?.recentResults) && options.recentResults.length > 0) {
+      mappedResults.push(...options.recentResults);
+    }
   }
 
   const totalItems = Math.max(job.totalItems, mappedItems.length);
-  const processedCount = items.length > 0 ? mappedResults.length : job.processedItems;
+  const processedCount = items.length > 0 ? succeededCount + failedCount + ineligibleCount : job.processedItems;
   const remainingCount = Math.max(0, totalItems - processedCount);
   const progressPercent = totalItems > 0 ? Math.min(100, Math.round((processedCount / totalItems) * 100)) : 100;
   const status = mapStoreStatusToRescheduleStatus(job.status);
@@ -303,6 +323,7 @@ function mapJobBundleToRescheduleState(
     ineligibleCount,
     remainingCount,
     progressPercent,
+    ...(isTruncated ? { itemsTruncated: true } : {}),
     items: mappedItems,
     results: mappedResults,
     ...(params.importMeta ? { importMeta: params.importMeta } : {}),
@@ -318,14 +339,116 @@ function mapJobBundleToRescheduleState(
 
 export async function loadRescheduleJob(
   bridge: LocalStoreBridge,
-  jobId: string
+  jobId: string,
+  options?: { includeItems?: boolean }
 ): Promise<RescheduleJobState | null> {
-  const bundle = await loadBulkOperationJobBundle(bridge, jobId, { includeItems: true });
-  if (!bundle) return null;
-  if (bundle.job.jobType !== 'bulk_reschedule' && bundle.job.jobType !== 'overdue_import_reschedule') {
+  const job = await loadBulkOperationJobHeader(bridge, jobId);
+  if (!job) return null;
+  if (job.jobType !== 'bulk_reschedule' && job.jobType !== 'overdue_import_reschedule') {
     return null;
   }
-  return mapJobBundleToRescheduleState(bundle.job, bundle.items, bundle.batches);
+
+  const shouldLoadFullItems =
+    options?.includeItems === true ||
+    (options?.includeItems !== false && job.totalItems <= RESCHEDULE_INLINE_ITEMS_CAP);
+
+  if (shouldLoadFullItems) {
+    const bundle = await loadBulkOperationJobBundle(bridge, jobId, { includeItems: true });
+    if (!bundle) return null;
+    return mapJobBundleToRescheduleState(bundle.job, bundle.items, bundle.batches, { itemsTruncated: false });
+  }
+
+  // For large jobs (> 250 items), avoid transferring all items on every poll; load up to 100 failed/ineligible summaries
+  const recentIssuePage = await loadBulkOperationJobItemsPage(bridge, jobId, {
+    status: ['failed', 'ineligible', 'skipped'],
+    limit: 100,
+    includePayloads: true
+  });
+  const recentResults = recentIssuePage.items
+    .map(it => mapBulkItemToResult(it, job.params?.defaultAppointmentDate))
+    .filter((r): r is RescheduleJobItemResult => Boolean(r));
+
+  return mapJobBundleToRescheduleState(job, [], undefined, {
+    recentResults,
+    itemsTruncated: job.totalItems > 0
+  });
+}
+
+export async function loadRescheduleJobItemsPage(
+  bridge: LocalStoreBridge,
+  jobId: string,
+  actor: RescheduleActor,
+  options?: {
+    status?:
+      | 'pending'
+      | 'processing'
+      | 'succeeded'
+      | 'failed'
+      | 'skipped'
+      | 'ineligible'
+      | Array<'pending' | 'processing' | 'succeeded' | 'failed' | 'skipped' | 'ineligible'>;
+    cursorIndex?: number;
+    offset?: number;
+    limit?: number;
+  }
+): Promise<{
+  success: boolean;
+  statusCode?: number;
+  code?: string;
+  error?: string;
+  results?: RescheduleJobItemResult[];
+  total?: number;
+  hasMore?: boolean;
+  nextCursorIndex?: number | null;
+}> {
+  const job = await loadBulkOperationJobHeader(bridge, jobId);
+  if (!job || (job.jobType !== 'bulk_reschedule' && job.jobType !== 'overdue_import_reschedule')) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: 'JOB_NOT_FOUND',
+      error: 'Job Bulk Reschedule tidak ditemukan.'
+    };
+  }
+  const accessCheck = isActorAllowedToAccessBulkJob(job, actor);
+  if (!accessCheck.allowed) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: accessCheck.code || 'FORBIDDEN_JOB_ACCESS',
+      error: accessCheck.error || 'Anda tidak memiliki akses ke item job ini.'
+    };
+  }
+  const page = await loadBulkOperationJobItemsPage(bridge, jobId, {
+    status: options?.status,
+    cursorIndex: options?.cursorIndex,
+    offset: options?.offset,
+    limit: options?.limit || 100,
+    includePayloads: true
+  });
+  const results = page.items.map(it => {
+    const mapped = mapBulkItemToResult(it, job.params?.defaultAppointmentDate);
+    if (mapped) return mapped;
+    return {
+      ticketId: it.targetId,
+      ...(typeof it.inputPayload?.rowNumber === 'number' ? { rowNumber: it.inputPayload.rowNumber } : {}),
+      woNumber: it.woNumber || it.inputPayload?.woNumber,
+      customerName: it.inputPayload?.customerName,
+      oldAppointmentDate: it.inputPayload?.oldAppointmentDate ?? null,
+      newAppointmentDate: String(it.inputPayload?.newAppointmentDate || job.params?.defaultAppointmentDate || ''),
+      slotTime: it.inputPayload?.slotTime || undefined,
+      status: 'failed' as const,
+      code: 'PENDING',
+      error: 'Belum selesai diproses'
+    };
+  });
+  return {
+    success: true,
+    results,
+    total: job.totalItems,
+    hasMore: page.hasMore,
+    nextCursorIndex: page.nextCursorIndex
+  };
 }
 
 export async function listRescheduleJobsForActor(
@@ -766,11 +889,6 @@ export async function startBulkRescheduleJob(
     }
 
     if (cleanIdem) {
-      const idemHit = RESCHEDULE_JOB_IDEM_CACHE.get(`${actor.id}::${cleanIdem}`);
-      if (idemHit && Date.now() - idemHit.ts < 15 * 60_000) {
-        const existingJob = await loadRescheduleJob(bridge, idemHit.jobId);
-        if (existingJob) return { success: true, reused: true, job: existingJob };
-      }
       const persistedIdem = await findActiveOrRecentBulkJob(bridge, {
         jobType: 'bulk_reschedule',
         idempotencyKey: cleanIdem,
@@ -845,10 +963,6 @@ export async function startBulkRescheduleJob(
       }))
     });
 
-    if (cleanIdem) {
-      RESCHEDULE_JOB_IDEM_CACHE.set(`${actor.id}::${cleanIdem}`, { jobId: newJobId, ts: Date.now() });
-    }
-
     logBulkOpEvent({
       jobId: newJobId,
       jobType: 'bulk_reschedule',
@@ -857,10 +971,13 @@ export async function startBulkRescheduleJob(
       actorRole: actor.role
     });
 
+    const inlineItems = created.items.length <= RESCHEDULE_INLINE_ITEMS_CAP ? created.items : [];
     return {
       success: true,
       reused: false,
-      job: mapJobBundleToRescheduleState(created.job, created.items, created.batches)
+      job: mapJobBundleToRescheduleState(created.job, inlineItems, created.batches, {
+        itemsTruncated: created.items.length > RESCHEDULE_INLINE_ITEMS_CAP
+      })
     };
   } catch (err: any) {
     const persistenceErr = err as BulkJobPersistenceError;
@@ -913,11 +1030,6 @@ export async function startOverdueImportRescheduleJob(
       if (existingById) return { success: true, reused: true, job: existingById };
     }
     if (cleanIdem) {
-      const idemHit = RESCHEDULE_JOB_IDEM_CACHE.get(`${actor.id}::${cleanIdem}`);
-      if (idemHit && Date.now() - idemHit.ts < 15 * 60_000) {
-        const existingJob = await loadRescheduleJob(bridge, idemHit.jobId);
-        if (existingJob) return { success: true, reused: true, job: existingJob };
-      }
       const persistedIdem = await findActiveOrRecentBulkJob(bridge, {
         jobType: 'overdue_import_reschedule',
         idempotencyKey: cleanIdem,
@@ -1040,10 +1152,6 @@ export async function startOverdueImportRescheduleJob(
       }))
     });
 
-    if (cleanIdem) {
-      RESCHEDULE_JOB_IDEM_CACHE.set(`${actor.id}::${cleanIdem}`, { jobId: newJobId, ts: Date.now() });
-    }
-
     logBulkOpEvent({
       jobId: newJobId,
       jobType: 'overdue_import_reschedule',
@@ -1053,10 +1161,13 @@ export async function startOverdueImportRescheduleJob(
       actorRole: actor.role
     });
 
+    const inlineItems = created.items.length <= RESCHEDULE_INLINE_ITEMS_CAP ? created.items : [];
     return {
       success: true,
       reused: false,
-      job: mapJobBundleToRescheduleState(created.job, created.items, created.batches),
+      job: mapJobBundleToRescheduleState(created.job, inlineItems, created.batches, {
+        itemsTruncated: created.items.length > RESCHEDULE_INLINE_ITEMS_CAP
+      }),
       preview
     };
   } catch (err: any) {
@@ -1088,8 +1199,11 @@ export async function retryFailedRescheduleJob(
   error?: string;
   job?: RescheduleJobState;
 }> {
-  const sourceJob = await loadRescheduleJob(bridge, sourceJobId);
-  if (!sourceJob) {
+  const sourceHeader = await loadBulkOperationJobHeader(bridge, sourceJobId);
+  if (
+    !sourceHeader ||
+    (sourceHeader.jobType !== 'bulk_reschedule' && sourceHeader.jobType !== 'overdue_import_reschedule')
+  ) {
     return {
       success: false,
       statusCode: 404,
@@ -1098,28 +1212,30 @@ export async function retryFailedRescheduleJob(
     };
   }
 
-  if (actor.role !== 'super_admin' && sourceJob.actorUserId !== actor.id) {
+  const accessCheck = isActorAllowedToAccessBulkJob(sourceHeader, actor);
+  if (!accessCheck.allowed) {
     return {
       success: false,
       statusCode: 403,
-      code: 'FORBIDDEN_JOB_ACCESS',
-      error: 'Anda tidak memiliki akses mengulang job Reschedule milik pengguna lain.'
+      code: accessCheck.code || 'FORBIDDEN_JOB_ACCESS',
+      error: accessCheck.error || 'Anda tidak memiliki akses mengulang job Reschedule milik pengguna lain.'
     };
   }
 
-  if (sourceJob.source === 'superadmin_import' && actor.role !== 'super_admin') {
-    return {
-      success: false,
-      statusCode: 403,
-      code: 'FORBIDDEN_ROLE',
-      error: 'Hanya Superadmin yang dapat mengulang job Import Reschedule.'
-    };
-  }
-
-  const failedTicketIds = new Set(
-    sourceJob.results.filter(r => r.status === 'failed').map(r => r.ticketId)
-  );
-  const retryItems = sourceJob.items.filter(item => failedTicketIds.has(item.ticketId));
+  const sourceParams = sourceHeader.params || {};
+  const failedRecords = await loadBulkOperationFailedItems(bridge, sourceJobId, MAX_RESCHEDULE_JOB_ITEMS);
+  const retryItems: RescheduleJobInputItem[] = failedRecords.map(it => ({
+    ticketId: it.targetId,
+    woNumber: it.woNumber || it.inputPayload?.woNumber,
+    customerName: it.inputPayload?.customerName,
+    oldAppointmentDate: it.inputPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(
+      it.inputPayload?.newAppointmentDate || sourceParams.defaultAppointmentDate || ''
+    ),
+    ...(it.inputPayload?.slotTime ? { slotTime: it.inputPayload.slotTime } : {}),
+    ...(it.inputPayload?.reason ? { reason: it.inputPayload.reason } : {}),
+    ...(typeof it.inputPayload?.rowNumber === 'number' ? { rowNumber: it.inputPayload.rowNumber } : {})
+  }));
 
   if (retryItems.length === 0) {
     return {
@@ -1130,17 +1246,21 @@ export async function retryFailedRescheduleJob(
     };
   }
 
+  const sourceKind: RescheduleJobSource =
+    sourceHeader.jobType === 'overdue_import_reschedule' ? 'superadmin_import' : 'bulk_selection';
+  const sourceReason = String(sourceParams.reason || '');
+  const sourceSlotTime = sourceParams.slotTime ?? null;
+
   const fingerprint = buildJobFingerprint(
     actor.id,
-    sourceJob.source,
+    sourceKind,
     retryItems,
-    sourceJob.reason,
-    sourceJob.slotTime,
-    sourceJob.jobId
+    sourceReason,
+    sourceSlotTime,
+    sourceHeader.id
   );
 
-  const jobType =
-    sourceJob.source === 'superadmin_import' ? 'overdue_import_reschedule' : 'bulk_reschedule';
+  const jobType = sourceHeader.jobType;
 
   try {
     const inFlight = await findActiveOrRecentBulkJob(bridge, {
@@ -1159,7 +1279,7 @@ export async function retryFailedRescheduleJob(
       1,
       Math.min(
         MAX_RESCHEDULE_JOB_CHUNK_SIZE,
-        Number(options?.chunkSize) || sourceJob.chunkSize || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE
+        Number(options?.chunkSize) || sourceHeader.chunkSize || DEFAULT_RESCHEDULE_JOB_CHUNK_SIZE
       )
     );
     const retryJobId = makeRescheduleJobId();
@@ -1172,11 +1292,11 @@ export async function retryFailedRescheduleJob(
       actor,
       chunkSize,
       params: {
-        reason: sourceJob.reason,
-        defaultAppointmentDate: sourceJob.defaultAppointmentDate,
-        slotTime: sourceJob.slotTime || null,
+        reason: sourceReason,
+        defaultAppointmentDate: sourceParams.defaultAppointmentDate,
+        slotTime: sourceSlotTime,
         operationalDateWIB: todayWIB,
-        parentJobId: sourceJob.jobId
+        parentJobId: sourceHeader.id
       },
       summary: {
         stageLabel: `Retry WO gagal siap (${retryItems.length} WO dari job sebelumnya)`,
@@ -1206,10 +1326,13 @@ export async function retryFailedRescheduleJob(
       actorRole: actor.role
     });
 
+    const inlineItems = created.items.length <= RESCHEDULE_INLINE_ITEMS_CAP ? created.items : [];
     return {
       success: true,
       reused: false,
-      job: mapJobBundleToRescheduleState(created.job, created.items, created.batches)
+      job: mapJobBundleToRescheduleState(created.job, inlineItems, created.batches, {
+        itemsTruncated: created.items.length > RESCHEDULE_INLINE_ITEMS_CAP
+      })
     };
   } catch (err: any) {
     const persistenceErr = err as BulkJobPersistenceError;
@@ -1249,8 +1372,11 @@ export async function stepRescheduleJob(
   chunkNewTickets?: any[];
   chunkOldTickets?: any[];
 }> {
-  const initialBundle = await loadBulkOperationJobBundle(bridge, jobId, { includeItems: true });
-  if (!initialBundle) {
+  const initialJob = await loadBulkOperationJobHeader(bridge, jobId);
+  if (
+    !initialJob ||
+    (initialJob.jobType !== 'bulk_reschedule' && initialJob.jobType !== 'overdue_import_reschedule')
+  ) {
     return {
       success: false,
       statusCode: 404,
@@ -1259,7 +1385,7 @@ export async function stepRescheduleJob(
     };
   }
 
-  const accessCheck = isActorAllowedToAccessBulkJob(initialBundle.job, actor);
+  const accessCheck = isActorAllowedToAccessBulkJob(initialJob, actor);
   if (!accessCheck.allowed) {
     return {
       success: false,
@@ -1269,11 +1395,12 @@ export async function stepRescheduleJob(
     };
   }
 
-  if (['completed', 'completed_with_errors', 'failed', 'cancelled'].includes(initialBundle.job.status)) {
+  if (['completed', 'completed_with_errors', 'failed', 'cancelled'].includes(initialJob.status)) {
+    const terminalJob = await loadRescheduleJob(bridge, jobId);
     return {
       success: true,
       inProgress: false,
-      job: mapJobBundleToRescheduleState(initialBundle.job, initialBundle.items, initialBundle.batches),
+      job: terminalJob || mapJobBundleToRescheduleState(initialJob, []),
       chunkNewTickets: [],
       chunkOldTickets: []
     };
@@ -1297,15 +1424,20 @@ export async function stepRescheduleJob(
   }
 
   if (!claimRes.claimed || !claimRes.batch) {
-    const latestBundle = await loadBulkOperationJobBundle(bridge, jobId, { includeItems: true });
-    const jobState = latestBundle
-      ? mapJobBundleToRescheduleState(latestBundle.job, latestBundle.items, latestBundle.batches)
-      : mapJobBundleToRescheduleState(claimRes.job, initialBundle.items, initialBundle.batches);
-
+    const latestState = await loadRescheduleJob(bridge, jobId);
+    if (claimRes.conflict) {
+      return {
+        success: false,
+        statusCode: 409,
+        code: 'JOB_BATCH_CONTENTION',
+        error: 'Batch sedang diproses oleh request lain. Silakan tunggu sejenak.',
+        job: latestState || mapJobBundleToRescheduleState(claimRes.job, [])
+      };
+    }
     return {
       success: true,
-      inProgress: Boolean(claimRes.conflict),
-      job: jobState,
+      inProgress: false,
+      job: latestState || mapJobBundleToRescheduleState(claimRes.job, []),
       chunkNewTickets: [],
       chunkOldTickets: []
     };
@@ -1324,10 +1456,6 @@ export async function stepRescheduleJob(
     : undefined;
 
   const reservedUpper = new Set<string>(preloadCtx?.reservedPrefixNumbers || []);
-  for (const prev of initialBundle.items) {
-    const nw = prev.resultPayload?.newWoNumber;
-    if (nw) reservedUpper.add(normalizeWoKey(nw));
-  }
 
   const chunkNewTickets: any[] = [];
   const chunkOldTickets: any[] = [];
@@ -1483,10 +1611,42 @@ export async function stepRescheduleJob(
     await delegates.notifyChunkLeaders(chunkNewTickets, authUsers).catch(() => {});
   }
 
-  const fullBundle = await loadBulkOperationJobBundle(bridge, jobId, { includeItems: true });
-  const finalJobState = fullBundle
-    ? mapJobBundleToRescheduleState(fullBundle.job, fullBundle.items, fullBundle.batches)
-    : mapJobBundleToRescheduleState(committed.job, initialBundle.items, [committed.batch]);
+  const stepResultsMapped: RescheduleJobItemResult[] = commitResults.map(cr => ({
+    ticketId: String(cr.resultPayload?.ticketId || ''),
+    woNumber: cr.woNumber,
+    customerName: cr.resultPayload?.customerName,
+    oldAppointmentDate: cr.resultPayload?.oldAppointmentDate ?? null,
+    newAppointmentDate: String(cr.resultPayload?.newAppointmentDate || params.defaultAppointmentDate || ''),
+    slotTime: cr.resultPayload?.slotTime,
+    status:
+      cr.status === 'succeeded'
+        ? 'succeeded'
+        : cr.status === 'ineligible' || cr.status === 'skipped'
+          ? 'ineligible'
+          : 'failed',
+    ...(cr.code ? { code: cr.code } : {}),
+    ...(cr.message ? { error: cr.message } : {}),
+    ...(cr.resultPayload?.newWoId ? { newWoId: cr.resultPayload.newWoId } : {}),
+    ...(cr.resultPayload?.newWoNumber ? { newWoNumber: cr.resultPayload.newWoNumber } : {}),
+    ...(typeof cr.resultPayload?.idempotent === 'boolean' ? { idempotent: cr.resultPayload.idempotent } : {}),
+    processedAt: new Date().toISOString()
+  }));
+
+  let finalJobState: RescheduleJobState;
+  if (committed.job.totalItems <= RESCHEDULE_INLINE_ITEMS_CAP) {
+    const fullState = await loadRescheduleJob(bridge, jobId, { includeItems: true });
+    finalJobState =
+      fullState ||
+      mapJobBundleToRescheduleState(committed.job, [], [committed.batch], {
+        recentResults: stepResultsMapped,
+        itemsTruncated: true
+      });
+  } else {
+    finalJobState = mapJobBundleToRescheduleState(committed.job, [], [committed.batch], {
+      recentResults: stepResultsMapped,
+      itemsTruncated: true
+    });
+  }
 
   const finished = !committed.hasMorePending;
   if (finished && !finalJobState.auditLogged) {
@@ -1496,7 +1656,9 @@ export async function stepRescheduleJob(
         auditLogged: true,
         stageLabel: finalJobState.stageLabel
       },
-      errorMessage: finalJobState.results.find(r => r.status === 'failed')?.error || null
+      errorMessage:
+        finalJobState.results.find(r => r.status === 'failed')?.error ||
+        (finalJobState.failedCount > 0 ? `${finalJobState.failedCount} Work Order gagal diproses.` : null)
     });
     finalJobState.auditLogged = true;
     await bridge.logServerAuditAsync(

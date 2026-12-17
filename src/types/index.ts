@@ -1815,6 +1815,7 @@ export interface RescheduleJobState {
   ineligibleCount: number;
   remainingCount: number;
   progressPercent: number;
+  itemsTruncated?: boolean;
   items: RescheduleJobInputItem[];
   results: RescheduleJobItemResult[];
   importMeta?: {

@@ -348,10 +348,26 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     void verifyServerOverdue();
     if (canRoleRescheduleOverdue) {
       fetchActiveRescheduleJobs(true)
-        .then(jobs => {
-          if (active && Array.isArray(jobs)) {
-            setResumableJobs(jobs);
-          }
+        .then(async jobs => {
+          if (!active) return;
+          const list = Array.isArray(jobs) ? [...jobs] : [];
+          // Fallback check for active job persisted in localStorage/sessionStorage if list missed it
+          try {
+            const rawSaved =
+              (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('mj_active_reschedule_job_v1')) ||
+              (typeof localStorage !== 'undefined' && localStorage.getItem('mj_active_reschedule_job_v1'));
+            if (rawSaved) {
+              const parsed = JSON.parse(rawSaved);
+              const savedId = String(parsed?.jobId || '').trim();
+              if (savedId && !list.some(j => j.jobId === savedId)) {
+                const st = await supabaseDb.getRescheduleJobStatus(savedId);
+                if (active && st.success && st.data && (st.data.status === 'QUEUED' || st.data.status === 'PROCESSING')) {
+                  list.unshift(st.data);
+                }
+              }
+            }
+          } catch {}
+          if (active) setResumableJobs(list);
         })
         .catch(() => {});
     }
@@ -1257,9 +1273,29 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     }
   };
 
-  const handleExportImportResultExcel = () => {
+  const handleExportImportResultExcel = async () => {
     if (!importJobState) return;
-    const executedRows = importJobState.results.map(r => ({
+    let exportItems = importJobState.results;
+    if (importJobState.itemsTruncated || exportItems.length < importJobState.totalItems) {
+      const collected: RescheduleJobState['results'] = [];
+      let offset = 0;
+      const limit = 500;
+      for (let page = 0; page < 40; page++) {
+        const pageRes = await supabaseDb.fetchRescheduleJobItems(importJobState.jobId, {
+          filter: 'all',
+          limit,
+          offset
+        });
+        if (!pageRes.success || !pageRes.data) break;
+        collected.push(...pageRes.data.items);
+        if (!pageRes.data.hasMore || pageRes.data.items.length === 0) break;
+        offset += pageRes.data.items.length;
+      }
+      if (collected.length > 0) {
+        exportItems = collected;
+      }
+    }
+    const executedRows = exportItems.map(r => ({
       'Baris File': r.rowNumber ?? '-',
       'WO Number': r.woNumber || r.ticketId,
       Pelanggan: r.customerName || '-',
@@ -2918,6 +2954,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   </div>
                 ))}
               </div>
+              {bulkResultJob?.itemsTruncated && (
+                <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                  Menampilkan {bulkResult.results.length} item ringkasan dari total {bulkResult.totalSelected} WO untuk menjaga kecepatan UI.
+                </div>
+              )}
             </div>
           );
         })()}

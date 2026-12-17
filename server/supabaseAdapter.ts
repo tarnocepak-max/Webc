@@ -654,6 +654,8 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     rescheduledBy: ticket.rescheduledBy || null,
     rescheduledById: ticket.rescheduledById || null,
     rescheduleReason: ticket.rescheduleReason || null,
+    rescheduleJobId: ticket.rescheduleJobId || null,
+    rescheduleIdempotencyKey: ticket.rescheduleIdempotencyKey || null,
     isRescheduledReplacement: typeof ticket.isRescheduledReplacement === 'boolean'
       ? ticket.isRescheduledReplacement
       : Boolean(ticket.rescheduledFromWoId),
@@ -1016,6 +1018,8 @@ export function postgresRowToTicket(row: any): any {
     rescheduledBy: payload.rescheduledBy || row.rescheduled_by || undefined,
     rescheduledById: payload.rescheduledById || row.rescheduled_by_id || undefined,
     rescheduleReason: payload.rescheduleReason || row.reschedule_reason || undefined,
+    rescheduleJobId: payload.rescheduleJobId || undefined,
+    rescheduleIdempotencyKey: payload.rescheduleIdempotencyKey || undefined,
     isRescheduledReplacement: typeof payload.isRescheduledReplacement === 'boolean'
       ? payload.isRescheduledReplacement
       : typeof row.is_rescheduled_replacement === 'boolean'
@@ -1686,7 +1690,7 @@ export const WORK_ORDER_LIST_COLUMNS_ARRAY = [
 
 export const WORK_ORDER_LIST_COLUMNS = WORK_ORDER_LIST_COLUMNS_ARRAY.join(', ');
 
-function getCompatWorkOrderListColumns(): string {
+export function getCompatWorkOrderListColumns(): string {
   if (missingWorkOrderColumnsCache.size === 0) return WORK_ORDER_LIST_COLUMNS;
   return WORK_ORDER_LIST_COLUMNS_ARRAY.filter(col => !missingWorkOrderColumnsCache.has(col)).join(', ');
 }
@@ -2950,6 +2954,86 @@ export async function getWorkOrdersCursorPageFromSupabase(
   }
 }
 
+export async function searchWorkOrdersInSupabase(options: {
+  query: string;
+  includeDeleted?: boolean;
+  limit?: number;
+}): Promise<SupabaseOpResult<any[]>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const safeTerm = sanitizePostgrestIlikeTerm(options.query || '');
+  if (!safeTerm) {
+    return { success: true, data: [] };
+  }
+  const limit = Math.min(200, Math.max(1, Number(options.limit || 100) || 100));
+
+  try {
+    let forceWildcardSelect = false;
+    let data: any[] | null = null;
+    let error: any = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const selectCols = forceWildcardSelect ? '*' : getCompatWorkOrderListColumns();
+      let q = client
+        .from('work_orders')
+        .select(selectCols)
+        .or(`wo_number.ilike.%${safeTerm}%,work_order_number.ilike.%${safeTerm}%,id_customer.ilike.%${safeTerm}%,customer_id.ilike.%${safeTerm}%`)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .limit(limit);
+      if (!options.includeDeleted) {
+        q = q.eq('is_deleted', false);
+      }
+      const res = await q;
+      data = res.data as any;
+      error = res.error;
+      if (!error || !isMissingSchemaObjectError(error)) break;
+      const recorded = recordMissingWorkOrderColumn(error);
+      if (!recorded) {
+        if (forceWildcardSelect) break;
+        forceWildcardSelect = true;
+      }
+    }
+    if (error) {
+      return { success: false, error: classifySupabaseError(error) };
+    }
+    return { success: true, data: (data || []).map(postgresRowToTicket) };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+
+export async function selectActiveWorkOrdersByInFilterCompat(
+  client: any,
+  column: 'wo_number' | 'id_customer' | 'customer_id',
+  values: string[]
+): Promise<{ data: Record<string, any>[]; error: any }> {
+  if (!values || values.length === 0) return { data: [], error: null };
+  let forceWildcard = false;
+  let lastError: any = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const selectCols = forceWildcard ? '*' : getCompatWorkOrderListColumns();
+    const res = await client
+      .from('work_orders')
+      .select(selectCols)
+      .eq('is_deleted', false)
+      .eq('is_archived', false)
+      .in(column, values);
+    if (!res.error) {
+      return { data: Array.isArray(res.data) ? res.data : [], error: null };
+    }
+    lastError = res.error;
+    if (!isMissingSchemaObjectError(res.error)) break;
+    const recorded = recordMissingWorkOrderColumn(res.error);
+    if (!recorded) {
+      if (forceWildcard) break;
+      forceWildcard = true;
+    }
+  }
+  return { data: [], error: lastError };
+}
+
 /**
  * Fetches Work Orders updated since the start of the operational WIB day (`00:00:00+07:00`)
  * for Ticket MyRepublic Daily Approval Monitoring.
@@ -4012,18 +4096,53 @@ export async function appendProgressReportHistoryToSupabase(entry: {
   }
 }
 
+const WO_PROGRESS_HISTORY_COLUMNS = [
+  'id',
+  'ticket_id',
+  'wo_number',
+  'event_type',
+  'version_number',
+  'contractor_id',
+  'contractor_name',
+  'area',
+  'leader_name',
+  'installer_id',
+  'installer_name',
+  'report_status',
+  'reason_report',
+  'rootcause',
+  'remarks',
+  'report_submitted_at',
+  'report_submitted_by',
+  'report_submitted_by_id',
+  'approval_status',
+  'approval_decision_at',
+  'dispatch_approver_id',
+  'dispatch_approver_name',
+  'approval_notes',
+  'revision_reason',
+  'final_wo_status',
+  'is_check_out_triggered',
+  'payload',
+  'created_at'
+].join(', ');
+
 export async function getProgressReportHistoryFromSupabase(options?: {
   ticketId?: string;
   limit?: number;
+  offset?: number;
 }): Promise<{ success: boolean; data: any[]; skippedSchemaPending?: boolean; error?: SupabaseOpError }> {
   const client = getSupabaseBackendClient();
   if (!client) return { success: false, data: [] };
   try {
+    const safeLimit = Math.min(2000, Math.max(1, Number(options?.limit || 1000) || 1000));
+    const safeOffset = Math.max(0, Number(options?.offset || 0) || 0);
     let query = client
       .from('wo_progress_report_history')
-      .select('*')
+      .select(WO_PROGRESS_HISTORY_COLUMNS)
       .order('created_at', { ascending: false })
-      .limit(options?.limit || 1000);
+      .order('id', { ascending: false })
+      .range(safeOffset, safeOffset + safeLimit - 1);
     if (options?.ticketId) {
       query = query.eq('ticket_id', options.ticketId);
     }
@@ -5054,12 +5173,26 @@ export async function findReplacementWorkOrdersByOriginalIdsInSupabase(
   try {
     for (let i = 0; i < cleanIds.length; i += 80) {
       const slice = cleanIds.slice(i, i + 80);
-      const { data, error } = await client
-        .from('work_orders')
-        .select('*')
-        .eq('is_deleted', false)
-        .in('payload->>rescheduledFromWoId', slice)
-        .order('created_at', { ascending: false });
+      let forceWildcard = false;
+      let data: any[] | null = null;
+      let error: any = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const selectCols = forceWildcard ? '*' : getCompatWorkOrderListColumns();
+        const res = await client
+          .from('work_orders')
+          .select(selectCols)
+          .eq('is_deleted', false)
+          .in('payload->>rescheduledFromWoId', slice)
+          .order('created_at', { ascending: false });
+        data = res.data as any;
+        error = res.error;
+        if (!error || !isMissingSchemaObjectError(error)) break;
+        const recorded = recordMissingWorkOrderColumn(error);
+        if (!recorded) {
+          if (forceWildcard) break;
+          forceWildcard = true;
+        }
+      }
 
       if (error) {
         return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
@@ -5350,18 +5483,8 @@ export async function bulkImportWorkOrdersToSupabase(
       for (let i = 0; i < incomingCustomerIds.length; i += 100) {
         const cidSlice = incomingCustomerIds.slice(i, i + 100);
         const [byIdCustRes, byCustIdRes] = await Promise.all([
-          client
-            .from('work_orders')
-            .select('*')
-            .eq('is_deleted', false)
-            .eq('is_archived', false)
-            .in('id_customer', cidSlice),
-          client
-            .from('work_orders')
-            .select('*')
-            .eq('is_deleted', false)
-            .eq('is_archived', false)
-            .in('customer_id', cidSlice)
+          selectActiveWorkOrdersByInFilterCompat(client, 'id_customer', cidSlice),
+          selectActiveWorkOrdersByInFilterCompat(client, 'customer_id', cidSlice)
         ]);
         const seenRowIds = new Set<string>();
         const combinedRows = [...(byIdCustRes.data || []), ...(byCustIdRes.data || [])];
@@ -5721,6 +5844,19 @@ export async function insertCoverageAreaToSupabase(area: any): Promise<SupabaseO
 // DATA ACCESS LAYER: TICKET LIVE-CHAT MESSAGES
 // ------------------------------------------------------------------------------
 
+const TICKET_MESSAGE_COLUMNS = [
+  'id',
+  'ticket_id',
+  'wo_number',
+  'sender_id',
+  'sender_name',
+  'sender_role',
+  'message_text',
+  'attachments',
+  'payload',
+  'created_at'
+].join(', ');
+
 export async function getTicketMessagesFromSupabase(ticketIdOrWo: string): Promise<SupabaseOpResult<any[]>> {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -5736,7 +5872,7 @@ export async function getTicketMessagesFromSupabase(ticketIdOrWo: string): Promi
       const end = start + CHUNK_SIZE - 1;
       const { data, error } = await client
         .from('ticket_messages')
-        .select('*')
+        .select(TICKET_MESSAGE_COLUMNS)
         .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
@@ -5782,9 +5918,10 @@ export async function getTicketMessagesPaginatedFromSupabase(
     const before = options?.before ? String(options.before).trim() : '';
     let query = client
       .from('ticket_messages')
-      .select('*')
+      .select(TICKET_MESSAGE_COLUMNS)
       .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(limit + 1);
     if (before) {
       query = query.lt('created_at', before);
@@ -5832,7 +5969,7 @@ export async function getTicketMessagesForTicketsFromSupabase(ticketIds: string[
         const end = start + CHUNK_SIZE - 1;
         const { data, error } = await client
           .from('ticket_messages')
-          .select('*')
+          .select(TICKET_MESSAGE_COLUMNS)
           .in('ticket_id', slice)
           .order('created_at', { ascending: true })
           .order('id', { ascending: true })
@@ -5895,7 +6032,7 @@ export async function getTicketMessagesDeltaForTicketsFromSupabase(
         const end = start + CHUNK_SIZE - 1;
         const { data, error } = await client
           .from('ticket_messages')
-          .select('*')
+          .select(TICKET_MESSAGE_COLUMNS)
           .in('ticket_id', slice)
           .gte('created_at', effectiveSince)
           .order('created_at', { ascending: false })

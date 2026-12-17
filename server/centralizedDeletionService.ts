@@ -2162,19 +2162,63 @@ export async function listDeletionHistory(
   const dateToQ = sanitizeDateOnly(params.dateTo);
   const sortDir: 'asc' | 'desc' = params.sortDir === 'asc' ? 'asc' : 'desc';
 
+  const DELETION_LOG_COLUMNS =
+    'id, transaction_id, deletion_type, category, source_table, record_id, wo_number, actor_user_id, actor_name, actor_role, reason, related_counts, status, error_message, metadata, created_at';
+
   let logs: DeletionLogRecord[] = [];
+  let supaSucceeded = false;
+  let supaTotal: number | null = null;
   if (bridge.isSupabaseMode()) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        let q = client.from('deletion_logs').select('*');
+        let q = client.from('deletion_logs').select(DELETION_LOG_COLUMNS, { count: 'exact' });
         if (params.category && params.category !== 'all') q = q.eq('category', params.category);
         if (params.deletionType && params.deletionType !== 'all') q = q.eq('deletion_type', params.deletionType);
         if (params.status && params.status !== 'all') q = q.eq('status', params.status);
         if (dateFromQ) q = q.gte('created_at', `${dateFromQ}T00:00:00.000Z`);
         if (dateToQ) q = q.lte('created_at', `${dateToQ}T23:59:59.999Z`);
-        const { data, error } = await q.order('created_at', { ascending: sortDir === 'asc' }).limit(2000);
+        if (actorQ && actorQ !== 'all') {
+          const escActor = quotePostgrestFilterVal(`%${escapePostgrestIlike(actorQ)}%`);
+          q = q.or(`actor_name.ilike.${escActor},actor_role.ilike.${escActor}`);
+        }
+        if (txIdQ) {
+          q = q.ilike('transaction_id', `%${escapePostgrestIlike(txIdQ)}%`);
+        }
+        if (woOrRecordQ) {
+          const escWo = quotePostgrestFilterVal(`%${escapePostgrestIlike(woOrRecordQ)}%`);
+          q = q.or(`wo_number.ilike.${escWo},record_id.ilike.${escWo}`);
+        }
+        if (reasonQ) {
+          const escReason = quotePostgrestFilterVal(`%${escapePostgrestIlike(reasonQ)}%`);
+          q = q.or(`reason.ilike.${escReason},error_message.ilike.${escReason}`);
+        }
+        if (search) {
+          const escSearch = quotePostgrestFilterVal(`%${escapePostgrestIlike(search)}%`);
+          q = q.or(
+            [
+              `transaction_id.ilike.${escSearch}`,
+              `record_id.ilike.${escSearch}`,
+              `wo_number.ilike.${escSearch}`,
+              `actor_name.ilike.${escSearch}`,
+              `actor_role.ilike.${escSearch}`,
+              `reason.ilike.${escSearch}`,
+              `error_message.ilike.${escSearch}`,
+              `source_table.ilike.${escSearch}`
+            ].join(',')
+          );
+        }
+
+        const startIdx = (page - 1) * pageSize;
+        const endIdx = startIdx + pageSize - 1;
+        const { data, error, count } = (await q
+          .order('created_at', { ascending: sortDir === 'asc' })
+          .order('id', { ascending: sortDir === 'asc' })
+          .range(startIdx, endIdx)) as { data: any[] | null; error: any; count: number | null };
+
         if (!error && Array.isArray(data)) {
+          supaSucceeded = true;
+          supaTotal = typeof count === 'number' ? count : data.length;
           logs = data.map((r: any) => ({
             id: r.id,
             transactionId: r.transaction_id,
@@ -2198,6 +2242,20 @@ export async function listDeletionHistory(
         // fallback below if local store also present
       }
     }
+  }
+
+  if (supaSucceeded) {
+    const total = Math.max(logs.length, supaTotal ?? logs.length);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const safePage = Math.min(page, totalPages);
+    return {
+      logs,
+      items: logs,
+      total,
+      page: safePage,
+      pageSize,
+      totalPages
+    };
   }
 
   if (logs.length === 0 && bridge.isLocalJsonModeAllowed()) {

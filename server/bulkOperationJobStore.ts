@@ -260,6 +260,18 @@ export async function runWithBoundedConcurrency<T, R>(
   return results;
 }
 
+const BULK_JOB_COLUMNS =
+  'id,job_type,status,fingerprint,idempotency_key,created_by_id,created_by_name,created_by_role,contractor_scope,contractor_id_scope,area_scope,chunk_size,total_items,processed_items,succeeded_items,failed_items,skipped_items,total_batches,completed_batches,retry_count,params,summary,error_code,error_message,created_at,started_at,updated_at,completed_at,cancelled_at';
+
+const BULK_BATCH_COLUMNS =
+  'id,job_id,batch_number,item_count,processed_count,succeeded_count,failed_count,skipped_count,status,retry_count,duration_ms,error_code,error_message,locked_by,locked_at,lock_expires_at,started_at,completed_at,updated_at';
+
+const BULK_ITEM_COLUMNS =
+  'id,job_id,batch_number,item_index,target_id,wo_number,status,attempt_count,result_code,result_message,input_payload,result_payload,processed_at,created_at,updated_at';
+
+const BULK_ITEM_COMPACT_COLUMNS =
+  'id,job_id,batch_number,item_index,target_id,wo_number,status,attempt_count,result_code,result_message,processed_at,created_at,updated_at';
+
 function isMissingBulkTablesError(error: any): boolean {
   const code = String(error?.code || '');
   const msg = String(error?.message || '').toLowerCase();
@@ -643,10 +655,183 @@ export async function createBulkOperationJobRecord(
   throw new BulkJobPersistenceError('DATABASE_UNAVAILABLE', 'Penyimpanan operasi bulk tidak tersedia.', 503, true);
 }
 
+export async function loadBulkOperationJobHeader(
+  bridge: LocalStoreBridge,
+  jobId: string
+): Promise<BulkOperationJobRecord | null> {
+  const cleanId = String(jobId || '').trim();
+  if (!cleanId) return null;
+
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError('DATABASE_UNAVAILABLE', 'Database Supabase tidak tersedia.', 503, true);
+    }
+    const { data: jobRow, error: jobErr } = await client
+      .from('bulk_operation_jobs')
+      .select(BULK_JOB_COLUMNS)
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (jobErr) {
+      if (isMissingBulkTablesError(jobErr)) {
+        throw new BulkJobPersistenceError(
+          'MIGRATION_027_REQUIRED',
+          'Skema antrean batch operasi (Migration 027) belum tersedia di database.',
+          503,
+          true
+        );
+      }
+      throw new BulkJobPersistenceError('JOB_LOAD_FAILED', sanitizePublicErrorMessage(jobErr), 500);
+    }
+    return jobRow ? mapSupabaseJobRow(jobRow) : null;
+  }
+
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    const job = store.jobs[cleanId];
+    return job ? cloneDeep(job) : null;
+  }
+
+  return null;
+}
+
+export async function loadBulkOperationJobItemsPage(
+  bridge: LocalStoreBridge,
+  jobId: string,
+  options?: {
+    status?: BulkOperationItemStatus | BulkOperationItemStatus[];
+    cursorIndex?: number;
+    offset?: number;
+    limit?: number;
+    includePayloads?: boolean;
+  }
+): Promise<{
+  items: BulkOperationItemRecord[];
+  hasMore: boolean;
+  nextCursorIndex: number | null;
+}> {
+  const cleanId = String(jobId || '').trim();
+  const limit = Math.max(1, Math.min(500, Math.floor(options?.limit || 100)));
+  const statuses = options?.status
+    ? Array.isArray(options.status)
+      ? options.status
+      : [options.status]
+    : null;
+  const cursorIndex =
+    typeof options?.cursorIndex === 'number' && options.cursorIndex >= 0
+      ? Math.floor(options.cursorIndex)
+      : null;
+  const offset =
+    cursorIndex === null && typeof options?.offset === 'number' && options.offset >= 0
+      ? Math.floor(options.offset)
+      : 0;
+
+  if (!cleanId) {
+    return { items: [], hasMore: false, nextCursorIndex: null };
+  }
+
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError('DATABASE_UNAVAILABLE', 'Database Supabase tidak tersedia.', 503, true);
+    }
+    const cols = options?.includePayloads === false ? BULK_ITEM_COMPACT_COLUMNS : BULK_ITEM_COLUMNS;
+    let q = client
+      .from('bulk_operation_items')
+      .select(cols)
+      .eq('job_id', cleanId)
+      .order('item_index', { ascending: true });
+    if (statuses && statuses.length > 0) {
+      q = q.in('status', statuses);
+    }
+    if (cursorIndex !== null) {
+      q = q.gt('item_index', cursorIndex).limit(limit + 1);
+    } else if (offset > 0) {
+      q = q.range(offset, offset + limit);
+    } else {
+      q = q.limit(limit + 1);
+    }
+    const { data, error } = await q;
+    if (error) {
+      throw new BulkJobPersistenceError('JOB_LOAD_FAILED', sanitizePublicErrorMessage(error), 500);
+    }
+    const rows = Array.isArray(data) ? data : [];
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map(mapSupabaseItemRow);
+    const nextCursorIndex = hasMore && items.length > 0 ? items[items.length - 1].itemIndex : null;
+    return { items, hasMore, nextCursorIndex };
+  }
+
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    let filtered = (store.items[cleanId] || []).slice().sort((a, b) => a.itemIndex - b.itemIndex);
+    if (statuses && statuses.length > 0) {
+      const statusSet = new Set(statuses);
+      filtered = filtered.filter(it => statusSet.has(it.status));
+    }
+    if (cursorIndex !== null) {
+      filtered = filtered.filter(it => it.itemIndex > cursorIndex);
+    } else if (offset > 0) {
+      filtered = filtered.slice(offset);
+    }
+    const hasMore = filtered.length > limit;
+    const items = filtered.slice(0, limit).map(cloneDeep);
+    const nextCursorIndex = hasMore && items.length > 0 ? items[items.length - 1].itemIndex : null;
+    return { items, hasMore, nextCursorIndex };
+  }
+
+  return { items: [], hasMore: false, nextCursorIndex: null };
+}
+
+export async function loadBulkOperationFailedItems(
+  bridge: LocalStoreBridge,
+  jobId: string,
+  limit = 5000
+): Promise<BulkOperationItemRecord[]> {
+  const cleanId = String(jobId || '').trim();
+  if (!cleanId) return [];
+
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      throw new BulkJobPersistenceError('DATABASE_UNAVAILABLE', 'Database Supabase tidak tersedia.', 503, true);
+    }
+    const out: BulkOperationItemRecord[] = [];
+    let cursor: number | undefined;
+    const maxCap = Math.max(1, Math.min(10_000, limit));
+    while (out.length < maxCap) {
+      const pageLimit = Math.min(500, maxCap - out.length);
+      const page = await loadBulkOperationJobItemsPage(bridge, cleanId, {
+        status: 'failed',
+        cursorIndex: cursor,
+        limit: pageLimit,
+        includePayloads: true
+      });
+      out.push(...page.items);
+      if (!page.hasMore || page.nextCursorIndex === null) break;
+      cursor = page.nextCursorIndex;
+    }
+    return out;
+  }
+
+  if (bridge.isLocalJsonModeAllowed()) {
+    const store = ensureLocalBulkOpBuckets(bridge.db);
+    return (store.items[cleanId] || [])
+      .filter(it => it.status === 'failed')
+      .sort((a, b) => a.itemIndex - b.itemIndex)
+      .slice(0, limit)
+      .map(cloneDeep);
+  }
+
+  return [];
+}
+
 export async function loadBulkOperationJobBundle(
   bridge: LocalStoreBridge,
   jobId: string,
-  options?: { includeItems?: boolean }
+  options?: { includeItems?: boolean; includePayloads?: boolean; itemLimit?: number }
 ): Promise<{
   job: BulkOperationJobRecord;
   batches: BulkOperationBatchRecord[];
@@ -663,7 +848,7 @@ export async function loadBulkOperationJobBundle(
 
     const { data: jobRow, error: jobErr } = await client
       .from('bulk_operation_jobs')
-      .select('*')
+      .select(BULK_JOB_COLUMNS)
       .eq('id', cleanId)
       .maybeSingle();
 
@@ -682,7 +867,7 @@ export async function loadBulkOperationJobBundle(
 
     const { data: batchRows, error: batchErr } = await client
       .from('bulk_operation_batches')
-      .select('*')
+      .select(BULK_BATCH_COLUMNS)
       .eq('job_id', cleanId)
       .order('batch_number', { ascending: true });
     if (batchErr) {
@@ -691,22 +876,26 @@ export async function loadBulkOperationJobBundle(
 
     const items: BulkOperationItemRecord[] = [];
     if (options?.includeItems !== false) {
+      const itemCols = options?.includePayloads === false ? BULK_ITEM_COMPACT_COLUMNS : BULK_ITEM_COLUMNS;
+      const maxCap = typeof options?.itemLimit === 'number' && options.itemLimit > 0 ? options.itemLimit : Infinity;
       let offset = 0;
-      const PAGE = 1000;
-      while (true) {
+      const PAGE = Math.min(1000, Number.isFinite(maxCap) ? maxCap : 1000);
+      while (items.length < maxCap) {
+        const remaining = Number.isFinite(maxCap) ? maxCap - items.length : PAGE;
+        const pageCount = Math.min(PAGE, remaining);
         const { data: itemRows, error: itemErr } = await client
           .from('bulk_operation_items')
-          .select('*')
+          .select(itemCols)
           .eq('job_id', cleanId)
           .order('item_index', { ascending: true })
-          .range(offset, offset + PAGE - 1);
+          .range(offset, offset + pageCount - 1);
         if (itemErr) {
           throw new BulkJobPersistenceError('JOB_LOAD_FAILED', sanitizePublicErrorMessage(itemErr), 500);
         }
         const chunk = Array.isArray(itemRows) ? itemRows : [];
         items.push(...chunk.map(mapSupabaseItemRow));
-        if (chunk.length < PAGE) break;
-        offset += PAGE;
+        if (chunk.length < pageCount) break;
+        offset += pageCount;
       }
     }
 
@@ -721,10 +910,16 @@ export async function loadBulkOperationJobBundle(
     const store = ensureLocalBulkOpBuckets(bridge.db);
     const job = store.jobs[cleanId];
     if (!job) return null;
+    const rawItems =
+      options?.includeItems !== false
+        ? typeof options?.itemLimit === 'number' && options.itemLimit > 0
+          ? (store.items[cleanId] || []).slice(0, options.itemLimit)
+          : store.items[cleanId] || []
+        : [];
     return {
       job: cloneDeep(job),
       batches: cloneDeep(store.batches[cleanId] || []),
-      items: options?.includeItems !== false ? cloneDeep(store.items[cleanId] || []) : []
+      items: cloneDeep(rawItems)
     };
   }
 
@@ -751,7 +946,7 @@ export async function findActiveOrRecentBulkJob(
     if (!client) return [];
     let q = client
       .from('bulk_operation_jobs')
-      .select('*')
+      .select(BULK_JOB_COLUMNS)
       .in('job_type', types)
       .order('updated_at', { ascending: false })
       .limit(limit);
@@ -934,8 +1129,27 @@ export async function checkpointBulkOperationItems(
   if (bridge.isSupabaseMode()) {
     const client = getSupabaseBackendClient();
     if (!client) return;
+
+    const { error: rpcErr } = await client.rpc('morajaws_checkpoint_bulk_operation_items', {
+      p_job_id: jobId,
+      p_batch_number: batchNumber,
+      p_worker_id: workerId,
+      p_item_results: itemResults
+    });
+    if (!rpcErr) {
+      return;
+    }
+    const errCode = String(rpcErr?.code || '');
+    const errMsg = String(rpcErr?.message || '').toLowerCase();
+    const isMissingRpc =
+      errCode === '42883' ||
+      errCode === 'PGRST202' ||
+      errMsg.includes('morajaws_checkpoint_bulk_operation_items');
+    if (!isMissingRpc) {
+      return;
+    }
+
     const nowIso = new Date().toISOString();
-    // Verify lock still held by workerId before updating items
     const { data: batchRow } = await client
       .from('bulk_operation_batches')
       .select('locked_by, status')

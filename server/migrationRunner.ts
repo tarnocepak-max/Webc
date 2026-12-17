@@ -24,7 +24,10 @@ export const FORWARD_MIGRATIONS = [
   '022_centralized_deletion_management.sql',
   '022_customer_merge_non_destructive.sql',
   '023_staff_attendance_and_presence.sql',
-  '024_staff_attendance_schema_alignment.sql'
+  '024_staff_attendance_schema_alignment.sql',
+  '025_add_speedtest_photo_evidence_slot.sql',
+  '027_bulk_operation_jobs_architecture.sql',
+  '028_performance_scaling_and_security_hardening.sql'
 ] as const;
 
 export interface MigrationRunStatus {

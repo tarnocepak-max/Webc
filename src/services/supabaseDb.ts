@@ -1565,6 +1565,46 @@ export class SupabaseRepository {
     };
   }
 
+  async fetchBulkOperationJobItems(
+    jobId: string,
+    options?: { filter?: 'all' | 'succeeded' | 'failed' | 'ineligible'; limit?: number; offset?: number }
+  ): Promise<
+    SupabaseResponse<{
+      items: BulkOperationItemSummary[];
+      total: number;
+      hasMore: boolean;
+    }>
+  > {
+    const qs = new URLSearchParams();
+    if (options?.filter) qs.set('filter', options.filter);
+    if (options?.limit) qs.set('limit', String(options.limit));
+    if (typeof options?.offset === 'number') qs.set('offset', String(options.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/bulk-operations/${encodeURIComponent(jobId)}/items${suffix}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'bulk_operation_items', 'Gagal memuat detail item operasi bulk')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        items: Array.isArray(json.items) ? json.items : [],
+        total: Number(json.total || 0),
+        hasMore: Boolean(json.hasMore)
+      }
+    };
+  }
+
   async listActiveBulkOperationJobs(onlyActive: boolean = true): Promise<SupabaseResponse<BulkOperationJobRecord[]>> {
     const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
       `/api/work-orders/bulk-operations/active?onlyActive=${onlyActive ? 'true' : 'false'}`,
@@ -1711,9 +1751,9 @@ export class SupabaseRepository {
 
     // Reconcile final failed items from persistent job if any failed items weren't collected in memory (e.g. recovered 504 batch)
     if (latestJob.failedItems > errorMap.size) {
-      const finalStatus = await this.getBulkOperationJobStatus(latestJob.id);
-      if (finalStatus.success && finalStatus.data?.items) {
-        for (const it of finalStatus.data.items) {
+      const failedItemsRes = await this.fetchBulkOperationJobItems(latestJob.id, { filter: 'failed', limit: 200 });
+      if (failedItemsRes.success && failedItemsRes.data?.items) {
+        for (const it of failedItemsRes.data.items) {
           if (it.status === 'failed' && !errorMap.has(it.ticketId)) {
             errorMap.set(it.ticketId, {
               ticketId: it.ticketId,
@@ -1775,7 +1815,7 @@ export class SupabaseRepository {
         method: 'POST',
         body: JSON.stringify({ ticketIds: cleanIds, remarks: check.trimmed })
       },
-      45_000
+      HEAVY_API_TIMEOUT_MS
     );
     if (networkError) {
       return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
@@ -1855,7 +1895,7 @@ export class SupabaseRepository {
         method: 'POST',
         body: JSON.stringify(payload)
       },
-      45_000
+      HEAVY_API_TIMEOUT_MS
     );
     if (networkError) {
       return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
@@ -1987,7 +2027,7 @@ export class SupabaseRepository {
         method: 'POST',
         body: JSON.stringify(payload)
       },
-      35_000
+      HEAVY_API_TIMEOUT_MS
     );
     if (networkError) {
       return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
@@ -2114,7 +2154,7 @@ export class SupabaseRepository {
           ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {})
         })
       },
-      60_000,
+      HEAVY_API_TIMEOUT_MS,
       { idempotent: false, maxRetries: 0 }
     );
     if (networkError) {
@@ -2259,6 +2299,46 @@ export class SupabaseRepository {
       };
     }
     return { success: true, data: json.job as RescheduleJobState };
+  }
+
+  async fetchRescheduleJobItems(
+    jobId: string,
+    options?: { filter?: 'all' | 'succeeded' | 'failed' | 'ineligible'; limit?: number; offset?: number }
+  ): Promise<
+    SupabaseResponse<{
+      items: RescheduleJobState['results'];
+      total: number;
+      hasMore: boolean;
+    }>
+  > {
+    const qs = new URLSearchParams();
+    if (options?.filter) qs.set('filter', options.filter);
+    if (options?.limit) qs.set('limit', String(options.limit));
+    if (typeof options?.offset === 'number') qs.set('offset', String(options.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/reschedule-jobs/${encodeURIComponent(jobId)}/items${suffix}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'bulk_operation_items', 'Gagal memuat item hasil job reschedule')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        items: Array.isArray(json.items) ? json.items : [],
+        total: Number(json.total || 0),
+        hasMore: Boolean(json.hasMore)
+      }
+    };
   }
 
   async listActiveRescheduleJobs(onlyActive: boolean = true): Promise<SupabaseResponse<RescheduleJobState[]>> {

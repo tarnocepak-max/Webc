@@ -365,9 +365,115 @@ export function evaluateRouteAccess(
     };
   }
 
+  if (
+    cleanRoute === 'dashboard' ||
+    cleanRoute === 'monitoring_maps' ||
+    cleanRoute === 'overdue_wo' ||
+    cleanRoute === 'sla_monitoring' ||
+    cleanRoute === 'staff_leave_schedule'
+  ) {
+    if (normRole !== 'super_admin' && normRole !== 'dispatch' && normRole !== 'leader') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Halaman Operasional Non-Teknisi',
+        restrictedDescription: `Halaman (${cleanRoute}) hanya tersedia untuk Super Admin, Dispatch, dan Leader. Peran Anda (${normRole}) tidak memiliki akses.`,
+        redirectTarget
+      };
+    }
+    return {
+      route: cleanRoute,
+      allowed: true,
+      redirectTarget
+    };
+  }
+
+  if (
+    cleanRoute === 'installer_dashboard' ||
+    cleanRoute === 'installer_whatsapp' ||
+    cleanRoute === 'whatsapp' ||
+    cleanRoute === 'installer_chat'
+  ) {
+    if (normRole !== 'installer') {
+      return {
+        route: cleanRoute,
+        allowed: false,
+        restrictedTitle: 'Akses Dibatasi: Khusus Portal Installer',
+        restrictedDescription: `Halaman (${cleanRoute}) hanya tersedia untuk peran Installer. Peran Anda (${normRole}) tidak memiliki akses.`,
+        redirectTarget
+      };
+    }
+    return {
+      route: cleanRoute,
+      allowed: true,
+      redirectTarget
+    };
+  }
+
+  if (
+    cleanRoute === 'contact_centre' ||
+    cleanRoute === 'live_chat' ||
+    cleanRoute === 'my_profile'
+  ) {
+    if (
+      normRole === 'super_admin' ||
+      normRole === 'dispatch' ||
+      normRole === 'leader' ||
+      normRole === 'installer'
+    ) {
+      return {
+        route: cleanRoute,
+        allowed: true,
+        redirectTarget
+      };
+    }
+  }
+
+  // Known explicit routes that already passed their role guards above
+  const EXPLICIT_GUARDED_ROUTES = new Set([
+    'database_management',
+    'data_deletion',
+    'import',
+    'import_excel',
+    'audit_logs',
+    'login_logs',
+    'staff_attendance',
+    'management_data_portal',
+    'tickets',
+    'wo_management',
+    'contractor_recap',
+    'rekap_laporan',
+    'report_installer',
+    'report_data_wo',
+    'history_progress',
+    'progress_dashboard',
+    'location_basecamp',
+    'contractors',
+    'installer_portal',
+    'installer_tasks',
+    'leader_portal',
+    'wo_assignment',
+    'reassign_wo',
+    'quota_settings',
+    'installer_mgmt',
+    'form_sameday',
+    'verification_desk'
+  ]);
+
+  if (EXPLICIT_GUARDED_ROUTES.has(cleanRoute)) {
+    return {
+      route: cleanRoute,
+      allowed: true,
+      redirectTarget
+    };
+  }
+
+  // Fail closed on unknown routes
   return {
     route: cleanRoute,
-    allowed: true,
+    allowed: false,
+    restrictedTitle: 'Akses Dibatasi: Rute Tidak Dikenal',
+    restrictedDescription: `Rute "${cleanRoute || '-'}" tidak terdaftar atau tidak diizinkan untuk peran Anda (${normRole}).`,
     redirectTarget
   };
 }

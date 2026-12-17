@@ -265,7 +265,8 @@ export function auditSessionStorageArchitecture(): {
     storeType: 'memory',
     multiInstanceSupported: false,
     sharedStorageAvailable: false,
-    limitationNote: 'Single-instance in-memory session store aktif (MemorySessionStore). Multi-instance cluster: NOT SUPPORTED (infrastruktur client Redis belum diimplementasikan).'
+    limitationNote:
+      'MemorySessionStore hanya untuk cache proses tunggal (single-instance) dan RedisSessionStoreStub belum diimplementasikan. Untuk deployment multi-instance, verifikasi sesi dan refresh token wajib bersumber dari tabel PostgreSQL auth_sessions & refresh_tokens di Supabase.'
   };
 }
 

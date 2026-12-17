@@ -2621,6 +2621,7 @@ async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, n
     }
 
     // 1. Primary: Custom Authentication Token Verification (backed by Supabase PostgreSQL auth_sessions)
+    let customVerifyCode: string | undefined;
     try {
       const customRes = await verifyAccessToken(token);
       if (customRes.success && customRes.data) {
@@ -2675,6 +2676,8 @@ async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, n
           error: customRes.error.message || 'Akun pengguna tidak aktif, diarsipkan, atau telah dihapus.',
           code: customRes.error.code
         });
+      } else {
+        customVerifyCode = customRes.error?.code;
       }
     } catch (customErr: any) {
       if (!isLocalJsonModeAllowed()) {
@@ -2711,8 +2714,14 @@ async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, n
       }
     }
 
-    // 3. Server Session Verification with strict sessionVersion checking
-    if (!found) {
+    // 3. Server Session Verification (disabled for strict production/serverless Supabase runtimes on SESSION_NOT_FOUND/UNAUTHENTICATED)
+    const isStrictProductionRuntime = process.env.NODE_ENV === 'production' || isServerlessRuntime();
+    const allowInMemoryFallback =
+      !isSupabaseMode() ||
+      isLocalJsonModeAllowed() ||
+      !isStrictProductionRuntime ||
+      (customVerifyCode !== 'SESSION_NOT_FOUND' && customVerifyCode !== 'UNAUTHENTICATED');
+    if (!found && allowInMemoryFallback) {
       activeSession = SERVER_SESSIONS.find(s => s.token === token && s.status === 'active');
       if (activeSession) {
         if (new Date(activeSession.expiresAt).getTime() < now) {
@@ -4532,6 +4541,7 @@ export async function createExpressApp(options?: {
         return res.json({
           success: true,
           isAuthenticated: Boolean(user),
+          sessionId: req.session?.sessionId || null,
           passwordChangeRequired,
           gpsVerificationRequired,
           gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -4565,6 +4575,7 @@ export async function createExpressApp(options?: {
       return res.json({
         success: true,
         isAuthenticated: Boolean(user),
+        sessionId: req.session?.sessionId || null,
         passwordChangeRequired,
         gpsVerificationRequired,
         gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -4701,6 +4712,7 @@ export async function createExpressApp(options?: {
       return res.json({
         success: true,
         isAuthenticated: Boolean(user),
+        sessionId: req.session?.sessionId || null,
         passwordChangeRequired,
         gpsVerificationRequired,
         gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -4752,6 +4764,7 @@ export async function createExpressApp(options?: {
     res.json({
       success: true,
       isAuthenticated: Boolean(user),
+      sessionId: req.session?.sessionId || null,
       passwordChangeRequired,
       gpsVerificationRequired,
       gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -4838,9 +4851,14 @@ export async function createExpressApp(options?: {
       if (!user) {
         user = db.users.find(u => {
           if (u.isDeleted) return false;
-          if (u.altEmail && u.altEmail.toLowerCase().includes(clean)) return true;
-          const prefix = (u.email || '').split('@')[0].toLowerCase();
-          return prefix === clean;
+          if (u.altEmail) {
+            const alts = String(u.altEmail)
+              .split(/[,;\s]+/)
+              .map(s => s.toLowerCase().trim())
+              .filter(Boolean);
+            if (alts.includes(clean)) return true;
+          }
+          return false;
         }) || null;
       }
     }
@@ -5282,20 +5300,78 @@ export async function createExpressApp(options?: {
 
   const handleLogout = async (req: AuthenticatedRequest, res: Response) => {
     const authHeader = req.headers['authorization'];
-    const rawToken = (authHeader && authHeader.startsWith('Bearer '))
+    const headerToken = (authHeader && authHeader.startsWith('Bearer '))
       ? authHeader.substring(7).trim()
-      : (req as any).cookies?.mora_access_token;
+      : undefined;
+    const cookieAccessToken = typeof (req as any).cookies?.mora_access_token === 'string'
+      ? (req as any).cookies.mora_access_token.trim()
+      : undefined;
+    const cookieRefreshToken = typeof (req as any).cookies?.mora_refresh_token === 'string'
+      ? (req as any).cookies.mora_refresh_token.trim()
+      : undefined;
+    const bodyRefreshToken = typeof req.body?.refreshToken === 'string'
+      ? req.body.refreshToken.trim()
+      : undefined;
+    const bodySessionId = typeof req.body?.sessionId === 'string'
+      ? req.body.sessionId.trim()
+      : undefined;
 
-    if (rawToken) {
-      await revokeSingleSession(rawToken);
+    const rawToken = headerToken || cookieAccessToken;
+    const revokedTokenTargets = new Set<string>();
+    if (rawToken) revokedTokenTargets.add(rawToken);
+    if (bodyRefreshToken) revokedTokenTargets.add(bodyRefreshToken);
+    if (!headerToken && cookieRefreshToken) revokedTokenTargets.add(cookieRefreshToken);
+    if (bodySessionId) revokedTokenTargets.add(bodySessionId);
+
+    // Protect newer active cookie sessions against delayed logout requests carrying an older Bearer token
+    let shouldClearAuthCookies = true;
+    if (headerToken && cookieAccessToken && headerToken !== cookieAccessToken) {
+      try {
+        const cookieSessionCheck = await verifyAccessToken(cookieAccessToken);
+        const targetSessionId = req.session?.sessionId || bodySessionId;
+        const targetUserId = req.user?.id;
+        if (cookieSessionCheck.success && cookieSessionCheck.data) {
+          const cookieSessId = cookieSessionCheck.data.session.id;
+          const cookieUserId = cookieSessionCheck.data.user.id;
+          if (
+            (targetSessionId && cookieSessId !== targetSessionId) ||
+            (targetUserId && cookieUserId !== targetUserId) ||
+            (!targetSessionId && !targetUserId)
+          ) {
+            shouldClearAuthCookies = false;
+          }
+        }
+      } catch {
+        // If cookie check cannot prove cookie belongs to the older session, err on the side of preserving active cookie
+        shouldClearAuthCookies = false;
+      }
     }
 
-    if (req.user?.role === 'installer' || req.session?.sessionId) {
+    let revokeOk = true;
+    for (const target of revokedTokenTargets) {
+      const ok = await revokeSingleSession(target);
+      if (!ok) revokeOk = false;
+      SERVER_SESSIONS.forEach(s => {
+        if (s.token === target || s.sessionId === target) {
+          s.status = 'revoked';
+        }
+      });
+    }
+
+    if (!revokeOk && !isLocalJsonModeAllowed()) {
+      return res.status(503).json({
+        success: false,
+        code: 'LOGOUT_REVOKE_FAILED',
+        error: 'Gagal mencabut sesi login dari database server. Silakan coba lagi.'
+      });
+    }
+
+    if (req.user?.role === 'installer' || req.session?.sessionId || bodySessionId) {
       await endInstallerTrackingSession({
         installerId: req.user?.role === 'installer' ? req.user.id : undefined,
-        sessionId: req.session?.sessionId,
+        sessionId: req.session?.sessionId || bodySessionId,
         reason: 'ended'
-      });
+      }).catch(() => {});
     }
 
     if (req.user?.id) {
@@ -5326,15 +5402,19 @@ export async function createExpressApp(options?: {
       );
     }
 
-    const accessClearOpts = getAuthCookieOptions(req, 0, '/');
-    const refreshClearOpts = getAuthCookieOptions(req, 0, '/api/auth');
-    delete (accessClearOpts as any).maxAge;
-    delete (refreshClearOpts as any).maxAge;
-    res.clearCookie('mora_access_token', accessClearOpts);
-    res.clearCookie('mora_refresh_token', refreshClearOpts);
+    if (shouldClearAuthCookies) {
+      const accessClearOpts = getAuthCookieOptions(req, 0, '/');
+      const refreshClearOpts = getAuthCookieOptions(req, 0, '/api/auth');
+      delete (accessClearOpts as any).maxAge;
+      delete (refreshClearOpts as any).maxAge;
+      res.clearCookie('mora_access_token', accessClearOpts);
+      res.clearCookie('mora_refresh_token', refreshClearOpts);
+    }
 
     return res.json({
       success: true,
+      cookiesCleared: shouldClearAuthCookies,
+      revoked: true,
       message: 'Sesi login berhasil diakhiri.'
     });
   };

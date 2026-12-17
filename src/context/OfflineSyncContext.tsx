@@ -29,6 +29,11 @@ import {
   partitionSyncQueue,
   UnifiedSyncVisualState
 } from '../services/offlineSyncEngineHelpers';
+import { readCurrentAuthUserId } from '../services/authService';
+import {
+  AUTH_BROADCAST_CHANNEL_NAME,
+  filterOwnedOfflineQueueItems
+} from '../utils/sessionIsolation';
 import { useToast } from './ToastContext';
 
 export interface AppSyncItemOutcome {
@@ -149,6 +154,9 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
     pendingCount: 0
   });
   const [isOfflineModalOpen, setIsOfflineModalOpen] = useState<boolean>(false);
+  const [activeUserId, setActiveUserId] = useState<string | null>(() => readCurrentAuthUserId());
+  const activeUserIdRef = useRef<string | null>(activeUserId);
+  activeUserIdRef.current = activeUserId;
 
   // Synchronous mutex lock preventing overlapping sync executions
   const syncInFlightRef = useRef<boolean>(false);
@@ -210,21 +218,24 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [networkOnline, isSimulatedOffline]);
 
-  // Load initial settings and pending items from IndexedDB
+  // Load initial settings and pending items from IndexedDB (strictly scoped to active authenticated user)
   const refreshQueue = useCallback(async () => {
     try {
-      const items = await getPendingSyncQueue();
-      setPendingItems(items);
-      const firstErrItem = items.find(i => i.status === 'failed' && (i.conflictReason || i.lastError || i.error));
+      const currentUid = readCurrentAuthUserId();
+      activeUserIdRef.current = currentUid;
+      const allPending = await getPendingSyncQueue();
+      const { owned } = filterOwnedOfflineQueueItems(allPending, currentUid);
+      setPendingItems(owned);
+      const firstErrItem = owned.find(i => i.status === 'failed' && (i.conflictReason || i.lastError || i.error));
       if (firstErrItem) {
         setLastSyncError(firstErrItem.conflictReason || firstErrItem.lastError || firstErrItem.error || null);
-      } else if (items.every(i => i.status !== 'failed')) {
+      } else if (owned.every(i => i.status !== 'failed')) {
         setLastSyncError(null);
       }
       const hist = await getSyncHistory();
       setSyncHistory(hist);
       const stats = await getStorageEstimate();
-      setStorageStats(stats);
+      setStorageStats({ ...stats, pendingCount: owned.length });
     } catch (err) {
       console.warn('Error refreshing sync queue from IndexedDB:', err);
     }
@@ -263,6 +274,36 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     initDbAndSettings();
   }, [refreshQueue, checkServerConnectivity]);
+
+  // Re-scope offline queue immediately on login, logout, or cross-tab account change
+  useEffect(() => {
+    const syncAuthIdentity = () => {
+      const nextUid = readCurrentAuthUserId();
+      if (nextUid !== activeUserIdRef.current) {
+        activeUserIdRef.current = nextUid;
+        setActiveUserId(nextUid);
+        setLastSyncError(null);
+      }
+      void refreshQueue();
+    };
+
+    window.addEventListener('morajaws:auth-changed', syncAuthIdentity);
+    window.addEventListener('storage', syncAuthIdentity);
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel(AUTH_BROADCAST_CHANNEL_NAME);
+        bc.onmessage = () => syncAuthIdentity();
+      }
+    } catch {}
+    return () => {
+      window.removeEventListener('morajaws:auth-changed', syncAuthIdentity);
+      window.removeEventListener('storage', syncAuthIdentity);
+      try {
+        bc?.close();
+      } catch {}
+    };
+  }, [refreshQueue]);
 
   // Network listeners (quiet background tracking without repeated toast spam)
   useEffect(() => {
@@ -325,7 +366,14 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
           return { success: false, syncedCount: 0, failedCount: 0, message: msg };
         }
 
-        const allQueue = await getPendingSyncQueue();
+        const capturedSyncUserId = readCurrentAuthUserId();
+        if (!capturedSyncUserId) {
+          await refreshQueue();
+          return { success: false, syncedCount: 0, failedCount: 0, message: 'Tidak ada sesi pengguna aktif untuk menyinkronkan antrean.' };
+        }
+
+        const rawQueue = await getPendingSyncQueue();
+        const { owned: allQueue } = filterOwnedOfflineQueueItems(rawQueue, capturedSyncUserId);
         const { readyPending } = partitionSyncQueue(allQueue as any[]);
         const itemsToProcess = readyPending as SyncQueueItem[];
 
@@ -380,6 +428,20 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
 
         const result = await appSyncHandlerRef.current(itemsToProcess, { conflictStrategy });
+        // Abort queue mutation if the active user changed/logged out while handler ran
+        const postHandlerUid = readCurrentAuthUserId();
+        if (!postHandlerUid || postHandlerUid !== capturedSyncUserId) {
+          for (const item of itemsToProcess) {
+            await updateSyncQueueItem(item.id, { status: 'pending' }).catch(() => {});
+          }
+          await refreshQueue();
+          return {
+            success: false,
+            syncedCount: 0,
+            failedCount: 0,
+            message: 'Sesi pengguna berubah saat sinkronisasi berjalan; antrean lama dipertahankan terisolasi.'
+          };
+        }
         if (result.serverUnreachable) {
           setServerReachable(false);
         } else {
@@ -713,12 +775,21 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [refreshQueue, showToast]
   );
 
-  // Clear entire queue
+  // Clear queue items owned strictly by the currently authenticated user (never touches other staff queues)
   const clearQueue = useCallback(async () => {
-    await clearSyncQueue();
+    const currentUid = readCurrentAuthUserId();
+    if (!currentUid) {
+      await clearSyncQueue();
+    } else {
+      const all = await getPendingSyncQueue().catch(() => []);
+      const { owned } = filterOwnedOfflineQueueItems(all, currentUid);
+      for (const item of owned) {
+        await removeSyncQueueItem(item.id).catch(() => {});
+      }
+    }
     setLastSyncError(null);
     await refreshQueue();
-    showToast('Seluruh antrean sinkronisasi telah dikosongkan.', 'info');
+    showToast('Antrean sinkronisasi milik sesi aktif telah dikosongkan.', 'info');
   }, [refreshQueue, showToast]);
 
   // Safe stale cache cleanup (preserves pending tickets)

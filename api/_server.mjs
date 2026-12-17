@@ -10049,17 +10049,19 @@ async function findUserInSupabaseDetailed(identifier) {
       if (byEmail) {
         return { success: true, data: postgresRowToUser(byEmail) };
       }
-      const { data: byAltList, error: errAlt } = await client.from("users").select("*").ilike("alt_email", `%${escapePostgrestLikeValue(raw)}%`).limit(5);
+      const { data: byAltList, error: errAlt } = await client.from("users").select("*").ilike("alt_email", `%${escapePostgrestLikeValue(raw)}%`).limit(20);
       if (errAlt) {
         return logAndFail(errAlt, "SELECT_USER_BY_ALT_EMAIL");
       }
       if (Array.isArray(byAltList) && byAltList.length > 0) {
         const cleanTarget = raw.toLowerCase().trim();
         const matchedRow = byAltList.find((r) => {
-          const alts = String(r.alt_email || "").split(/[,;\s]+/).map((s) => s.toLowerCase().trim());
+          const alts = String(r.alt_email || "").split(/[,;\s]+/).map((s) => s.toLowerCase().trim()).filter(Boolean);
           return alts.includes(cleanTarget);
-        }) || byAltList[0];
-        return { success: true, data: postgresRowToUser(matchedRow) };
+        });
+        if (matchedRow) {
+          return { success: true, data: postgresRowToUser(matchedRow) };
+        }
       }
     }
     const { data: byUsername, error: errUser } = await client.from("users").select("*").ilike("username", escapePostgrestLikeValue(raw)).limit(1).maybeSingle();
@@ -17388,6 +17390,61 @@ async function rotateRefreshToken(rawRefreshToken, _ipAddress, _userAgent) {
       error: { code: "REFRESH_TOKEN_EXPIRED", message: "Refresh token telah kedaluwarsa. Silakan login kembali." }
     };
   }
+  if (matchedRt.sessionId) {
+    let parentSessRevoked = false;
+    let parentSessMissing = false;
+    let parentSessLookupErr = null;
+    if (client) {
+      try {
+        const { data: parentSess, error: parentErr } = await client.from("auth_sessions").select("id,revoked_at,expires_at").eq("id", matchedRt.sessionId).limit(1).maybeSingle();
+        if (parentErr) {
+          parentSessLookupErr = classifySupabaseError(parentErr, {
+            table: "auth_sessions",
+            operation: "ROTATE_REFRESH_TOKEN_PARENT_SESSION"
+          });
+        } else if (!parentSess) {
+          parentSessMissing = true;
+        } else if (parentSess.revoked_at || parentSess.expires_at && new Date(parentSess.expires_at).getTime() < now) {
+          parentSessRevoked = true;
+        }
+      } catch (err) {
+        parentSessLookupErr = classifySupabaseError(err, {
+          table: "auth_sessions",
+          operation: "ROTATE_REFRESH_TOKEN_PARENT_SESSION"
+        });
+      }
+    }
+    if (parentSessLookupErr && !isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        error: mapSupabaseFailureToAuthError(parentSessLookupErr, "ROTATE_REFRESH_TOKEN_PARENT_SESSION")
+      };
+    }
+    const localParent = LOCAL_AUTH_SESSIONS.find((s) => s.id === matchedRt.sessionId);
+    const localDbParent = db.sessions?.find((s) => s.sessionId === matchedRt.sessionId);
+    if (parentSessRevoked || parentSessMissing || localParent?.revokedAt || localParent?.expiresAt && new Date(localParent.expiresAt).getTime() < now || localDbParent?.status === "revoked") {
+      const revokeTs = new Date(now).toISOString();
+      matchedRt.revokedAt = revokeTs;
+      LOCAL_REFRESH_TOKENS.forEach((r) => {
+        if (r.sessionId === matchedRt.sessionId && !r.revokedAt) {
+          r.revokedAt = revokeTs;
+        }
+      });
+      if (client) {
+        try {
+          await client.from("refresh_tokens").update({ revoked_at: revokeTs }).eq("session_id", matchedRt.sessionId).is("revoked_at", null);
+        } catch {
+        }
+      }
+      return {
+        success: false,
+        error: {
+          code: "REFRESH_TOKEN_REVOKED",
+          message: "Sesi autentikasi telah berakhir atau dicabut. Silakan login kembali."
+        }
+      };
+    }
+  }
   let user = null;
   let rtUserLookupError = null;
   if (client) {
@@ -17619,28 +17676,72 @@ async function revokeSingleSession(tokenOrSessionId) {
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   const client = getSupabaseBackendClient();
   const isSafeSessionId = /^[a-zA-Z0-9_-]{4,128}$/.test(cleanInput);
+  const resolvedSessionIds = /* @__PURE__ */ new Set();
+  if (isSafeSessionId) {
+    resolvedSessionIds.add(cleanInput);
+  }
   if (client) {
     try {
-      await client.from("auth_sessions").update({ revoked_at: nowIso }).eq("session_id_hash", tokenHash).is("revoked_at", null);
-      await client.from("auth_sessions").update({ revoked_at: nowIso }).eq("token_hash", tokenHash).is("revoked_at", null);
-      await client.from("refresh_tokens").update({ revoked_at: nowIso }).eq("token_hash", tokenHash).is("revoked_at", null);
-      if (isSafeSessionId) {
-        await client.from("auth_sessions").update({ revoked_at: nowIso }).eq("id", cleanInput).is("revoked_at", null);
-        await client.from("refresh_tokens").update({ revoked_at: nowIso }).eq("session_id", cleanInput).is("revoked_at", null);
+      const [{ data: byTokenHash }, { data: bySessHash }, { data: byRtHash }] = await Promise.all([
+        client.from("auth_sessions").select("id").eq("token_hash", tokenHash).limit(10),
+        client.from("auth_sessions").select("id").eq("session_id_hash", tokenHash).limit(10),
+        client.from("refresh_tokens").select("session_id").eq("token_hash", tokenHash).limit(10)
+      ]);
+      for (const row of [...byTokenHash || [], ...bySessHash || []]) {
+        if (row?.id) resolvedSessionIds.add(String(row.id));
+      }
+      for (const row of byRtHash || []) {
+        if (row?.session_id) resolvedSessionIds.add(String(row.session_id));
+      }
+      const { error: errSessHash } = await client.from("auth_sessions").update({ revoked_at: nowIso }).eq("session_id_hash", tokenHash).is("revoked_at", null);
+      const { error: errTokHash } = await client.from("auth_sessions").update({ revoked_at: nowIso }).eq("token_hash", tokenHash).is("revoked_at", null);
+      const { error: errRtHash } = await client.from("refresh_tokens").update({ revoked_at: nowIso }).eq("token_hash", tokenHash).is("revoked_at", null);
+      const sessionIdList = Array.from(resolvedSessionIds);
+      let errById = null;
+      let errRtBySess = null;
+      if (sessionIdList.length > 0) {
+        const resById = await client.from("auth_sessions").update({ revoked_at: nowIso }).in("id", sessionIdList).is("revoked_at", null);
+        errById = resById.error;
+        const resRtBySess = await client.from("refresh_tokens").update({ revoked_at: nowIso }).in("session_id", sessionIdList).is("revoked_at", null);
+        errRtBySess = resRtBySess.error;
+      }
+      const anyDbErr = errSessHash || errTokHash || errRtHash || errById || errRtBySess;
+      if (anyDbErr && !isLocalJsonModeAllowed()) {
+        return false;
       }
     } catch {
+      if (!isLocalJsonModeAllowed()) {
+        return false;
+      }
     }
   }
-  LOCAL_AUTH_SESSIONS.forEach((s) => {
-    if (s.id === cleanInput || s.sessionIdHash === tokenHash || s.tokenHash === tokenHash) {
+  for (const s of LOCAL_AUTH_SESSIONS) {
+    if (s.id === cleanInput || s.sessionIdHash === tokenHash || s.tokenHash === tokenHash || resolvedSessionIds.has(s.id)) {
+      resolvedSessionIds.add(s.id);
       s.revokedAt = nowIso;
     }
-  });
-  LOCAL_REFRESH_TOKENS.forEach((r) => {
-    if (r.sessionId === cleanInput || r.tokenHash === tokenHash) {
+  }
+  for (const r of LOCAL_REFRESH_TOKENS) {
+    if (r.tokenHash === tokenHash || resolvedSessionIds.has(r.sessionId)) {
+      if (r.sessionId) resolvedSessionIds.add(r.sessionId);
       r.revokedAt = nowIso;
     }
-  });
+  }
+  if (Array.isArray(db.sessions)) {
+    for (const s of db.sessions) {
+      if (s && (s.sessionId === cleanInput || s.token === cleanInput || resolvedSessionIds.has(s.sessionId))) {
+        if (s.sessionId) resolvedSessionIds.add(s.sessionId);
+        s.status = "revoked";
+        s.refreshToken = void 0;
+      }
+    }
+  }
+  for (const s of LOCAL_AUTH_SESSIONS) {
+    if (resolvedSessionIds.has(s.id) && !s.revokedAt) s.revokedAt = nowIso;
+  }
+  for (const r of LOCAL_REFRESH_TOKENS) {
+    if (resolvedSessionIds.has(r.sessionId) && !r.revokedAt) r.revokedAt = nowIso;
+  }
   return true;
 }
 async function loginWithCustomAuth(params) {
@@ -42121,6 +42222,7 @@ async function resolveUserFromHeader(req, res, next) {
         code: "SESSION_REVOKED"
       });
     }
+    let customVerifyCode;
     try {
       const customRes = await verifyAccessToken(token);
       if (customRes.success && customRes.data) {
@@ -42172,6 +42274,8 @@ async function resolveUserFromHeader(req, res, next) {
           error: customRes.error.message || "Akun pengguna tidak aktif, diarsipkan, atau telah dihapus.",
           code: customRes.error.code
         });
+      } else {
+        customVerifyCode = customRes.error?.code;
       }
     } catch (customErr) {
       if (!isLocalJsonModeAllowed()) {
@@ -42204,7 +42308,9 @@ async function resolveUserFromHeader(req, res, next) {
       } catch (saErr) {
       }
     }
-    if (!found) {
+    const isStrictProductionRuntime = process.env.NODE_ENV === "production" || isServerlessRuntime();
+    const allowInMemoryFallback = !isSupabaseMode() || isLocalJsonModeAllowed() || !isStrictProductionRuntime || customVerifyCode !== "SESSION_NOT_FOUND" && customVerifyCode !== "UNAUTHENTICATED";
+    if (!found && allowInMemoryFallback) {
       activeSession = SERVER_SESSIONS.find((s) => s.token === token && s.status === "active");
       if (activeSession) {
         if (new Date(activeSession.expiresAt).getTime() < now) {
@@ -43649,6 +43755,7 @@ async function createExpressApp(options) {
         return res.json({
           success: true,
           isAuthenticated: Boolean(user),
+          sessionId: req.session?.sessionId || null,
           passwordChangeRequired,
           gpsVerificationRequired,
           gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -43673,6 +43780,7 @@ async function createExpressApp(options) {
       return res.json({
         success: true,
         isAuthenticated: Boolean(user),
+        sessionId: req.session?.sessionId || null,
         passwordChangeRequired,
         gpsVerificationRequired,
         gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -43783,6 +43891,7 @@ async function createExpressApp(options) {
       return res.json({
         success: true,
         isAuthenticated: Boolean(user),
+        sessionId: req.session?.sessionId || null,
         passwordChangeRequired,
         gpsVerificationRequired,
         gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -43823,6 +43932,7 @@ async function createExpressApp(options) {
     res.json({
       success: true,
       isAuthenticated: Boolean(user),
+      sessionId: req.session?.sessionId || null,
       passwordChangeRequired,
       gpsVerificationRequired,
       gpsLocationStatus: installerGpsAccess.locationStatus || null,
@@ -43902,9 +44012,11 @@ async function createExpressApp(options) {
       if (!user) {
         user = db.users.find((u) => {
           if (u.isDeleted) return false;
-          if (u.altEmail && u.altEmail.toLowerCase().includes(clean)) return true;
-          const prefix = (u.email || "").split("@")[0].toLowerCase();
-          return prefix === clean;
+          if (u.altEmail) {
+            const alts = String(u.altEmail).split(/[,;\s]+/).map((s) => s.toLowerCase().trim()).filter(Boolean);
+            if (alts.includes(clean)) return true;
+          }
+          return false;
         }) || null;
       }
     }
@@ -44277,15 +44389,57 @@ async function createExpressApp(options) {
   app.post("/api/auth/supabase-refresh", handleRefresh);
   const handleLogout = async (req, res) => {
     const authHeader = req.headers["authorization"];
-    const rawToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : req.cookies?.mora_access_token;
-    if (rawToken) {
-      await revokeSingleSession(rawToken);
+    const headerToken = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : void 0;
+    const cookieAccessToken = typeof req.cookies?.mora_access_token === "string" ? req.cookies.mora_access_token.trim() : void 0;
+    const cookieRefreshToken = typeof req.cookies?.mora_refresh_token === "string" ? req.cookies.mora_refresh_token.trim() : void 0;
+    const bodyRefreshToken = typeof req.body?.refreshToken === "string" ? req.body.refreshToken.trim() : void 0;
+    const bodySessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId.trim() : void 0;
+    const rawToken = headerToken || cookieAccessToken;
+    const revokedTokenTargets = /* @__PURE__ */ new Set();
+    if (rawToken) revokedTokenTargets.add(rawToken);
+    if (bodyRefreshToken) revokedTokenTargets.add(bodyRefreshToken);
+    if (!headerToken && cookieRefreshToken) revokedTokenTargets.add(cookieRefreshToken);
+    if (bodySessionId) revokedTokenTargets.add(bodySessionId);
+    let shouldClearAuthCookies = true;
+    if (headerToken && cookieAccessToken && headerToken !== cookieAccessToken) {
+      try {
+        const cookieSessionCheck = await verifyAccessToken(cookieAccessToken);
+        const targetSessionId = req.session?.sessionId || bodySessionId;
+        const targetUserId = req.user?.id;
+        if (cookieSessionCheck.success && cookieSessionCheck.data) {
+          const cookieSessId = cookieSessionCheck.data.session.id;
+          const cookieUserId = cookieSessionCheck.data.user.id;
+          if (targetSessionId && cookieSessId !== targetSessionId || targetUserId && cookieUserId !== targetUserId || !targetSessionId && !targetUserId) {
+            shouldClearAuthCookies = false;
+          }
+        }
+      } catch {
+        shouldClearAuthCookies = false;
+      }
     }
-    if (req.user?.role === "installer" || req.session?.sessionId) {
+    let revokeOk = true;
+    for (const target of revokedTokenTargets) {
+      const ok = await revokeSingleSession(target);
+      if (!ok) revokeOk = false;
+      SERVER_SESSIONS.forEach((s) => {
+        if (s.token === target || s.sessionId === target) {
+          s.status = "revoked";
+        }
+      });
+    }
+    if (!revokeOk && !isLocalJsonModeAllowed()) {
+      return res.status(503).json({
+        success: false,
+        code: "LOGOUT_REVOKE_FAILED",
+        error: "Gagal mencabut sesi login dari database server. Silakan coba lagi."
+      });
+    }
+    if (req.user?.role === "installer" || req.session?.sessionId || bodySessionId) {
       await endInstallerTrackingSession({
         installerId: req.user?.role === "installer" ? req.user.id : void 0,
-        sessionId: req.session?.sessionId,
+        sessionId: req.session?.sessionId || bodySessionId,
         reason: "ended"
+      }).catch(() => {
       });
     }
     if (req.user?.id) {
@@ -44315,14 +44469,18 @@ async function createExpressApp(options) {
         { level: "informational" }
       );
     }
-    const accessClearOpts = getAuthCookieOptions(req, 0, "/");
-    const refreshClearOpts = getAuthCookieOptions(req, 0, "/api/auth");
-    delete accessClearOpts.maxAge;
-    delete refreshClearOpts.maxAge;
-    res.clearCookie("mora_access_token", accessClearOpts);
-    res.clearCookie("mora_refresh_token", refreshClearOpts);
+    if (shouldClearAuthCookies) {
+      const accessClearOpts = getAuthCookieOptions(req, 0, "/");
+      const refreshClearOpts = getAuthCookieOptions(req, 0, "/api/auth");
+      delete accessClearOpts.maxAge;
+      delete refreshClearOpts.maxAge;
+      res.clearCookie("mora_access_token", accessClearOpts);
+      res.clearCookie("mora_refresh_token", refreshClearOpts);
+    }
     return res.json({
       success: true,
+      cookiesCleared: shouldClearAuthCookies,
+      revoked: true,
       message: "Sesi login berhasil diakhiri."
     });
   };

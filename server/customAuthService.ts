@@ -1175,6 +1175,84 @@ export async function rotateRefreshToken(
     };
   }
 
+  // 1.B Verify parent auth_sessions record is active and not revoked/expired
+  if (matchedRt.sessionId) {
+    let parentSessRevoked = false;
+    let parentSessMissing = false;
+    let parentSessLookupErr: SupabaseOpError | null = null;
+
+    if (client) {
+      try {
+        const { data: parentSess, error: parentErr } = await client
+          .from('auth_sessions')
+          .select('id,revoked_at,expires_at')
+          .eq('id', matchedRt.sessionId)
+          .limit(1)
+          .maybeSingle();
+
+        if (parentErr) {
+          parentSessLookupErr = classifySupabaseError(parentErr, {
+            table: 'auth_sessions',
+            operation: 'ROTATE_REFRESH_TOKEN_PARENT_SESSION'
+          });
+        } else if (!parentSess) {
+          parentSessMissing = true;
+        } else if (
+          parentSess.revoked_at ||
+          (parentSess.expires_at && new Date(parentSess.expires_at).getTime() < now)
+        ) {
+          parentSessRevoked = true;
+        }
+      } catch (err) {
+        parentSessLookupErr = classifySupabaseError(err, {
+          table: 'auth_sessions',
+          operation: 'ROTATE_REFRESH_TOKEN_PARENT_SESSION'
+        });
+      }
+    }
+
+    if (parentSessLookupErr && !isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        error: mapSupabaseFailureToAuthError(parentSessLookupErr, 'ROTATE_REFRESH_TOKEN_PARENT_SESSION')
+      };
+    }
+
+    const localParent = LOCAL_AUTH_SESSIONS.find(s => s.id === matchedRt!.sessionId);
+    const localDbParent = db.sessions?.find((s: any) => s.sessionId === matchedRt!.sessionId);
+    if (
+      parentSessRevoked ||
+      parentSessMissing ||
+      localParent?.revokedAt ||
+      (localParent?.expiresAt && new Date(localParent.expiresAt).getTime() < now) ||
+      localDbParent?.status === 'revoked'
+    ) {
+      const revokeTs = new Date(now).toISOString();
+      matchedRt.revokedAt = revokeTs;
+      LOCAL_REFRESH_TOKENS.forEach(r => {
+        if (r.sessionId === matchedRt!.sessionId && !r.revokedAt) {
+          r.revokedAt = revokeTs;
+        }
+      });
+      if (client) {
+        try {
+          await client
+            .from('refresh_tokens')
+            .update({ revoked_at: revokeTs })
+            .eq('session_id', matchedRt.sessionId)
+            .is('revoked_at', null);
+        } catch {}
+      }
+      return {
+        success: false,
+        error: {
+          code: 'REFRESH_TOKEN_REVOKED',
+          message: 'Sesi autentikasi telah berakhir atau dicabut. Silakan login kembali.'
+        }
+      };
+    }
+  }
+
   // 2. Fetch authoritative user
   let user: ServerUser | null = null;
   let rtUserLookupError: SupabaseOpError | null = null;
@@ -1468,7 +1546,8 @@ export async function createSessionForUserAfterPasswordChange(params: {
 }
 
 /**
- * Revokes a single session by access token or session ID.
+ * Revokes a single session by access token, refresh token, or session ID,
+ * revoking both the parent auth_sessions row(s) and all child refresh_tokens rows.
  */
 export async function revokeSingleSession(tokenOrSessionId: string): Promise<boolean> {
   if (!tokenOrSessionId || typeof tokenOrSessionId !== 'string') return false;
@@ -1479,53 +1558,107 @@ export async function revokeSingleSession(tokenOrSessionId: string): Promise<boo
   const nowIso = new Date().toISOString();
   const client = getSupabaseBackendClient();
   const isSafeSessionId = /^[a-zA-Z0-9_-]{4,128}$/.test(cleanInput);
+  const resolvedSessionIds = new Set<string>();
+  if (isSafeSessionId) {
+    resolvedSessionIds.add(cleanInput);
+  }
 
   if (client) {
     try {
-      await client
+      // Collect correlated session IDs whether caller passed accessToken, refreshToken, or sessionId
+      const [{ data: byTokenHash }, { data: bySessHash }, { data: byRtHash }] = await Promise.all([
+        client.from('auth_sessions').select('id').eq('token_hash', tokenHash).limit(10),
+        client.from('auth_sessions').select('id').eq('session_id_hash', tokenHash).limit(10),
+        client.from('refresh_tokens').select('session_id').eq('token_hash', tokenHash).limit(10)
+      ]);
+      for (const row of [...(byTokenHash || []), ...(bySessHash || [])]) {
+        if (row?.id) resolvedSessionIds.add(String(row.id));
+      }
+      for (const row of byRtHash || []) {
+        if (row?.session_id) resolvedSessionIds.add(String(row.session_id));
+      }
+
+      const { error: errSessHash } = await client
         .from('auth_sessions')
         .update({ revoked_at: nowIso })
         .eq('session_id_hash', tokenHash)
         .is('revoked_at', null);
 
-      await client
+      const { error: errTokHash } = await client
         .from('auth_sessions')
         .update({ revoked_at: nowIso })
         .eq('token_hash', tokenHash)
         .is('revoked_at', null);
 
-      await client
+      const { error: errRtHash } = await client
         .from('refresh_tokens')
         .update({ revoked_at: nowIso })
         .eq('token_hash', tokenHash)
         .is('revoked_at', null);
 
-      if (isSafeSessionId) {
-        await client
+      const sessionIdList = Array.from(resolvedSessionIds);
+      let errById: any = null;
+      let errRtBySess: any = null;
+      if (sessionIdList.length > 0) {
+        const resById = await client
           .from('auth_sessions')
           .update({ revoked_at: nowIso })
-          .eq('id', cleanInput)
+          .in('id', sessionIdList)
           .is('revoked_at', null);
+        errById = resById.error;
 
-        await client
+        const resRtBySess = await client
           .from('refresh_tokens')
           .update({ revoked_at: nowIso })
-          .eq('session_id', cleanInput)
+          .in('session_id', sessionIdList)
           .is('revoked_at', null);
+        errRtBySess = resRtBySess.error;
       }
-    } catch {}
+
+      const anyDbErr = errSessHash || errTokHash || errRtHash || errById || errRtBySess;
+      if (anyDbErr && !isLocalJsonModeAllowed()) {
+        return false;
+      }
+    } catch {
+      if (!isLocalJsonModeAllowed()) {
+        return false;
+      }
+    }
   }
 
-  LOCAL_AUTH_SESSIONS.forEach(s => {
-    if (s.id === cleanInput || s.sessionIdHash === tokenHash || s.tokenHash === tokenHash) {
+  for (const s of LOCAL_AUTH_SESSIONS) {
+    if (
+      s.id === cleanInput ||
+      s.sessionIdHash === tokenHash ||
+      s.tokenHash === tokenHash ||
+      resolvedSessionIds.has(s.id)
+    ) {
+      resolvedSessionIds.add(s.id);
       s.revokedAt = nowIso;
     }
-  });
-  LOCAL_REFRESH_TOKENS.forEach(r => {
-    if (r.sessionId === cleanInput || r.tokenHash === tokenHash) {
+  }
+  for (const r of LOCAL_REFRESH_TOKENS) {
+    if (r.tokenHash === tokenHash || resolvedSessionIds.has(r.sessionId)) {
+      if (r.sessionId) resolvedSessionIds.add(r.sessionId);
       r.revokedAt = nowIso;
     }
-  });
+  }
+  if (Array.isArray(db.sessions)) {
+    for (const s of db.sessions as any[]) {
+      if (s && (s.sessionId === cleanInput || s.token === cleanInput || resolvedSessionIds.has(s.sessionId))) {
+        if (s.sessionId) resolvedSessionIds.add(s.sessionId);
+        s.status = 'revoked';
+        s.refreshToken = undefined;
+      }
+    }
+  }
+  // Second pass to guarantee any newly discovered sessionId revokes sibling local records
+  for (const s of LOCAL_AUTH_SESSIONS) {
+    if (resolvedSessionIds.has(s.id) && !s.revokedAt) s.revokedAt = nowIso;
+  }
+  for (const r of LOCAL_REFRESH_TOKENS) {
+    if (resolvedSessionIds.has(r.sessionId) && !r.revokedAt) r.revokedAt = nowIso;
+  }
 
   return true;
 }

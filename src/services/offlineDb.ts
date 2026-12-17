@@ -119,16 +119,44 @@ export async function openOfflineDb(): Promise<IDBDatabase> {
   });
 }
 
+const OFFLINE_TICKETS_OWNER_KEY = 'offline_tickets_owner';
+
+export async function setOfflineTicketsOwner(userId: string | null): Promise<void> {
+  const cleanId = String(userId || '').trim();
+  if (!cleanId) {
+    await deleteMasterCacheValue(OFFLINE_TICKETS_OWNER_KEY);
+    return;
+  }
+  await putMasterCacheValue(OFFLINE_TICKETS_OWNER_KEY, cleanId);
+}
+
+export async function getOfflineTicketsOwner(): Promise<string | null> {
+  const val = await getMasterCacheValue<string>(OFFLINE_TICKETS_OWNER_KEY).catch(() => null);
+  return val ? String(val).trim() : null;
+}
+
+export async function clearOfflineTickets(): Promise<void> {
+  const db = await openOfflineDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('tickets', 'readwrite');
+    const store = tx.objectStore('tickets');
+    const req = store.clear();
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+  await deleteMasterCacheValue(OFFLINE_TICKETS_OWNER_KEY).catch(() => {});
+}
+
 /**
  * Save sanitized ticket snapshots into offline IndexedDB (bounded & stripped of Base64 blobs)
  */
-export async function saveTicketsOffline(tickets: Ticket[], maxCachedTickets = 500): Promise<void> {
+export async function saveTicketsOffline(tickets: Ticket[], maxCachedTickets = 500, ownerUserId?: string): Promise<void> {
   const db = await openOfflineDb();
   const { kept } = selectStaleCacheTicketsToKeep(Array.isArray(tickets) ? tickets : [], {
     maxTickets: maxCachedTickets,
     maxAgeDays: 30
   });
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('tickets', 'readwrite');
     const store = tx.objectStore('tickets');
 
@@ -141,6 +169,9 @@ export async function saveTicketsOffline(tickets: Ticket[], maxCachedTickets = 5
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  if (ownerUserId) {
+    await setOfflineTicketsOwner(ownerUserId).catch(() => {});
+  }
 }
 
 /**

@@ -36,6 +36,18 @@ export function dedupedFetch<T>(key: string, fetcher: () => Promise<T>): Promise
   return promise;
 }
 
+export function getUserScopedWoKey(baseKey: string, userId?: string | null): string {
+  const cleanUid = String(userId || '').trim();
+  return cleanUid ? `${baseKey}::user:${cleanUid}` : `${baseKey}::anon`;
+}
+
+export function resetWoSyncEngineState(): void {
+  swrCache.clear();
+  lastViewRevalidateAt.clear();
+  inFlightRequests.clear();
+  editingTicketIds.clear();
+}
+
 export function clearInFlightFetch(key: string): void {
   inFlightRequests.delete(key);
 }

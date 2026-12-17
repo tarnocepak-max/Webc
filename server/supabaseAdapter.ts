@@ -1195,12 +1195,12 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         return { success: true, data: postgresRowToUser(byEmail) };
       }
 
-      // Check alt_email with wildcard and exact membership validation
+      // Check alt_email with exact case-insensitive membership validation (never fall back to substring match)
       const { data: byAltList, error: errAlt } = await client
         .from('users')
         .select('*')
         .ilike('alt_email', `%${escapePostgrestLikeValue(raw)}%`)
-        .limit(5);
+        .limit(20);
 
       if (errAlt) {
         return logAndFail(errAlt, 'SELECT_USER_BY_ALT_EMAIL');
@@ -1208,10 +1208,15 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
       if (Array.isArray(byAltList) && byAltList.length > 0) {
         const cleanTarget = raw.toLowerCase().trim();
         const matchedRow = byAltList.find(r => {
-          const alts = String(r.alt_email || '').split(/[,;\s]+/).map(s => s.toLowerCase().trim());
+          const alts = String(r.alt_email || '')
+            .split(/[,;\s]+/)
+            .map(s => s.toLowerCase().trim())
+            .filter(Boolean);
           return alts.includes(cleanTarget);
-        }) || byAltList[0];
-        return { success: true, data: postgresRowToUser(matchedRow) };
+        });
+        if (matchedRow) {
+          return { success: true, data: postgresRowToUser(matchedRow) };
+        }
       }
     }
 

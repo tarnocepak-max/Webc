@@ -82,6 +82,8 @@ import {
   getWoCache,
   setWoCache,
   invalidateWoCache,
+  getUserScopedWoKey,
+  resetWoSyncEngineState,
   shouldThrottleViewRevalidation,
   markTicketEditingState,
   isTicketBeingEdited,
@@ -89,6 +91,12 @@ import {
   mergeProgressiveHydration,
   reconcileFullTicketSnapshot
 } from '../services/woSyncEngine';
+import {
+  AUTH_BROADCAST_CHANNEL_NAME,
+  broadcastAuthTransition,
+  SessionEpochTracker,
+  validateBootstrapIdentityPayload
+} from '../utils/sessionIsolation';
 import {
   DebouncedDomainSyncCoordinator,
   deriveGlobalSyncStatus,
@@ -112,8 +120,7 @@ import {
   DEFAULT_CONTRACTORS,
   DEFAULT_COVERAGE_AREAS,
   DEFAULT_ROOT_CAUSE_CATEGORIES,
-  DEFAULT_WORK_RESULTS,
-  DEFAULT_USERS
+  DEFAULT_WORK_RESULTS
 } from '../constants/defaultConfig';
 import { executeWorkflowsOnTicket } from '../services/workflowEngine';
 import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl } from '../services/whatsappService';
@@ -136,7 +143,9 @@ import {
   setDynamicRolePermissions,
   getRolePermissionsSnapshot,
   authenticatedFetch,
-  tryRefreshMoraJawsSession
+  tryRefreshMoraJawsSession,
+  readStoredAuthCredentials,
+  logoutMoraJaws
 } from '../services/authService';
 import { GoogleSheetsConfig, SheetSyncResult, DEFAULT_SHEETS_CONFIG } from '../types/sheets.ts';
 import {
@@ -151,7 +160,13 @@ import {
 } from '../services/workSessionService';
 import { useToast } from './ToastContext';
 import { useAnimation } from './AnimationContext';
-import { saveTicketsOffline, cacheMasterData, getOfflineTickets } from '../services/offlineDb';
+import {
+  saveTicketsOffline,
+  cacheMasterData,
+  getOfflineTickets,
+  clearOfflineTickets,
+  getOfflineTicketsOwner
+} from '../services/offlineDb';
 import {
   evaluateServerConflictForOfflineMutation,
   ensureMutationIdempotencyKey
@@ -292,7 +307,7 @@ interface AppContextType {
     error?: string;
     user?: User;
   }>;
-  logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => void;
+  logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => Promise<{ success: boolean; error?: string }>;
   loginFlashError: LoginFlashError | null;
   clearLoginFlashError: () => void;
   installerAutoGpsStage: string | null;
@@ -1196,7 +1211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     retry: () => Promise<{ success: boolean; error?: string }>;
   } | null>(null);
 
-  const [users, setUsers] = useState<User[]>(() => DEFAULT_USERS);
+  const [users, setUsers] = useState<User[]>([]);
 
   const [currentUser, setCurrentUser] = useState<User>(() => {
     try {
@@ -1245,18 +1260,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [workflowRules, setWorkflowRules] = useState<WorkflowRule[]>(() => DEFAULT_WORKFLOW_RULES);
 
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => [
-    {
-      id: 'audit-1',
-      action: 'MoraJaws System Initialized',
-      entity: 'auth',
-      entityId: 'sys-0',
-      details: 'MoraJaws operational with Supabase PostgreSQL as Single Source of Truth',
-      performedBy: 'System',
-      userRole: 'super_admin',
-      timestamp: new Date().toISOString()
-    }
-  ]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   const [ticketActivities, setTicketActivities] = useState<TicketActivity[]>([]);
 
@@ -1358,50 +1362,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const staffNotificationUnreadCount = staffNotifications.filter(n => !n.isRead && !n.isDismissed).length;
 
-  // Debounced sanitized IndexedDB offline fallback mirror (NEVER writes tickets to localStorage)
-  useEffect(() => {
-    if (!tickets || tickets.length === 0) return;
-    const timer = window.setTimeout(() => {
-      const sanitized = tickets.slice(0, 500).map(t => stripBase64BlobsFromTicket(t));
-      saveTicketsOffline(sanitized, 500).catch(e => console.warn('Failed saving sanitized offline tickets to IndexedDB', e));
-    }, 800);
-    return () => window.clearTimeout(timer);
-  }, [tickets]);
-
-  // Mirror lightweight master data catalogs into IndexedDB for offline access
-  useEffect(() => {
-    cacheMasterData({
-      contractors,
-      users,
-      coverageAreas,
-      rootCauses: rootCauseCategories
-    }).catch(e => console.warn('Failed caching master data to IndexedDB', e));
-  }, [contractors, users, coverageAreas, rootCauseCategories]);
-
-  // Load offline tickets from IndexedDB on startup ONLY when offline OR for unsynced pending edits
-  useEffect(() => {
-    async function loadFromIndexedDb() {
-      try {
-        const offlineList = await getOfflineTickets();
-        if (!offlineList || offlineList.length === 0) return;
-        const isOfflineStart = typeof navigator !== 'undefined' && !navigator.onLine;
-        const relevantOffline = isOfflineStart
-          ? offlineList
-          : offlineList.filter(t => (t as any)?._offlineSyncStatus === 'pending');
-        if (relevantOffline.length > 0) {
-          setTickets(prev => {
-            const existingMap = new Map(prev.map(t => [t.id, t]));
-            relevantOffline.forEach(t => existingMap.set(t.id, stripBase64BlobsFromTicket(t)));
-            return Array.from(existingMap.values());
-          });
-        }
-      } catch (e) {
-        console.warn('Failed loading offline tickets from IndexedDB', e);
-      }
-    }
-    loadFromIndexedDb();
-  }, []);
-
   const inFlightAssignmentKeysRef = useRef<Set<string>>(new Set());
   const progressReportInFlightRef = useRef<Set<string>>(new Set());
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
@@ -1420,6 +1380,80 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const currentUserRef = React.useRef<User>(currentUser);
   currentUserRef.current = currentUser;
+
+  const authEpochRef = useRef<SessionEpochTracker>(new SessionEpochTracker());
+  const activeSessionIdRef = useRef<string | null>(readStoredAuthCredentials().sessionId || null);
+  const logoutPromiseRef = useRef<Promise<{ success: boolean; error?: string }> | null>(null);
+  if (authEpochRef.current.getEpoch() === 0 && (currentUser?.id || activeSessionIdRef.current)) {
+    authEpochRef.current.updateIdentity({
+      userId: currentUser?.id || null,
+      sessionId: activeSessionIdRef.current
+    });
+  }
+
+  // Debounced sanitized IndexedDB offline fallback mirror (NEVER writes unauthenticated or cross-user cache)
+  useEffect(() => {
+    const activeUid = isLoggedInRef.current ? currentUserRef.current?.id : '';
+    if (!activeUid || !tickets || tickets.length === 0) return;
+    const capturedEpoch = authEpochRef.current.getEpoch();
+    const timer = window.setTimeout(() => {
+      if (!authEpochRef.current.isCurrent(capturedEpoch, activeUid) || !isLoggedInRef.current) return;
+      const sanitized = tickets.slice(0, 500).map(t => stripBase64BlobsFromTicket(t));
+      saveTicketsOffline(sanitized, 500, activeUid).catch(e =>
+        console.warn('Failed saving sanitized offline tickets to IndexedDB', e)
+      );
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [tickets, isLoggedIn, currentUser?.id]);
+
+  // Mirror lightweight master data catalogs into IndexedDB ONLY when authenticated
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.id) return;
+    cacheMasterData({
+      contractors,
+      users,
+      coverageAreas,
+      rootCauses: rootCauseCategories
+    }).catch(e => console.warn('Failed caching master data to IndexedDB', e));
+  }, [isLoggedIn, currentUser?.id, contractors, users, coverageAreas, rootCauseCategories]);
+
+  // Load offline tickets from IndexedDB on startup ONLY when authenticated AND owner user ID matches
+  useEffect(() => {
+    async function loadFromIndexedDb() {
+      try {
+        const creds = readStoredAuthCredentials();
+        const activeUid = creds.userId;
+        if (!activeUid || safeLocalStorageGet('morajaws_logged_in') !== 'true') {
+          return;
+        }
+        const capturedEpoch = authEpochRef.current.getEpoch();
+        const [offlineList, cacheOwner] = await Promise.all([
+          getOfflineTickets(),
+          getOfflineTicketsOwner()
+        ]);
+        if (!authEpochRef.current.isCurrent(capturedEpoch, activeUid)) return;
+        if (!cacheOwner || cacheOwner !== activeUid) {
+          await clearOfflineTickets().catch(() => {});
+          return;
+        }
+        if (!offlineList || offlineList.length === 0) return;
+        const isOfflineStart = typeof navigator !== 'undefined' && !navigator.onLine;
+        const relevantOffline = isOfflineStart
+          ? offlineList
+          : offlineList.filter(t => (t as any)?._offlineSyncStatus === 'pending');
+        if (relevantOffline.length > 0) {
+          setTickets(prev => {
+            const existingMap = new Map(prev.map(t => [t.id, t]));
+            relevantOffline.forEach(t => existingMap.set(t.id, stripBase64BlobsFromTicket(t)));
+            return Array.from(existingMap.values());
+          });
+        }
+      } catch (e) {
+        console.warn('Failed loading offline tickets from IndexedDB', e);
+      }
+    }
+    loadFromIndexedDb();
+  }, []);
 
   const ticketsRef = React.useRef<Ticket[]>(tickets);
   ticketsRef.current = tickets;
@@ -2484,40 +2518,197 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const clearAllUserScopedState = (options?: { nextUserId?: string | null; nextSessionId?: string | null; preserveOfflineTickets?: boolean }) => {
+    const previousUid = currentUserRef.current?.id || readStoredAuthCredentials().userId;
+    authEpochRef.current.beginTransition({
+      userId: options?.nextUserId || null,
+      sessionId: options?.nextSessionId || null
+    });
+    activeSessionIdRef.current = options?.nextSessionId || null;
+    initialSyncDoneRef.current = false;
+    installerGpsTracker.stopTracking();
+    setInstallerAutoGpsStage(null);
+    setInstallerAttendanceCleared(false);
+    setInstallerGpsFailure(null);
+    setInstallerGpsRetryBusy(false);
+    autoGpsAttemptKeyRef.current = '';
+    lastGpsDialogErrorKeyRef.current = '';
+    cancelPendingDeltaRetry();
+    syncSeqGuardRef.current.reset();
+    resetWoSyncEngineState();
+    clearInFlightFetch('sync:delta');
+    clearInFlightFetch('central:bootstrap');
+    lastDeltaWatermarkRef.current = '';
+    syncRetryCountRef.current = 0;
+    consecutiveSyncErrorToastShownRef.current = false;
+    protectedEditNotifiedRef.current.clear();
+
+    if (centralBootAbortRef.current) {
+      centralBootAbortRef.current.abort();
+      centralBootAbortRef.current = null;
+    }
+    if (deltaSyncAbortRef.current) {
+      deltaSyncAbortRef.current.abort();
+      deltaSyncAbortRef.current = null;
+    }
+    if (kpiAbortRef.current) {
+      kpiAbortRef.current.abort();
+      kpiAbortRef.current = null;
+    }
+    if (kpiRefreshTimerRef.current) {
+      clearTimeout(kpiRefreshTimerRef.current);
+      kpiRefreshTimerRef.current = null;
+    }
+    if (phase3IdleTimerRef.current !== null) {
+      clearTimeout(phase3IdleTimerRef.current);
+      phase3IdleTimerRef.current = null;
+    }
+    kpiInFlightRef.current = null;
+    dashboardActivationInFlightRef.current = null;
+
+    setIsChangePasswordModalOpen(false);
+    setUsers([]);
+    setTickets([]);
+    setTicketMessages([]);
+    setServerUnreadByTicket(null);
+    setUnreadSummaryError(null);
+    setStaffNotifications([]);
+    setAuditLogs([]);
+    setTicketActivities([]);
+    setWaLogs([]);
+    setPresenceByUserId({});
+    setTypingByTicketId({});
+    setKpiSummary(null);
+    setKpiError(null);
+    setLastKpiUpdatedAt(null);
+    setIsKpiLoading(false);
+    setActiveKpiDrilldown(null);
+    setActiveImportBatchFilter(null);
+    setImportBatchTickets([]);
+    setKpiContractorFilter('ALL');
+    setKpiAreaFilter('ALL');
+    setWoMutationVersion(0);
+    setLastSyncTime(null);
+    setSyncError(null);
+
+    locallyReadTicketIdsRef.current.clear();
+    markingReadInFlightRef.current.clear();
+    deliveredTriggeredRef.current.clear();
+    hasHydratedChatMessagesRef.current = false;
+    knownChatMessageIdsRef.current.clear();
+    notifiedChatSoundIdsRef.current.clear();
+    notifiedWoEventKeysRef.current.clear();
+    failedMessagePayloadsRef.current.clear();
+    unreadSummarySeqRef.current += 1;
+    chatRefreshGlobalSeqRef.current += 1;
+
+    safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
+    if (previousUid) {
+      safeLocalStorageRemove(`morajaws_active_tab_${previousUid}`);
+    }
+    removeBackgroundOperation('op_load_central_data');
+    removeBackgroundOperation('op_load_delta_sync');
+    if (!options?.preserveOfflineTickets) {
+      clearOfflineTickets().catch(() => {});
+    }
+  };
+
   const applyBootstrapHydration = (
     data: any,
-    options: { isPhase2Full?: boolean; headers: Record<string, string> }
-  ): { resolvedRole: UserRole; resolvedUserId: string; resolvedActive: boolean; passwordChangeRequired: boolean } => {
-    let resolvedRole: UserRole = currentUserRef.current.role;
-    let resolvedUserId: string = currentUserRef.current.id;
-    let resolvedActive: boolean = currentUserRef.current.active;
+    options: { isPhase2Full?: boolean; headers: Record<string, string>; requestEpoch?: number; expectedUserId?: string | null; expectedSessionId?: string | null }
+  ): { aborted?: boolean; resolvedRole: UserRole; resolvedUserId: string; resolvedActive: boolean; passwordChangeRequired: boolean } => {
+    const reqEpoch = options.requestEpoch ?? authEpochRef.current.getEpoch();
+    const expectedUid = options.expectedUserId !== undefined
+      ? options.expectedUserId
+      : isLoggedInRef.current
+      ? currentUserRef.current?.id || null
+      : null;
+    const expectedSid = options.expectedSessionId !== undefined
+      ? options.expectedSessionId
+      : isLoggedInRef.current
+      ? activeSessionIdRef.current
+      : null;
 
-    const liveWIB = data.operationalDateWIB || getJakartaDateString(0);
-    setTodayWIB(liveWIB);
-    setOperationalDateState(liveWIB);
-    safeLocalStorageSet('morajaws_operational_date', liveWIB);
+    const validation = validateBootstrapIdentityPayload({
+      payload: data,
+      requestEpoch: reqEpoch,
+      activeEpoch: authEpochRef.current.getEpoch(),
+      expectedUserId: expectedUid,
+      expectedSessionId: expectedSid
+    });
 
-    if (data.currentUser && data.isAuthenticated) {
-      setCurrentUser(prev => ({ ...prev, ...data.currentUser }));
-      resolvedRole = data.currentUser.role || resolvedRole;
-      resolvedUserId = data.currentUser.id || resolvedUserId;
-      resolvedActive = data.currentUser.active !== false;
-    } else if (data.isAuthenticated === false && (options.headers['Authorization'] || isLoggedInRef.current || safeLocalStorageGet('morajaws_logged_in') === 'true')) {
-      setIsLoggedIn(false);
-      setCurrentUser(UNAUTHENTICATED_USER);
-      safeLocalStorageSet('morajaws_logged_in', 'false');
-      safeLocalStorageRemove('morajaws_auth_session');
-      try {
-        window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
-      } catch (e) {}
+    const liveWIB = data?.operationalDateWIB || getJakartaDateString(0);
+    if (reqEpoch === authEpochRef.current.getEpoch()) {
+      setTodayWIB(liveWIB);
+      setOperationalDateState(liveWIB);
+      safeLocalStorageSet('morajaws_operational_date', liveWIB);
     }
+
+    if (!validation.accepted || !validation.user) {
+      if (validation.reason === 'stale_epoch') {
+        return {
+          aborted: true,
+          resolvedRole: currentUserRef.current.role,
+          resolvedUserId: currentUserRef.current.id,
+          resolvedActive: currentUserRef.current.active,
+          passwordChangeRequired: false
+        };
+      }
+
+      const hadClientSession = Boolean(
+        options.headers['Authorization'] ||
+        isLoggedInRef.current ||
+        safeLocalStorageGet('morajaws_logged_in') === 'true'
+      );
+
+      if (
+        hadClientSession &&
+        (validation.reason === 'unauthenticated_payload' ||
+          validation.reason === 'user_id_mismatch' ||
+          validation.reason === 'session_id_mismatch' ||
+          validation.reason === 'missing_user_id')
+      ) {
+        clearAllUserScopedState();
+        setIsLoggedIn(false);
+        setCurrentUser(UNAUTHENTICATED_USER);
+        safeLocalStorageSet('morajaws_logged_in', 'false');
+        safeLocalStorageRemove('morajaws_auth_session');
+        try {
+          window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
+        } catch {}
+      }
+
+      return {
+        aborted: true,
+        resolvedRole: UNAUTHENTICATED_USER.role,
+        resolvedUserId: '',
+        resolvedActive: false,
+        passwordChangeRequired: false
+      };
+    }
+
+    const verifiedUser = validation.user;
+    if (validation.sessionId) {
+      activeSessionIdRef.current = validation.sessionId;
+    }
+    authEpochRef.current.updateIdentity({
+      userId: verifiedUser.id,
+      sessionId: validation.sessionId || activeSessionIdRef.current
+    });
+
+    // Replace currentUser cleanly from verified backend identity (never merge stale fields from prior account)
+    setCurrentUser({ ...verifiedUser });
+    currentUserRef.current = { ...verifiedUser };
+    const resolvedRole: UserRole = verifiedUser.role;
+    const resolvedUserId: string = verifiedUser.id;
+    const resolvedActive: boolean = verifiedUser.active !== false;
 
     if (data.rolePermissions && typeof data.rolePermissions === 'object') {
       setDynamicRolePermissions(data.rolePermissions);
       setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...data.rolePermissions });
     }
 
-    const passwordChangeRequired = Boolean(data.passwordChangeRequired || data.currentUser?.mustChangePassword);
+    const passwordChangeRequired = Boolean(data.passwordChangeRequired || verifiedUser.mustChangePassword);
 
     if (Array.isArray(data.tickets)) {
       const liveTodayWIB = getJakartaDateString(0);
@@ -2532,7 +2723,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? merged.filter(t => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
             : merged;
         });
-        setWoCache('wo:full', hydratedTickets, data.serverTime);
+        setWoCache(getUserScopedWoKey('wo:full', resolvedUserId), hydratedTickets, data.serverTime);
       } else {
         setTickets(prev => {
           const merged = prev.length > 0 ? mergeDeltaTickets(prev, hydratedTickets, []).tickets : hydratedTickets;
@@ -2540,7 +2731,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? merged.filter(t => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
             : merged;
         });
-        setWoCache('wo:critical', hydratedTickets, data.serverTime);
+        setWoCache(getUserScopedWoKey('wo:critical', resolvedUserId), hydratedTickets, data.serverTime);
       }
     }
 
@@ -2657,7 +2848,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return dedupedFetch('sync:delta', async () => {
       const seq = syncSeqGuardRef.current.next('sync:delta');
+      const capturedEpoch = authEpochRef.current.getEpoch();
       const sessionUserId = currentUserRef.current?.id;
+      const sessionIdSnapshot = activeSessionIdRef.current;
       const controller = new AbortController();
       deltaSyncAbortRef.current = controller;
       const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
@@ -2703,6 +2896,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           controller.signal.aborted ||
           !isLoggedInRef.current ||
           !hasActiveAuthSession() ||
+          !authEpochRef.current.isCurrent(capturedEpoch, sessionUserId, sessionIdSnapshot) ||
           currentUserRef.current?.id !== sessionUserId ||
           !syncSeqGuardRef.current.isLatest('sync:delta', seq)
         ) {
@@ -2787,7 +2981,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               });
             }
-            setWoCache('wo:full', nextList, data.serverTime || lastDeltaWatermarkRef.current);
+            setWoCache(getUserScopedWoKey('wo:full', sessionUserId), nextList, data.serverTime || lastDeltaWatermarkRef.current);
             return nextList;
           });
           if (prunedTicketIds.length > 0) {
@@ -3053,7 +3247,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const loadCentralData = async (options?: { userInitiated?: boolean; silent?: boolean }) => {
-    return dedupedFetch('central:bootstrap', async () => {
+    const activeUidAtCall = currentUserRef.current?.id || readStoredAuthCredentials().userId || '';
+    return dedupedFetch(`central:bootstrap::${activeUidAtCall || 'anon'}`, async () => {
       if (centralBootAbortRef.current) {
         centralBootAbortRef.current.abort();
       }
@@ -3061,10 +3256,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearTimeout(phase3IdleTimerRef.current);
         phase3IdleTimerRef.current = null;
       }
+      const capturedEpoch = authEpochRef.current.getEpoch();
+      const capturedUserId = currentUserRef.current?.id || readStoredAuthCredentials().userId || null;
+      const capturedSessionId = activeSessionIdRef.current || readStoredAuthCredentials().sessionId || null;
       const bootController = new AbortController();
       centralBootAbortRef.current = bootController;
 
-      const cachedFull = getWoCache<Ticket[]>('wo:full') || getWoCache<Ticket[]>('wo:critical');
+      const cachedFull = capturedUserId
+        ? getWoCache<Ticket[]>(getUserScopedWoKey('wo:full', capturedUserId)) ||
+          getWoCache<Ticket[]>(getUserScopedWoKey('wo:critical', capturedUserId))
+        : null;
       if (cachedFull && Array.isArray(cachedFull.data) && ticketsRef.current.length === 0) {
         const liveTodayWIB = getJakartaDateString(0);
         const prehydratedTickets =
@@ -3132,7 +3333,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const critRes = await authenticatedFetch('/api/bootstrap?mode=critical', {
           signal: bootController.signal
         });
-        if (bootController.signal.aborted) {
+        if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch)) {
           cleanupCentralOpIfOwned();
           return;
         }
@@ -3169,12 +3370,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const refreshedHeaders = getAuthHeaders();
 
         const critData = await critRes.json();
-        if (bootController.signal.aborted) {
+        if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch)) {
           cleanupCentralOpIfOwned();
           return;
         }
         if (critData && critData.success) {
-          const phase1Meta = applyBootstrapHydration(critData, { isPhase2Full: false, headers: refreshedHeaders });
+          const phase1Meta = applyBootstrapHydration(critData, {
+            isPhase2Full: false,
+            headers: refreshedHeaders,
+            requestEpoch: capturedEpoch,
+            expectedUserId: capturedUserId,
+            expectedSessionId: capturedSessionId
+          });
+          if (phase1Meta.aborted) {
+            cleanupCentralOpIfOwned();
+            setIsDataLoading(false);
+            setDatabaseLoading(false);
+            return;
+          }
           resolvedRole = phase1Meta.resolvedRole;
           resolvedUserId = phase1Meta.resolvedUserId;
           resolvedActive = phase1Meta.resolvedActive;
@@ -3220,7 +3433,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             window.setTimeout(resolve, 0);
           }
         });
-        if (bootController.signal.aborted) {
+        if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
           cleanupCentralOpIfOwned();
           return;
         }
@@ -3248,12 +3461,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const firstRes = await authenticatedFetch(`/api/work-orders/progressive?phase=full&page=1&limit=${PAGE_SIZE}`, {
               signal: bootController.signal
             });
+            if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
+              return { tickets: [], ok: false, complete: false };
+            }
             if (firstRes.status === 401) {
               return { tickets: [], ok: false, complete: false };
             }
             if (!firstRes.ok) return { tickets: [], ok: false, complete: false };
             const firstJson = await firstRes.json().catch(() => null);
             if (!firstJson?.success || !Array.isArray(firstJson.tickets)) {
+              return { tickets: [], ok: false, complete: false };
+            }
+            if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
               return { tickets: [], ok: false, complete: false };
             }
             collected.push(...firstJson.tickets);
@@ -3279,7 +3498,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setTickets(prev => mergeProgressiveHydration(prev, firstJson.tickets));
 
             for (let page = 2; page <= totalPages; page++) {
-              if (bootController.signal.aborted) {
+              if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
                 complete = false;
                 break;
               }
@@ -3293,6 +3512,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               const pageJson = await pageRes.json().catch(() => null);
               if (!pageJson?.success || !Array.isArray(pageJson.tickets)) {
+                complete = false;
+                break;
+              }
+              if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
                 complete = false;
                 break;
               }
@@ -3328,7 +3551,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           bootstrapGlobalConfigs().catch(() => null)
         ]);
 
-        if (bootController.signal.aborted) {
+        if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
           cleanupCentralOpIfOwned();
           return;
         }
@@ -3342,13 +3565,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (secondaryBootRes && secondaryBootRes.success) {
-          const p2Meta = applyBootstrapHydration(secondaryBootRes, { isPhase2Full: true, headers: refreshedHeaders });
+          const p2Meta = applyBootstrapHydration(secondaryBootRes, {
+            isPhase2Full: true,
+            headers: refreshedHeaders,
+            requestEpoch: capturedEpoch,
+            expectedUserId: resolvedUserId,
+            expectedSessionId: activeSessionIdRef.current
+          });
+          if (p2Meta.aborted) {
+            cleanupCentralOpIfOwned();
+            return;
+          }
           resolvedRole = p2Meta.resolvedRole;
           resolvedUserId = p2Meta.resolvedUserId;
           resolvedActive = p2Meta.resolvedActive;
         }
 
-        if (progressiveFullRes.ok) {
+        if (progressiveFullRes.ok && authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
           const liveTodayWIB = getJakartaDateString(0);
           const authoritativeFull =
             resolvedRole === 'installer'
@@ -3359,10 +3592,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
           if (progressiveFullRes.complete) {
             setTickets(prev => reconcileFullTicketSnapshot(prev, authoritativeFull));
-            setWoCache('wo:full', authoritativeFull, progressiveFullRes.serverTime);
+            setWoCache(getUserScopedWoKey('wo:full', resolvedUserId), authoritativeFull, progressiveFullRes.serverTime);
           } else if (authoritativeFull.length > 0) {
             setTickets(prev => mergeProgressiveHydration(prev, authoritativeFull));
-            setWoCache('wo:full', authoritativeFull, progressiveFullRes.serverTime);
+            setWoCache(getUserScopedWoKey('wo:full', resolvedUserId), authoritativeFull, progressiveFullRes.serverTime);
           }
         }
 
@@ -3444,7 +3677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadChatCategoriesFromSupabase().catch(() => null),
             loadReportDropdownCategoriesFromSupabase().catch(() => null)
           ]);
-          if (bootController.signal.aborted) {
+          if (bootController.signal.aborted || !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)) {
             cleanupCentralOpIfOwned();
             return;
           }
@@ -3484,7 +3717,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStage('phase3_background');
         const runPhase3Background = () => {
           phase3IdleTimerRef.current = null;
-          if (bootController.signal.aborted || !hasActiveAuthSession()) {
+          if (
+            bootController.signal.aborted ||
+            !hasActiveAuthSession() ||
+            !authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId)
+          ) {
             cleanupCentralOpIfOwned();
             return;
           }
@@ -3499,7 +3736,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 supabaseDb
                   .getUsers()
                   .then(usersRes => {
-                    if (!bootController.signal.aborted && usersRes.success && Array.isArray(usersRes.data) && usersRes.data.length > 0) {
+                    if (
+                      !bootController.signal.aborted &&
+                      authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId) &&
+                      usersRes.success &&
+                      Array.isArray(usersRes.data) &&
+                      usersRes.data.length > 0
+                    ) {
                       setUsers(usersRes.data);
                     }
                   })
@@ -3514,7 +3757,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   })
                     .then(r => (r.ok ? r.json() : null))
                     .then(auditData => {
-                      if (!bootController.signal.aborted && auditData && auditData.success && Array.isArray(auditData.data)) {
+                      if (
+                        !bootController.signal.aborted &&
+                        authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId) &&
+                        auditData &&
+                        auditData.success &&
+                        Array.isArray(auditData.data)
+                      ) {
                         setAuditLogs(auditData.data);
                       }
                     })
@@ -3525,7 +3774,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 tasks.push(
                   getStaffNotificationsApi({ limit: 50 })
                     .then(notifRes => {
-                      if (!bootController.signal.aborted && Array.isArray(notifRes?.notifications)) {
+                      if (
+                        !bootController.signal.aborted &&
+                        authEpochRef.current.isCurrent(capturedEpoch, resolvedUserId) &&
+                        Array.isArray(notifRes?.notifications)
+                      ) {
                         setStaffNotifications(
                           notifRes.notifications
                             .filter(n => n && n.id && !n.isDismissed)
@@ -3598,6 +3851,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     loadCentralData({ silent: true });
   }, []);
 
+  // Cross-tab authentication synchronization (storage event + BroadcastChannel)
+  useEffect(() => {
+    const syncCrossTabSession = (source?: { type?: string; userId?: string | null; sessionId?: string | null }) => {
+      const nextLoggedIn = safeLocalStorageGet('morajaws_logged_in') === 'true';
+      const nextCreds = readStoredAuthCredentials();
+      const currUid = currentUserRef.current?.id || '';
+      const currSid = activeSessionIdRef.current || '';
+
+      if (!nextLoggedIn || !nextCreds.userId) {
+        if (isLoggedInRef.current || currUid) {
+          clearAllUserScopedState();
+          setIsLoggedIn(false);
+          setCurrentUser(UNAUTHENTICATED_USER);
+          setIsDataLoading(false);
+          setDatabaseLoading(false);
+          setIsProgressiveHydrating(false);
+        }
+        return;
+      }
+
+      if (
+        (currUid && nextCreds.userId !== currUid) ||
+        (currSid && nextCreds.sessionId && nextCreds.sessionId !== currSid) ||
+        (source?.type === 'login' && source.userId && source.userId !== currUid)
+      ) {
+        clearAllUserScopedState({
+          nextUserId: nextCreds.userId,
+          nextSessionId: nextCreds.sessionId,
+          preserveOfflineTickets: true
+        });
+        try {
+          const rawSess = safeLocalStorageGet('morajaws_auth_session');
+          const parsedSess = rawSess ? JSON.parse(rawSess) : null;
+          if (parsedSess?.userId && parsedSess?.role) {
+            const nextUser: User = {
+              id: parsedSess.userId,
+              name: parsedSess.name || parsedSess.username,
+              username: parsedSess.username,
+              role: parsedSess.role,
+              contractor: parsedSess.contractor,
+              contractorId: parsedSess.contractorId,
+              area: parsedSess.area,
+              email: parsedSess.email || `${parsedSess.username}@morajaws.net`,
+              phone: parsedSess.phone,
+              active: parsedSess.active !== false,
+              createdAt: parsedSess.loginAt || new Date().toISOString()
+            };
+            setCurrentUser(nextUser);
+            currentUserRef.current = nextUser;
+            setIsLoggedIn(true);
+            isLoggedInRef.current = true;
+            void loadCentralData({ silent: true });
+          }
+        } catch {}
+      }
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'morajaws_logged_in' || e.key === 'morajaws_auth_session') {
+        syncCrossTabSession();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel(AUTH_BROADCAST_CHANNEL_NAME);
+        bc.onmessage = (evt: MessageEvent) => {
+          syncCrossTabSession(evt?.data);
+        };
+      }
+    } catch {}
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      try {
+        bc?.close();
+      } catch {}
+    };
+  }, []);
+
   // Reconcile local Work Orders & KPI whenever a background permanent deletion finishes on ANY route
   useEffect(() => {
     const handlePermDeleteCompleted = (event: Event) => {
@@ -3617,7 +3951,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (removedWoIds.size > 0) {
         setTickets(prev => {
           const next = prev.filter(t => !removedWoIds.has(String(t.id)));
-          setWoCache('wo:full', next, new Date().toISOString());
+          const activeUid = currentUserRef.current?.id;
+          if (activeUid) {
+            setWoCache(getUserScopedWoKey('wo:full', activeUid), next, new Date().toISOString());
+          }
           return next;
         });
       }
@@ -3635,45 +3972,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const detail = (event as CustomEvent)?.detail;
       const wasActive =
         isLoggedInRef.current || safeLocalStorageGet('morajaws_logged_in') === 'true';
-      installerGpsTracker.stopTracking();
-      setInstallerAttendanceCleared(false);
-      setInstallerGpsFailure(null);
-      setInstallerGpsRetryBusy(false);
-      autoGpsAttemptKeyRef.current = '';
-      lastGpsDialogErrorKeyRef.current = '';
-      cancelPendingDeltaRetry();
-      if (centralBootAbortRef.current) {
-        centralBootAbortRef.current.abort();
-        centralBootAbortRef.current = null;
-      }
-      if (deltaSyncAbortRef.current) {
-        deltaSyncAbortRef.current.abort();
-        deltaSyncAbortRef.current = null;
-      }
-      if (phase3IdleTimerRef.current !== null) {
-        clearTimeout(phase3IdleTimerRef.current);
-        phase3IdleTimerRef.current = null;
-      }
-      setIsChangePasswordModalOpen(false);
+      const outgoingCreds = readStoredAuthCredentials();
+      clearAllUserScopedState();
       setIsLoggedIn(false);
       setCurrentUser(UNAUTHENTICATED_USER);
-      setTicketMessages([]);
-      setServerUnreadByTicket(null);
-      setUnreadSummaryError(null);
-      locallyReadTicketIdsRef.current.clear();
-      markingReadInFlightRef.current.clear();
-      setTickets([]);
-      deliveredTriggeredRef.current.clear();
-      notifiedChatSoundIdsRef.current.clear();
-      notifiedWoEventKeysRef.current.clear();
-      invalidateWoCache();
       safeLocalStorageSet('morajaws_logged_in', 'false');
       safeLocalStorageRemove('morajaws_auth_session');
       setIsDataLoading(false);
       setDatabaseLoading(false);
       setIsProgressiveHydrating(false);
-      removeBackgroundOperation('op_load_central_data');
-      removeBackgroundOperation('op_load_delta_sync');
 
       if (wasActive) {
         toast.warning(
@@ -3681,10 +3988,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           'Sesi Kedaluwarsa'
         );
       }
-      fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include'
-      }).catch(() => {});
+      void logoutMoraJaws(outgoingCreds).catch(() => {});
     };
 
     window.addEventListener('morajaws:session-expired', handleSessionExpired);
@@ -3702,8 +4006,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const errors: string[] = [];
       const outcomes: AppSyncItemOutcome[] = [];
       const strategy = options?.conflictStrategy || 'server_wins';
+      const activeSyncUserId = currentUserRef.current?.id;
 
       for (const item of items) {
+        if (!activeSyncUserId || !item?.user?.id || item.user.id !== activeSyncUserId) {
+          outcomes.push({
+            id: item.id,
+            success: false,
+            permanent: false,
+            error: 'Item antrean milik akun berbeda; sinkronisasi dilewati demi isolasi sesi.'
+          });
+          failedCount++;
+          continue;
+        }
         try {
           const targetId = String(item.payload?.ticketId || item.entityId || '').trim();
           if (!targetId) {
@@ -4250,6 +4565,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const seq = syncSeqGuardRef.current.next('kpi');
+      const capturedEpoch = authEpochRef.current.getEpoch();
+      const capturedUserId = currentUserRef.current?.id || '';
       if (kpiAbortRef.current) {
         kpiAbortRef.current.abort();
       }
@@ -4270,7 +4587,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
             { signal: controller.signal }
           );
-          if (res.aborted || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
+          if (
+            res.aborted ||
+            !isLoggedInRef.current ||
+            !authEpochRef.current.isCurrent(capturedEpoch, capturedUserId) ||
+            !syncSeqGuardRef.current.isLatest('kpi', seq)
+          ) {
             return;
           }
           if (res.success && res.data) {
@@ -4617,6 +4939,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
+    // Wait for any pending backend logout revocation before initiating a new login
+    if (logoutPromiseRef.current) {
+      await logoutPromiseRef.current.catch(() => {});
+    }
+
+    // Isolate login transition: clear any stale user-scoped state & bump session epoch
+    clearAllUserScopedState();
+    setIsLoggedIn(false);
+    setCurrentUser(UNAUTHENTICATED_USER);
+    const loginAttemptEpoch = authEpochRef.current.getEpoch();
+
     setLoginFlashError(null);
     options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
 
@@ -4668,7 +5001,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const parsed = await parseSafeApiResponse<any>(serverRes, '/api/auth/login');
       const data = parsed.data || {};
 
-      if (!parsed.ok || !data.success) {
+      if (!authEpochRef.current.isCurrent(loginAttemptEpoch)) {
+        return {
+          success: false,
+          error: 'Transisi sesi login dibatalkan karena sesi berubah.',
+          errorCode: 'SESSION_TRANSITION_CANCELLED'
+        };
+      }
+
+      if (!parsed.ok || !data.success || !data.user?.id || !data.user?.role) {
         const errCode = parsed.code || data.code || (serverRes.status === 503 ? 'DATABASE_UNAVAILABLE' : 'MJ-AUTH-001');
         const diagnosticCode = data.diagnosticCode || (parsed.isHtml ? parsed.code : undefined);
         const requestId = parsed.requestId || data.requestId;
@@ -4696,7 +5037,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ].filter(Boolean);
         const technicalDetails = diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${errorMsg}` : errorMsg;
 
-        addAuditLog('Login Attempt Failed', 'auth', cleanUser, technicalDetails);
+        // Failed login must never activate any prior account
+        setIsLoggedIn(false);
+        setCurrentUser(UNAUTHENTICATED_USER);
+        safeLocalStorageSet('morajaws_logged_in', 'false');
+        safeLocalStorageRemove('morajaws_auth_session');
         return {
           success: false,
           error: errorMsg,
@@ -4717,7 +5062,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const refreshToken = data.tokens?.refreshToken;
       const expiresIn = data.tokens?.expiresIn;
       const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
-      let resolvedSessionId = data.sessionId || null;
+      const resolvedSessionId = data.sessionId ? String(data.sessionId) : null;
 
       // Two-step Installer login flow: pause before GPS pairing and portal entry until user confirms
       if (authedUser.role === 'installer' && !authedUser.mustChangePassword && options?.deferInstallerPortalEntry) {
@@ -4740,16 +5085,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
       }
 
-      setUsers(prev => {
-        const exists = prev.find(u => u.id === authedUser.id);
-        if (exists) {
-          return prev.map(u => u.id === authedUser.id ? { ...u, ...authedUser } : u);
-        }
-        return [...prev, authedUser];
+      authEpochRef.current.beginTransition({
+        userId: authedUser.id,
+        sessionId: resolvedSessionId
       });
+      activeSessionIdRef.current = resolvedSessionId;
+
+      setUsers([authedUser]);
       clearLoginNavigationState();
       setCurrentUser(authedUser);
+      currentUserRef.current = authedUser;
       setIsLoggedIn(true);
+      isLoggedInRef.current = true;
 
       safeLocalStorageSet('morajaws_logged_in', 'true');
       safeLocalStorageSet(
@@ -4760,6 +5107,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           role: authedUser.role,
           name: authedUser.name,
           contractor: authedUser.contractor,
+          contractorId: authedUser.contractorId,
           area: authedUser.area,
           loginAt: authedUser.lastLoginAt,
           token: accessToken,
@@ -4772,6 +5120,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       try {
         window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
+        broadcastAuthTransition({
+          type: 'login',
+          userId: authedUser.id,
+          sessionId: resolvedSessionId
+        });
       } catch (e) {}
 
       addAuditLog('Login Success', 'auth', authedUser.id, `Pengguna ${authedUser.name} (${authedUser.role}) berhasil login ke sistem via MoraJaws Custom Auth`);
@@ -4815,6 +5168,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Content-Type': 'application/json',
       ...(payload.accessToken ? { Authorization: `Bearer ${payload.accessToken}` } : {})
     };
+    const syncEpoch = authEpochRef.current.beginTransition({
+      userId: payload.user?.id || null,
+      sessionId: payload.sessionId || null
+    });
     const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
     try {
       const critRes = await fetch('/api/bootstrap?mode=critical', {
@@ -4831,7 +5188,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           errorCode: critParsed.code || critParsed.data?.code || 'BOOTSTRAP_SYNC_FAILED'
         };
       }
-      applyBootstrapHydration(critParsed.data, { isPhase2Full: false, headers: authHeaders });
+      const meta = applyBootstrapHydration(critParsed.data, {
+        isPhase2Full: false,
+        headers: authHeaders,
+        requestEpoch: syncEpoch,
+        expectedUserId: payload.user?.id || null,
+        expectedSessionId: payload.sessionId || null
+      });
+      if (meta.aborted) {
+        return {
+          ok: false,
+          error: 'Identitas sesi Installer tidak cocok atau sudah kedaluwarsa.',
+          errorCode: 'BOOTSTRAP_IDENTITY_MISMATCH'
+        };
+      }
 
       if (options?.syncWorkOrders) {
         const woRes = await fetch('/api/work-orders/progressive?phase=full&page=1&limit=250', {
@@ -4848,13 +5218,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             errorCode: woParsed.code || woParsed.data?.code || 'WORK_ORDERS_SYNC_FAILED'
           };
         }
+        if (!authEpochRef.current.isCurrent(syncEpoch, payload.user?.id || null, payload.sessionId || null)) {
+          return {
+            ok: false,
+            error: 'Sesi Installer berubah saat sinkronisasi.',
+            errorCode: 'SESSION_TRANSITION_CANCELLED'
+          };
+        }
         const liveTodayWIB = getJakartaDateString(0);
         const rawTickets: Ticket[] = Array.isArray(woParsed.data.tickets) ? woParsed.data.tickets : [];
         const scopedToday = rawTickets.filter(
           t => t && !t.isDeleted && !t.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB)
         );
         setTickets(scopedToday);
-        setWoCache('wo:full', scopedToday, woParsed.data.serverTime);
+        setWoCache(getUserScopedWoKey('wo:full', payload.user?.id), scopedToday, woParsed.data.serverTime);
       }
 
       return { ok: true };
@@ -4876,6 +5253,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const completePreAuthenticatedInstallerLogin = async (payload: PreAuthInstallerLoginPayload) => {
+    if (logoutPromiseRef.current) {
+      await logoutPromiseRef.current.catch(() => {});
+    }
     const authedUser: User = {
       ...payload.user,
       lastLoginAt: payload.user.lastLoginAt || new Date().toISOString()
@@ -4883,6 +5263,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (authedUser.role !== 'installer') {
       return { success: false, error: 'Sesi pra-verifikasi GPS hanya berlaku untuk akun Installer.' };
     }
+
+    clearAllUserScopedState({
+      nextUserId: authedUser.id,
+      nextSessionId: payload.sessionId || null
+    });
+
     if (
       !authedUser.mustChangePassword &&
       typeof payload.latitude === 'number' &&
@@ -4903,16 +5289,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     setLoginFlashError(null);
-    setUsers(prev => {
-      const exists = prev.find(u => u.id === authedUser.id);
-      if (exists) {
-        return prev.map(u => (u.id === authedUser.id ? { ...u, ...authedUser } : u));
-      }
-      return [...prev, authedUser];
-    });
+    setUsers([authedUser]);
     clearLoginNavigationState();
     setCurrentUser(authedUser);
+    currentUserRef.current = authedUser;
     setIsLoggedIn(true);
+    isLoggedInRef.current = true;
 
     safeLocalStorageSet('morajaws_logged_in', 'true');
     safeLocalStorageSet(
@@ -4923,6 +5305,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         role: authedUser.role,
         name: authedUser.name,
         contractor: authedUser.contractor,
+        contractorId: authedUser.contractorId,
         area: authedUser.area,
         loginAt: authedUser.lastLoginAt,
         token: payload.accessToken,
@@ -4935,6 +5318,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     try {
       window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
+      broadcastAuthTransition({
+        type: 'login',
+        userId: authedUser.id,
+        sessionId: payload.sessionId
+      });
     } catch {}
 
     addAuditLog(
@@ -4963,87 +5351,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Authentication & Session: Pure MoraJaws Custom Authentication backed by Supabase PostgreSQL
 
-  const logout = (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => {
-    initialSyncDoneRef.current = false;
-    addAuditLog('User Logout', 'auth', currentUser.id, `Pengguna ${currentUser.name} (${currentUser.role}) logout dari sistem`);
-    installerGpsTracker.stopTracking();
-    setInstallerAutoGpsStage(null);
-    setInstallerAttendanceCleared(false);
-    setInstallerGpsFailure(null);
-    setInstallerGpsRetryBusy(false);
-    autoGpsAttemptKeyRef.current = '';
-    lastGpsDialogErrorKeyRef.current = '';
+  const logout = async (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }): Promise<{ success: boolean; error?: string }> => {
+    if (logoutPromiseRef.current) {
+      return logoutPromiseRef.current;
+    }
+
+    // 1. Capture outgoing credentials BEFORE clearing localStorage so backend revocation always targets this session
+    const outgoingCredentials = readStoredAuthCredentials();
+
+    // 2. Bump session epoch & clear all user-scoped frontend state/caches/subscriptions immediately
     setLoginFlashError(options?.loginFlashError || null);
-    cancelPendingDeltaRetry();
-    syncSeqGuardRef.current.reset();
-    clearInFlightFetch('sync:delta');
-    clearInFlightFetch('central:bootstrap');
-    lastDeltaWatermarkRef.current = '';
-    syncRetryCountRef.current = 0;
-    consecutiveSyncErrorToastShownRef.current = false;
-    protectedEditNotifiedRef.current.clear();
-    if (centralBootAbortRef.current) {
-      centralBootAbortRef.current.abort();
-      centralBootAbortRef.current = null;
-    }
-    if (deltaSyncAbortRef.current) {
-      deltaSyncAbortRef.current.abort();
-      deltaSyncAbortRef.current = null;
-    }
-    if (kpiAbortRef.current) {
-      kpiAbortRef.current.abort();
-      kpiAbortRef.current = null;
-    }
-    if (kpiRefreshTimerRef.current) {
-      clearTimeout(kpiRefreshTimerRef.current);
-      kpiRefreshTimerRef.current = null;
-    }
-    if (phase3IdleTimerRef.current !== null) {
-      clearTimeout(phase3IdleTimerRef.current);
-      phase3IdleTimerRef.current = null;
-    }
-    setIsChangePasswordModalOpen(false);
-    const authHeaders = getAuthHeaders();
+    clearAllUserScopedState();
     setIsLoggedIn(false);
+    isLoggedInRef.current = false;
     setCurrentUser(UNAUTHENTICATED_USER);
-    setTicketMessages([]);
-    setServerUnreadByTicket(null);
-    setUnreadSummaryError(null);
-    locallyReadTicketIdsRef.current.clear();
-    markingReadInFlightRef.current.clear();
-    setTickets([]);
-    setStaffNotifications([]);
-    setLastSyncTime(null);
-    setSyncError(null);
-    deliveredTriggeredRef.current.clear();
-    notifiedChatSoundIdsRef.current.clear();
-    notifiedWoEventKeysRef.current.clear();
-    invalidateWoCache();
+    currentUserRef.current = UNAUTHENTICATED_USER;
+    setIsDataLoading(false);
+    setDatabaseLoading(false);
+    setIsProgressiveHydrating(false);
+
     safeLocalStorageSet('morajaws_logged_in', 'false');
     safeLocalStorageRemove('morajaws_auth_session');
-    safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
-    removeBackgroundOperation('op_load_central_data');
-    removeBackgroundOperation('op_load_delta_sync');
     try {
       window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
     } catch (e) {}
 
-    // Invoke MoraJaws Custom Auth logout on Express backend
-    fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders
+    // 3. Await backend session revocation & refresh token invalidation (never call loadCentralData after logout)
+    const runLogoutRevocation = async (): Promise<{ success: boolean; error?: string }> => {
+      try {
+        const res = await logoutMoraJaws(outgoingCredentials);
+        if (!res.ok) {
+          const errMsg = res.data?.error || 'Sesi lokal dibersihkan, namun pencabutan sesi server gagal. Periksa koneksi Anda.';
+          if (!options?.silentToast) {
+            toast.warning(errMsg, 'Logout Parsial');
+          }
+          return { success: false, error: errMsg };
+        }
+        if (!options?.silentToast) {
+          toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
+        }
+        return { success: true };
+      } catch (err: any) {
+        const errMsg = err?.message || 'Gagal menghubungi server saat logout; sesi lokal tetap dibersihkan.';
+        if (!options?.silentToast) {
+          toast.warning(errMsg, 'Logout Lokal');
+        }
+        return { success: false, error: errMsg };
+      } finally {
+        logoutPromiseRef.current = null;
       }
-    }).catch(() => {});
+    };
 
-    // Reload public bootstrap after logout (silent)
-    loadCentralData({ silent: true });
-
-    if (!options?.silentToast) {
-      toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
-    }
+    const p = runLogoutRevocation();
+    logoutPromiseRef.current = p;
+    return p;
   };
 
   const syncRotatedPasswordSessionState = (payload: {
@@ -5054,14 +5415,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sessionId?: string;
     sessionVersion?: number;
   }) => {
+    if (!payload.user?.id) return;
     const nextUser: User = {
-      ...currentUserRef.current,
       ...payload.user,
       mustChangePassword: false,
       passwordChangedAt: new Date().toISOString()
     };
     setCurrentUser(nextUser);
     currentUserRef.current = nextUser;
+    if (payload.sessionId) {
+      activeSessionIdRef.current = payload.sessionId;
+    }
+    authEpochRef.current.updateIdentity({
+      userId: nextUser.id,
+      sessionId: payload.sessionId || activeSessionIdRef.current
+    });
     try {
       const raw = safeLocalStorageGet('morajaws_auth_session');
       const prevSess = raw ? JSON.parse(raw) : {};
@@ -5074,6 +5442,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           username: nextUser.username,
           role: nextUser.role,
           name: nextUser.name,
+          contractor: nextUser.contractor,
+          contractorId: nextUser.contractorId,
+          area: nextUser.area,
           token: nextToken,
           accessToken: nextToken,
           refreshToken: payload.refreshToken || prevSess.refreshToken,
@@ -5082,6 +5453,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
       );
       window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
+      broadcastAuthTransition({
+        type: 'session_rotated',
+        userId: nextUser.id,
+        sessionId: payload.sessionId || prevSess.sessionId || null
+      });
     } catch {}
   };
 

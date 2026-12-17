@@ -311,7 +311,22 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
 }) => {
   switch (activeTab) {
     // Dispatch Management
-    case 'dashboard':
+    case 'dashboard': {
+      const decision = evaluateRouteAccess('dashboard', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="dashboard"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Dashboard'}
+            description={
+              decision.restrictedDescription ||
+              `Dashboard tidak tersedia untuk peran Anda (${currentUser.role}).`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
       if (renderDashboardOverride) {
         return <>{renderDashboardOverride()}</>;
       }
@@ -322,6 +337,7 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
           onOpenWhatsApp={handleOpenWhatsAppModal}
         />
       );
+    }
     case 'verification_desk': {
       const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
       if (!canAccessVerification) {
@@ -750,7 +766,22 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
 
     // Contact & Messaging
     case 'contact_centre':
-    case 'live_chat':
+    case 'live_chat': {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId={decision.route}
+            title={decision.restrictedTitle || 'Akses Dibatasi: LiveChat'}
+            description={
+              decision.restrictedDescription ||
+              `LiveChat tidak tersedia untuk peran Anda (${currentUser.role}).`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
       return (
         <ContactCentreView
           initialTicketId={liveChatInitialTicketId}
@@ -763,6 +794,7 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
           }
         />
       );
+    }
 
     // Data Operations & Sync (Superadmin Exclusive)
     case 'management_data_portal': {
@@ -887,13 +919,29 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
       }
       return <AuditLogViewer />;
     }
-    case 'my_profile':
+    case 'my_profile': {
+      const decision = evaluateRouteAccess('my_profile', currentUser.role, hasPermission);
+      if (!decision.allowed) {
+        return (
+          <RestrictedAccessView
+            routeId="my_profile"
+            title={decision.restrictedTitle || 'Akses Dibatasi: Profil Saya'}
+            description={
+              decision.restrictedDescription ||
+              `Halaman Profil tidak tersedia untuk peran Anda (${currentUser.role}).`
+            }
+            redirectTarget={decision.redirectTarget}
+            onRedirect={tab => navigateTo(tab)}
+          />
+        );
+      }
       return (
         <MyProfileView
           initialSubTab={myProfileSubTab}
           onSubTabChange={setMyProfileSubTab}
         />
       );
+    }
     case 'staff_leave_schedule': {
       const canAccessStaffLeave =
         currentUser.role === 'super_admin' ||
@@ -959,14 +1007,21 @@ export const AppMainRouteSwitch: React.FC<AppMainRouteSwitchProps> = ({
         />
       );
 
-    default:
+    default: {
+      const decision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
       return (
-        <DashboardOverview
-          onNavigate={tab => navigateTo(tab)}
-          onSelectTicket={handleOpenTicketDetail}
-          onOpenWhatsApp={handleOpenWhatsAppModal}
+        <RestrictedAccessView
+          routeId={decision.route}
+          title={decision.restrictedTitle || 'Akses Dibatasi'}
+          description={
+            decision.restrictedDescription ||
+            `Halaman "${activeTab}" tidak tersedia atau tidak diizinkan untuk peran Anda (${currentUser.role}).`
+          }
+          redirectTarget={decision.redirectTarget}
+          onRedirect={tab => navigateTo(tab)}
         />
       );
+    }
   }
 };
 
@@ -1247,13 +1302,15 @@ const MainLayout: React.FC = () => {
     try {
       const hash = window.location.hash.replace('#', '').trim();
       const saved = safeLocalStorageGet(`morajaws_active_tab_${currentUser?.id || role}`);
-      return resolveSessionTabOnMount({
+      const resolved = resolveSessionTabOnMount({
         isLoggedIn,
         role,
         hash,
         savedTab: saved,
         installerAllowedTabs
       });
+      const guard = evaluateRouteAccess(resolved, role, hasPermission);
+      return guard.allowed ? resolved : guard.redirectTarget;
     } catch {
       return getRoleSafeDefaultTab(role);
     }
@@ -1403,6 +1460,11 @@ const MainLayout: React.FC = () => {
         'Hak akses untuk halaman ini baru saja dicabut oleh Super Admin. Dialihkan ke beranda aman.',
         'Hak Akses Diperbarui'
       );
+      return;
+    }
+    const routeDecision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+    if (!routeDecision.allowed) {
+      setActiveTab(routeDecision.redirectTarget);
     }
   }, [rolePermissions, isLoggedIn, currentUser?.role, activeTab]);
 
@@ -1454,6 +1516,10 @@ const MainLayout: React.FC = () => {
     }
     if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
+    }
+    const routeDecision = evaluateRouteAccess(targetTab, currentUser?.role, hasPermission);
+    if (!routeDecision.allowed) {
+      targetTab = routeDecision.redirectTarget;
     }
     if (targetTab === 'database_management') {
       setDataDeletionNavContext(null);
@@ -1508,6 +1574,13 @@ const MainLayout: React.FC = () => {
         }
         if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
+        }
+        const popDecision = evaluateRouteAccess(targetTab, currentUser?.role, hasPermission);
+        if (!popDecision.allowed) {
+          targetTab = popDecision.redirectTarget;
+          if (window.location.hash !== `#${targetTab}`) {
+            window.history.replaceState({ tab: targetTab }, '', `#${targetTab}`);
+          }
         }
         if (targetTab === 'dashboard' || targetTab === 'installer_dashboard') {
           setActiveKpiDrilldown(null);
@@ -1758,7 +1831,7 @@ const MainLayout: React.FC = () => {
         <ForcePasswordChangeModal
           user={currentUser}
           onPasswordChanged={completeMandatoryPasswordChange}
-          onLogout={logout}
+          onLogout={() => { void logout(); }}
         />
       </div>
     );

@@ -164,14 +164,18 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
     setConfirmStageLabel(null);
     stopLoading({ immediate: true });
 
-    if (cancelledPayload?.accessToken) {
+    if (cancelledPayload?.accessToken || cancelledPayload?.refreshToken || cancelledPayload?.sessionId) {
+      const bodyPayload: Record<string, string> = {};
+      if (cancelledPayload.refreshToken) bodyPayload.refreshToken = cancelledPayload.refreshToken;
+      if (cancelledPayload.sessionId) bodyPayload.sessionId = cancelledPayload.sessionId;
       fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${cancelledPayload.accessToken}`
-        }
+          ...(cancelledPayload.accessToken ? { Authorization: `Bearer ${cancelledPayload.accessToken}` } : {})
+        },
+        body: JSON.stringify(bodyPayload)
       }).catch(() => {});
     }
   };

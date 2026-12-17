@@ -10,6 +10,50 @@ import {
   DEFAULT_API_TIMEOUT_MS,
   parseSafeApiResponse
 } from '../utils/apiClient.ts';
+import { broadcastAuthTransition } from '../utils/sessionIsolation.ts';
+
+export interface StoredAuthCredentials {
+  token: string | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  sessionId: string | null;
+  userId: string | null;
+}
+
+export function readStoredAuthCredentials(): StoredAuthCredentials {
+  try {
+    const sessionStr = localStorage.getItem('morajaws_auth_session');
+    if (sessionStr) {
+      const sess = JSON.parse(sessionStr);
+      const token = sess?.accessToken || sess?.token || null;
+      return {
+        token: token ? String(token) : null,
+        accessToken: token ? String(token) : null,
+        refreshToken: sess?.refreshToken ? String(sess.refreshToken) : null,
+        sessionId: sess?.sessionId ? String(sess.sessionId) : null,
+        userId: sess?.userId ? String(sess.userId) : null
+      };
+    }
+  } catch {}
+  return {
+    token: null,
+    accessToken: null,
+    refreshToken: null,
+    sessionId: null,
+    userId: null
+  };
+}
+
+export function readCurrentAuthUserId(): string | null {
+  try {
+    if (localStorage.getItem('morajaws_logged_in') !== 'true') {
+      return null;
+    }
+    const creds = readStoredAuthCredentials();
+    return creds.userId;
+  } catch {}
+  return null;
+}
 
 export type Permission =
   | 'login'
@@ -370,8 +414,17 @@ export const tryRefreshMoraJawsSession = createSingleFlightRefresher(async (): P
   if (!hasActiveClientSession()) {
     return false;
   }
+  const capturedCreds = readStoredAuthCredentials();
   try {
-    const { ok, status, data } = await refreshMoraJawsSession();
+    const { ok, status, data } = await refreshMoraJawsSession(capturedCreds.refreshToken || undefined);
+    // Abort persisting refreshed token if session logged out or switched user while refresh was in-flight
+    if (!hasActiveClientSession()) {
+      return false;
+    }
+    const currentUid = readCurrentAuthUserId();
+    if (capturedCreds.userId && currentUid && currentUid !== capturedCreds.userId) {
+      return false;
+    }
     if (ok && data?.success) {
       try {
         const existingRaw = localStorage.getItem('morajaws_auth_session');
@@ -457,13 +510,34 @@ export async function authenticatedFetch(
   return response;
 }
 
-export async function logoutMoraJaws() {
-  const headers = getAuthHeaders();
-  const res = await authFetch('/api/auth/logout', {
-    method: 'POST',
-    headers
-  }, 10_000);
+export async function logoutMoraJaws(capturedCredentials?: Partial<StoredAuthCredentials> | null) {
+  const creds = capturedCredentials || readStoredAuthCredentials();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json'
+  };
+  const explicitToken = creds?.accessToken || creds?.token;
+  if (explicitToken) {
+    headers['Authorization'] = `Bearer ${explicitToken}`;
+  }
+  const bodyPayload: Record<string, string> = {};
+  if (creds?.refreshToken) bodyPayload.refreshToken = creds.refreshToken;
+  if (creds?.sessionId) bodyPayload.sessionId = creds.sessionId;
+
+  const res = await authFetch(
+    '/api/auth/logout',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyPayload)
+    },
+    10_000
+  );
   const data = await readAuthJsonResponse(res, '/api/auth/logout');
+  broadcastAuthTransition({
+    type: 'logout',
+    userId: creds?.userId || null,
+    sessionId: creds?.sessionId || null
+  });
   return { ok: res.ok, status: res.status, data };
 }
 

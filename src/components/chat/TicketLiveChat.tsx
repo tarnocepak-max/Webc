@@ -32,6 +32,9 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   const {
     currentUser,
     getMessagesForTicket,
+    refreshMessagesForTicket,
+    getTicketUnreadCount,
+    liveChatReconnectVersion,
     sendTicketMessage,
     retryTicketMessage,
     sendTypingIndicator,
@@ -56,6 +59,10 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [showNewMessageJump, setShowNewMessageJump] = useState(false);
   const [showLiveCamera, setShowLiveCamera] = useState(false);
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [messagesLoadError, setMessagesLoadError] = useState<string | null>(null);
+  const [chatRetryNonce, setChatRetryNonce] = useState(0);
+  const fetchSeqRef = useRef<number>(0);
 
   const draftsByTicketRef = useRef<Map<string, { text: string; attachments: ChatAttachment[] }>>(new Map());
   const prevTicketIdRef = useRef<string>(ticket.id);
@@ -130,11 +137,39 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     draftsByTicketRef.current.set(ticket.id, { text: inputText, attachments: pendingAttachments });
   }, [ticket.id, inputText, pendingAttachments]);
 
-  // Auto mark messages as read ONLY when chat pane is visible
+  // Fresh fetch on ticket change or realtime reconnect with cancellation guard
+  useEffect(() => {
+    const controller = new AbortController();
+    const seq = ++fetchSeqRef.current;
+    setIsLoadingMessages(true);
+    setMessagesLoadError(null);
+
+    void refreshMessagesForTicket(ticket.id, { signal: controller.signal }).then(res => {
+      if (controller.signal.aborted || res.aborted || seq !== fetchSeqRef.current) return;
+      setIsLoadingMessages(false);
+      if (res.ok === false) {
+        setMessagesLoadError(res.error || 'Gagal memuat percakapan dari server.');
+      } else {
+        setMessagesLoadError(null);
+      }
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [ticket.id, liveChatReconnectVersion, chatRetryNonce, refreshMessagesForTicket]);
+
+  // Auto mark messages as read ONLY when chat pane is genuinely visible and has unread messages
   useEffect(() => {
     const tryMark = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      markTicketMessagesAsRead(ticket.id);
+      const uid = String(currentUser?.id || '').trim();
+      const hasLocalUnread =
+        Boolean(uid) &&
+        messages.some(m => String(m.senderId || '').trim() !== uid && !(Array.isArray(m.readBy) && m.readBy.includes(uid)));
+      if (hasLocalUnread || getTicketUnreadCount(ticket.id) > 0) {
+        markTicketMessagesAsRead(ticket.id);
+      }
     };
     tryMark();
     const handleVisibility = () => {
@@ -142,7 +177,7 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [ticket.id, messages.length, markTicketMessagesAsRead]);
+  }, [ticket.id, messages, currentUser?.id, getTicketUnreadCount, markTicketMessagesAsRead]);
 
   const handleStreamScroll = () => {
     const el = scrollContainerRef.current;
@@ -396,6 +431,9 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         onZoomImage={setZoomImage}
         onRetryMessage={retryTicketMessage}
         activeTypers={activeTypers}
+        isLoadingMessages={isLoadingMessages}
+        messagesError={messagesLoadError}
+        onRetryLoadMessages={() => setChatRetryNonce(n => n + 1)}
       />
 
       <LiveChatComposer

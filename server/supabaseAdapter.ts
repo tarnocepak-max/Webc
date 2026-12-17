@@ -5440,15 +5440,41 @@ export async function getTicketMessagesFromSupabase(ticketIdOrWo: string): Promi
   }
   const safeTarget = sanitizePostgrestQuotedValue(ticketIdOrWo);
   try {
-    const { data, error } = await client
-      .from('ticket_messages')
-      .select('*')
-      .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
-      .order('created_at', { ascending: true });
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 20;
+    const allRows: any[] = [];
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      const { data, error } = await client
+        .from('ticket_messages')
+        .select('*')
+        .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(start, end);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < CHUNK_SIZE) {
+        break;
+      }
     }
-    return { success: true, data: (data || []).map(mapSupabaseMessageToModel) };
+    const deduped = new Map<string, any>();
+    for (const row of allRows) {
+      const mapped = mapSupabaseMessageToModel(row);
+      if (mapped?.id) deduped.set(mapped.id, mapped);
+    }
+    return {
+      success: true,
+      data: Array.from(deduped.values()).sort((a, b) => {
+        const ta = Date.parse(a.timestamp);
+        const tb = Date.parse(b.timestamp);
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      })
+    };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5507,21 +5533,43 @@ export async function getTicketMessagesForTicketsFromSupabase(ticketIds: string[
     return { success: true, data: [] };
   }
   try {
-    const allRows: any[] = [];
-    const chunkSize = 150;
-    for (let i = 0; i < cleanIds.length; i += chunkSize) {
-      const slice = cleanIds.slice(i, i + chunkSize);
-      const { data, error } = await client
-        .from('ticket_messages')
-        .select('*')
-        .in('ticket_id', slice)
-        .order('created_at', { ascending: true });
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
+    const deduped = new Map<string, any>();
+    const sliceSize = 150;
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 20;
+    for (let i = 0; i < cleanIds.length; i += sliceSize) {
+      const slice = cleanIds.slice(i, i + sliceSize);
+      for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+        const start = chunkIdx * CHUNK_SIZE;
+        const end = start + CHUNK_SIZE - 1;
+        const { data, error } = await client
+          .from('ticket_messages')
+          .select('*')
+          .in('ticket_id', slice)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(start, end);
+        if (error) {
+          return { success: false, error: classifySupabaseError(error) };
+        }
+        const rows = Array.isArray(data) ? data : [];
+        for (const row of rows) {
+          const mapped = mapSupabaseMessageToModel(row);
+          if (mapped?.id) deduped.set(mapped.id, mapped);
+        }
+        if (rows.length < CHUNK_SIZE) {
+          break;
+        }
       }
-      if (Array.isArray(data)) allRows.push(...data);
     }
-    return { success: true, data: allRows.map(mapSupabaseMessageToModel) };
+    return {
+      success: true,
+      data: Array.from(deduped.values()).sort((a, b) => {
+        const ta = Date.parse(a.timestamp);
+        const tb = Date.parse(b.timestamp);
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      })
+    };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5540,30 +5588,52 @@ export async function getTicketMessagesDeltaForTicketsFromSupabase(
     return { success: true, data: [] };
   }
   try {
-    // Include messages created >= sinceIso AND recent messages in the last 24h on scoped tickets so receipt updates are also synchronized
+    // Include messages created >= sinceIso AND recent messages in the last 24h on scoped tickets so receipt updates are also synchronized.
+    // Query newest-first with deterministic .range() chunk pagination so newest messages are NEVER dropped past 400 rows.
     const receiptLookbackMs = Date.now() - 24 * 60 * 60 * 1000;
     const sinceMs = new Date(sinceIso).getTime();
     const effectiveSince = Number.isNaN(sinceMs)
       ? new Date(receiptLookbackMs).toISOString()
       : new Date(Math.min(sinceMs, receiptLookbackMs)).toISOString();
 
-    const allRows: any[] = [];
-    const chunkSize = 150;
-    for (let i = 0; i < cleanIds.length; i += chunkSize) {
-      const slice = cleanIds.slice(i, i + chunkSize);
-      const { data, error } = await client
-        .from('ticket_messages')
-        .select('*')
-        .in('ticket_id', slice)
-        .gte('created_at', effectiveSince)
-        .order('created_at', { ascending: true })
-        .limit(400);
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
+    const deduped = new Map<string, any>();
+    const sliceSize = 150;
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 10;
+    for (let i = 0; i < cleanIds.length; i += sliceSize) {
+      const slice = cleanIds.slice(i, i + sliceSize);
+      for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+        const start = chunkIdx * CHUNK_SIZE;
+        const end = start + CHUNK_SIZE - 1;
+        const { data, error } = await client
+          .from('ticket_messages')
+          .select('*')
+          .in('ticket_id', slice)
+          .gte('created_at', effectiveSince)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(start, end);
+        if (error) {
+          return { success: false, error: classifySupabaseError(error) };
+        }
+        const rows = Array.isArray(data) ? data : [];
+        for (const row of rows) {
+          const mapped = mapSupabaseMessageToModel(row);
+          if (mapped?.id) deduped.set(mapped.id, mapped);
+        }
+        if (rows.length < CHUNK_SIZE) {
+          break;
+        }
       }
-      if (Array.isArray(data)) allRows.push(...data);
     }
-    return { success: true, data: allRows.map(mapSupabaseMessageToModel) };
+    return {
+      success: true,
+      data: Array.from(deduped.values()).sort((a, b) => {
+        const ta = Date.parse(a.timestamp);
+        const tb = Date.parse(b.timestamp);
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      })
+    };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5676,16 +5746,33 @@ export async function markTicketMessagesDeliveredInSupabase(
   if (!cleanKey || !cleanUser) {
     return { success: true, data: { updatedIds: [], deliveredAt: nowIso } };
   }
+  const safeKey = sanitizePostgrestQuotedValue(cleanKey);
   try {
-    const { data: rows, error } = await client
-      .from('ticket_messages')
-      .select('id, sender_id, payload')
-      .or(`ticket_id.eq.${cleanKey},wo_number.eq.${cleanKey}`);
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 20;
+    const rows: any[] = [];
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      const { data, error } = await client
+        .from('ticket_messages')
+        .select('id, sender_id, payload')
+        .or(`ticket_id.eq.${safeKey},wo_number.eq.${safeKey}`)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(start, end);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      const chunkRows = Array.isArray(data) ? data : [];
+      rows.push(...chunkRows);
+      if (chunkRows.length < CHUNK_SIZE) {
+        break;
+      }
     }
     const updatedIds: string[] = [];
-    for (const row of rows || []) {
+    let firstUpdateError: any = null;
+    for (const row of rows) {
       const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
       const deliveredTo: string[] = Array.isArray(payload.deliveredTo)
         ? payload.deliveredTo.map((x: any) => String(x || '').trim()).filter(Boolean)
@@ -5699,16 +5786,22 @@ export async function markTicketMessagesDeliveredInSupabase(
         const nextPayload = {
           ...payload,
           deliveredTo: [...deliveredTo, cleanUser],
-          deliveredAt: nextDeliveredAt
+          deliveredAt: nextDeliveredAt,
+          updatedAt: nowIso
         };
         const { error: updErr } = await client
           .from('ticket_messages')
           .update({ payload: nextPayload })
           .eq('id', row.id);
-        if (!updErr) {
+        if (updErr) {
+          if (!firstUpdateError) firstUpdateError = updErr;
+        } else {
           updatedIds.push(row.id);
         }
       }
+    }
+    if (firstUpdateError && updatedIds.length === 0) {
+      return { success: false, error: classifySupabaseError(firstUpdateError) };
     }
     return { success: true, data: { updatedIds, deliveredAt: nowIso } };
   } catch (err: any) {
@@ -5730,16 +5823,33 @@ export async function markTicketMessagesReadInSupabase(
   if (!cleanKey || !cleanUser) {
     return { success: true, data: { updatedIds: [], readAt: nowIso } };
   }
+  const safeKey = sanitizePostgrestQuotedValue(cleanKey);
   try {
-    const { data: rows, error } = await client
-      .from('ticket_messages')
-      .select('id, sender_id, payload')
-      .or(`ticket_id.eq.${cleanKey},wo_number.eq.${cleanKey}`);
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 20;
+    const rows: any[] = [];
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      const { data, error } = await client
+        .from('ticket_messages')
+        .select('id, sender_id, payload')
+        .or(`ticket_id.eq.${safeKey},wo_number.eq.${safeKey}`)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(start, end);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      const chunkRows = Array.isArray(data) ? data : [];
+      rows.push(...chunkRows);
+      if (chunkRows.length < CHUNK_SIZE) {
+        break;
+      }
     }
     const updatedIds: string[] = [];
-    for (const row of rows || []) {
+    let firstUpdateError: any = null;
+    for (const row of rows) {
       const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
       const readBy: string[] = Array.isArray(payload.readBy)
         ? payload.readBy.map((x: any) => String(x || '').trim()).filter(Boolean)
@@ -5763,16 +5873,22 @@ export async function markTicketMessagesReadInSupabase(
           readBy: [...readBy, cleanUser],
           deliveredTo: nextDeliveredTo,
           deliveredAt: nextDeliveredAt,
-          readAt: nextReadAt
+          readAt: nextReadAt,
+          updatedAt: nowIso
         };
         const { error: updErr } = await client
           .from('ticket_messages')
           .update({ payload: nextPayload })
           .eq('id', row.id);
-        if (!updErr) {
+        if (updErr) {
+          if (!firstUpdateError) firstUpdateError = updErr;
+        } else {
           updatedIds.push(row.id);
         }
       }
+    }
+    if (firstUpdateError && updatedIds.length === 0) {
+      return { success: false, error: classifySupabaseError(firstUpdateError) };
     }
     return { success: true, data: { updatedIds, readAt: nowIso } };
   } catch (err: any) {

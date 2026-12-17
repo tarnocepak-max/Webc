@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   Bot,
   ChevronUp,
@@ -9,6 +10,7 @@ import {
   MapPin,
   Maximize2,
   MessageSquare,
+  RefreshCw,
   Router,
   Tag
 } from 'lucide-react';
@@ -43,6 +45,9 @@ export interface LiveChatMessageStreamProps {
   showAssignmentTelemetry?: boolean;
   emptySubtitle?: string;
   className?: string;
+  isLoadingMessages?: boolean;
+  messagesError?: string | null;
+  onRetryLoadMessages?: () => void;
 }
 
 const GROUP_WINDOW_MS = 3 * 60 * 1000;
@@ -65,7 +70,10 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
   todayLabel,
   showAssignmentTelemetry = false,
   emptySubtitle,
-  className = ''
+  className = '',
+  isLoadingMessages = false,
+  messagesError = null,
+  onRetryLoadMessages
 }) => {
   const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
   const hideChatCategory = currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
@@ -166,24 +174,82 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
             </div>
           )}
 
-          {/* Message List or Empty State */}
-          {messages.length === 0 ? (
-            <div className="min-h-[210px] flex flex-col items-center justify-center text-center p-6 space-y-2.5 my-4 rounded-2xl bg-[#101C33]/80 border border-[#223456]">
-              <div className="w-11 h-11 rounded-2xl bg-[#17284A] text-[#7DD3FC] flex items-center justify-center border border-[#2A4270]">
-                <MessageSquare className="w-5 h-5" />
+          {/* Non-empty thread error banner with retry */}
+          {messages.length > 0 && messagesError && (
+            <div className="mb-3 rounded-xl bg-rose-950/75 border border-rose-700/60 px-3 py-2 flex items-center justify-between gap-2 text-xs text-rose-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                <span className="truncate">{messagesError}</span>
               </div>
-              <h4 className="font-display font-bold text-white text-sm">
-                Belum Ada Percakapan pada {ticket.woNumber}
-              </h4>
-              <p className="text-xs max-w-sm text-[#94A3B8] leading-relaxed">
-                {emptySubtitle ||
-                  (currentUser.role === 'installer'
-                    ? 'Gunakan LiveChat ini untuk koordinasi teknis, foto bukti lapangan, atau update progres dengan Dispatch/Korlap.'
-                    : currentUser.role === 'leader'
-                    ? 'Menunggu komunikasi antara Dispatch dan Teknisi Lapangan (Mode Pantau).'
-                    : `Mulai koordinasi lapangan bersama ${ticket.installerName || 'Teknisi'} untuk redaman OPM, ONT, atau kendala lokasi.`)}
-              </p>
+              {onRetryLoadMessages && (
+                <button
+                  type="button"
+                  onClick={onRetryLoadMessages}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-700/80 hover:bg-rose-600 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Coba Lagi</span>
+                </button>
+              )}
             </div>
+          )}
+
+          {/* Message List, Loading, Error, or Empty State */}
+          {messages.length === 0 ? (
+            isLoadingMessages ? (
+              <div className="min-h-[210px] flex flex-col items-center justify-center text-center p-6 space-y-2.5 my-4 rounded-2xl bg-[#101C33]/80 border border-[#223456]">
+                <div className="w-11 h-11 rounded-2xl bg-[#17284A] text-[#7DD3FC] flex items-center justify-center border border-[#2A4270]">
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                </div>
+                <h4 className="font-display font-bold text-white text-sm">
+                  Memuat Percakapan {ticket.woNumber}...
+                </h4>
+                <p className="text-xs max-w-sm text-[#94A3B8] leading-relaxed">
+                  Mengambil riwayat pesan terbaru dari server untuk Work Order ini.
+                </p>
+              </div>
+            ) : messagesError ? (
+              <div className="min-h-[210px] flex flex-col items-center justify-center text-center p-6 space-y-3 my-4 rounded-2xl bg-rose-950/40 border border-rose-700/50">
+                <div className="w-11 h-11 rounded-2xl bg-rose-950/80 text-rose-300 flex items-center justify-center border border-rose-700/60">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="font-display font-bold text-white text-sm">
+                    Gagal Memuat Percakapan {ticket.woNumber}
+                  </h4>
+                  <p className="text-xs max-w-sm text-rose-200/90 leading-relaxed">
+                    {messagesError}
+                  </p>
+                </div>
+                {onRetryLoadMessages && (
+                  <button
+                    type="button"
+                    onClick={onRetryLoadMessages}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-sm cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Muat Ulang Percakapan</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="min-h-[210px] flex flex-col items-center justify-center text-center p-6 space-y-2.5 my-4 rounded-2xl bg-[#101C33]/80 border border-[#223456]">
+                <div className="w-11 h-11 rounded-2xl bg-[#17284A] text-[#7DD3FC] flex items-center justify-center border border-[#2A4270]">
+                  <MessageSquare className="w-5 h-5" />
+                </div>
+                <h4 className="font-display font-bold text-white text-sm">
+                  Belum Ada Percakapan pada {ticket.woNumber}
+                </h4>
+                <p className="text-xs max-w-sm text-[#94A3B8] leading-relaxed">
+                  {emptySubtitle ||
+                    (currentUser.role === 'installer'
+                      ? 'Gunakan LiveChat ini untuk koordinasi teknis, foto bukti lapangan, atau update progres dengan Dispatch/Korlap.'
+                      : currentUser.role === 'leader'
+                      ? 'Menunggu komunikasi antara Dispatch dan Teknisi Lapangan (Mode Pantau).'
+                      : `Mulai koordinasi lapangan bersama ${ticket.installerName || 'Teknisi'} untuk redaman OPM, ONT, atau kendala lokasi.`)}
+                </p>
+              </div>
+            )
           ) : (
             messages.map((msg, idx) => {
               const isMe = Boolean(

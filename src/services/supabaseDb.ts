@@ -1037,7 +1037,7 @@ export class SupabaseRepository {
   ): Promise<SupabaseResponse<{ updatedIds?: string[]; deliveredAt?: string }>> {
     return this.runProxyRequest(
       `/api/tickets/${encodeURIComponent(ticketId)}/messages/delivered`,
-      { method: 'POST' },
+      { method: 'POST', headers: getAuthHeaders() },
       'UPDATE',
       'ticket_messages',
       'Gagal menandai pesan sudah diterima',
@@ -1050,7 +1050,7 @@ export class SupabaseRepository {
   ): Promise<SupabaseResponse<{ updatedIds?: string[]; readAt?: string }>> {
     return this.runProxyRequest(
       `/api/tickets/${encodeURIComponent(ticketId)}/messages/read`,
-      { method: 'POST' },
+      { method: 'POST', headers: getAuthHeaders() },
       'UPDATE',
       'ticket_messages',
       'Gagal menandai pesan sudah dibaca',
@@ -1065,7 +1065,11 @@ export class SupabaseRepository {
     unreadByTicket?: Record<string, number>;
     error?: any;
   }> {
-    const { ok, status, json, networkError } = await fetchJsonSafe('/api/livechat/unread-summary', {}, 15_000);
+    const { ok, status, json, networkError } = await fetchJsonSafe(
+      '/api/livechat/unread-summary',
+      { headers: getAuthHeaders(), cache: 'no-store' },
+      15_000
+    );
     if (networkError) {
       return { success: false, error: { code: 'NETWORK_ERROR', message: networkError } };
     }

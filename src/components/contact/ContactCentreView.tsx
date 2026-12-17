@@ -37,6 +37,11 @@ import { formatChatWibTime } from '../chat/liveChatHelpers';
 import { LiveChatHeader, LiveChatHeaderMenuItem } from '../chat/LiveChatHeader';
 import { LiveChatMessageStream } from '../chat/LiveChatMessageStream';
 import { LiveChatComposer } from '../chat/LiveChatComposer';
+import {
+  isTicketVisibleInContactCentreQueue,
+  matchesContactCentreSearch,
+  toSafeMessageTimestampMs
+} from '../chat/liveChatStateHelpers';
 
 interface ContactCentreViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -64,7 +69,11 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     sendTicketMessage,
     markTicketMessagesAsRead,
     getMessagesForTicket,
+    refreshMessagesForTicket,
     getTicketUnreadCount,
+    liveChatReconnectVersion,
+    unreadSummaryError,
+    refreshLiveChatUnreadSummary,
     chatCategories,
     addChatCategory,
     updateChatCategory,
@@ -167,6 +176,10 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const [showNewMessageJump, setShowNewMessageJump] = useState(false);
   const [hasOlderByTicket, setHasOlderByTicket] = useState<Record<string, boolean>>({});
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [isLoadingActiveMessages, setIsLoadingActiveMessages] = useState(false);
+  const [activeMessagesError, setActiveMessagesError] = useState<string | null>(null);
+  const [chatRetryNonce, setChatRetryNonce] = useState(0);
+  const activeFetchSeqRef = useRef<number>(0);
 
   const userRole = currentUser?.role || 'installer';
   const isLeader = userRole === 'leader';
@@ -202,28 +215,20 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     }
   }, [initialTicketId]);
 
-  // 1A. Available tickets for current user role - Strict RBAC scopedTickets + todayWIB (or active unread chat)
+  // 1A. Available tickets for current user role - Strict RBAC scopedTickets + todayWIB / active chat / unread
   const availableTickets = useMemo(() => {
-    return (scopedTickets || []).filter(t => {
-      if (!t || t.isArchived || t.isDeleted) return false;
-      const unread = getTicketUnreadCount(t.id);
-      const isToday = getTicketAppointmentDate(t) === todayWIB;
-      if (!isToday && unread === 0 && t.id !== initialTicketId && t.id !== selectedTicketId) {
-        return false;
-      }
-
-      if (userRole === 'installer') {
-        return true; // scopedTickets already restricts installer strictly to their assigned WOs
-      }
-
-      const hasInstallerAssignment = Boolean(
-        (t.installerName && t.installerName.trim() && t.installerName.toLowerCase() !== 'unassigned') ||
-          (t.installerId && t.installerId.trim()) ||
-          (t.assignedToUid && t.assignedToUid.trim())
-      );
-      return hasInstallerAssignment || unread > 0;
-    });
-  }, [scopedTickets, todayWIB, userRole, getTicketUnreadCount, initialTicketId, selectedTicketId]);
+    return (scopedTickets || []).filter(t =>
+      isTicketVisibleInContactCentreQueue({
+        ticket: t,
+        todayWIB,
+        userRole,
+        unreadCount: getTicketUnreadCount(t.id),
+        cachedMessagesCount: getMessagesForTicket(t.id).length,
+        initialTicketId,
+        selectedTicketId
+      })
+    );
+  }, [scopedTickets, todayWIB, userRole, getTicketUnreadCount, getMessagesForTicket, ticketMessages, initialTicketId, selectedTicketId]);
 
   // Unique active technicians count for left panel footer
   const activeTechnicianCount = useMemo(() => {
@@ -236,23 +241,12 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     return set.size;
   }, [availableTickets]);
 
-  // Search filter across customer name, WO, ID, phone, technician, and chat messages
+  // Search filter across customer name, WO, ID, phone, technician, UID, and chat messages
   const searchFilteredTickets = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return availableTickets;
 
-    return availableTickets.filter(t => {
-      const matchWo = (t.woNumber ? String(t.woNumber).toLowerCase() : '').includes(q);
-      const matchCust = (t.customerName ? String(t.customerName).toLowerCase() : '').includes(q);
-      const matchCid = (t.idCustomer || t.customerId || '').toLowerCase().includes(q);
-      const matchPhone = (t.customerPhone || '').includes(q);
-      const matchInst = (t.installerName || '').toLowerCase().includes(q);
-
-      const messages = getMessagesForTicket(t.id);
-      const matchMessage = messages.some(m => (m.text || '').toLowerCase().includes(q));
-
-      return matchWo || matchCust || matchCid || matchPhone || matchInst || matchMessage;
-    });
+    return availableTickets.filter(t => matchesContactCentreSearch(t, getMessagesForTicket(t.id), q));
   }, [availableTickets, searchQuery, getMessagesForTicket, ticketMessages]);
 
   // Group tickets by Chat Category
@@ -345,8 +339,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       const unreadA = getTicketUnreadCount(a.id);
       const unreadB = getTicketUnreadCount(b.id);
       if (unreadA !== unreadB) return unreadB - unreadA;
-      const timeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
-      const timeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+      const timeA = toSafeMessageTimestampMs(a.lastMessageAt);
+      const timeB = toSafeMessageTimestampMs(b.lastMessageAt);
       if (timeA !== timeB) return timeB - timeA;
       return String(a.woNumber || '').localeCompare(String(b.woNumber || ''));
     });
@@ -381,6 +375,35 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     if (!activeTicket) return [];
     return getMessagesForTicket(activeTicket.id);
   }, [activeTicket, getMessagesForTicket, ticketMessages]);
+
+  // Fresh authoritative fetch when active conversation changes or SSE reconnects (with AbortController + request sequence guard)
+  useEffect(() => {
+    const targetId = activeTicket?.id;
+    if (!targetId) {
+      setIsLoadingActiveMessages(false);
+      setActiveMessagesError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const seq = ++activeFetchSeqRef.current;
+    setIsLoadingActiveMessages(true);
+    setActiveMessagesError(null);
+
+    void refreshMessagesForTicket(targetId, { signal: controller.signal }).then(res => {
+      if (controller.signal.aborted || res.aborted || seq !== activeFetchSeqRef.current) return;
+      setIsLoadingActiveMessages(false);
+      if (res.ok === false) {
+        setActiveMessagesError(res.error || 'Gagal memuat percakapan dari server.');
+      } else {
+        setActiveMessagesError(null);
+      }
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeTicket?.id, liveChatReconnectVersion, chatRetryNonce, refreshMessagesForTicket]);
 
   // Universal category selection state (shared across Installer required & Dispatch/Superadmin optional)
   const [selectedCategory, setSelectedCategory] = useState<string>('');
@@ -526,6 +549,10 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       await triggerRefresh(
         async () => {
           await refreshDatabaseData();
+          await refreshLiveChatUnreadSummary({ force: true });
+          if (activeTicket?.id) {
+            setChatRetryNonce(n => n + 1);
+          }
         },
         'Refreshing LiveChat...',
         'Menyinkronkan antrean percakapan dan status pesan',
@@ -1095,6 +1122,20 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
             </div>
           </div>
 
+          {/* Unread Summary Error Notice (never silently resets unread to 0) */}
+          {unreadSummaryError && (
+            <div className="mx-2.5 mt-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-100">
+              <span className="truncate font-medium">{unreadSummaryError}</span>
+              <button
+                type="button"
+                onClick={() => void refreshLiveChatUnreadSummary({ force: true })}
+                className="font-bold underline shrink-0 cursor-pointer"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
           {/* Scrollable Ticket List */}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 bg-[var(--theme-bg)] dark:bg-[#140827]">
             {conversationList.length === 0 ? (
@@ -1278,6 +1319,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     activeTypers={activeTicketTypers}
                     todayLabel={formattedTodayLabel}
                     showAssignmentTelemetry={true}
+                    isLoadingMessages={isLoadingActiveMessages}
+                    messagesError={activeMessagesError}
+                    onRetryLoadMessages={() => setChatRetryNonce(n => n + 1)}
                   />
 
                   <LiveChatComposer

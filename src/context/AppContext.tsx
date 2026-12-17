@@ -97,6 +97,11 @@ import {
   SequenceGuard,
   shouldAdvanceWatermark
 } from '../services/globalRealtimeSyncService';
+import {
+  computeEffectiveUnreadCountsByTicket,
+  mergeTicketMessagesSafe,
+  toSafeMessageTimestampMs
+} from '../components/chat/liveChatStateHelpers';
 
 import {
   DEFAULT_WHATSAPP_TEMPLATES,
@@ -768,6 +773,9 @@ interface AppContextType {
   ticketMessages: TicketMessage[];
   totalLiveChatUnreadCount: number;
   liveChatUnreadTicketsCount: number;
+  liveChatReconnectVersion: number;
+  unreadSummaryError: string | null;
+  refreshLiveChatUnreadSummary: (options?: { force?: boolean }) => Promise<boolean>;
   presenceByUserId: Record<string, UserPresenceInfo>;
   typingByTicketId: Record<string, TypingIndicatorInfo[]>;
   sendTicketMessage: (ticketId: string, text: string, attachments?: ChatAttachment[], category?: string, options?: { clientMessageId?: string }) => Promise<{ success: boolean; error?: string; code?: string; message?: TicketMessage; hasProgressTrigger?: boolean }>;
@@ -776,7 +784,10 @@ interface AppContextType {
   loadOlderTicketMessages: (ticketId: string, beforeCursor?: string, limit?: number) => Promise<{ messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null }>;
   uploadChatAttachment: (ticketId: string, file: File) => Promise<{ success: boolean; attachment?: ChatAttachment; error?: string }>;
   getMessagesForTicket: (ticketId: string) => TicketMessage[];
-  refreshMessagesForTicket: (ticketId: string) => Promise<{ messages: TicketMessage[]; hasProgressTrigger: boolean }>;
+  refreshMessagesForTicket: (
+    ticketId: string,
+    options?: { signal?: AbortSignal }
+  ) => Promise<{ ok?: boolean; messages: TicketMessage[]; hasProgressTrigger: boolean; error?: string; aborted?: boolean }>;
   markTicketMessagesAsRead: (ticketId: string) => void;
   getTicketUnreadCount: (ticketId: string) => number;
 
@@ -1413,6 +1424,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const ticketsRef = React.useRef<Ticket[]>(tickets);
   ticketsRef.current = tickets;
 
+  const ticketMessagesRef = React.useRef<TicketMessage[]>([]);
+
   const activeScopedLookupRef = React.useRef<{ byId: Set<string>; woToId: Map<string, string> }>({
     byId: new Set(),
     woToId: new Map()
@@ -1428,10 +1441,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     Map<string, { ticketId: string; text: string; attachments: ChatAttachment[]; category?: string; clientMessageId: string }>
   >(new Map());
   const typingExpiryTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const chatRefreshGlobalSeqRef = React.useRef<number>(0);
+  const chatRefreshSeqByTicketRef = React.useRef<Map<string, number>>(new Map());
+  const markingReadInFlightRef = React.useRef<Set<string>>(new Set());
+  const locallyReadTicketIdsRef = React.useRef<Set<string>>(new Set());
+  const unreadSummarySeqRef = React.useRef<number>(0);
+  const lastUnreadSummaryFetchAtRef = React.useRef<number>(0);
 
   const [realtimeStatusInfo, setRealtimeStatusInfo] = useState<RealtimeStatusInfo>(() => supabaseDb.getRealtimeStatus());
   const [presenceByUserId, setPresenceByUserId] = useState<Record<string, UserPresenceInfo>>({});
   const [typingByTicketId, setTypingByTicketId] = useState<Record<string, TypingIndicatorInfo[]>>({});
+  const [serverUnreadByTicket, setServerUnreadByTicket] = useState<Record<string, number> | null>(null);
+  const [unreadSummaryError, setUnreadSummaryError] = useState<string | null>(null);
+  const [liveChatReconnectVersion, setLiveChatReconnectVersion] = useState<number>(0);
+  const serverUnreadByTicketRef = React.useRef<Record<string, number> | null>(null);
+  serverUnreadByTicketRef.current = serverUnreadByTicket;
+  const unreadSummaryErrorRef = React.useRef<string | null>(null);
+  unreadSummaryErrorRef.current = unreadSummaryError;
+
+  const refreshLiveChatUnreadSummary = React.useCallback(
+    async (options?: { force?: boolean }): Promise<boolean> => {
+      if (!hasActiveAuthSession() || !isLoggedInRef.current || currentUserRef.current?.mustChangePassword) {
+        return false;
+      }
+      const now = Date.now();
+      if (!options?.force && now - lastUnreadSummaryFetchAtRef.current < 3_000) {
+        return true;
+      }
+      lastUnreadSummaryFetchAtRef.current = now;
+      const seq = ++unreadSummarySeqRef.current;
+      try {
+        const res = await supabaseDb.getLiveChatUnreadSummary();
+        if (seq !== unreadSummarySeqRef.current || !isLoggedInRef.current) return false;
+        if (!res.success || !res.unreadByTicket || typeof res.unreadByTicket !== 'object') {
+          setUnreadSummaryError(res.error?.message || 'Gagal memuat ringkasan pesan belum dibaca.');
+          return false;
+        }
+        setServerUnreadByTicket(res.unreadByTicket);
+        setUnreadSummaryError(null);
+        return true;
+      } catch (err: any) {
+        if (seq === unreadSummarySeqRef.current && isLoggedInRef.current) {
+          setUnreadSummaryError(err?.message || 'Gagal memuat ringkasan pesan belum dibaca.');
+        }
+        return false;
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const unsubStatus = supabaseDb.subscribeRealtimeStatus(info => {
@@ -1439,7 +1496,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     const unsubReconnect = supabaseDb.subscribeReconnect(() => {
       if (!isLoggedInRef.current || currentUserRef.current?.mustChangePassword) return;
+      setLiveChatReconnectVersion(v => v + 1);
       runDeltaSync({ force: true, silent: true }).catch(() => {});
+      void refreshLiveChatUnreadSummary({ force: true });
       scheduleKpiRefreshRef.current?.();
       authenticatedFetch('/api/livechat/presence')
         .then(r => (r.ok ? r.json() : null))
@@ -1458,7 +1517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubStatus();
       unsubReconnect();
     };
-  }, []);
+  }, [refreshLiveChatUnreadSummary]);
 
   const reconnectRealtimeNow = React.useCallback(() => {
     supabaseDb.reconnectRealtimeNow();
@@ -1903,15 +1962,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                           knownChatMessageIdsRef.current.add(m.id);
                         }
                       });
-                      setTicketMessages(prev => {
-                        const map = new Map(prev.map(m => [m.id, m]));
-                        fetchedMsgs.forEach(m => {
-                          if (m?.id) map.set(m.id, m);
-                        });
-                        return Array.from(map.values()).sort(
-                          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-                        );
-                      });
+                      setTicketMessages(prev => mergeTicketMessagesSafe(prev, fetchedMsgs));
                       triggerDeliveryReceiptsForMessages(fetchedMsgs);
                       notifyIncomingChatMessages(fetchedMsgs);
                     }
@@ -1972,6 +2023,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   };
                 })
               );
+              if (readerId === currentUserRef.current?.id) {
+                setServerUnreadByTicket(prev => (prev ? { ...prev, [targetTicketId]: 0 } : prev));
+              }
               return;
             }
             if (rec && rec.id) {
@@ -1979,21 +2033,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               if (incomingMsg.id) {
                 knownChatMessageIdsRef.current.add(incomingMsg.id);
               }
-              setTicketMessages(prev => {
-                const matchIdx = prev.findIndex(
-                  m =>
-                    m.id === incomingMsg.id ||
-                    (incomingMsg.clientMessageId && m.clientMessageId === incomingMsg.clientMessageId)
-                );
-                if (matchIdx >= 0) {
-                  const copy = [...prev];
-                  copy[matchIdx] = { ...copy[matchIdx], ...incomingMsg, deliveryStatus: incomingMsg.deliveryStatus || 'sent', localError: undefined };
-                  return copy;
-                }
-                return [...prev, incomingMsg].sort(
-                  (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-                );
-              });
+              setTicketMessages(prev => mergeTicketMessagesSafe(prev, [incomingMsg]));
               // Clear active typing indicator for sender of incoming message
               if (incomingMsg.ticketId && incomingMsg.senderId) {
                 setTypingByTicketId(prev => {
@@ -2505,27 +2545,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (Array.isArray(data.ticketMessages) && (!data.isCriticalMode || data.ticketMessages.length > 0)) {
-      const hydratedMessages: TicketMessage[] = (() => {
-        const map = new Map<string, TicketMessage>();
-        data.ticketMessages.forEach((m: TicketMessage) => {
-          if (m && m.id) map.set(m.id, m);
-        });
-        return Array.from(map.values()).sort(
-          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-        );
-      })();
+      const hydratedMessages: TicketMessage[] = mergeTicketMessagesSafe([], data.ticketMessages);
       if (!hasHydratedChatMessagesRef.current) {
         hydratedMessages.forEach(m => {
           if (m?.id) knownChatMessageIdsRef.current.add(m.id);
         });
         hasHydratedChatMessagesRef.current = true;
       }
-      setTicketMessages(hydratedMessages);
+      setTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
       if (resolvedUserId) {
         triggerDeliveryReceiptsForMessages(hydratedMessages, resolvedUserId);
       }
     } else if (!hasHydratedChatMessagesRef.current && options.isPhase2Full) {
       hasHydratedChatMessagesRef.current = true;
+    }
+
+    if (data.unreadSummary?.unreadByTicket && typeof data.unreadSummary.unreadByTicket === 'object') {
+      setServerUnreadByTicket(data.unreadSummary.unreadByTicket);
+      setUnreadSummaryError(null);
+    } else if (resolvedUserId && resolvedActive && !passwordChangeRequired && (options.isPhase2Full || serverUnreadByTicketRef.current === null)) {
+      void refreshLiveChatUnreadSummary();
     }
 
     if (Array.isArray(data.contractors) && data.contractors.length > 0) {
@@ -2780,31 +2819,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deltaMessages.forEach(m => {
             if (m?.id) knownChatMessageIdsRef.current.add(m.id);
           });
-          setTicketMessages(prev => {
-            const next = [...prev];
-            deltaMessages.forEach(incoming => {
-              if (!incoming?.id) return;
-              const matchIdx = next.findIndex(
-                m =>
-                  m.id === incoming.id ||
-                  (incoming.clientMessageId && m.clientMessageId === incoming.clientMessageId)
-              );
-              const normalized: TicketMessage = {
-                ...incoming,
-                deliveryStatus: incoming.deliveryStatus || 'sent',
-                localError: undefined
-              };
-              if (matchIdx >= 0) {
-                next[matchIdx] = { ...next[matchIdx], ...normalized };
-              } else {
-                next.push(normalized);
-              }
-            });
-            return next.sort(
-              (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-            );
-          });
+          setTicketMessages(prev => mergeTicketMessagesSafe(prev, deltaMessages));
           triggerDeliveryReceiptsForMessages(deltaMessages);
+          void refreshLiveChatUnreadSummary();
           deltaMessages.slice(-10).forEach(dm => {
             supabaseDb.dispatchExternalRealtimeEvent({
               table: 'ticket_messages',
@@ -2813,6 +2830,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               timestamp: data.serverTime
             });
           });
+        } else if (unreadSummaryErrorRef.current) {
+          void refreshLiveChatUnreadSummary();
         }
 
         if (data.rolePermissions && typeof data.rolePermissions === 'object') {
@@ -3019,15 +3038,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (hydratedMessages && hydratedMessages.length > 0) {
-          setTicketMessages(prev => {
-            const map = new Map(prev.map(m => [m.id, m]));
-            hydratedMessages.forEach(m => {
-              if (m?.id) map.set(m.id, m);
-            });
-            return Array.from(map.values()).sort(
-              (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-            );
-          });
+          setTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
         }
 
         return {
@@ -3647,6 +3658,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsLoggedIn(false);
       setCurrentUser(UNAUTHENTICATED_USER);
       setTicketMessages([]);
+      setServerUnreadByTicket(null);
+      setUnreadSummaryError(null);
+      locallyReadTicketIdsRef.current.clear();
+      markingReadInFlightRef.current.clear();
       setTickets([]);
       deliveredTriggeredRef.current.clear();
       notifiedChatSoundIdsRef.current.clear();
@@ -4992,6 +5007,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsLoggedIn(false);
     setCurrentUser(UNAUTHENTICATED_USER);
     setTicketMessages([]);
+    setServerUnreadByTicket(null);
+    setUnreadSummaryError(null);
+    locallyReadTicketIdsRef.current.clear();
+    markingReadInFlightRef.current.clear();
     setTickets([]);
     setStaffNotifications([]);
     setLastSyncTime(null);
@@ -7969,12 +7988,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let effectiveCategory = '';
     if (currentUser.role === 'installer') {
       const myId = currentUser.id || '';
+      const myFirebaseUid = String((currentUser as any).firebaseUid || '').trim();
       const myUsername = (currentUser.username || '').toLowerCase().trim();
       const myName = (currentUser.name || '').toLowerCase().trim();
       const tInst = (ticket.installerName || '').toLowerCase().trim();
+      const anyTicket = ticket as any;
+      const ticketAssigneeIds = [
+        ticket.assignedTo,
+        ticket.installerId,
+        ticket.installerUid,
+        ticket.assignedToUid,
+        anyTicket.installerUserId,
+        anyTicket.assignedToId
+      ]
+        .map(v => String(v || '').trim())
+        .filter(Boolean);
 
       const isMine =
-        (myId && (ticket.assignedTo === myId || ticket.installerId === myId || ticket.assignedToUid === myId)) ||
+        (myId && ticketAssigneeIds.includes(myId)) ||
+        (myFirebaseUid && ticketAssigneeIds.includes(myFirebaseUid)) ||
         (myUsername && ticket.assignedTo?.toLowerCase() === myUsername) ||
         (myName && (tInst === myName || isInstallerMatch(ticket.installerName, myName))) ||
         (myUsername && (tInst === myUsername || isInstallerMatch(ticket.installerName, myUsername)));
@@ -8091,17 +8123,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notifiedChatSoundIdsRef.current.add(savedMessage.id);
       }
 
-      setTicketMessages(prev => {
-        const withoutOptimistic = prev.filter(
-          m =>
-            m.id !== optimisticId &&
-            m.id !== savedMessage.id &&
-            (!savedMessage.clientMessageId || m.clientMessageId !== savedMessage.clientMessageId)
-        );
-        return [...withoutOptimistic, savedMessage].sort(
-          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-        );
-      });
+      setTicketMessages(prev => mergeTicketMessagesSafe(prev, [savedMessage]));
 
       if (json.ticket) {
         setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
@@ -8197,18 +8219,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         olderMsgs.forEach(m => {
           if (m?.id) knownChatMessageIdsRef.current.add(m.id);
         });
-        setTicketMessages(prev => {
-          const map = new Map<string, TicketMessage>();
-          prev.forEach(m => {
-            if (m?.id) map.set(m.id, m);
-          });
-          olderMsgs.forEach(m => {
-            if (m?.id) map.set(m.id, { ...m, deliveryStatus: 'sent' });
-          });
-          return Array.from(map.values()).sort(
-            (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-          );
-        });
+        setTicketMessages(prev =>
+          mergeTicketMessagesSafe(
+            prev,
+            olderMsgs.map(m => ({ ...m, deliveryStatus: m.deliveryStatus || 'sent' }))
+          )
+        );
       }
       return {
         messages: olderMsgs,
@@ -8286,27 +8302,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const getMessagesForTicket = (ticketId: string) => {
     const ticket = tickets.find(t => t.id === ticketId || t.woNumber === ticketId);
+    const canonicalId = ticket?.id || ticketId;
     const woUpper = ticket?.woNumber ? String(ticket.woNumber).trim().toUpperCase() : '';
     const seen = new Set<string>();
     return ticketMessages
       .filter(m => {
         if (!m) return false;
-        const match = m.ticketId === ticketId || (woUpper && String(m.woNumber || '').trim().toUpperCase() === woUpper);
+        const match =
+          m.ticketId === ticketId ||
+          m.ticketId === canonicalId ||
+          (woUpper && String(m.woNumber || '').trim().toUpperCase() === woUpper);
         if (!match) return false;
-        if (m.id) {
-          if (seen.has(m.id)) return false;
-          seen.add(m.id);
+        const dedupeKey = m.id || (m.clientMessageId ? `client:${m.clientMessageId}` : '');
+        if (dedupeKey) {
+          if (seen.has(dedupeKey)) return false;
+          seen.add(dedupeKey);
         }
         return true;
       })
-      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+      .sort((a, b) => {
+        const diff = toSafeMessageTimestampMs(a.timestamp) - toSafeMessageTimestampMs(b.timestamp);
+        if (diff !== 0) return diff;
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
   };
 
   const refreshMessagesForTicket = React.useCallback(
-    async (ticketId: string): Promise<{ messages: TicketMessage[]; hasProgressTrigger: boolean }> => {
+    async (
+      ticketId: string,
+      options?: { signal?: AbortSignal }
+    ): Promise<{ ok?: boolean; messages: TicketMessage[]; hasProgressTrigger: boolean; error?: string; aborted?: boolean }> => {
       const cleanId = String(ticketId || '').trim();
-      if (!cleanId) return { messages: [], hasProgressTrigger: false };
-      if (!hasActiveAuthSession()) return { messages: [], hasProgressTrigger: false };
+      if (!cleanId) return { ok: false, messages: [], hasProgressTrigger: false, error: 'ID tiket tidak valid.' };
+      if (!hasActiveAuthSession()) {
+        return { ok: false, messages: [], hasProgressTrigger: false, error: 'Sesi login tidak aktif.' };
+      }
+
+      const matchedTicket = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
+      const canonicalId = matchedTicket?.id || cleanId;
+      const woUpper = String(matchedTicket?.woNumber || '').trim().toUpperCase();
+      const reqSeq = ++chatRefreshGlobalSeqRef.current;
+      chatRefreshSeqByTicketRef.current.set(canonicalId, reqSeq);
       const headers = getAuthHeaders();
 
       try {
@@ -8316,11 +8352,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           timeoutMs: 15_000,
           idempotent: true,
           maxRetries: 1,
+          signal: options?.signal,
           fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
         });
+        if (options?.signal?.aborted || apiRes.cancelled) {
+          return { ok: false, aborted: true, messages: [], hasProgressTrigger: false };
+        }
+        if (chatRefreshSeqByTicketRef.current.get(canonicalId) !== reqSeq) {
+          return { ok: false, aborted: true, messages: [], hasProgressTrigger: false };
+        }
+
         const data = apiRes.data;
         if (!apiRes.ok || !data?.success || !Array.isArray(data.messages)) {
-          return { messages: [], hasProgressTrigger: false };
+          return {
+            ok: false,
+            error: apiRes.error || data?.error || `Gagal memuat percakapan (${apiRes.status || 'network'}).`,
+            messages: [],
+            hasProgressTrigger: false
+          };
         }
 
         const fetchedMsgs: TicketMessage[] = data.messages;
@@ -8332,68 +8381,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             knownChatMessageIdsRef.current.add(m.id);
           }
         });
-        const matchedTicket = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
-        const canonicalId = matchedTicket?.id || cleanId;
-        const woUpper = String(matchedTicket?.woNumber || '').trim().toUpperCase();
 
-        setTicketMessages(prev => {
-          const retained = prev.filter(m => {
-            if (!m) return false;
-            const belongsToTarget =
-              m.ticketId === cleanId ||
-              m.ticketId === canonicalId ||
-              (woUpper && String(m.woNumber || '').trim().toUpperCase() === woUpper);
-            return !belongsToTarget;
-          });
-          const mergedMap = new Map<string, TicketMessage>();
-          [...retained, ...fetchedMsgs].forEach(m => {
-            if (m?.id) mergedMap.set(m.id, m);
-          });
-          return Array.from(mergedMap.values()).sort(
-            (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-          );
-        });
+        const replaceTicketIds = new Set<string>([cleanId, canonicalId]);
+        const replaceWoNumbers = woUpper ? new Set<string>([woUpper]) : undefined;
+        setTicketMessages(prev =>
+          mergeTicketMessagesSafe(prev, fetchedMsgs, {
+            replaceTicketIds,
+            replaceWoNumbers
+          })
+        );
 
         triggerDeliveryReceiptsForMessages(fetchedMsgs);
         return {
+          ok: true,
+          aborted: reqSeq !== chatRefreshGlobalSeqRef.current,
           messages: fetchedMsgs,
           hasProgressTrigger: Boolean(data.hasProgressTrigger)
         };
-      } catch {
-        return { messages: [], hasProgressTrigger: false };
+      } catch (err: any) {
+        if (options?.signal?.aborted || err?.name === 'AbortError') {
+          return { ok: false, aborted: true, messages: [], hasProgressTrigger: false };
+        }
+        return {
+          ok: false,
+          error: err?.message || 'Gagal memuat percakapan dari server.',
+          messages: [],
+          hasProgressTrigger: false
+        };
       }
     },
     [triggerDeliveryReceiptsForMessages]
   );
-
-  const markTicketMessagesAsRead = (ticketId: string) => {
-    const currentUserId = currentUser?.id || '';
-    if (!currentUserId || !ticketId) return;
-
-    const nowIso = new Date().toISOString();
-    setTicketMessages(prev => {
-      let changed = false;
-      const next = prev.map(m => {
-        if (m.ticketId !== ticketId) return m;
-        if (m.senderId === currentUserId) return m;
-        const currentReaders = Array.isArray(m.readBy) ? m.readBy : [];
-        if (currentReaders.includes(currentUserId)) return m;
-        changed = true;
-        const currentDelivered = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
-        return {
-          ...m,
-          deliveredTo: currentDelivered.includes(currentUserId) ? currentDelivered : [...currentDelivered, currentUserId],
-          deliveredAt: { ...(m.deliveredAt || {}), [currentUserId]: m.deliveredAt?.[currentUserId] || nowIso },
-          readBy: [...currentReaders, currentUserId],
-          readAt: { ...(m.readAt || {}), [currentUserId]: nowIso }
-        };
-      });
-      return changed ? next : prev;
-    });
-
-    // Persist read receipt to backend (idempotent even if local unread count was hydrated differently)
-    supabaseDb.markTicketMessagesRead(ticketId).catch(() => {});
-  };
 
   const activeScopedTicketLookup = React.useMemo(() => {
     const byId = new Set<string>();
@@ -8408,34 +8426,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   activeScopedLookupRef.current = activeScopedTicketLookup;
 
   const unreadCountsByTicket = React.useMemo(() => {
-    const currentUserId = String(currentUser?.id || '').trim();
-    const map: Record<string, number> = {};
-    if (!currentUserId || !isLoggedIn) return map;
-    const seenMsgIds = new Set<string>();
-    for (const m of ticketMessages) {
-      if (!m) continue;
-      if (m.id) {
-        if (seenMsgIds.has(m.id)) continue;
-        seenMsgIds.add(m.id);
-      }
-      if (String(m.senderId || '').trim() === currentUserId) continue;
-      const readers = Array.isArray(m.readBy) ? m.readBy : [];
-      if (readers.includes(currentUserId)) continue;
-      let resolvedId: string | undefined;
-      if (m.ticketId && activeScopedTicketLookup.byId.has(m.ticketId)) {
-        resolvedId = m.ticketId;
-      } else if (m.woNumber) {
-        resolvedId = activeScopedTicketLookup.woToId.get(String(m.woNumber).trim().toUpperCase());
-      }
-      if (!resolvedId) continue;
-      map[resolvedId] = (map[resolvedId] || 0) + 1;
-    }
-    return map;
-  }, [ticketMessages, activeScopedTicketLookup, currentUser?.id, isLoggedIn]);
+    return computeEffectiveUnreadCountsByTicket({
+      currentUserId: String(currentUser?.id || ''),
+      isLoggedIn,
+      ticketMessages,
+      scopedTickets,
+      serverUnreadByTicket,
+      locallyReadTicketIds: locallyReadTicketIdsRef.current
+    });
+  }, [ticketMessages, scopedTickets, serverUnreadByTicket, currentUser?.id, isLoggedIn]);
 
   const getTicketUnreadCount = (ticketId: string): number => {
     return unreadCountsByTicket[ticketId] || 0;
   };
+
+  ticketMessagesRef.current = ticketMessages;
+
+  const markTicketMessagesAsRead = React.useCallback((ticketId: string) => {
+    const currentUserId = String(currentUserRef.current?.id || '').trim();
+    if (!currentUserId || !ticketId) return;
+
+    const matchedTicket = ticketsRef.current.find(t => t.id === ticketId || t.woNumber === ticketId);
+    const canonicalId = matchedTicket?.id || ticketId;
+    const woUpper = matchedTicket?.woNumber ? String(matchedTicket.woNumber).trim().toUpperCase() : '';
+    if (markingReadInFlightRef.current.has(canonicalId)) return;
+
+    const nowIso = new Date().toISOString();
+    const modifiedMessageIds = ticketMessagesRef.current
+      .filter(m => {
+        if (!m) return false;
+        const belongs =
+          m.ticketId === ticketId ||
+          m.ticketId === canonicalId ||
+          (woUpper && String(m.woNumber || '').trim().toUpperCase() === woUpper);
+        if (!belongs) return false;
+        if (String(m.senderId || '').trim() === currentUserId) return false;
+        const currentReaders = Array.isArray(m.readBy) ? m.readBy : [];
+        return !currentReaders.includes(currentUserId);
+      })
+      .map(m => m.id)
+      .filter((id): id is string => Boolean(id));
+
+    let hasServerUnread = Number(serverUnreadByTicketRef.current?.[canonicalId] || 0) > 0;
+    if (!hasServerUnread && woUpper && serverUnreadByTicketRef.current) {
+      hasServerUnread = Number(serverUnreadByTicketRef.current[woUpper] || 0) > 0;
+    }
+
+    if (modifiedMessageIds.length === 0 && !hasServerUnread) {
+      return;
+    }
+
+    if (modifiedMessageIds.length > 0) {
+      const targetSet = new Set(modifiedMessageIds);
+      setTicketMessages(prev => {
+        let changed = false;
+        const next = prev.map(m => {
+          if (!m.id || !targetSet.has(m.id)) return m;
+          const currentReaders = Array.isArray(m.readBy) ? m.readBy : [];
+          if (currentReaders.includes(currentUserId)) return m;
+          changed = true;
+          const currentDelivered = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
+          return {
+            ...m,
+            deliveredTo: currentDelivered.includes(currentUserId) ? currentDelivered : [...currentDelivered, currentUserId],
+            deliveredAt: { ...(m.deliveredAt || {}), [currentUserId]: m.deliveredAt?.[currentUserId] || nowIso },
+            readBy: [...currentReaders, currentUserId],
+            readAt: { ...(m.readAt || {}), [currentUserId]: nowIso }
+          };
+        });
+        return changed ? next : prev;
+      });
+    }
+
+    markingReadInFlightRef.current.add(canonicalId);
+    locallyReadTicketIdsRef.current.add(canonicalId);
+    setServerUnreadByTicket(prev => {
+      if (!prev) return prev;
+      return { ...prev, [canonicalId]: 0 };
+    });
+
+    void supabaseDb
+      .markTicketMessagesRead(canonicalId)
+      .then(res => {
+        markingReadInFlightRef.current.delete(canonicalId);
+        locallyReadTicketIdsRef.current.delete(canonicalId);
+        if (!res.success) {
+          if (modifiedMessageIds.length > 0) {
+            const revertSet = new Set(modifiedMessageIds);
+            setTicketMessages(prev =>
+              prev.map(m => {
+                if (!m.id || !revertSet.has(m.id)) return m;
+                const readers = Array.isArray(m.readBy)
+                  ? m.readBy.filter(r => r !== currentUserId)
+                  : [];
+                return { ...m, readBy: readers };
+              })
+            );
+          }
+          setUnreadSummaryError(res.error?.message || 'Gagal menyimpan status baca pesan.');
+          void refreshLiveChatUnreadSummary({ force: true });
+          return;
+        }
+        setServerUnreadByTicket(prev => (prev ? { ...prev, [canonicalId]: 0 } : prev));
+      })
+      .catch(() => {
+        markingReadInFlightRef.current.delete(canonicalId);
+        locallyReadTicketIdsRef.current.delete(canonicalId);
+        void refreshLiveChatUnreadSummary({ force: true });
+      });
+  }, [refreshLiveChatUnreadSummary]);
 
   // Fallback Live Chat incoming sound & toast for polling / reconnect / newly-assigned WO fetch
   React.useEffect(() => {
@@ -11870,6 +11969,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ticketMessages,
         totalLiveChatUnreadCount,
         liveChatUnreadTicketsCount,
+        liveChatReconnectVersion,
+        unreadSummaryError,
+        refreshLiveChatUnreadSummary,
         presenceByUserId,
         typingByTicketId,
         sendTicketMessage,

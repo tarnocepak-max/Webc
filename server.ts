@@ -25269,6 +25269,7 @@ export async function createExpressApp(options?: {
     const rawLimit = req.query.limit ? Number(req.query.limit) : undefined;
     const rawBefore = req.query.before ? String(req.query.before).trim() : undefined;
     const usePagination = (typeof rawLimit === 'number' && !Number.isNaN(rawLimit) && rawLimit > 0) || Boolean(rawBefore);
+    const todayWIB = getJakartaDateStringServer(getNow());
 
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({
@@ -25280,48 +25281,67 @@ export async function createExpressApp(options?: {
 
     if (isSupabaseMode()) {
       try {
-        let ticketObj: any = null;
-        const tRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
-        if (tRes.success && tRes.data) {
-          ticketObj = tRes.data;
-          // Enforce RBAC scope for leader & installer using authoritative database
-          if ((req.user!.role === 'leader' || req.user!.role === 'installer') && !checkOperationalTicketAccess(ticketObj, req.user!)) {
-            return res.status(403).json({
-              error:
-                req.user!.role === 'leader'
-                  ? 'Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan.'
-                  : 'Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order hari ini yang ditugaskan kepada Anda.'
-            });
-          }
-        }
-
-        const lookupKey = ticketObj ? ticketObj.id : id;
-        if (usePagination) {
-          const pageRes = await getTicketMessagesPaginatedFromSupabase(lookupKey, {
-            limit: rawLimit || 50,
-            before: rawBefore
-          });
-          if (pageRes.success && pageRes.data) {
-            return res.json({
-              success: true,
-              messages: pageRes.data.messages,
-              hasMore: pageRes.data.hasMore,
-              nextCursor: pageRes.data.nextCursor,
-              hasProgressTrigger: false
+        const tRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+        if (!tRes.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              error: 'Database authoritative Supabase tidak tersedia.',
+              code: 'DATABASE_UNAVAILABLE'
             });
           }
         } else {
-          const msgRes = await getTicketMessagesFromSupabase(lookupKey);
-          if (msgRes.success && msgRes.data) {
-            return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: false });
+          const ticketObj = tRes.data;
+          if (!ticketObj) {
+            if (!isLocalJsonModeAllowed()) {
+              return res.status(404).json({
+                success: false,
+                error: 'Work Order tidak ditemukan.',
+                code: 'WORK_ORDER_NOT_FOUND'
+              });
+            }
+          } else {
+            // Fail-closed RBAC enforcement for all roles using authoritative database ticket & WIB date
+            if (!checkOperationalTicketAccess(ticketObj, req.user!, todayWIB)) {
+              return res.status(403).json({
+                success: false,
+                code: req.user!.role === 'installer' ? 'FORBIDDEN_CROSS_DATE_ACCESS' : 'FORBIDDEN_SCOPE',
+                error:
+                  req.user!.role === 'leader'
+                    ? 'Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan.'
+                    : 'Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order yang berada dalam wewenang Anda.'
+              });
+            }
+
+            const lookupKey = ticketObj.id;
+            if (usePagination) {
+              const pageRes = await getTicketMessagesPaginatedFromSupabase(lookupKey, {
+                limit: rawLimit || 50,
+                before: rawBefore
+              });
+              if (pageRes.success && pageRes.data) {
+                return res.json({
+                  success: true,
+                  messages: pageRes.data.messages,
+                  hasMore: pageRes.data.hasMore,
+                  nextCursor: pageRes.data.nextCursor,
+                  hasProgressTrigger: false
+                });
+              }
+            } else {
+              const msgRes = await getTicketMessagesFromSupabase(lookupKey);
+              if (msgRes.success && msgRes.data) {
+                return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: false });
+              }
+            }
+            if (!isLocalJsonModeAllowed()) {
+              return res.status(503).json({
+                success: false,
+                error: 'Database authoritative Supabase tidak tersedia.',
+                code: 'DATABASE_UNAVAILABLE'
+              });
+            }
           }
-        }
-        if (!isLocalJsonModeAllowed()) {
-          return res.status(503).json({
-            success: false,
-            error: 'Database authoritative Supabase tidak tersedia.',
-            code: 'DATABASE_UNAVAILABLE'
-          });
         }
       } catch {
         if (!isLocalJsonModeAllowed()) {
@@ -25335,19 +25355,26 @@ export async function createExpressApp(options?: {
     }
 
     const ticket = db.tickets.find(t => t.id === id || t.woNumber === id);
-    if (ticket && (req.user!.role === 'leader' || req.user!.role === 'installer')) {
-      if (!checkOperationalTicketAccess(ticket, req.user!, getJakartaDateStringServer(getNow()))) {
-        return res.status(403).json({
-          error:
-            req.user!.role === 'leader'
-              ? 'Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan.'
-              : 'Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order hari ini yang ditugaskan kepada Anda.'
-        });
-      }
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Work Order tidak ditemukan.',
+        code: 'WORK_ORDER_NOT_FOUND'
+      });
+    }
+    if (!checkOperationalTicketAccess(ticket, req.user!, todayWIB)) {
+      return res.status(403).json({
+        success: false,
+        code: req.user!.role === 'installer' ? 'FORBIDDEN_CROSS_DATE_ACCESS' : 'FORBIDDEN_SCOPE',
+        error:
+          req.user!.role === 'leader'
+            ? 'Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan.'
+            : 'Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order yang berada dalam wewenang Anda.'
+      });
     }
 
     let msgs = db.ticketMessages
-      .filter(m => m.ticketId === (ticket ? ticket.id : id) || m.woNumber === (ticket ? ticket.woNumber : id))
+      .filter(m => m.ticketId === ticket.id || (ticket.woNumber && m.woNumber === ticket.woNumber))
       .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
     let hasMore = false;
@@ -25373,12 +25400,20 @@ export async function createExpressApp(options?: {
     const { id } = req.params;
     const { text, attachments, category, clientMessageId } = req.body || {};
     const user = req.user!;
+    const todayWIB = getJakartaDateStringServer(getNow());
 
     // Leader role is strictly read-only monitoring; cannot send messages
     if (user.role === 'leader') {
       return res.status(403).json({
         error: 'Akses Ditolak: Role Leader hanya berfungsi sebagai pemantauan percakapan (Read-Only).',
         code: 'LEADER_READ_ONLY_CHAT'
+      });
+    }
+    if (user.role !== 'super_admin' && user.role !== 'dispatch' && user.role !== 'installer') {
+      return res.status(403).json({
+        success: false,
+        error: 'Akses Ditolak: Role pengguna tidak memiliki izin mengirim pesan LiveChat.',
+        code: 'FORBIDDEN_ROLE'
       });
     }
 
@@ -25454,108 +25489,126 @@ export async function createExpressApp(options?: {
 
     if (isSupabaseMode()) {
       try {
-        let ticketData: any = null;
-        const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
-        if (woRes.success && woRes.data) {
-          ticketData = woRes.data;
-          if (ticketData.isDeleted) {
-            return res.status(409).json({
+        const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+        if (!woRes.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
               success: false,
-              error: 'Work Order ini telah dihapus (soft delete). Pulihkan WO terlebih dahulu untuk mengirim pesan baru.',
-              code: 'WO_SOFT_DELETED'
+              error: 'Database authoritative Supabase tidak tersedia.',
+              code: 'DATABASE_UNAVAILABLE'
             });
           }
-          if (!checkOperationalTicketAccess(ticketData, user)) {
-            return res.status(403).json({
-              success: false,
-              error: 'Akses Ditolak: Anda tidak memiliki wewenang mengirim pesan ke Work Order ini.',
-              code: 'FORBIDDEN_SCOPE'
+        } else {
+          const ticketData = woRes.data;
+          if (!ticketData) {
+            if (!isLocalJsonModeAllowed()) {
+              return res.status(404).json({
+                success: false,
+                error: 'Work Order tidak ditemukan.',
+                code: 'WORK_ORDER_NOT_FOUND'
+              });
+            }
+          } else {
+            if (ticketData.isDeleted) {
+              return res.status(409).json({
+                success: false,
+                error: 'Work Order ini telah dihapus (soft delete). Pulihkan WO terlebih dahulu untuk mengirim pesan baru.',
+                code: 'WO_SOFT_DELETED'
+              });
+            }
+            if (!checkOperationalTicketAccess(ticketData, user, todayWIB)) {
+              return res.status(403).json({
+                success: false,
+                error: 'Akses Ditolak: Anda tidak memiliki wewenang mengirim pesan ke Work Order ini.',
+                code: 'FORBIDDEN_SCOPE'
+              });
+            }
+
+            const prevTicketSnapshot = { ...ticketData };
+            const triggeredCheckIn = false;
+
+            // Strictly derive ticketId, woNumber, senderId, senderName, senderRole from authoritative DB ticket & req.user
+            const newMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+            const insertRes = await insertTicketMessageToSupabase({
+              id: newMsgId,
+              clientMessageId: cleanClientMessageId,
+              ticketId: ticketData.id,
+              woNumber: ticketData.woNumber,
+              senderId: user.id,
+              senderName: user.name,
+              senderRole: user.role,
+              messageText: cleanText,
+              category: selectedCategory,
+              isCheckIn: false,
+              attachments: safeAttachments
             });
+
+            if (!insertRes.success && !isLocalJsonModeAllowed()) {
+              return res.status(503).json({
+                success: false,
+                error: 'Gagal menyimpan pesan ke database authoritative Supabase.',
+                code: 'DATABASE_UNAVAILABLE'
+              });
+            }
+
+            const isDeduplicated = Boolean(insertRes.deduplicated);
+
+            // Clear sender typing state immediately on message submission
+            clearTypingEntryForUser(String(ticketData.id), user.id, true);
+
+            const ticketUpdates: Record<string, any> = {};
+            if (!isDeduplicated) {
+              if (selectedCategory) {
+                ticketUpdates.chatCategory = selectedCategory;
+              }
+              ticketUpdates.chatMessagesCount = (Number(ticketData.chatMessagesCount) || 0) + 1;
+              ticketUpdates.lastMessageAt = nowIso;
+              ticketUpdates.lastMessageSnippet = msgSnippet;
+              ticketUpdates.updatedAt = nowIso;
+              ticketUpdates.updatedBy = user.name;
+            }
+
+            if (Object.keys(ticketUpdates).length > 0 && insertRes.success) {
+              await updateWorkOrderInSupabase(ticketData.id, ticketUpdates);
+              Object.assign(ticketData, ticketUpdates);
+              broadcastSupabaseChange('work_orders', 'UPDATE', ticketData, { previousRecord: prevTicketSnapshot });
+            }
+
+            const newMsg = insertRes.data || {
+              id: newMsgId,
+              ...(cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {}),
+              ticketId: ticketData.id,
+              woNumber: ticketData.woNumber,
+              senderId: user.id,
+              senderName: user.name,
+              senderRole: user.role,
+              text: cleanText,
+              ...(selectedCategory ? { category: selectedCategory } : {}),
+              attachments: safeAttachments,
+              timestamp: nowIso,
+              deliveredTo: [user.id],
+              deliveredAt: { [user.id]: nowIso },
+              readBy: [user.id],
+              readAt: { [user.id]: nowIso },
+              isCheckIn: triggeredCheckIn
+            };
+
+            if (insertRes.success && !isDeduplicated) {
+              broadcastSupabaseChange('ticket_messages', 'INSERT', newMsg, { scopeTicket: ticketData });
+            }
+
+            if (!isLocalJsonModeAllowed()) {
+              return res.json({
+                success: true,
+                deduplicated: isDeduplicated,
+                message: newMsg,
+                ticket: ticketData,
+                checkInTriggered: false,
+                checkedIn: false,
+                hasProgressTrigger: false
+              });
+            }
           }
-        }
-
-        const prevTicketSnapshot = ticketData ? { ...ticketData } : undefined;
-        const triggeredCheckIn = false;
-
-        const newMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-        const insertRes = await insertTicketMessageToSupabase({
-          id: newMsgId,
-          clientMessageId: cleanClientMessageId,
-          ticketId: ticketData ? ticketData.id : id,
-          woNumber: ticketData ? ticketData.woNumber : id,
-          senderId: user.id,
-          senderName: user.name,
-          senderRole: user.role,
-          messageText: cleanText,
-          category: selectedCategory,
-          isCheckIn: false,
-          attachments: safeAttachments
-        });
-
-        if (!insertRes.success && !isLocalJsonModeAllowed()) {
-          return res.status(503).json({
-            success: false,
-            error: 'Gagal menyimpan pesan ke database authoritative Supabase.',
-            code: 'DATABASE_UNAVAILABLE'
-          });
-        }
-
-        const isDeduplicated = Boolean(insertRes.deduplicated);
-
-        // Clear sender typing state immediately on message submission
-        clearTypingEntryForUser(String(ticketData ? ticketData.id : id), user.id, true);
-
-        const ticketUpdates: Record<string, any> = {};
-        if (ticketData && !isDeduplicated) {
-          if (selectedCategory) {
-            ticketUpdates.chatCategory = selectedCategory;
-          }
-          ticketUpdates.chatMessagesCount = (Number(ticketData.chatMessagesCount) || 0) + 1;
-          ticketUpdates.lastMessageAt = nowIso;
-          ticketUpdates.lastMessageSnippet = msgSnippet;
-          ticketUpdates.updatedAt = nowIso;
-          ticketUpdates.updatedBy = user.name;
-        }
-
-        if (ticketData && Object.keys(ticketUpdates).length > 0 && insertRes.success) {
-          await updateWorkOrderInSupabase(ticketData.id, ticketUpdates);
-          Object.assign(ticketData, ticketUpdates);
-          broadcastSupabaseChange('work_orders', 'UPDATE', ticketData, { previousRecord: prevTicketSnapshot });
-        }
-
-        const newMsg = insertRes.data || {
-          id: newMsgId,
-          ...(cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {}),
-          ticketId: ticketData ? ticketData.id : id,
-          woNumber: ticketData ? ticketData.woNumber : id,
-          senderId: user.id,
-          senderName: user.name,
-          senderRole: user.role,
-          text: cleanText,
-          ...(selectedCategory ? { category: selectedCategory } : {}),
-          attachments: safeAttachments,
-          timestamp: nowIso,
-          deliveredTo: [user.id],
-          deliveredAt: { [user.id]: nowIso },
-          readBy: [user.id],
-          readAt: { [user.id]: nowIso },
-          isCheckIn: triggeredCheckIn
-        };
-
-        if (insertRes.success && !isDeduplicated) {
-          broadcastSupabaseChange('ticket_messages', 'INSERT', newMsg, { scopeTicket: ticketData });
-        }
-
-        if (!isLocalJsonModeAllowed()) {
-          return res.json({
-            success: true,
-            deduplicated: isDeduplicated,
-            message: newMsg,
-            ticket: ticketData,
-            checkInTriggered: false,
-            checkedIn: false,
-            hasProgressTrigger: false
-          });
         }
       } catch (err: any) {
         if (!isLocalJsonModeAllowed()) {
@@ -25572,14 +25625,21 @@ export async function createExpressApp(options?: {
       db.tickets.find(t => t.id === id) ||
       db.tickets.find(t => !t.isDeleted && t.woNumber === id) ||
       db.tickets.find(t => t.woNumber === id);
-    if (ticket?.isDeleted) {
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Work Order tidak ditemukan.',
+        code: 'WORK_ORDER_NOT_FOUND'
+      });
+    }
+    if (ticket.isDeleted) {
       return res.status(409).json({
         success: false,
         error: 'Work Order ini telah dihapus (soft delete). Pulihkan WO terlebih dahulu untuk mengirim pesan baru.',
         code: 'WO_SOFT_DELETED'
       });
     }
-    if (ticket && !checkOperationalTicketAccess(ticket, user)) {
+    if (!checkOperationalTicketAccess(ticket, user, todayWIB)) {
       return res.status(403).json({
         success: false,
         error: 'Akses Ditolak: Anda tidak memiliki wewenang mengirim pesan ke Work Order ini.',
@@ -25590,7 +25650,7 @@ export async function createExpressApp(options?: {
     if (cleanClientMessageId) {
       const existingLocal = (db.ticketMessages || []).find(
         (m: any) =>
-          (m.ticketId === (ticket ? ticket.id : id) || m.woNumber === (ticket ? ticket.woNumber : id)) &&
+          (m.ticketId === ticket.id || (ticket.woNumber && m.woNumber === ticket.woNumber)) &&
           m.senderId === user.id &&
           m.clientMessageId === cleanClientMessageId
       );
@@ -25607,24 +25667,22 @@ export async function createExpressApp(options?: {
       }
     }
 
-    clearTypingEntryForUser(String(ticket ? ticket.id : id), user.id, true);
+    clearTypingEntryForUser(String(ticket.id), user.id, true);
 
-    if (ticket) {
-      if (selectedCategory) {
-        ticket.chatCategory = selectedCategory;
-      }
-      ticket.chatMessagesCount = (Number(ticket.chatMessagesCount) || 0) + 1;
-      ticket.lastMessageAt = nowIso;
-      ticket.lastMessageSnippet = msgSnippet;
-      ticket.updatedAt = nowIso;
-      ticket.updatedBy = user.name;
+    if (selectedCategory) {
+      ticket.chatCategory = selectedCategory;
     }
+    ticket.chatMessagesCount = (Number(ticket.chatMessagesCount) || 0) + 1;
+    ticket.lastMessageAt = nowIso;
+    ticket.lastMessageSnippet = msgSnippet;
+    ticket.updatedAt = nowIso;
+    ticket.updatedBy = user.name;
 
     const newMsg: any = {
       id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       ...(cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {}),
-      ticketId: ticket ? ticket.id : id,
-      woNumber: ticket ? ticket.woNumber : id,
+      ticketId: ticket.id,
+      woNumber: ticket.woNumber,
       senderId: user.id,
       senderName: user.name,
       senderRole: user.role,
@@ -25670,9 +25728,35 @@ export async function createExpressApp(options?: {
       let messagesList: any[] = [];
 
       if (isSupabaseMode()) {
-        const tRes = await getWorkOrdersFromSupabase();
-        if (tRes.success && Array.isArray(tRes.data)) {
-          allTickets = tRes.data;
+        // Use paginated queries (500 rows/page) with role pushdown instead of pulling entire table unpaginated
+        const PAGE_LIMIT = 500;
+        const MAX_PAGES = 40;
+        const collected: any[] = [];
+        let supaOk = true;
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const pageRes = await getWorkOrdersFromSupabasePaginated({
+            page,
+            limit: PAGE_LIMIT,
+            userRole: user.role,
+            userId: user.id,
+            userFirebaseUid: (user as any).firebaseUid,
+            userContractor: user.contractor,
+            lightweight: true
+          });
+          if (!pageRes.success || !pageRes.data) {
+            supaOk = false;
+            break;
+          }
+          const pageTickets = Array.isArray(pageRes.data.tickets) ? pageRes.data.tickets : [];
+          collected.push(...pageTickets);
+          const totalPages = Math.max(1, Number(pageRes.data.totalPages || 1));
+          if (page >= totalPages || pageTickets.length < PAGE_LIMIT) {
+            break;
+          }
+        }
+
+        if (supaOk) {
+          allTickets = collected;
         } else if (isLocalJsonModeAllowed()) {
           allTickets = db.tickets;
         } else {
@@ -25690,6 +25774,12 @@ export async function createExpressApp(options?: {
             messagesList = mRes.data;
           } else if (isLocalJsonModeAllowed()) {
             messagesList = db.ticketMessages || [];
+          } else {
+            return res.status(503).json({
+              success: false,
+              error: 'Gagal mengambil ringkasan pesan LiveChat dari Supabase.',
+              code: 'DATABASE_UNAVAILABLE'
+            });
           }
         }
         const summary = computeLiveChatUnreadSummary(scopedTickets, messagesList, user.id);
@@ -25712,6 +25802,7 @@ export async function createExpressApp(options?: {
   app.post('/api/tickets/:id/messages/delivered', requireAuth, async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const user = req.user!;
+    const todayWIB = getJakartaDateStringServer(getNow());
 
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({
@@ -25723,14 +25814,35 @@ export async function createExpressApp(options?: {
 
     let ticket: any = null;
     if (isSupabaseMode()) {
-      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
+      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+      if (!woRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database authoritative Supabase tidak tersedia.',
+          code: 'DATABASE_UNAVAILABLE'
+        });
+      }
       if (woRes.success && woRes.data) ticket = woRes.data;
     }
     if (!ticket && isLocalJsonModeAllowed()) {
       ticket = db.tickets.find(t => t.id === id || t.woNumber === id) || null;
     }
 
-    if (ticket && !checkOperationalTicketAccess(ticket, user)) {
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Work Order tidak ditemukan.',
+        code: 'WORK_ORDER_NOT_FOUND'
+      });
+    }
+    if (ticket.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        error: 'Work Order ini telah dihapus (soft delete).',
+        code: 'WO_SOFT_DELETED'
+      });
+    }
+    if (!checkOperationalTicketAccess(ticket, user, todayWIB)) {
       return res.status(403).json({
         success: false,
         error: 'Akses Ditolak: Anda tidak memiliki akses ke percakapan Work Order ini.',
@@ -25741,7 +25853,7 @@ export async function createExpressApp(options?: {
     let updatedIds: string[] = [];
     let deliveredAt = new Date().toISOString();
     if (isSupabaseMode()) {
-      const delivRes = await markTicketMessagesDeliveredInSupabase(ticket ? ticket.id : id, user.id);
+      const delivRes = await markTicketMessagesDeliveredInSupabase(ticket.id, user.id);
       if (delivRes.success && delivRes.data) {
         updatedIds = delivRes.data.updatedIds || [];
         deliveredAt = delivRes.data.deliveredAt || deliveredAt;
@@ -25755,10 +25867,10 @@ export async function createExpressApp(options?: {
     }
 
     if (isLocalJsonModeAllowed()) {
-      const targetId = ticket ? ticket.id : id;
-      const targetWo = ticket ? ticket.woNumber : id;
+      const targetId = ticket.id;
+      const targetWo = ticket.woNumber;
       (db.ticketMessages || []).forEach((m: any) => {
-        if ((m.ticketId === targetId || m.woNumber === targetWo) && m.senderId !== user.id) {
+        if ((m.ticketId === targetId || (targetWo && m.woNumber === targetWo)) && m.senderId !== user.id) {
           const deliveredTo = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
           if (!deliveredTo.includes(user.id)) {
             m.deliveredTo = [...deliveredTo, user.id];
@@ -25778,8 +25890,8 @@ export async function createExpressApp(options?: {
         'ticket_messages',
         'DELIVERY_RECEIPT',
         {
-          ticketId: ticket ? ticket.id : id,
-          woNumber: ticket ? ticket.woNumber : id,
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
           userId: user.id,
           updatedIds,
           deliveredAt
@@ -25795,6 +25907,7 @@ export async function createExpressApp(options?: {
   app.post('/api/tickets/:id/messages/read', requireAuth, async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const user = req.user!;
+    const todayWIB = getJakartaDateStringServer(getNow());
 
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({
@@ -25806,14 +25919,35 @@ export async function createExpressApp(options?: {
 
     let ticket: any = null;
     if (isSupabaseMode()) {
-      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
+      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+      if (!woRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database authoritative Supabase tidak tersedia.',
+          code: 'DATABASE_UNAVAILABLE'
+        });
+      }
       if (woRes.success && woRes.data) ticket = woRes.data;
     }
     if (!ticket && isLocalJsonModeAllowed()) {
       ticket = db.tickets.find(t => t.id === id || t.woNumber === id) || null;
     }
 
-    if (ticket && !checkOperationalTicketAccess(ticket, user)) {
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: 'Work Order tidak ditemukan.',
+        code: 'WORK_ORDER_NOT_FOUND'
+      });
+    }
+    if (ticket.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        error: 'Work Order ini telah dihapus (soft delete).',
+        code: 'WO_SOFT_DELETED'
+      });
+    }
+    if (!checkOperationalTicketAccess(ticket, user, todayWIB)) {
       return res.status(403).json({
         success: false,
         error: 'Akses Ditolak: Anda tidak memiliki akses ke percakapan Work Order ini.',
@@ -25824,7 +25958,7 @@ export async function createExpressApp(options?: {
     let updatedIds: string[] = [];
     let readAt = new Date().toISOString();
     if (isSupabaseMode()) {
-      const markRes = await markTicketMessagesReadInSupabase(ticket ? ticket.id : id, user.id);
+      const markRes = await markTicketMessagesReadInSupabase(ticket.id, user.id);
       if (markRes.success && markRes.data) {
         updatedIds = markRes.data.updatedIds || [];
         readAt = markRes.data.readAt || readAt;
@@ -25838,10 +25972,10 @@ export async function createExpressApp(options?: {
     }
 
     if (isLocalJsonModeAllowed()) {
-      const targetId = ticket ? ticket.id : id;
-      const targetWo = ticket ? ticket.woNumber : id;
+      const targetId = ticket.id;
+      const targetWo = ticket.woNumber;
       (db.ticketMessages || []).forEach((m: any) => {
-        if ((m.ticketId === targetId || m.woNumber === targetWo) && m.senderId !== user.id) {
+        if ((m.ticketId === targetId || (targetWo && m.woNumber === targetWo)) && m.senderId !== user.id) {
           const readBy = Array.isArray(m.readBy) ? m.readBy : [];
           const deliveredTo = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
           let dirty = false;
@@ -25872,8 +26006,8 @@ export async function createExpressApp(options?: {
         'ticket_messages',
         'READ_RECEIPT',
         {
-          ticketId: ticket ? ticket.id : id,
-          woNumber: ticket ? ticket.woNumber : id,
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
           userId: user.id,
           updatedIds,
           readAt
@@ -25991,11 +26125,42 @@ export async function createExpressApp(options?: {
           const mDeltaRes = await getTicketMessagesDeltaForTicketsFromSupabase(activeScopedIds, sinceIso);
           if (mDeltaRes.success && Array.isArray(mDeltaRes.data)) {
             deltaMessages = mDeltaRes.data;
+          } else if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              error: 'Gagal mengambil delta pesan LiveChat dari Supabase.',
+              code: 'DATABASE_UNAVAILABLE'
+            });
+          } else {
+            const activeIdSet = new Set(activeScopedIds);
+            const activeWoSet = new Set(
+              [...scopedHeads, ...scopedUpdated]
+                .map((t: any) => String(t?.woNumber || '').trim().toUpperCase())
+                .filter(Boolean)
+            );
+            deltaMessages = (db.ticketMessages || []).filter((m: any) => {
+              if (!m) return false;
+              const matchesTicket =
+                activeIdSet.has(String(m.ticketId || '')) ||
+                (m.woNumber && activeWoSet.has(String(m.woNumber).trim().toUpperCase()));
+              if (!matchesTicket) return false;
+              const ts = new Date(m.updatedAt || m.timestamp || 0).getTime();
+              return !Number.isNaN(ts) && ts >= sinceMs;
+            });
           }
         } else {
           const activeIdSet = new Set(activeScopedIds);
+          const activeWoSet = new Set(
+            [...scopedHeads, ...scopedUpdated]
+              .map((t: any) => String(t?.woNumber || '').trim().toUpperCase())
+              .filter(Boolean)
+          );
           deltaMessages = (db.ticketMessages || []).filter((m: any) => {
-            if (!m || !activeIdSet.has(String(m.ticketId || ''))) return false;
+            if (!m) return false;
+            const matchesTicket =
+              activeIdSet.has(String(m.ticketId || '')) ||
+              (m.woNumber && activeWoSet.has(String(m.woNumber).trim().toUpperCase()));
+            if (!matchesTicket) return false;
             const ts = new Date(m.updatedAt || m.timestamp || 0).getTime();
             return !Number.isNaN(ts) && ts >= sinceMs;
           });

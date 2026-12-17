@@ -13182,11 +13182,35 @@ async function getTicketMessagesFromSupabase(ticketIdOrWo) {
   }
   const safeTarget = sanitizePostgrestQuotedValue(ticketIdOrWo);
   try {
-    const { data, error } = await client.from("ticket_messages").select("*").or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`).order("created_at", { ascending: true });
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+    const CHUNK_SIZE = 1e3;
+    const MAX_CHUNKS = 20;
+    const allRows = [];
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      const { data, error } = await client.from("ticket_messages").select("*").or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < CHUNK_SIZE) {
+        break;
+      }
     }
-    return { success: true, data: (data || []).map(mapSupabaseMessageToModel) };
+    const deduped = /* @__PURE__ */ new Map();
+    for (const row of allRows) {
+      const mapped = mapSupabaseMessageToModel(row);
+      if (mapped?.id) deduped.set(mapped.id, mapped);
+    }
+    return {
+      success: true,
+      data: Array.from(deduped.values()).sort((a, b) => {
+        const ta = Date.parse(a.timestamp);
+        const tb = Date.parse(b.timestamp);
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      })
+    };
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -13235,17 +13259,37 @@ async function getTicketMessagesForTicketsFromSupabase(ticketIds) {
     return { success: true, data: [] };
   }
   try {
-    const allRows = [];
-    const chunkSize = 150;
-    for (let i = 0; i < cleanIds.length; i += chunkSize) {
-      const slice = cleanIds.slice(i, i + chunkSize);
-      const { data, error } = await client.from("ticket_messages").select("*").in("ticket_id", slice).order("created_at", { ascending: true });
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
+    const deduped = /* @__PURE__ */ new Map();
+    const sliceSize = 150;
+    const CHUNK_SIZE = 1e3;
+    const MAX_CHUNKS = 20;
+    for (let i = 0; i < cleanIds.length; i += sliceSize) {
+      const slice = cleanIds.slice(i, i + sliceSize);
+      for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+        const start = chunkIdx * CHUNK_SIZE;
+        const end = start + CHUNK_SIZE - 1;
+        const { data, error } = await client.from("ticket_messages").select("*").in("ticket_id", slice).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
+        if (error) {
+          return { success: false, error: classifySupabaseError(error) };
+        }
+        const rows = Array.isArray(data) ? data : [];
+        for (const row of rows) {
+          const mapped = mapSupabaseMessageToModel(row);
+          if (mapped?.id) deduped.set(mapped.id, mapped);
+        }
+        if (rows.length < CHUNK_SIZE) {
+          break;
+        }
       }
-      if (Array.isArray(data)) allRows.push(...data);
     }
-    return { success: true, data: allRows.map(mapSupabaseMessageToModel) };
+    return {
+      success: true,
+      data: Array.from(deduped.values()).sort((a, b) => {
+        const ta = Date.parse(a.timestamp);
+        const tb = Date.parse(b.timestamp);
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      })
+    };
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -13263,17 +13307,37 @@ async function getTicketMessagesDeltaForTicketsFromSupabase(ticketIds, sinceIso)
     const receiptLookbackMs = Date.now() - 24 * 60 * 60 * 1e3;
     const sinceMs = new Date(sinceIso).getTime();
     const effectiveSince = Number.isNaN(sinceMs) ? new Date(receiptLookbackMs).toISOString() : new Date(Math.min(sinceMs, receiptLookbackMs)).toISOString();
-    const allRows = [];
-    const chunkSize = 150;
-    for (let i = 0; i < cleanIds.length; i += chunkSize) {
-      const slice = cleanIds.slice(i, i + chunkSize);
-      const { data, error } = await client.from("ticket_messages").select("*").in("ticket_id", slice).gte("created_at", effectiveSince).order("created_at", { ascending: true }).limit(400);
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
+    const deduped = /* @__PURE__ */ new Map();
+    const sliceSize = 150;
+    const CHUNK_SIZE = 1e3;
+    const MAX_CHUNKS = 10;
+    for (let i = 0; i < cleanIds.length; i += sliceSize) {
+      const slice = cleanIds.slice(i, i + sliceSize);
+      for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+        const start = chunkIdx * CHUNK_SIZE;
+        const end = start + CHUNK_SIZE - 1;
+        const { data, error } = await client.from("ticket_messages").select("*").in("ticket_id", slice).gte("created_at", effectiveSince).order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, end);
+        if (error) {
+          return { success: false, error: classifySupabaseError(error) };
+        }
+        const rows = Array.isArray(data) ? data : [];
+        for (const row of rows) {
+          const mapped = mapSupabaseMessageToModel(row);
+          if (mapped?.id) deduped.set(mapped.id, mapped);
+        }
+        if (rows.length < CHUNK_SIZE) {
+          break;
+        }
       }
-      if (Array.isArray(data)) allRows.push(...data);
     }
-    return { success: true, data: allRows.map(mapSupabaseMessageToModel) };
+    return {
+      success: true,
+      data: Array.from(deduped.values()).sort((a, b) => {
+        const ta = Date.parse(a.timestamp);
+        const tb = Date.parse(b.timestamp);
+        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+      })
+    };
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -13360,13 +13424,27 @@ async function markTicketMessagesDeliveredInSupabase(ticketIdOrWo, userId) {
   if (!cleanKey || !cleanUser) {
     return { success: true, data: { updatedIds: [], deliveredAt: nowIso } };
   }
+  const safeKey = sanitizePostgrestQuotedValue(cleanKey);
   try {
-    const { data: rows, error } = await client.from("ticket_messages").select("id, sender_id, payload").or(`ticket_id.eq.${cleanKey},wo_number.eq.${cleanKey}`);
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+    const CHUNK_SIZE = 1e3;
+    const MAX_CHUNKS = 20;
+    const rows = [];
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      const { data, error } = await client.from("ticket_messages").select("id, sender_id, payload").or(`ticket_id.eq.${safeKey},wo_number.eq.${safeKey}`).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      const chunkRows = Array.isArray(data) ? data : [];
+      rows.push(...chunkRows);
+      if (chunkRows.length < CHUNK_SIZE) {
+        break;
+      }
     }
     const updatedIds = [];
-    for (const row of rows || []) {
+    let firstUpdateError = null;
+    for (const row of rows) {
       const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
       const deliveredTo = Array.isArray(payload.deliveredTo) ? payload.deliveredTo.map((x) => String(x || "").trim()).filter(Boolean) : [];
       const senderId = String(row.sender_id || "").trim();
@@ -13378,13 +13456,19 @@ async function markTicketMessagesDeliveredInSupabase(ticketIdOrWo, userId) {
         const nextPayload = {
           ...payload,
           deliveredTo: [...deliveredTo, cleanUser],
-          deliveredAt: nextDeliveredAt
+          deliveredAt: nextDeliveredAt,
+          updatedAt: nowIso
         };
         const { error: updErr } = await client.from("ticket_messages").update({ payload: nextPayload }).eq("id", row.id);
-        if (!updErr) {
+        if (updErr) {
+          if (!firstUpdateError) firstUpdateError = updErr;
+        } else {
           updatedIds.push(row.id);
         }
       }
+    }
+    if (firstUpdateError && updatedIds.length === 0) {
+      return { success: false, error: classifySupabaseError(firstUpdateError) };
     }
     return { success: true, data: { updatedIds, deliveredAt: nowIso } };
   } catch (err) {
@@ -13402,13 +13486,27 @@ async function markTicketMessagesReadInSupabase(ticketIdOrWo, userId) {
   if (!cleanKey || !cleanUser) {
     return { success: true, data: { updatedIds: [], readAt: nowIso } };
   }
+  const safeKey = sanitizePostgrestQuotedValue(cleanKey);
   try {
-    const { data: rows, error } = await client.from("ticket_messages").select("id, sender_id, payload").or(`ticket_id.eq.${cleanKey},wo_number.eq.${cleanKey}`);
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+    const CHUNK_SIZE = 1e3;
+    const MAX_CHUNKS = 20;
+    const rows = [];
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      const { data, error } = await client.from("ticket_messages").select("id, sender_id, payload").or(`ticket_id.eq.${safeKey},wo_number.eq.${safeKey}`).order("created_at", { ascending: true }).order("id", { ascending: true }).range(start, end);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error) };
+      }
+      const chunkRows = Array.isArray(data) ? data : [];
+      rows.push(...chunkRows);
+      if (chunkRows.length < CHUNK_SIZE) {
+        break;
+      }
     }
     const updatedIds = [];
-    for (const row of rows || []) {
+    let firstUpdateError = null;
+    for (const row of rows) {
       const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
       const readBy = Array.isArray(payload.readBy) ? payload.readBy.map((x) => String(x || "").trim()).filter(Boolean) : [];
       const deliveredTo = Array.isArray(payload.deliveredTo) ? payload.deliveredTo.map((x) => String(x || "").trim()).filter(Boolean) : [];
@@ -13428,13 +13526,19 @@ async function markTicketMessagesReadInSupabase(ticketIdOrWo, userId) {
           readBy: [...readBy, cleanUser],
           deliveredTo: nextDeliveredTo,
           deliveredAt: nextDeliveredAt,
-          readAt: nextReadAt
+          readAt: nextReadAt,
+          updatedAt: nowIso
         };
         const { error: updErr } = await client.from("ticket_messages").update({ payload: nextPayload }).eq("id", row.id);
-        if (!updErr) {
+        if (updErr) {
+          if (!firstUpdateError) firstUpdateError = updErr;
+        } else {
           updatedIds.push(row.id);
         }
       }
+    }
+    if (firstUpdateError && updatedIds.length === 0) {
+      return { success: false, error: classifySupabaseError(firstUpdateError) };
     }
     return { success: true, data: { updatedIds, readAt: nowIso } };
   } catch (err) {
@@ -60000,6 +60104,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     const rawLimit = req.query.limit ? Number(req.query.limit) : void 0;
     const rawBefore = req.query.before ? String(req.query.before).trim() : void 0;
     const usePagination = typeof rawLimit === "number" && !Number.isNaN(rawLimit) && rawLimit > 0 || Boolean(rawBefore);
+    const todayWIB = getJakartaDateStringServer2(getNow());
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({
         success: false,
@@ -60009,43 +60114,62 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     if (isSupabaseMode()) {
       try {
-        let ticketObj = null;
-        const tRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
-        if (tRes.success && tRes.data) {
-          ticketObj = tRes.data;
-          if ((req.user.role === "leader" || req.user.role === "installer") && !checkOperationalTicketAccess(ticketObj, req.user)) {
-            return res.status(403).json({
-              error: req.user.role === "leader" ? "Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan." : "Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order hari ini yang ditugaskan kepada Anda."
-            });
-          }
-        }
-        const lookupKey = ticketObj ? ticketObj.id : id;
-        if (usePagination) {
-          const pageRes = await getTicketMessagesPaginatedFromSupabase(lookupKey, {
-            limit: rawLimit || 50,
-            before: rawBefore
-          });
-          if (pageRes.success && pageRes.data) {
-            return res.json({
-              success: true,
-              messages: pageRes.data.messages,
-              hasMore: pageRes.data.hasMore,
-              nextCursor: pageRes.data.nextCursor,
-              hasProgressTrigger: false
+        const tRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+        if (!tRes.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              error: "Database authoritative Supabase tidak tersedia.",
+              code: "DATABASE_UNAVAILABLE"
             });
           }
         } else {
-          const msgRes = await getTicketMessagesFromSupabase(lookupKey);
-          if (msgRes.success && msgRes.data) {
-            return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: false });
+          const ticketObj = tRes.data;
+          if (!ticketObj) {
+            if (!isLocalJsonModeAllowed()) {
+              return res.status(404).json({
+                success: false,
+                error: "Work Order tidak ditemukan.",
+                code: "WORK_ORDER_NOT_FOUND"
+              });
+            }
+          } else {
+            if (!checkOperationalTicketAccess(ticketObj, req.user, todayWIB)) {
+              return res.status(403).json({
+                success: false,
+                code: req.user.role === "installer" ? "FORBIDDEN_CROSS_DATE_ACCESS" : "FORBIDDEN_SCOPE",
+                error: req.user.role === "leader" ? "Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan." : "Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order yang berada dalam wewenang Anda."
+              });
+            }
+            const lookupKey = ticketObj.id;
+            if (usePagination) {
+              const pageRes = await getTicketMessagesPaginatedFromSupabase(lookupKey, {
+                limit: rawLimit || 50,
+                before: rawBefore
+              });
+              if (pageRes.success && pageRes.data) {
+                return res.json({
+                  success: true,
+                  messages: pageRes.data.messages,
+                  hasMore: pageRes.data.hasMore,
+                  nextCursor: pageRes.data.nextCursor,
+                  hasProgressTrigger: false
+                });
+              }
+            } else {
+              const msgRes = await getTicketMessagesFromSupabase(lookupKey);
+              if (msgRes.success && msgRes.data) {
+                return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: false });
+              }
+            }
+            if (!isLocalJsonModeAllowed()) {
+              return res.status(503).json({
+                success: false,
+                error: "Database authoritative Supabase tidak tersedia.",
+                code: "DATABASE_UNAVAILABLE"
+              });
+            }
           }
-        }
-        if (!isLocalJsonModeAllowed()) {
-          return res.status(503).json({
-            success: false,
-            error: "Database authoritative Supabase tidak tersedia.",
-            code: "DATABASE_UNAVAILABLE"
-          });
         }
       } catch {
         if (!isLocalJsonModeAllowed()) {
@@ -60058,14 +60182,21 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       }
     }
     const ticket = db.tickets.find((t) => t.id === id || t.woNumber === id);
-    if (ticket && (req.user.role === "leader" || req.user.role === "installer")) {
-      if (!checkOperationalTicketAccess(ticket, req.user, getJakartaDateStringServer2(getNow()))) {
-        return res.status(403).json({
-          error: req.user.role === "leader" ? "Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan." : "Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order hari ini yang ditugaskan kepada Anda."
-        });
-      }
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: "Work Order tidak ditemukan.",
+        code: "WORK_ORDER_NOT_FOUND"
+      });
     }
-    let msgs = db.ticketMessages.filter((m) => m.ticketId === (ticket ? ticket.id : id) || m.woNumber === (ticket ? ticket.woNumber : id)).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    if (!checkOperationalTicketAccess(ticket, req.user, todayWIB)) {
+      return res.status(403).json({
+        success: false,
+        code: req.user.role === "installer" ? "FORBIDDEN_CROSS_DATE_ACCESS" : "FORBIDDEN_SCOPE",
+        error: req.user.role === "leader" ? "Akses Ditolak: Leader hanya dapat memantau percakapan dalam cakupan contractor dan area yang ditetapkan." : "Akses Ditolak: Anda hanya dapat melihat percakapan pada Work Order yang berada dalam wewenang Anda."
+      });
+    }
+    let msgs = db.ticketMessages.filter((m) => m.ticketId === ticket.id || ticket.woNumber && m.woNumber === ticket.woNumber).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
     let hasMore = false;
     let nextCursor = null;
     if (usePagination) {
@@ -60087,10 +60218,18 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     const { id } = req.params;
     const { text, attachments, category, clientMessageId } = req.body || {};
     const user = req.user;
+    const todayWIB = getJakartaDateStringServer2(getNow());
     if (user.role === "leader") {
       return res.status(403).json({
         error: "Akses Ditolak: Role Leader hanya berfungsi sebagai pemantauan percakapan (Read-Only).",
         code: "LEADER_READ_ONLY_CHAT"
+      });
+    }
+    if (user.role !== "super_admin" && user.role !== "dispatch" && user.role !== "installer") {
+      return res.status(403).json({
+        success: false,
+        error: "Akses Ditolak: Role pengguna tidak memiliki izin mengirim pesan LiveChat.",
+        code: "FORBIDDEN_ROLE"
       });
     }
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
@@ -60147,97 +60286,114 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     const msgSnippet = cleanText || (safeAttachments.length > 0 ? `[Foto: ${safeAttachments[0]?.fileName || "Lampiran"}]` : "");
     if (isSupabaseMode()) {
       try {
-        let ticketData = null;
-        const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
-        if (woRes.success && woRes.data) {
-          ticketData = woRes.data;
-          if (ticketData.isDeleted) {
-            return res.status(409).json({
+        const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+        if (!woRes.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
               success: false,
-              error: "Work Order ini telah dihapus (soft delete). Pulihkan WO terlebih dahulu untuk mengirim pesan baru.",
-              code: "WO_SOFT_DELETED"
+              error: "Database authoritative Supabase tidak tersedia.",
+              code: "DATABASE_UNAVAILABLE"
             });
           }
-          if (!checkOperationalTicketAccess(ticketData, user)) {
-            return res.status(403).json({
-              success: false,
-              error: "Akses Ditolak: Anda tidak memiliki wewenang mengirim pesan ke Work Order ini.",
-              code: "FORBIDDEN_SCOPE"
+        } else {
+          const ticketData = woRes.data;
+          if (!ticketData) {
+            if (!isLocalJsonModeAllowed()) {
+              return res.status(404).json({
+                success: false,
+                error: "Work Order tidak ditemukan.",
+                code: "WORK_ORDER_NOT_FOUND"
+              });
+            }
+          } else {
+            if (ticketData.isDeleted) {
+              return res.status(409).json({
+                success: false,
+                error: "Work Order ini telah dihapus (soft delete). Pulihkan WO terlebih dahulu untuk mengirim pesan baru.",
+                code: "WO_SOFT_DELETED"
+              });
+            }
+            if (!checkOperationalTicketAccess(ticketData, user, todayWIB)) {
+              return res.status(403).json({
+                success: false,
+                error: "Akses Ditolak: Anda tidak memiliki wewenang mengirim pesan ke Work Order ini.",
+                code: "FORBIDDEN_SCOPE"
+              });
+            }
+            const prevTicketSnapshot = { ...ticketData };
+            const triggeredCheckIn = false;
+            const newMsgId = "msg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+            const insertRes = await insertTicketMessageToSupabase({
+              id: newMsgId,
+              clientMessageId: cleanClientMessageId,
+              ticketId: ticketData.id,
+              woNumber: ticketData.woNumber,
+              senderId: user.id,
+              senderName: user.name,
+              senderRole: user.role,
+              messageText: cleanText,
+              category: selectedCategory,
+              isCheckIn: false,
+              attachments: safeAttachments
             });
+            if (!insertRes.success && !isLocalJsonModeAllowed()) {
+              return res.status(503).json({
+                success: false,
+                error: "Gagal menyimpan pesan ke database authoritative Supabase.",
+                code: "DATABASE_UNAVAILABLE"
+              });
+            }
+            const isDeduplicated = Boolean(insertRes.deduplicated);
+            clearTypingEntryForUser(String(ticketData.id), user.id, true);
+            const ticketUpdates = {};
+            if (!isDeduplicated) {
+              if (selectedCategory) {
+                ticketUpdates.chatCategory = selectedCategory;
+              }
+              ticketUpdates.chatMessagesCount = (Number(ticketData.chatMessagesCount) || 0) + 1;
+              ticketUpdates.lastMessageAt = nowIso;
+              ticketUpdates.lastMessageSnippet = msgSnippet;
+              ticketUpdates.updatedAt = nowIso;
+              ticketUpdates.updatedBy = user.name;
+            }
+            if (Object.keys(ticketUpdates).length > 0 && insertRes.success) {
+              await updateWorkOrderInSupabase(ticketData.id, ticketUpdates);
+              Object.assign(ticketData, ticketUpdates);
+              broadcastSupabaseChange("work_orders", "UPDATE", ticketData, { previousRecord: prevTicketSnapshot });
+            }
+            const newMsg2 = insertRes.data || {
+              id: newMsgId,
+              ...cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {},
+              ticketId: ticketData.id,
+              woNumber: ticketData.woNumber,
+              senderId: user.id,
+              senderName: user.name,
+              senderRole: user.role,
+              text: cleanText,
+              ...selectedCategory ? { category: selectedCategory } : {},
+              attachments: safeAttachments,
+              timestamp: nowIso,
+              deliveredTo: [user.id],
+              deliveredAt: { [user.id]: nowIso },
+              readBy: [user.id],
+              readAt: { [user.id]: nowIso },
+              isCheckIn: triggeredCheckIn
+            };
+            if (insertRes.success && !isDeduplicated) {
+              broadcastSupabaseChange("ticket_messages", "INSERT", newMsg2, { scopeTicket: ticketData });
+            }
+            if (!isLocalJsonModeAllowed()) {
+              return res.json({
+                success: true,
+                deduplicated: isDeduplicated,
+                message: newMsg2,
+                ticket: ticketData,
+                checkInTriggered: false,
+                checkedIn: false,
+                hasProgressTrigger: false
+              });
+            }
           }
-        }
-        const prevTicketSnapshot = ticketData ? { ...ticketData } : void 0;
-        const triggeredCheckIn = false;
-        const newMsgId = "msg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
-        const insertRes = await insertTicketMessageToSupabase({
-          id: newMsgId,
-          clientMessageId: cleanClientMessageId,
-          ticketId: ticketData ? ticketData.id : id,
-          woNumber: ticketData ? ticketData.woNumber : id,
-          senderId: user.id,
-          senderName: user.name,
-          senderRole: user.role,
-          messageText: cleanText,
-          category: selectedCategory,
-          isCheckIn: false,
-          attachments: safeAttachments
-        });
-        if (!insertRes.success && !isLocalJsonModeAllowed()) {
-          return res.status(503).json({
-            success: false,
-            error: "Gagal menyimpan pesan ke database authoritative Supabase.",
-            code: "DATABASE_UNAVAILABLE"
-          });
-        }
-        const isDeduplicated = Boolean(insertRes.deduplicated);
-        clearTypingEntryForUser(String(ticketData ? ticketData.id : id), user.id, true);
-        const ticketUpdates = {};
-        if (ticketData && !isDeduplicated) {
-          if (selectedCategory) {
-            ticketUpdates.chatCategory = selectedCategory;
-          }
-          ticketUpdates.chatMessagesCount = (Number(ticketData.chatMessagesCount) || 0) + 1;
-          ticketUpdates.lastMessageAt = nowIso;
-          ticketUpdates.lastMessageSnippet = msgSnippet;
-          ticketUpdates.updatedAt = nowIso;
-          ticketUpdates.updatedBy = user.name;
-        }
-        if (ticketData && Object.keys(ticketUpdates).length > 0 && insertRes.success) {
-          await updateWorkOrderInSupabase(ticketData.id, ticketUpdates);
-          Object.assign(ticketData, ticketUpdates);
-          broadcastSupabaseChange("work_orders", "UPDATE", ticketData, { previousRecord: prevTicketSnapshot });
-        }
-        const newMsg2 = insertRes.data || {
-          id: newMsgId,
-          ...cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {},
-          ticketId: ticketData ? ticketData.id : id,
-          woNumber: ticketData ? ticketData.woNumber : id,
-          senderId: user.id,
-          senderName: user.name,
-          senderRole: user.role,
-          text: cleanText,
-          ...selectedCategory ? { category: selectedCategory } : {},
-          attachments: safeAttachments,
-          timestamp: nowIso,
-          deliveredTo: [user.id],
-          deliveredAt: { [user.id]: nowIso },
-          readBy: [user.id],
-          readAt: { [user.id]: nowIso },
-          isCheckIn: triggeredCheckIn
-        };
-        if (insertRes.success && !isDeduplicated) {
-          broadcastSupabaseChange("ticket_messages", "INSERT", newMsg2, { scopeTicket: ticketData });
-        }
-        if (!isLocalJsonModeAllowed()) {
-          return res.json({
-            success: true,
-            deduplicated: isDeduplicated,
-            message: newMsg2,
-            ticket: ticketData,
-            checkInTriggered: false,
-            checkedIn: false,
-            hasProgressTrigger: false
-          });
         }
       } catch (err) {
         if (!isLocalJsonModeAllowed()) {
@@ -60250,14 +60406,21 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       }
     }
     const ticket = db.tickets.find((t) => t.id === id) || db.tickets.find((t) => !t.isDeleted && t.woNumber === id) || db.tickets.find((t) => t.woNumber === id);
-    if (ticket?.isDeleted) {
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: "Work Order tidak ditemukan.",
+        code: "WORK_ORDER_NOT_FOUND"
+      });
+    }
+    if (ticket.isDeleted) {
       return res.status(409).json({
         success: false,
         error: "Work Order ini telah dihapus (soft delete). Pulihkan WO terlebih dahulu untuk mengirim pesan baru.",
         code: "WO_SOFT_DELETED"
       });
     }
-    if (ticket && !checkOperationalTicketAccess(ticket, user)) {
+    if (!checkOperationalTicketAccess(ticket, user, todayWIB)) {
       return res.status(403).json({
         success: false,
         error: "Akses Ditolak: Anda tidak memiliki wewenang mengirim pesan ke Work Order ini.",
@@ -60266,7 +60429,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     if (cleanClientMessageId) {
       const existingLocal = (db.ticketMessages || []).find(
-        (m) => (m.ticketId === (ticket ? ticket.id : id) || m.woNumber === (ticket ? ticket.woNumber : id)) && m.senderId === user.id && m.clientMessageId === cleanClientMessageId
+        (m) => (m.ticketId === ticket.id || ticket.woNumber && m.woNumber === ticket.woNumber) && m.senderId === user.id && m.clientMessageId === cleanClientMessageId
       );
       if (existingLocal) {
         return res.json({
@@ -60280,22 +60443,20 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
     }
-    clearTypingEntryForUser(String(ticket ? ticket.id : id), user.id, true);
-    if (ticket) {
-      if (selectedCategory) {
-        ticket.chatCategory = selectedCategory;
-      }
-      ticket.chatMessagesCount = (Number(ticket.chatMessagesCount) || 0) + 1;
-      ticket.lastMessageAt = nowIso;
-      ticket.lastMessageSnippet = msgSnippet;
-      ticket.updatedAt = nowIso;
-      ticket.updatedBy = user.name;
+    clearTypingEntryForUser(String(ticket.id), user.id, true);
+    if (selectedCategory) {
+      ticket.chatCategory = selectedCategory;
     }
+    ticket.chatMessagesCount = (Number(ticket.chatMessagesCount) || 0) + 1;
+    ticket.lastMessageAt = nowIso;
+    ticket.lastMessageSnippet = msgSnippet;
+    ticket.updatedAt = nowIso;
+    ticket.updatedBy = user.name;
     const newMsg = {
       id: "msg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
       ...cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {},
-      ticketId: ticket ? ticket.id : id,
-      woNumber: ticket ? ticket.woNumber : id,
+      ticketId: ticket.id,
+      woNumber: ticket.woNumber,
       senderId: user.id,
       senderName: user.name,
       senderRole: user.role,
@@ -60335,9 +60496,33 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       let allTickets = [];
       let messagesList = [];
       if (isSupabaseMode()) {
-        const tRes = await getWorkOrdersFromSupabase();
-        if (tRes.success && Array.isArray(tRes.data)) {
-          allTickets = tRes.data;
+        const PAGE_LIMIT = 500;
+        const MAX_PAGES = 40;
+        const collected = [];
+        let supaOk = true;
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const pageRes = await getWorkOrdersFromSupabasePaginated({
+            page,
+            limit: PAGE_LIMIT,
+            userRole: user.role,
+            userId: user.id,
+            userFirebaseUid: user.firebaseUid,
+            userContractor: user.contractor,
+            lightweight: true
+          });
+          if (!pageRes.success || !pageRes.data) {
+            supaOk = false;
+            break;
+          }
+          const pageTickets = Array.isArray(pageRes.data.tickets) ? pageRes.data.tickets : [];
+          collected.push(...pageTickets);
+          const totalPages = Math.max(1, Number(pageRes.data.totalPages || 1));
+          if (page >= totalPages || pageTickets.length < PAGE_LIMIT) {
+            break;
+          }
+        }
+        if (supaOk) {
+          allTickets = collected;
         } else if (isLocalJsonModeAllowed()) {
           allTickets = db.tickets;
         } else {
@@ -60355,6 +60540,12 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
             messagesList = mRes.data;
           } else if (isLocalJsonModeAllowed()) {
             messagesList = db.ticketMessages || [];
+          } else {
+            return res.status(503).json({
+              success: false,
+              error: "Gagal mengambil ringkasan pesan LiveChat dari Supabase.",
+              code: "DATABASE_UNAVAILABLE"
+            });
           }
         }
         const summary2 = computeLiveChatUnreadSummary(scopedTickets2, messagesList, user.id);
@@ -60374,6 +60565,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
   app.post("/api/tickets/:id/messages/delivered", requireAuth, async (req, res) => {
     const { id } = req.params;
     const user = req.user;
+    const todayWIB = getJakartaDateStringServer2(getNow());
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({
         success: false,
@@ -60383,13 +60575,34 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     let ticket = null;
     if (isSupabaseMode()) {
-      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
+      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+      if (!woRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: "Database authoritative Supabase tidak tersedia.",
+          code: "DATABASE_UNAVAILABLE"
+        });
+      }
       if (woRes.success && woRes.data) ticket = woRes.data;
     }
     if (!ticket && isLocalJsonModeAllowed()) {
       ticket = db.tickets.find((t) => t.id === id || t.woNumber === id) || null;
     }
-    if (ticket && !checkOperationalTicketAccess(ticket, user)) {
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: "Work Order tidak ditemukan.",
+        code: "WORK_ORDER_NOT_FOUND"
+      });
+    }
+    if (ticket.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        error: "Work Order ini telah dihapus (soft delete).",
+        code: "WO_SOFT_DELETED"
+      });
+    }
+    if (!checkOperationalTicketAccess(ticket, user, todayWIB)) {
       return res.status(403).json({
         success: false,
         error: "Akses Ditolak: Anda tidak memiliki akses ke percakapan Work Order ini.",
@@ -60399,7 +60612,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     let updatedIds = [];
     let deliveredAt = (/* @__PURE__ */ new Date()).toISOString();
     if (isSupabaseMode()) {
-      const delivRes = await markTicketMessagesDeliveredInSupabase(ticket ? ticket.id : id, user.id);
+      const delivRes = await markTicketMessagesDeliveredInSupabase(ticket.id, user.id);
       if (delivRes.success && delivRes.data) {
         updatedIds = delivRes.data.updatedIds || [];
         deliveredAt = delivRes.data.deliveredAt || deliveredAt;
@@ -60412,10 +60625,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const targetId = ticket ? ticket.id : id;
-      const targetWo = ticket ? ticket.woNumber : id;
+      const targetId = ticket.id;
+      const targetWo = ticket.woNumber;
       (db.ticketMessages || []).forEach((m) => {
-        if ((m.ticketId === targetId || m.woNumber === targetWo) && m.senderId !== user.id) {
+        if ((m.ticketId === targetId || targetWo && m.woNumber === targetWo) && m.senderId !== user.id) {
           const deliveredTo = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
           if (!deliveredTo.includes(user.id)) {
             m.deliveredTo = [...deliveredTo, user.id];
@@ -60434,8 +60647,8 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         "ticket_messages",
         "DELIVERY_RECEIPT",
         {
-          ticketId: ticket ? ticket.id : id,
-          woNumber: ticket ? ticket.woNumber : id,
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
           userId: user.id,
           updatedIds,
           deliveredAt
@@ -60448,6 +60661,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
   app.post("/api/tickets/:id/messages/read", requireAuth, async (req, res) => {
     const { id } = req.params;
     const user = req.user;
+    const todayWIB = getJakartaDateStringServer2(getNow());
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({
         success: false,
@@ -60457,13 +60671,34 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     let ticket = null;
     if (isSupabaseMode()) {
-      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id);
+      const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+      if (!woRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: "Database authoritative Supabase tidak tersedia.",
+          code: "DATABASE_UNAVAILABLE"
+        });
+      }
       if (woRes.success && woRes.data) ticket = woRes.data;
     }
     if (!ticket && isLocalJsonModeAllowed()) {
       ticket = db.tickets.find((t) => t.id === id || t.woNumber === id) || null;
     }
-    if (ticket && !checkOperationalTicketAccess(ticket, user)) {
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        error: "Work Order tidak ditemukan.",
+        code: "WORK_ORDER_NOT_FOUND"
+      });
+    }
+    if (ticket.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        error: "Work Order ini telah dihapus (soft delete).",
+        code: "WO_SOFT_DELETED"
+      });
+    }
+    if (!checkOperationalTicketAccess(ticket, user, todayWIB)) {
       return res.status(403).json({
         success: false,
         error: "Akses Ditolak: Anda tidak memiliki akses ke percakapan Work Order ini.",
@@ -60473,7 +60708,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     let updatedIds = [];
     let readAt = (/* @__PURE__ */ new Date()).toISOString();
     if (isSupabaseMode()) {
-      const markRes = await markTicketMessagesReadInSupabase(ticket ? ticket.id : id, user.id);
+      const markRes = await markTicketMessagesReadInSupabase(ticket.id, user.id);
       if (markRes.success && markRes.data) {
         updatedIds = markRes.data.updatedIds || [];
         readAt = markRes.data.readAt || readAt;
@@ -60486,10 +60721,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const targetId = ticket ? ticket.id : id;
-      const targetWo = ticket ? ticket.woNumber : id;
+      const targetId = ticket.id;
+      const targetWo = ticket.woNumber;
       (db.ticketMessages || []).forEach((m) => {
-        if ((m.ticketId === targetId || m.woNumber === targetWo) && m.senderId !== user.id) {
+        if ((m.ticketId === targetId || targetWo && m.woNumber === targetWo) && m.senderId !== user.id) {
           const readBy = Array.isArray(m.readBy) ? m.readBy : [];
           const deliveredTo = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
           let dirty = false;
@@ -60519,8 +60754,8 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         "ticket_messages",
         "READ_RECEIPT",
         {
-          ticketId: ticket ? ticket.id : id,
-          woNumber: ticket ? ticket.woNumber : id,
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
           userId: user.id,
           updatedIds,
           readAt
@@ -60621,11 +60856,34 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           const mDeltaRes = await getTicketMessagesDeltaForTicketsFromSupabase(activeScopedIds, sinceIso);
           if (mDeltaRes.success && Array.isArray(mDeltaRes.data)) {
             deltaMessages = mDeltaRes.data;
+          } else if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              error: "Gagal mengambil delta pesan LiveChat dari Supabase.",
+              code: "DATABASE_UNAVAILABLE"
+            });
+          } else {
+            const activeIdSet = new Set(activeScopedIds);
+            const activeWoSet = new Set(
+              [...scopedHeads, ...scopedUpdated].map((t) => String(t?.woNumber || "").trim().toUpperCase()).filter(Boolean)
+            );
+            deltaMessages = (db.ticketMessages || []).filter((m) => {
+              if (!m) return false;
+              const matchesTicket = activeIdSet.has(String(m.ticketId || "")) || m.woNumber && activeWoSet.has(String(m.woNumber).trim().toUpperCase());
+              if (!matchesTicket) return false;
+              const ts = new Date(m.updatedAt || m.timestamp || 0).getTime();
+              return !Number.isNaN(ts) && ts >= sinceMs;
+            });
           }
         } else {
           const activeIdSet = new Set(activeScopedIds);
+          const activeWoSet = new Set(
+            [...scopedHeads, ...scopedUpdated].map((t) => String(t?.woNumber || "").trim().toUpperCase()).filter(Boolean)
+          );
           deltaMessages = (db.ticketMessages || []).filter((m) => {
-            if (!m || !activeIdSet.has(String(m.ticketId || ""))) return false;
+            if (!m) return false;
+            const matchesTicket = activeIdSet.has(String(m.ticketId || "")) || m.woNumber && activeWoSet.has(String(m.woNumber).trim().toUpperCase());
+            if (!matchesTicket) return false;
             const ts = new Date(m.updatedAt || m.timestamp || 0).getTime();
             return !Number.isNaN(ts) && ts >= sinceMs;
           });

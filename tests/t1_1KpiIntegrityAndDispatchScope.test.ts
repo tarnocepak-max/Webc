@@ -14,8 +14,10 @@ import { MoraJawsSoundProvider } from '../src/context/SoundContext.tsx';
 import { DEFAULT_UI_CONFIG, DEFAULT_NAVIGATION_DOC } from '../src/constants/defaultConfig.ts';
 import { normalizeNavigationDoc } from '../src/utils/navigationDocSanitizer.ts';
 import { DEFAULT_ROLE_PERMISSIONS, type Permission } from '../src/services/authService.ts';
+import { register } from 'node:module';
 import {
   computeClientKpiSummary,
+  computeInstallerPrimaryKpiCounts,
   isKpiSummaryMatchedCanonical,
   resolveKpiFreshnessStatus,
   scopeTicketsForRoleClient
@@ -3339,4 +3341,200 @@ test('T1.1.2-D [4-Role RBAC Single-Instance Transition & Strict Scope] Super Adm
     await installerApp.unmount();
   }
 });
+
+test('4B.4 [Portal KPI Parity & ERROR Masking] StitchLeaderCommandHub, InstallerDashboardView, and LeaderPortal reflect backend counts on LIVE and mask all KPI values on ERROR', async () => {
+  register(
+    `data:text/javascript,${encodeURIComponent(
+      'export function load(url, context, nextLoad) { if (url.endsWith(".css")) return { format: "module", source: "export default {};", shortCircuit: true }; return nextLoad(url, context); }'
+    )}`
+  );
+  if (typeof (globalThis as any).document === 'undefined') {
+    const noopEl = () => ({ style: {}, setAttribute: noop, appendChild: noop });
+    (globalThis as any).document = {
+      documentElement: { style: {}, classList: { contains: () => false } },
+      createElement: noopEl,
+      getElementsByTagName: () => []
+    };
+  }
+  if (typeof (globalThis as any).window === 'undefined') {
+    (globalThis as any).window = {
+      navigator: (globalThis as any).navigator,
+      document: (globalThis as any).document,
+      screen: { deviceXDPI: 96, logicalXDPI: 96 },
+      addEventListener: noop,
+      removeEventListener: noop,
+      setTimeout,
+      clearTimeout
+    };
+  }
+  const { StitchLeaderCommandHub } = await import('../src/components/portals/StitchLeaderCommandHub.tsx');
+  const { InstallerDashboardView } = await import('../src/components/portals/InstallerDashboardView.tsx');
+  const { LeaderPortal } = await import('../src/components/portals/LeaderPortal.tsx');
+  // 1. StitchLeaderCommandHub (Leader LIVE uses backend kpiSummary counts; ERROR masks all 6 primary & 4 secondary KPIs)
+  const leaderUser = makeUser('leader', {
+    id: 'usr_leader_parity',
+    contractorId: 'ctr_alpha',
+    contractor: 'PT Alpha',
+    area: 'Jakarta Selatan'
+  });
+  const leaderTicket = makeTicket({
+    id: 'ldr_t1',
+    woNumber: 'WO-LDR-PARITY-1',
+    contractorId: 'ctr_alpha',
+    contractorName: 'PT Alpha',
+    contactorName: 'PT Alpha',
+    area: 'Jakarta Selatan'
+  });
+  const leaderLiveSummary = makeTrapSummary({
+    scopeRole: 'leader',
+    scopeUserId: leaderUser.id,
+    scopeContractorId: 'ctr_alpha',
+    scopeContractor: 'PT Alpha',
+    scopeArea: 'Jakarta Selatan',
+    counts: {
+      totalToday: 10000,
+      unassigned: 27465,
+      assigned: 19482,
+      notCheckedIn: 31786,
+      checkedInProgress: 21849,
+      butuhApproval: 38291,
+      approvedDone: 6190,
+      kendalaRevisi: 53237
+    }
+  });
+
+  const leaderLiveHtml = renderWithAppContext(
+    React.createElement(StitchLeaderCommandHub, {
+      onNavigate: noop,
+      onDrillDown: noop
+    }),
+    {
+      user: leaderUser,
+      tickets: [leaderTicket],
+      kpiSummary: leaderLiveSummary,
+      kpiError: null
+    }
+  );
+  for (const val of ['10000', '27465', '21849', '38291', '6190', '53237']) {
+    assert.ok(leaderLiveHtml.includes(`data-target-value="${val}"`), `StitchLeaderCommandHub LIVE must render backend count ${val}`);
+  }
+
+  const leaderErrorHtml = renderWithAppContext(
+    React.createElement(StitchLeaderCommandHub, {
+      onNavigate: noop,
+      onDrillDown: noop
+    }),
+    {
+      user: leaderUser,
+      tickets: [leaderTicket],
+      kpiSummary: { ...leaderLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    }
+  );
+  for (const trap of ['10000', '27465', '19482', '21849', '38291', '6190', '53237']) {
+    assert.equal(leaderErrorHtml.includes(`data-target-value="${trap}"`), false, `StitchLeaderCommandHub ERROR must mask ${trap}`);
+  }
+  assert.ok(leaderErrorHtml.includes('Tidak tersedia'));
+
+  // 2. computeInstallerPrimaryKpiCounts prefers kpiCountsOverride.kendalaRevisi + InstallerDashboardView LIVE vs ERROR
+  const instTicket = makeTicket({
+    id: 'inst_t1',
+    woNumber: 'WO-INST-PARITY-1',
+    installerId: 'usr_installer_parity',
+    installerName: 'Teknisi Parity',
+    statusWOInstaller: 'Assigned'
+  });
+  const computedPrimary = computeInstallerPrimaryKpiCounts(
+    [instTicket],
+    { checkIn: 11, complete: 22, requested: 33, reschedule: 4, pending: 5, cancel: 6 },
+    { kendalaRevisi: 77 }
+  );
+  assert.deepEqual(computedPrimary, { tugasBaru: 33, checkIn: 11, selesai: 22, kendala: 77 });
+
+  const installerUser = makeUser('installer', {
+    id: 'usr_installer_parity',
+    name: 'Teknisi Parity',
+    contractorId: 'ctr_alpha',
+    contractor: 'PT Alpha',
+    area: 'Jakarta Selatan'
+  });
+  const installerLiveSummary = makeTrapSummary({
+    scopeRole: 'installer',
+    scopeUserId: installerUser.id,
+    scopeContractorId: 'ctr_alpha',
+    scopeContractor: 'PT Alpha',
+    scopeArea: 'Jakarta Selatan'
+  });
+
+  const installerLiveHtml = renderWithAppContext(
+    React.createElement(InstallerDashboardView, {
+      onNavigateTab: noop,
+      onSelectTicket: noop,
+      onOpenWhatsApp: noop,
+      defaultShowAdvancedFieldMatrix: true
+    }),
+    {
+      user: installerUser,
+      tickets: [instTicket],
+      kpiSummary: installerLiveSummary,
+      kpiError: null
+    }
+  );
+  for (const val of ['14731', '21849', '41892', '53237', '1219', '3173', '891']) {
+    assert.ok(installerLiveHtml.includes(`data-target-value="${val}"`), `InstallerDashboardView LIVE must render backend count ${val}`);
+  }
+
+  const installerErrorHtml = renderWithAppContext(
+    React.createElement(InstallerDashboardView, {
+      onNavigateTab: noop,
+      onSelectTicket: noop,
+      onOpenWhatsApp: noop,
+      defaultShowAdvancedFieldMatrix: true
+    }),
+    {
+      user: installerUser,
+      tickets: [instTicket],
+      kpiSummary: { ...installerLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    }
+  );
+  for (const trap of ['14731', '21849', '41892', '53237', '1219', '3173', '891']) {
+    assert.equal(installerErrorHtml.includes(`data-target-value="${trap}"`), false, `InstallerDashboardView ERROR must mask ${trap}`);
+  }
+  assert.ok(installerErrorHtml.includes('Data tidak tersedia (ERROR)'));
+
+  // 3. LeaderPortal renders STALE/ERROR banners and masks KPI strip on ERROR
+  const leaderPortalStaleHtml = renderWithAppContext(
+    React.createElement(LeaderPortal, {
+      onSelectTicket: noop,
+      activeLeaderTab: 'wo_assignment'
+    }),
+    {
+      user: leaderUser,
+      tickets: [leaderTicket],
+      kpiSummary: leaderLiveSummary,
+      kpiError: 'Timeout refresh'
+    }
+  );
+  assert.ok(leaderPortalStaleHtml.includes('data-testid="leader-portal-kpi-banner-stale"'));
+  assert.ok(leaderPortalStaleHtml.includes('Coba Lagi'));
+
+  const leaderPortalErrorHtml = renderWithAppContext(
+    React.createElement(LeaderPortal, {
+      onSelectTicket: noop,
+      activeLeaderTab: 'wo_assignment'
+    }),
+    {
+      user: leaderUser,
+      tickets: [leaderTicket],
+      kpiSummary: { ...leaderLiveSummary, dataCompleteness: 'INCOMPLETE' },
+      kpiError: 'HTTP 503'
+    }
+  );
+  assert.ok(leaderPortalErrorHtml.includes('data-testid="leader-portal-kpi-banner-error"'));
+  for (const trap of ['10000', '27465', '19482']) {
+    assert.equal(leaderPortalErrorHtml.includes(`>${trap}<`), false, `LeaderPortal ERROR strip must mask ${trap}`);
+  }
+});
+
 

@@ -655,14 +655,19 @@ export interface InstallerPrimaryKpiCounts {
 
 export function computeInstallerPrimaryKpiCounts(
   tickets: Ticket[],
-  fieldCountsOverride?: FieldDispatchKpiCounts
+  fieldCountsOverride?: FieldDispatchKpiCounts,
+  kpiCountsOverride?: Partial<Pick<WOKpiSummary['counts'], 'kendalaRevisi'>>
 ): InstallerPrimaryKpiCounts {
   const deduped = dedupeTicketsByCanonicalId(tickets || []);
   const fieldCounts = fieldCountsOverride || computeFieldDispatchCounts(deduped);
   let kendala = 0;
-  deduped.forEach(t => {
-    if (matchesKpiFilter(t, 'kendala_revisi')) kendala++;
-  });
+  if (typeof kpiCountsOverride?.kendalaRevisi === 'number') {
+    kendala = kpiCountsOverride.kendalaRevisi;
+  } else {
+    deduped.forEach(t => {
+      if (matchesKpiFilter(t, 'kendala_revisi')) kendala++;
+    });
+  }
   return {
     tugasBaru: fieldCounts.requested,
     checkIn: fieldCounts.checkIn,

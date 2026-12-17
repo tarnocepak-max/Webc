@@ -598,7 +598,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   // Primary & Secondary KPI Metrics computed strictly from shared woLifecycleService metrics
   const metrics = useMemo(() => {
     const shared = computeSharedOperationalMetrics(todayTickets);
-    const { counts } = shared;
+    const counts = isBackendSummaryMatched && kpiSummary?.counts ? kpiSummary.counts : shared.counts;
     const total = counts.totalToday;
     const unassignedTickets = shared.unassignedTickets;
 
@@ -611,13 +611,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         : null;
 
     const checkedInProgress = counts.checkedInProgress;
-    const otwAssigned = shared.otwAssignedCount;
+    const otwAssigned = Math.max(0, counts.assigned - counts.checkedInProgress - counts.reportPending - counts.reportComplete - counts.reportReschedule - counts.reportCancel);
     const progressLapanganTotal = checkedInProgress;
     const butuhApproval = counts.butuhApproval;
     const complete = counts.approvedDone;
     const revisionCount = counts.revisionRejected;
-    const pendingTechnicalCount = shared.pendingTechnicalCount;
-    const kendalaRevisiTotal = shared.kendalaRevisiCount;
+    const pendingTechnicalCount = counts.reportPending + counts.reportCancel;
+    const kendalaRevisiTotal = counts.kendalaRevisi;
     const slaPct = shared.slaPct;
     const avgDurationMin = shared.completedAvgDurationMin;
 
@@ -658,11 +658,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     );
 
     return {
+      counts,
       total,
+      unassignedCount: counts.unassigned,
       unassignedTickets,
       assignedCount: counts.assigned,
       checkedInProgress,
-      otwAssigned,
+      otwAssigned: isBackendSummaryMatched ? Math.max(0, counts.notCheckedIn - counts.unassigned) : shared.otwAssignedCount,
       progressLapanganTotal,
       butuhApproval,
       complete,
@@ -687,7 +689,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       availableTechsCount,
       clusterNames
     };
-  }, [todayTickets, technicianSummaries, myInstallers.length, isLeaderQuotaUnavailable]);
+  }, [todayTickets, technicianSummaries, myInstallers.length, isLeaderQuotaUnavailable, isBackendSummaryMatched, kpiSummary]);
 
   // Radar GIS Pins derived from real todayTickets coordinates
   const radarPins: MapRadarPin[] = useMemo(() => {
@@ -780,7 +782,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       }));
     }
 
-    const totalSectorCapacity = Math.max(metrics.totalDailyCapacity, metrics.total, 1);
+    const totalSectorCapacity = Math.max(metrics.totalDailyCapacity, isKpiHardError ? todayTickets.length : metrics.total, 1);
     const totalAssignedWeight = Math.max(
       rows.reduce((sum, r) => sum + r.total, 0),
       1
@@ -800,28 +802,35 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         spare: spare as number | null
       };
     });
-  }, [todayTickets, displayArea, isLeaderQuotaUnavailable, metrics.totalDailyCapacity, metrics.total]);
+  }, [todayTickets, displayArea, isLeaderQuotaUnavailable, metrics.totalDailyCapacity, metrics.total, isKpiHardError]);
+
+  const matchesLiveFeedTab = (t: Ticket, tab: 'all' | 'checkin' | 'issue' | 'complete'): boolean => {
+    if (tab === 'all') return true;
+    if (tab === 'checkin') return matchesKpiFilter(t, 'checked_in_progress');
+    if (tab === 'complete') return matchesKpiFilter(t, 'approved_done');
+    return matchesKpiFilter(t, 'kendala_revisi');
+  };
+
+  const liveFeedCounts = useMemo(() => {
+    let checkin = 0;
+    let issue = 0;
+    let complete = 0;
+    todayTickets.forEach(t => {
+      if (matchesKpiFilter(t, 'checked_in_progress')) checkin += 1;
+      if (matchesKpiFilter(t, 'kendala_revisi')) issue += 1;
+      if (matchesKpiFilter(t, 'approved_done')) complete += 1;
+    });
+    return {
+      all: todayTickets.length,
+      checkin,
+      issue,
+      complete
+    };
+  }, [todayTickets]);
 
   // Live Feed Tickets sorted by recency & status filter
   const liveFeedTickets = useMemo(() => {
-    const list = todayTickets.filter(t => {
-      const approval = getTicketCanonicalApprovalStatus(t);
-      const rep = getTicketCanonicalReportStatus(t);
-      const closed = isTicketClosed(t);
-      const checkedIn = isTicketCheckedIn(t);
-      if (feedFilter === 'checkin') return checkedIn && !closed && approval !== 'APPROVED';
-      if (feedFilter === 'complete') return closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed';
-      if (feedFilter === 'issue') {
-        return (
-          approval === 'REVISION' ||
-          t.statusWOInstaller === 'Pending Technical' ||
-          t.statusWOInstaller === 'Failed / Cancelled' ||
-          rep === 'PENDING' ||
-          rep === 'RESCHEDULE'
-        );
-      }
-      return true;
-    });
+    const list = todayTickets.filter(t => matchesLiveFeedTab(t, feedFilter));
 
     return list
       .slice()
@@ -1322,7 +1331,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         scopeLabel={displayArea}
         totalWo={metrics.total}
         completedCount={metrics.complete}
-        tickets={todayTickets}
+        counts={metrics.counts}
+        tickets={!isBackendSummaryMatched || todayTickets.length === metrics.total ? todayTickets : undefined}
         freshnessStatus={freshnessStatus}
         isLoading={showLoadingPlaceholder}
         onTotalClick={() => navigateWithDrilldown('total_today', 'all')}
@@ -1346,7 +1356,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-disabled={isCardLoading || undefined}
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
-              aria-label={`${KPI_DEFINITIONS.total_today.label}: ${metrics.total} WO${isSelected ? ' (Dipilih)' : ''}`}
+              aria-label={
+                isKpiHardError
+                  ? `${KPI_DEFINITIONS.total_today.label}: Data tidak tersedia (ERROR)`
+                  : `${KPI_DEFINITIONS.total_today.label}: ${metrics.total} WO${isSelected ? ' (Dipilih)' : ''}`
+              }
               onClick={() => navigateWithDrilldown('total_today', 'all')}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
@@ -1385,12 +1399,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
               <div className="space-y-0.5">
                 <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                  <AnimatedCount value={metrics.total} padStart={2} isLoading={isCardLoading} />{' '}
-                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                  <AnimatedCount value={isKpiHardError ? null : metrics.total} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">
+                    {isKpiHardError ? 'Tidak tersedia' : 'WO'}
+                  </span>
                 </div>
                 <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center gap-1">
                   <TrendingUp className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
-                  {isLeaderQuotaUnavailable ? (
+                  {isKpiHardError ? (
+                    <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">Kapasitas: Tidak tersedia</span>
+                  ) : isLeaderQuotaUnavailable ? (
                     <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">Kapasitas: Tidak tersedia</span>
                   ) : (
                     <span>Kapasitas: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
@@ -1402,7 +1420,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   className="bg-[var(--mj-primary-interactive)] h-1.5 rounded-full transition-all duration-300"
                   style={{
                     width: `${
-                      metrics.totalDailyCapacity > 0
+                      !isKpiHardError && metrics.totalDailyCapacity > 0
                         ? Math.min(100, Math.round((metrics.total / metrics.totalDailyCapacity) * 100))
                         : 0
                     }%`
@@ -1417,6 +1435,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {(() => {
           const isSelected = activeFilterKey === 'unassigned';
           const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'unassigned';
+          const hasUnassignedAction = !isKpiHardError && metrics.unassignedCount > 0;
           return (
             <div
               role="button"
@@ -1425,7 +1444,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-disabled={isCardLoading || undefined}
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
-              aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${metrics.unassignedTickets.length} WO${isSelected ? ' (Dipilih)' : ''}`}
+              aria-label={
+                isKpiHardError
+                  ? `${KPI_DEFINITIONS.unassigned.label}: Data tidak tersedia (ERROR)`
+                  : `${KPI_DEFINITIONS.unassigned.label}: ${metrics.unassignedCount} WO${isSelected ? ' (Dipilih)' : ''}`
+              }
               onClick={() => navigateToAssignWoUnassigned()}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
@@ -1435,14 +1458,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 }
               }}
               className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-2 relative overflow-hidden cursor-pointer text-left ${
-                metrics.unassignedTickets.length > 0 ? 'mj-stitch-kpi-card--action-warn' : ''
+                hasUnassignedAction ? 'mj-stitch-kpi-card--action-warn' : ''
               } ${isSelected ? 'mj-stitch-kpi-card--selected' : ''} ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
             >
               <div className="flex items-start justify-between gap-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 ${
-                      metrics.unassignedTickets.length > 0
+                      hasUnassignedAction
                         ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
                         : 'bg-[var(--mj-stitch-ok-bg)] text-[var(--mj-stitch-ok-fg)]'
                     }`}
@@ -1471,10 +1494,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <div className="space-y-0.5">
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                    <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={isCardLoading} />{' '}
-                    <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                    <AnimatedCount value={isKpiHardError ? null : metrics.unassignedCount} padStart={2} isLoading={isCardLoading} />{' '}
+                    <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">
+                      {isKpiHardError ? 'Tidak tersedia' : 'WO'}
+                    </span>
                   </div>
-                  {metrics.unassignedTickets.length > 0 ? (
+                  {isKpiHardError ? null : hasUnassignedAction ? (
                     <span className="px-1.5 py-0.5 rounded-full mj-label-sm bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)] inline-flex items-center shrink-0">
                       Assign
                     </span>
@@ -1485,9 +1510,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   )}
                 </div>
                 <div className="mj-body-sm text-[var(--mj-text-secondary)] font-medium flex items-center gap-1">
-                  <Clock className={`w-3.5 h-3.5 shrink-0 ${metrics.unassignedTickets.length > 0 ? 'text-[var(--mj-stitch-warn-fg)]' : 'text-[var(--mj-text-secondary)]'}`} />
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${hasUnassignedAction ? 'text-[var(--mj-stitch-warn-fg)]' : 'text-[var(--mj-text-secondary)]'}`} />
                   <span>
-                    {metrics.unassignedTickets.length > 0
+                    {isKpiHardError
+                      ? 'Data tidak tersedia'
+                      : hasUnassignedAction
                       ? `Antre terlama: ${metrics.oldestUnassignedWait}`
                       : 'Semua WO telah ditugaskan'}
                   </span>
@@ -1501,7 +1528,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   navigateToAssignWoUnassigned();
                 }}
                 className={`w-full min-h-[34px] py-1 text-[11px] text-center cursor-pointer ${
-                  metrics.unassignedTickets.length > 0
+                  hasUnassignedAction
                     ? 'mj-btn-leader-warning mj-btn-xs'
                     : 'mj-btn-leader-neutral mj-btn-xs'
                 }`}
@@ -1524,7 +1551,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-disabled={isCardLoading || undefined}
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
-              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${metrics.progressLapanganTotal} WO${isSelected ? ' (Dipilih)' : ''}`}
+              aria-label={
+                isKpiHardError
+                  ? `${KPI_DEFINITIONS.checked_in_progress.label}: Data tidak tersedia (ERROR)`
+                  : `${KPI_DEFINITIONS.checked_in_progress.label}: ${metrics.progressLapanganTotal} WO${isSelected ? ' (Dipilih)' : ''}`
+              }
               onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
@@ -1563,20 +1594,22 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
               <div className="space-y-0.5">
                 <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                  <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={isCardLoading} />{' '}
-                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                  <AnimatedCount value={isKpiHardError ? null : metrics.progressLapanganTotal} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">
+                    {isKpiHardError ? 'Tidak tersedia' : 'WO'}
+                  </span>
                 </div>
                 <div className="mj-body-sm text-[var(--mj-text-secondary)] flex flex-wrap items-center gap-x-1 gap-y-0.5 leading-snug">
                   <strong className="text-[var(--mj-text-primary)]">
-                    <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : metrics.checkedInProgress} suffix=" Check-in" isLoading={showLoadingPlaceholder} />
                   </strong>
                   <span>
-                    • <AnimatedCount value={metrics.otwAssigned} suffix=" Menunggu Check-in" isLoading={showLoadingPlaceholder} />
+                    • <AnimatedCount value={isKpiHardError ? null : metrics.otwAssigned} suffix=" Menunggu Check-in" isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
               </div>
               <div className="flex items-center justify-between mj-body-sm text-[var(--mj-text-secondary)]">
-                <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
+                <span>Foto Rumah Valid: <AnimatedCount value={isKpiHardError ? null : metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
                 <Camera className="w-3.5 h-3.5 text-[var(--mj-stitch-ok-fg)] shrink-0" />
               </div>
             </div>
@@ -1587,6 +1620,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {(() => {
           const isSelected = activeFilterKey === 'butuh_approval';
           const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'butuh_approval';
+          const hasApprovalAction = !isKpiHardError && metrics.butuhApproval > 0;
           return (
             <div
               role="button"
@@ -1595,7 +1629,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-disabled={isCardLoading || undefined}
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
-              aria-label={`${KPI_DEFINITIONS.butuh_approval.label}: ${metrics.butuhApproval} WO${isSelected ? ' (Dipilih)' : ''}`}
+              aria-label={
+                isKpiHardError
+                  ? `${KPI_DEFINITIONS.butuh_approval.label}: Data tidak tersedia (ERROR)`
+                  : `${KPI_DEFINITIONS.butuh_approval.label}: ${metrics.butuhApproval} WO${isSelected ? ' (Dipilih)' : ''}`
+              }
               onClick={() => navigateWithDrilldown('butuh_approval', 'all')}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
@@ -1605,14 +1643,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 }
               }}
               className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-2 cursor-pointer text-left ${
-                metrics.butuhApproval > 0 ? 'mj-stitch-kpi-card--action-warn' : ''
+                hasApprovalAction ? 'mj-stitch-kpi-card--action-warn' : ''
               } ${isSelected ? 'mj-stitch-kpi-card--selected' : ''} ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
             >
               <div className="flex items-start justify-between gap-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 ${
-                      metrics.butuhApproval > 0
+                      hasApprovalAction
                         ? 'bg-[var(--mj-stitch-warn-bg)] text-[var(--mj-stitch-warn-fg)]'
                         : 'bg-[var(--mj-stitch-assigned-bg)] text-[var(--mj-stitch-assigned-fg)]'
                     }`}
@@ -1640,18 +1678,24 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
               <div className="space-y-0.5">
                 <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                  <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={isCardLoading} />{' '}
-                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                  <AnimatedCount value={isKpiHardError ? null : metrics.butuhApproval} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">
+                    {isKpiHardError ? 'Tidak tersedia' : 'WO'}
+                  </span>
                 </div>
                 <div className="mj-body-sm text-[var(--mj-text-secondary)]">
-                  {metrics.butuhApproval > 0 ? 'Menunggu verifikasi Dispatch' : 'Antrean QC bersih'}
+                  {isKpiHardError
+                    ? 'Data tidak tersedia'
+                    : hasApprovalAction
+                    ? 'Menunggu verifikasi Dispatch'
+                    : 'Antrean QC bersih'}
                 </div>
               </div>
               <div className="w-full bg-[var(--mj-surface-soft)] border border-[var(--mj-border-card)] rounded-full h-1.5 overflow-hidden">
                 <div
-                  className={`${metrics.butuhApproval > 0 ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-primary-interactive)]'} h-1.5 rounded-full transition-all duration-300`}
+                  className={`${hasApprovalAction ? 'bg-[var(--mj-status-warning-dot)]' : 'bg-[var(--mj-primary-interactive)]'} h-1.5 rounded-full transition-all duration-300`}
                   style={{
-                    width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
+                    width: `${!isKpiHardError && metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
                   }}
                 />
               </div>
@@ -1671,7 +1715,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-disabled={isCardLoading || undefined}
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
-              aria-label={`${KPI_DEFINITIONS.approved_done.shortLabel}: ${metrics.complete} WO${isSelected ? ' (Dipilih)' : ''}`}
+              aria-label={
+                isKpiHardError
+                  ? `${KPI_DEFINITIONS.approved_done.shortLabel}: Data tidak tersedia (ERROR)`
+                  : `${KPI_DEFINITIONS.approved_done.shortLabel}: ${metrics.complete} WO${isSelected ? ' (Dipilih)' : ''}`
+              }
               onClick={() => navigateWithDrilldown('approved_done', 'completed')}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
@@ -1710,15 +1758,17 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
               <div className="space-y-0.5">
                 <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                  <AnimatedCount value={metrics.complete} padStart={2} isLoading={isCardLoading} />{' '}
-                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                  <AnimatedCount value={isKpiHardError ? null : metrics.complete} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">
+                    {isKpiHardError ? 'Tidak tersedia' : 'WO'}
+                  </span>
                 </div>
                 <div className="mj-body-sm text-[var(--mj-text-secondary)] flex items-center justify-between tabular-nums">
                   <span>
-                    SLA: <strong className="text-[var(--mj-text-primary)]"><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
+                    SLA: <strong className="text-[var(--mj-text-primary)]"><AnimatedCount value={isKpiHardError ? null : metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
                   </span>
                   <span>
-                    Avg: <strong className="text-[var(--mj-text-primary)]">{metrics.avgDurationLabel}</strong>
+                    Avg: <strong className="text-[var(--mj-text-primary)]">{isKpiHardError ? '—' : metrics.avgDurationLabel}</strong>
                   </span>
                 </div>
               </div>
@@ -1734,6 +1784,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {(() => {
           const isSelected = activeFilterKey === 'kendala_revisi';
           const isCardLoading = showLoadingPlaceholder || pendingCardKey === 'kendala_revisi';
+          const hasKendalaAction = !isKpiHardError && metrics.kendalaRevisiTotal > 0;
           return (
             <div
               role="button"
@@ -1742,7 +1793,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               aria-disabled={isCardLoading || undefined}
               aria-busy={isCardLoading || undefined}
               data-selected={isSelected ? 'true' : undefined}
-              aria-label={`${KPI_DEFINITIONS.kendala_revisi.label}: ${metrics.kendalaRevisiTotal} WO${isSelected ? ' (Dipilih)' : ''}`}
+              aria-label={
+                isKpiHardError
+                  ? `${KPI_DEFINITIONS.kendala_revisi.label}: Data tidak tersedia (ERROR)`
+                  : `${KPI_DEFINITIONS.kendala_revisi.label}: ${metrics.kendalaRevisiTotal} WO${isSelected ? ' (Dipilih)' : ''}`
+              }
               onClick={() => navigateWithDrilldown('kendala_revisi', 'all')}
               onKeyDown={e => {
                 if (e.target !== e.currentTarget) return;
@@ -1752,14 +1807,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 }
               }}
               className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive flex flex-col justify-between gap-2 cursor-pointer text-left ${
-                metrics.kendalaRevisiTotal > 0 ? 'mj-stitch-kpi-card--action-danger' : ''
+                hasKendalaAction ? 'mj-stitch-kpi-card--action-danger' : ''
               } ${isSelected ? 'mj-stitch-kpi-card--selected' : ''} ${isCardLoading ? 'mj-stitch-kpi-card--loading' : ''}`}
             >
               <div className="flex items-start justify-between gap-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] flex items-center justify-center shrink-0 ${
-                      metrics.kendalaRevisiTotal > 0
+                      hasKendalaAction
                         ? 'bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)]'
                         : 'bg-[var(--mj-stitch-closed-bg)] text-[var(--mj-stitch-closed-fg)]'
                     }`}
@@ -1787,15 +1842,17 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
               <div className="space-y-0.5">
                 <div className="mj-display-kpi-mobile text-[var(--mj-text-primary)] tabular-nums">
-                  <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={isCardLoading} />{' '}
-                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">WO</span>
+                  <AnimatedCount value={isKpiHardError ? null : metrics.kendalaRevisiTotal} padStart={2} isLoading={isCardLoading} />{' '}
+                  <span className="mj-body-sm font-semibold text-[var(--mj-text-secondary)]">
+                    {isKpiHardError ? 'Tidak tersedia' : 'WO'}
+                  </span>
                 </div>
                 <div className="mj-body-sm flex flex-col gap-0.5">
                   <span className="text-[var(--mj-stitch-warn-fg)] font-semibold">
-                    <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
                   </span>
                   <span className="text-[var(--mj-stitch-danger-fg)] font-semibold">
-                    <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
+                    <AnimatedCount value={isKpiHardError ? null : metrics.pendingTechnicalCount} suffix=" Pending / Cancel" isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
               </div>
@@ -1804,7 +1861,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   className="bg-[var(--mj-status-danger-dot)] h-1.5 rounded-full transition-all duration-300"
                   style={{
                     width: `${
-                      metrics.total > 0 ? Math.min(100, Math.round((metrics.kendalaRevisiTotal / metrics.total) * 100)) : 0
+                      !isKpiHardError && metrics.total > 0 ? Math.min(100, Math.round((metrics.kendalaRevisiTotal / metrics.total) * 100)) : 0
                     }%`
                   }}
                 />
@@ -1837,9 +1894,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   Kapasitas Armada
                 </div>
                 <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                  <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
+                  <AnimatedCount value={isKpiHardError ? null : myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={isKpiHardError ? null : (allScopedInstallersIncludingInactive.length || myInstallers.length)} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
                   <span className="text-[var(--mj-stitch-ok-fg)] mj-body-sm font-semibold">
-                    (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
+                    {isKpiHardError
+                      ? '(Data tidak tersedia)'
+                      : isLeaderQuotaUnavailable
+                      ? '(Kuota belum tersedia)'
+                      : <> (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)</>}
                   </span>
                 </div>
               </div>
@@ -1873,9 +1934,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       Rata-rata Beban
                     </div>
                     <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                      <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={isCardLoading} />{' '}
+                      <AnimatedCount value={isKpiHardError ? null : metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={isCardLoading} />{' '}
                       <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
-                        {isLeaderQuotaUnavailable ? '(Kuota tidak tersedia)' : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
+                        {isKpiHardError
+                          ? '(Data tidak tersedia)'
+                          : isLeaderQuotaUnavailable
+                          ? '(Kuota tidak tersedia)'
+                          : `(Maks ${quotaConfig.defaultMaxDailyQuota}.0)`}
                       </span>
                     </div>
                   </div>
@@ -1920,9 +1985,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       Geotag Photo Rate
                     </div>
                     <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                      <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={isCardLoading} />{' '}
+                      <AnimatedCount value={isKpiHardError ? null : metrics.houseGeotagPct} suffix="% Valid" isLoading={isCardLoading} />{' '}
                       <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
-                        (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
+                        (<AnimatedCount value={isKpiHardError ? null : metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={isKpiHardError ? null : metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
                       </span>
                     </div>
                   </div>
@@ -1967,9 +2032,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       Splicing 1st-Time Right
                     </div>
                     <div className="mj-title-sm text-[var(--mj-text-primary)] tabular-nums leading-snug mt-0.5">
-                      <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={isCardLoading} />{' '}
+                      <AnimatedCount value={isKpiHardError ? null : metrics.ftrRatePct} suffix="%" isLoading={isCardLoading} />{' '}
                       <span className="text-[var(--mj-text-secondary)] mj-body-sm font-normal">
-                        ({metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}{metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})
+                        {isKpiHardError
+                          ? '(Data tidak tersedia)'
+                          : `(${metrics.ftrDenominator > 0 ? `${metrics.ftrNumerator}/${metrics.ftrDenominator} lolos` : 'Belum ada laporan'}${metrics.avgRxLabel !== '-' ? ` · ${metrics.avgRxLabel} avg` : ''})`}
                       </span>
                     </div>
                   </div>
@@ -2329,10 +2396,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             <div className="flex items-center gap-1.5 flex-wrap mb-3">
               {(
                 [
-                  { id: 'all', label: 'Semua', count: todayTickets.length },
-                  { id: 'checkin', label: 'Check-In', count: metrics.checkedInProgress },
-                  { id: 'issue', label: 'Kendala/Revisi', count: metrics.kendalaRevisiTotal },
-                  { id: 'complete', label: 'Selesai', count: metrics.complete }
+                  { id: 'all', label: 'Semua', count: liveFeedCounts.all },
+                  { id: 'checkin', label: 'Check-In', count: liveFeedCounts.checkin },
+                  { id: 'issue', label: 'Kendala/Revisi', count: liveFeedCounts.issue },
+                  { id: 'complete', label: 'Selesai', count: liveFeedCounts.complete }
                 ] as const
               ).map(tab => (
                 <button

@@ -78,6 +78,7 @@ interface InstallerDashboardViewProps {
   onNavigateTab: (tab: string, filter?: string) => void;
   onSelectTicket: (ticket: Ticket) => void;
   onOpenWhatsApp: (ticket: Ticket) => void;
+  defaultShowAdvancedFieldMatrix?: boolean;
 }
 
 const getWibGreeting = (): string => {
@@ -109,7 +110,8 @@ const parseNumericDbm = (raw: unknown): number | null => {
 export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   onNavigateTab,
   onSelectTicket: _onSelectTicket,
-  onOpenWhatsApp
+  onOpenWhatsApp,
+  defaultShowAdvancedFieldMatrix = false
 }) => {
   const {
     currentUser,
@@ -138,7 +140,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [checkInCameraTicket, setCheckInCameraTicket] = useState<Ticket | null>(null);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
-  const [showAdvancedFieldMatrix, setShowAdvancedFieldMatrix] = useState(false);
+  const [showAdvancedFieldMatrix, setShowAdvancedFieldMatrix] = useState(defaultShowAdvancedFieldMatrix);
 
   // Help / Emergency Modal
   const [modalTargetTicketId, setModalTargetTicketId] = useState<string | null>(null);
@@ -201,8 +203,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   }, [isBackendSummaryMatched, kpiSummary, todayTickets]);
 
   const primaryKpiCounts = useMemo(
-    () => computeInstallerPrimaryKpiCounts(todayTickets, fieldDispatchCounts),
-    [todayTickets, fieldDispatchCounts]
+    () => computeInstallerPrimaryKpiCounts(todayTickets, fieldDispatchCounts, installerKpiCounts),
+    [todayTickets, fieldDispatchCounts, installerKpiCounts]
   );
 
   const handleFieldKpiDrillDown = (filterKey: WOKpiFilterKey) => {
@@ -821,7 +823,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               kendala: primaryKpiCounts.kendala
             };
             const val = valueMap[item.id];
-            const isActionAttention = item.id === 'kendala' && val > 0;
+            const isActionAttention = !isKpiHardError && item.id === 'kendala' && val > 0;
             const itemFamily = KPI_DEFINITIONS[item.filterKey]?.family || 'work';
             const toneStyle = getKpiToneStyles(item.tone, isActionAttention, itemFamily);
             const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
@@ -858,7 +860,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 }
                 value={
                   <AnimatedCount
-                    value={val}
+                    value={isKpiHardError ? null : val}
                     isLoading={showSkeleton}
                     loadingPlaceholder={
                       <span className="inline-block h-5 sm:h-6 w-10 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
@@ -866,7 +868,9 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   />
                 }
                 valueSuffix={
-                  isActionAttention ? (
+                  isKpiHardError ? (
+                    <span className="mj-label-sm text-[var(--mj-stitch-danger-fg)]">Tidak tersedia</span>
+                  ) : isActionAttention ? (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[var(--mj-stitch-danger-bg)] text-[var(--mj-stitch-danger-fg)] mj-label-sm">
                       Perlu Aksi
                     </span>
@@ -874,7 +878,11 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                     <span className="mj-label-sm text-[var(--mj-text-secondary)]">WO</span>
                   )
                 }
-                ariaLabel={`${item.label}: ${val} WO — ${item.sublabel}`}
+                ariaLabel={
+                  isKpiHardError
+                    ? `${item.label}: Data tidak tersedia (ERROR)`
+                    : `${item.label}: ${val} WO — ${item.sublabel}`
+                }
                 onClick={() => handleFieldKpiDrillDown(item.filterKey)}
               />
             );
@@ -918,7 +926,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   field_cancel: fieldDispatchCounts.cancel
                 };
                 const value = matrixValueMap[key] ?? 0;
-                const isActionAttention = (key === 'field_pending' || key === 'field_cancel') && value > 0;
+                const isActionAttention =
+                  !isKpiHardError && (key === 'field_pending' || key === 'field_cancel') && value > 0;
                 const defFamily = def.family || 'work';
                 const toneStyle = getKpiToneStyles(def.tone, isActionAttention, defFamily);
                 const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
@@ -955,15 +964,25 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                     }
                     value={
                       <AnimatedCount
-                        value={value}
+                        value={isKpiHardError ? null : value}
                         isLoading={showSkeleton}
                         loadingPlaceholder={
                           <span className="inline-block h-5 sm:h-6 w-8 rounded-lg bg-[var(--mj-surface-soft)] animate-pulse" />
                         }
                       />
                     }
-                    valueSuffix={<span className="mj-label-sm text-[var(--mj-text-secondary)]">WO</span>}
-                    ariaLabel={`${def.label}: ${value} WO — ${def.sublabel}`}
+                    valueSuffix={
+                      isKpiHardError ? (
+                        <span className="mj-label-sm text-[var(--mj-stitch-danger-fg)]">Tidak tersedia</span>
+                      ) : (
+                        <span className="mj-label-sm text-[var(--mj-text-secondary)]">WO</span>
+                      )
+                    }
+                    ariaLabel={
+                      isKpiHardError
+                        ? `${def.label}: Data tidak tersedia (ERROR)`
+                        : `${def.label}: ${value} WO — ${def.sublabel}`
+                    }
                     onClick={() => handleFieldKpiDrillDown(key)}
                   />
                 );

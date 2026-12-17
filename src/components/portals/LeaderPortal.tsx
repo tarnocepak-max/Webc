@@ -2954,6 +2954,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     [kpiSummary, kpiError, todayWIB, currentUser.role, currentUser.id, currentUser.contractorId, leaderContractor, leaderArea, todayContractorTickets.length]
   );
 
+  const isLeaderKpiHardError = leaderFreshnessStatus === 'ERROR';
+
   if (isLeaderScopeMissing) {
     return (
       <section
@@ -3065,6 +3067,31 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             </div>
           </div>
 
+          {kpiError && (
+            <div
+              role="status"
+              data-testid={`leader-portal-kpi-banner-${leaderFreshnessStatus.toLowerCase()}`}
+              className={`rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                leaderFreshnessStatus === 'STALE'
+                  ? 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-700/70 text-[#9D661F] dark:text-amber-200'
+                  : 'bg-[#FCE9EB] dark:bg-rose-950/40 border-[#F3C5CA] dark:border-rose-800/70 text-[#9B2C37] dark:text-rose-200'
+              }`}
+            >
+              <span className="font-semibold">
+                {leaderFreshnessStatus === 'STALE'
+                  ? `Menampilkan snapshot KPI terakhir (STALE) — pembaruan gagal: ${kpiError}`
+                  : `Data ringkasan KPI server gagal dimuat: ${kpiError}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => refreshKpiSummary().catch(() => {})}
+                className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
           {/* ============================================================ */}
           {/* 2. RESPONSIVE KPI STRIP (3 Compact Mobile / 6 Desktop)       */}
           {/* ============================================================ */}
@@ -3087,14 +3114,16 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={activeAssignUnassignedCount} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isLeaderKpiHardError ? null : activeAssignUnassignedCount} isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">WO</span>
+                <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">
+                  {isLeaderKpiHardError ? 'Tidak tersedia' : 'WO'}
+                </span>
               </div>
               <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[var(--theme-primary)] rounded-full"
-                  style={{ width: `${summaryMetrics.total > 0 ? Math.min(100, Math.round((activeAssignUnassignedCount / summaryMetrics.total) * 100)) : 0}%` }}
+                  style={{ width: `${!isLeaderKpiHardError && summaryMetrics.total > 0 ? Math.min(100, Math.round((activeAssignUnassignedCount / summaryMetrics.total) * 100)) : 0}%` }}
                 />
               </div>
             </div>
@@ -3113,16 +3142,16 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={summaryMetrics.activeInstallers} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isLeaderKpiHardError ? null : summaryMetrics.activeInstallers} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums">
-                  / <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />
+                  / <AnimatedCount value={isLeaderKpiHardError ? null : myInstallers.length} isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
               <div className="mt-2 w-full h-1.5 bg-[#E4ECF5] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-[#16A36A] rounded-full"
-                  style={{ width: `${myInstallers.length > 0 ? Math.min(100, Math.round((summaryMetrics.activeInstallers / myInstallers.length) * 100)) : 0}%` }}
+                  style={{ width: `${!isLeaderKpiHardError && myInstallers.length > 0 ? Math.min(100, Math.round((summaryMetrics.activeInstallers / myInstallers.length) * 100)) : 0}%` }}
                 />
               </div>
             </div>
@@ -3138,16 +3167,16 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={avgAssignSlaMinutes} isLoading={showLoadingPlaceholder} />
+                  <AnimatedCount value={isLeaderKpiHardError ? null : avgAssignSlaMinutes} isLoading={showLoadingPlaceholder} />
                 </span>
-                {avgAssignSlaMinutes !== null && (
+                {!isLeaderKpiHardError && avgAssignSlaMinutes !== null && (
                   <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">mnt</span>
                 )}
               </div>
               <div className="mt-2 w-full h-1.5 bg-[var(--theme-secondary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${avgAssignSlaMinutes === null || avgAssignSlaMinutes <= 30 ? 'bg-[#16A36A] dark:bg-emerald-400' : 'bg-[#d97706] dark:bg-amber-400'}`}
-                  style={{ width: `${avgAssignSlaMinutes !== null && avgAssignSlaMinutes > 0 ? Math.min(100, Math.round((avgAssignSlaMinutes / 60) * 100)) : 0}%` }}
+                  className={`h-full rounded-full ${isLeaderKpiHardError || avgAssignSlaMinutes === null || avgAssignSlaMinutes <= 30 ? 'bg-[#16A36A] dark:bg-emerald-400' : 'bg-[#d97706] dark:bg-amber-400'}`}
+                  style={{ width: `${!isLeaderKpiHardError && avgAssignSlaMinutes !== null && avgAssignSlaMinutes > 0 ? Math.min(100, Math.round((avgAssignSlaMinutes / 60) * 100)) : 0}%` }}
                 />
               </div>
             </div>
@@ -3168,9 +3197,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-1">
                     <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      <AnimatedCount value={summaryMetrics.total} isLoading={showLoadingPlaceholder} />
+                      <AnimatedCount value={isLeaderKpiHardError ? null : summaryMetrics.total} isLoading={showLoadingPlaceholder} />
                     </span>
-                    <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">Hari Ini</span>
+                    <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">
+                      {isLeaderKpiHardError ? 'Tidak tersedia' : 'Hari Ini'}
+                    </span>
                   </div>
                   <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 tabular-nums">{todayAppointmentDisplay}</div>
                 </div>
@@ -3189,14 +3220,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-1.5">
                     <span className="text-2xl font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                      <AnimatedCount value={summaryMetrics.assigned} isLoading={showLoadingPlaceholder} />
+                      <AnimatedCount value={isLeaderKpiHardError ? null : summaryMetrics.assigned} isLoading={showLoadingPlaceholder} />
                     </span>
                     <span className="text-[11px] font-bold text-[#16A36A] tabular-nums">
-                      <AnimatedCount value={summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : null} suffix="%" isLoading={showLoadingPlaceholder} />
+                      <AnimatedCount value={!isLeaderKpiHardError && summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : null} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   </div>
                   <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 truncate">
-                    Ke <AnimatedCount value={assignedTechnicianCount} isLoading={showLoadingPlaceholder} /> Teknisi
+                    Ke <AnimatedCount value={isLeaderKpiHardError ? null : assignedTechnicianCount} isLoading={showLoadingPlaceholder} /> Teknisi
                   </div>
                 </div>
 
@@ -3212,9 +3243,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </div>
                   <div className="mt-1.5">
                     <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      <AnimatedCount value={quotaUtilizationPct} suffix="%" isLoading={showLoadingPlaceholder} />
+                      <AnimatedCount value={isLeaderKpiHardError ? null : quotaUtilizationPct} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
-                    {isLeaderQuotaUnavailable && (
+                    {isLeaderQuotaUnavailable && !isLeaderKpiHardError && (
                       <div className="text-[10px] font-semibold text-[#9D661F] dark:text-amber-300 mt-0.5 truncate">
                         Kuota belum tersedia
                       </div>
@@ -3223,7 +3254,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
-                        quotaUtilizationPct === null
+                        isLeaderKpiHardError || quotaUtilizationPct === null
                           ? 'bg-slate-400'
                           : quotaUtilizationPct >= 95
                           ? 'bg-[#ba1a1a]'
@@ -3231,7 +3262,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                           ? 'bg-[var(--theme-primary)]'
                           : 'bg-[#16A36A]'
                       }`}
-                      style={{ width: `${Math.min(100, quotaUtilizationPct ?? 0)}%` }}
+                      style={{ width: `${isLeaderKpiHardError ? 0 : Math.min(100, quotaUtilizationPct ?? 0)}%` }}
                     />
                   </div>
                 </div>

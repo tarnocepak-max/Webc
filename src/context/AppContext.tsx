@@ -8981,10 +8981,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (stepRes.isTimeoutOrGateway) {
-        // Reconcile persisted job checkpoint before taking any retry decision
+        // Reconcile persisted job checkpoint with exponential backoff + jitter before taking any retry decision
         let reconciled: RescheduleJobState | null = null;
-        for (let poll = 0; poll < 3; poll++) {
-          await new Promise(resolve => setTimeout(resolve, 1000 * (poll + 1)));
+        for (let poll = 0; poll < 4; poll++) {
+          const pollDelayMs = Math.min(8000, 1000 * Math.pow(2, poll)) + Math.floor(Math.random() * 400);
+          await new Promise(resolve => setTimeout(resolve, pollDelayMs));
           const statusRes = await supabaseDb.getRescheduleJobStatus(latestJob.jobId);
           if (statusRes.success && statusRes.data) {
             reconciled = statusRes.data;
@@ -9000,7 +9001,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             break;
           }
           consecutiveRecoveryFailures++;
-          if (consecutiveRecoveryFailures >= 3) {
+          if (consecutiveRecoveryFailures >= 5) {
             const msg = `Koneksi ke gateway timeout berulang saat memproses sisa WO (${latestJob.processedCount}/${latestJob.totalItems} selesai). Klik Lanjutkan untuk melanjutkan sisa job.`;
             setSyncStatus('ERROR');
             toast.warning(msg, 'Job Dapat Dilanjutkan');
@@ -9012,6 +9013,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               code: 'JOB_INTERRUPTED_RESUMABLE'
             };
           }
+          const resumeDelayMs = Math.min(6000, 800 * Math.pow(2, consecutiveRecoveryFailures - 1)) + Math.floor(Math.random() * 300);
+          await new Promise(resolve => setTimeout(resolve, resumeDelayMs));
           continue;
         }
 

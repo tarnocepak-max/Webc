@@ -351,6 +351,129 @@ export async function executeBulkReassignApi(payload: {
   message?: string;
   error?: string;
 }> {
+  const cleanIds = Array.from(new Set((payload.ticketIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+  if (cleanIds.length > 20) {
+    const startRes = await apiFetchJson<any>('/api/work-orders/bulk-operations/start', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        jobType: 'bulk_reassign',
+        ticketIds: cleanIds,
+        newInstallerName: payload.newInstallerName,
+        newInstallerId: payload.newInstallerId,
+        reason: payload.reason,
+        leaveOverride: payload.leaveOverride,
+        leaveOverrideReason: payload.leaveOverrideReason,
+        chunkSize: 16,
+        idempotencyKey: `breassign_${cleanIds.length}_${Date.now().toString(36)}`
+      }),
+      timeoutMs: HEAVY_API_TIMEOUT_MS,
+      idempotent: false,
+      maxRetries: 0,
+      fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS })
+    });
+    if (!startRes.ok || !startRes.data?.success || !startRes.data?.job) {
+      return {
+        success: false,
+        count: 0,
+        failedCount: cleanIds.length,
+        code: typeof startRes.data?.code === 'string' ? startRes.data.code : startRes.code,
+        httpStatus: startRes.status,
+        error: startRes.error || startRes.data?.error || 'Gagal memulai job bulk reassign.'
+      };
+    }
+
+    let latestJob = startRes.data.job;
+    const reassigned: any[] = [];
+    const failedMap = new Map<string, { id: string; woNumber?: string; error: string; code?: string }>();
+    let loops = 0;
+    let gatewayRecoveries = 0;
+
+    while ((latestJob.status === 'queued' || latestJob.status === 'processing') && loops < 400) {
+      loops++;
+      const stepRes = await apiFetchJson<any>(`/api/work-orders/bulk-operations/${encodeURIComponent(latestJob.id)}/step`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({}),
+        timeoutMs: 28_000,
+        idempotent: false,
+        maxRetries: 0,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 28_000 })
+      });
+
+      if (stepRes.ok && stepRes.data?.success && stepRes.data?.job) {
+        gatewayRecoveries = 0;
+        latestJob = stepRes.data.job;
+        for (const t of stepRes.data.updatedTickets || []) {
+          reassigned.push({ workOrder: t });
+        }
+        for (const e of stepRes.data.errors || []) {
+          if (e?.ticketId) {
+            failedMap.set(e.ticketId, { id: e.ticketId, error: e.error, code: e.code });
+          }
+        }
+        if (!stepRes.data.inProgress) break;
+        continue;
+      }
+
+      if (stepRes.timedOut || stepRes.status === 0 || stepRes.status === 502 || stepRes.status === 503 || stepRes.status === 504) {
+        let reconciledJob: any = null;
+        for (let poll = 0; poll < 3; poll++) {
+          const delayMs = Math.min(8000, 900 * Math.pow(2, poll)) + Math.floor(Math.random() * 350);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          const stRes = await apiFetchJson<any>(`/api/work-orders/bulk-operations/${encodeURIComponent(latestJob.id)}`, {
+            headers: getAuthHeaders(),
+            timeoutMs: 15_000,
+            fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
+          });
+          if (stRes.ok && stRes.data?.success && stRes.data?.job) {
+            reconciledJob = stRes.data.job;
+            for (const it of stRes.data.items || []) {
+              if (it.status === 'failed' && it.error) {
+                failedMap.set(it.ticketId, { id: it.ticketId, woNumber: it.woNumber, error: it.error, code: it.code });
+              }
+            }
+            break;
+          }
+        }
+        if (reconciledJob) {
+          latestJob = reconciledJob;
+          if (!['queued', 'processing'].includes(latestJob.status)) break;
+          gatewayRecoveries++;
+          if (gatewayRecoveries < 4) continue;
+        }
+      }
+
+      return {
+        success: false,
+        partialSuccess: reassigned.length > 0,
+        count: latestJob.succeededItems || reassigned.length,
+        failedCount: latestJob.failedItems || failedMap.size,
+        reassigned,
+        failed: Array.from(failedMap.values()),
+        code: typeof stepRes.data?.code === 'string' ? stepRes.data.code : stepRes.code,
+        httpStatus: stepRes.status,
+        error: stepRes.error || stepRes.data?.error || 'Bulk reassign terputus pada salah satu batch.'
+      };
+    }
+
+    const failedArr = Array.from(failedMap.values());
+    const succeededCount = typeof latestJob.succeededItems === 'number' ? latestJob.succeededItems : reassigned.length;
+    const failedCount = typeof latestJob.failedItems === 'number' ? latestJob.failedItems : failedArr.length;
+    return {
+      success: failedCount === 0 && succeededCount > 0,
+      partialSuccess: failedCount > 0 && succeededCount > 0,
+      count: succeededCount,
+      failedCount,
+      reassigned,
+      failed: failedArr,
+      message:
+        failedCount === 0
+          ? `${succeededCount} WO berhasil dialihkan.`
+          : `${succeededCount} berhasil dialihkan, ${failedCount} gagal.`
+    };
+  }
+
   const res = await apiFetchJson<any>('/api/tickets/bulk-reassign', {
     method: 'POST',
     headers: getAuthHeaders(),

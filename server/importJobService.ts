@@ -11,6 +11,7 @@ import {
   updateWorkOrderInSupabase
 } from './supabaseAdapter.ts';
 import { resolveLeaderForWorkOrder } from './appFlowHelpers.ts';
+import { runWithBoundedConcurrency } from './bulkOperationJobStore.ts';
 import {
   buildCustomerMergePreviewStats,
   canonicalCustomerKey,
@@ -326,7 +327,15 @@ export interface ImportPersistenceStore {
   listJobs(limit?: number): Promise<ImportJobSummary[]>;
   upsertBatches(batches: ImportBatchSummary[]): Promise<void>;
   getBatches(jobId: string): Promise<ImportBatchSummary[]>;
-  getStagingLookupIndex(jobId: string): Promise<{
+  getStagingLookupIndex(
+    jobId: string,
+    opts?: {
+      targetWoStrings?: string[];
+      rowRangeStart?: number;
+      rowRangeEnd?: number;
+      explicitRowNumbers?: number[];
+    }
+  ): Promise<{
     rowNumbers: Set<number>;
     canonicalWos: Set<string>;
     maxRowNumber: number;
@@ -346,6 +355,7 @@ export interface ImportPersistenceStore {
       postgresPatch: Record<string, any>;
       camelPatch: Record<string, any>;
       updatedBy: string;
+      existingRow?: Record<string, any>;
     }>
   ): Promise<number>;
   getAuthUsersAndContractors(): Promise<{ users: any[]; contractors: any[] }>;
@@ -675,7 +685,7 @@ export function createInMemoryImportTestStore(options?: {
       return getSortedBatches(jobId);
     },
 
-    async getStagingLookupIndex(jobId) {
+    async getStagingLookupIndex(jobId, _opts) {
       const all = Array.from(stagingMap.get(jobId)?.values() || []);
       const rowNumbers = new Set<number>();
       const canonicalWos = new Set<string>();
@@ -1791,7 +1801,15 @@ class ProductionImportStore implements ImportPersistenceStore {
     return (data || []).map(dbRowToBatch);
   }
 
-  async getStagingLookupIndex(jobId: string): Promise<{
+  async getStagingLookupIndex(
+    jobId: string,
+    opts?: {
+      targetWoStrings?: string[];
+      rowRangeStart?: number;
+      rowRangeEnd?: number;
+      explicitRowNumbers?: number[];
+    }
+  ): Promise<{
     rowNumbers: Set<number>;
     canonicalWos: Set<string>;
     maxRowNumber: number;
@@ -1800,6 +1818,80 @@ class ProductionImportStore implements ImportPersistenceStore {
     const rowNumbers = new Set<number>();
     const canonicalWos = new Set<string>();
     let maxRowNumber = 0;
+
+    // Targeted O(chunk) index lookup mode prevents O(N^2) staging re-scans on 25,000-row jobs
+    if (opts && (opts.targetWoStrings !== undefined || opts.rowRangeStart !== undefined || opts.explicitRowNumbers !== undefined)) {
+      const { data: maxRowData, error: maxRowErr } = await client
+        .from('import_staging_rows')
+        .select('row_number')
+        .eq('job_id', jobId)
+        .order('row_number', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (maxRowErr) {
+        throw this.wrapDbError(maxRowErr, 'import_staging_rows', 'getStagingLookupIndex_maxRow');
+      }
+      maxRowNumber = Number(maxRowData?.row_number || 0) || 0;
+
+      if (opts.rowRangeStart !== undefined && opts.rowRangeEnd !== undefined && maxRowNumber >= opts.rowRangeStart) {
+        const { data: rangeRows, error: rangeErr } = await client
+          .from('import_staging_rows')
+          .select('row_number')
+          .eq('job_id', jobId)
+          .gte('row_number', opts.rowRangeStart)
+          .lte('row_number', opts.rowRangeEnd);
+        if (rangeErr) {
+          throw this.wrapDbError(rangeErr, 'import_staging_rows', 'getStagingLookupIndex_rowRange');
+        }
+        for (const r of rangeRows || []) {
+          const rn = Number(r.row_number);
+          if (Number.isFinite(rn)) rowNumbers.add(rn);
+        }
+      } else if (Array.isArray(opts.explicitRowNumbers) && opts.explicitRowNumbers.length > 0 && maxRowNumber > 0) {
+        for (let i = 0; i < opts.explicitRowNumbers.length; i += 200) {
+          const slice = opts.explicitRowNumbers.slice(i, i + 200);
+          const { data: expRows, error: expErr } = await client
+            .from('import_staging_rows')
+            .select('row_number')
+            .eq('job_id', jobId)
+            .in('row_number', slice);
+          if (expErr) {
+            throw this.wrapDbError(expErr, 'import_staging_rows', 'getStagingLookupIndex_explicitRows');
+          }
+          for (const r of expRows || []) {
+            const rn = Number(r.row_number);
+            if (Number.isFinite(rn)) rowNumbers.add(rn);
+          }
+        }
+      }
+
+      const uniqueWoVariants = Array.from(
+        new Set(
+          (opts.targetWoStrings || []).flatMap(w => {
+            const s = String(w || '').trim();
+            return s ? [s, s.toUpperCase(), s.toLowerCase()] : [];
+          })
+        )
+      );
+      for (let i = 0; i < uniqueWoVariants.length; i += 150) {
+        const slice = uniqueWoVariants.slice(i, i + 150);
+        const { data: woRows, error: woErr } = await client
+          .from('import_staging_rows')
+          .select('wo_number')
+          .eq('job_id', jobId)
+          .in('wo_number', slice);
+        if (woErr) {
+          throw this.wrapDbError(woErr, 'import_staging_rows', 'getStagingLookupIndex_woIn');
+        }
+        for (const r of woRows || []) {
+          const canon = canonicalWoKey(r.wo_number);
+          if (canon) canonicalWos.add(canon);
+        }
+      }
+
+      return { rowNumbers, canonicalWos, maxRowNumber };
+    }
+
     let offset = 0;
     const pageSize = 1000;
 
@@ -2052,6 +2144,7 @@ class ProductionImportStore implements ImportPersistenceStore {
       postgresPatch: Record<string, any>;
       camelPatch: Record<string, any>;
       updatedBy: string;
+      existingRow?: Record<string, any>;
     }>
   ): Promise<number> {
     if (!patches || patches.length === 0) return 0;
@@ -2059,20 +2152,24 @@ class ProductionImportStore implements ImportPersistenceStore {
     let updatedCount = 0;
     const nowIso = new Date().toISOString();
 
-    for (const p of patches) {
-      if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) continue;
+    await runWithBoundedConcurrency(patches, 4, async p => {
+      if (!p.id || PROTECTED_PRODUCTION_WO_IDS.has(p.id)) return;
       const hasCamel = p.camelPatch && Object.keys(p.camelPatch).length > 0;
       const hasPg = p.postgresPatch && Object.keys(p.postgresPatch).length > 0;
-      if (!hasCamel && !hasPg) continue;
+      if (!hasCamel && !hasPg) return;
 
       if (hasCamel) {
-        const res = await updateWorkOrderInSupabase(p.id, {
-          ...p.camelPatch,
-          updatedBy: p.updatedBy || 'ImportUpdate'
-        });
+        const res = await updateWorkOrderInSupabase(
+          p.id,
+          {
+            ...p.camelPatch,
+            updatedBy: p.updatedBy || 'ImportUpdate'
+          },
+          p.existingRow ? { existingRow: p.existingRow } : undefined
+        );
         if (res.success) {
           updatedCount++;
-          continue;
+          return;
         }
       }
 
@@ -2091,7 +2188,7 @@ class ProductionImportStore implements ImportPersistenceStore {
           updatedCount++;
         }
       }
-    }
+    });
     return updatedCount;
   }
 
@@ -2525,17 +2622,17 @@ export class EnterpriseImportEngine {
       );
     }
 
-    const stagingIdx = await this.store.getStagingLookupIndex(jobId);
-    const seenCanonicalInJob = stagingIdx.canonicalWos;
-    const existingRowNums = stagingIdx.rowNumbers;
-
-    // Pre-extract WO candidates for batch DB lookup
+    // Pre-extract WO candidates & row numbers BEFORE staging index lookup so lookup runs in O(chunk)
     const importMode: ImportMode = job.importMode === 'update' ? 'update' : 'new';
     const normalizedCandidates: Array<{ normWo: string; rawTrimmed: string }> = [];
     const woStrings: string[] = [];
+    const explicitRowNumbers: number[] = [];
     let anyRowHasInstallerInput = false;
 
     for (const r of rows) {
+      if (r?.rowNumber !== undefined && Number.isInteger(Number(r.rowNumber))) {
+        explicitRowNumbers.push(Number(r.rowNumber));
+      }
       const m = r?.mapped && typeof r.mapped === 'object' ? r.mapped : r;
       const rawObj = r?.raw && typeof r.raw === 'object' ? r.raw : undefined;
       const rawExtracted = rawObj
@@ -2556,21 +2653,30 @@ export class EnterpriseImportEngine {
       }
     }
 
-    const existingInDbSet = await this.store.findExistingWoNumbers(normalizedCandidates);
-
-    const activeWoMap = new Map<string, Record<string, any>>();
-    if (importMode === 'update' && woStrings.length > 0 && this.store.findActiveWorkOrdersForMerge) {
-      const activeList = await this.store.findActiveWorkOrdersForMerge(woStrings, []);
-      for (const rec of activeList) {
-        const k = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
-        if (k && !activeWoMap.has(k)) activeWoMap.set(k, rec);
-      }
-    }
-
-    const authUsersForUpdate =
+    const [stagingIdx, existingInDbSet, activeList, authMetaForUpdate] = await Promise.all([
+      this.store.getStagingLookupIndex(jobId, {
+        targetWoStrings: woStrings,
+        rowRangeStart: opts?.startRowNumber,
+        rowRangeEnd: opts?.startRowNumber !== undefined ? opts.startRowNumber + rows.length + 25 : undefined,
+        explicitRowNumbers: explicitRowNumbers.length > 0 ? explicitRowNumbers : undefined
+      }),
+      this.store.findExistingWoNumbers(normalizedCandidates),
+      importMode === 'update' && woStrings.length > 0 && this.store.findActiveWorkOrdersForMerge
+        ? this.store.findActiveWorkOrdersForMerge(woStrings, [])
+        : Promise.resolve([]),
       importMode === 'update' && anyRowHasInstallerInput
-        ? (await this.store.getAuthUsersAndContractors()).users || []
-        : [];
+        ? this.store.getAuthUsersAndContractors()
+        : Promise.resolve({ users: [], contractors: [] })
+    ]);
+
+    const seenCanonicalInJob = stagingIdx.canonicalWos;
+    const existingRowNums = stagingIdx.rowNumbers;
+    const activeWoMap = new Map<string, Record<string, any>>();
+    for (const rec of activeList || []) {
+      const k = canonicalWoKey(rec.wo_number ?? rec.woNumber ?? rec.work_order_number ?? rec.workOrderNumber);
+      if (k && !activeWoMap.has(k)) activeWoMap.set(k, rec);
+    }
+    const authUsersForUpdate = authMetaForUpdate.users || [];
 
     const baseStart = opts?.startRowNumber ?? stagingIdx.maxRowNumber + 1;
     const strictMode =
@@ -3131,6 +3237,7 @@ export class EnterpriseImportEngine {
           postgresPatch: Record<string, any>;
           camelPatch: Record<string, any>;
           updatedBy: string;
+          existingRow?: Record<string, any>;
         }> = [];
         const verifiedTicketsForCommit: Record<string, any>[] = [];
 
@@ -3164,12 +3271,14 @@ export class EnterpriseImportEngine {
             (Object.keys(patchRes.camelPatch).length > 0 || Object.keys(patchRes.postgresPatch).length > 0) &&
             existingActive.id
           ) {
+            const existingRowSnapshot = { ...existingActive };
             Object.assign(existingActive, patchRes.postgresPatch);
             updateWoPatches.push({
               id: existingActive.id,
               postgresPatch: patchRes.postgresPatch,
               camelPatch: patchRes.camelPatch,
-              updatedBy: user.name || 'Import Update WO'
+              updatedBy: user.name || 'Import Update WO',
+              existingRow: existingRowSnapshot
             });
           }
 
@@ -3239,6 +3348,7 @@ export class EnterpriseImportEngine {
           postgresPatch: Record<string, any>;
           camelPatch: Record<string, any>;
           updatedBy: string;
+          existingRow?: Record<string, any>;
         }> = [];
         for (const ticket of enrichedTickets) {
           const cid = canonicalCustomerKey(ticket.idCustomer ?? ticket.customerId);
@@ -3252,12 +3362,14 @@ export class EnterpriseImportEngine {
             }
             const mergeRes = computeNonDestructiveCustomerMerge(existingRow, ticket);
             if (Object.keys(mergeRes.postgresPatch).length > 0 && existingRow.id) {
+              const existingRowSnapshot = { ...existingRow };
               Object.assign(existingRow, mergeRes.postgresPatch);
               customerMergePatches.push({
                 id: existingRow.id,
                 postgresPatch: mergeRes.postgresPatch,
                 camelPatch: mergeRes.camelPatch,
-                updatedBy: user.name || 'ImportMerge'
+                updatedBy: user.name || 'ImportMerge',
+                existingRow: existingRowSnapshot
               });
             }
           }

@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import { getSupabaseBackendClient } from './supabaseClient.ts';
 import {
   PROTECTED_PRODUCTION_WO_IDS,
   findImportWorkOrdersByDateInSupabase,
@@ -9,10 +8,24 @@ import {
   type DeletionActor,
   type LocalStoreBridge,
   PROTECTED_WO_NUMBERS,
-  recordDeletionLog,
-  sanitizeDeletionPayload
+  recordDeletionLog
 } from './centralizedDeletionService.ts';
 import { getJakartaDateStringServer } from './woClassificationService.ts';
+import {
+  type BulkJobPersistenceError,
+  type BulkOperationItemCommitInput,
+  type BulkOperationItemRecord,
+  type BulkOperationJobRecord,
+  claimNextBulkOperationBatch,
+  commitBulkOperationBatch,
+  createBulkOperationJobRecord,
+  findActiveOrRecentBulkJob,
+  loadBulkOperationJobBundle,
+  logBulkOpEvent,
+  makeWorkerLockId,
+  sanitizePublicErrorMessage,
+  updateBulkOperationJobMetadata
+} from './bulkOperationJobStore.ts';
 
 export type SoftDeleteOperationStatus =
   | 'preparing'
@@ -53,10 +66,6 @@ export interface SoftDeleteOperationState {
 }
 
 export const DEFAULT_SOFT_DELETE_CHUNK_SIZE = 80;
-const SOFT_DELETE_OP_PREFIX = 'soft_delete_op:';
-const SOFT_DELETE_OP_MUTEX = new Map<string, { startedAt: number; actorId: string }>();
-const SOFT_DELETE_OP_HOT_CACHE = new Map<string, SoftDeleteOperationState>();
-const SOFT_DELETE_STEP_LOCK_TTL_MS = 60_000;
 
 function makeSoftDeleteOperationId(clientProvided?: string): string {
   const clean = String(clientProvided || '').trim();
@@ -81,26 +90,6 @@ function buildSoftDeleteFingerprint(
     .update(`${actorId}::${mode}::${importDate || ''}::${canonicalIds}::${reason.trim()}`)
     .digest('hex')
     .slice(0, 32);
-}
-
-function ensureLocalSoftDeleteCollection(db: any): void {
-  if (!db || typeof db !== 'object') return;
-  if (!Array.isArray(db.softDeleteOperations)) {
-    db.softDeleteOperations = [];
-  }
-}
-
-function acquireSoftDeleteStepMutex(operationId: string, actorId: string): boolean {
-  const cur = SOFT_DELETE_OP_MUTEX.get(operationId);
-  if (cur && Date.now() - cur.startedAt < SOFT_DELETE_STEP_LOCK_TTL_MS) {
-    return false;
-  }
-  SOFT_DELETE_OP_MUTEX.set(operationId, { startedAt: Date.now(), actorId });
-  return true;
-}
-
-function releaseSoftDeleteStepMutex(operationId: string): void {
-  SOFT_DELETE_OP_MUTEX.delete(operationId);
 }
 
 export function validateImportDateRetentionWIB(importDate: string): {
@@ -185,137 +174,124 @@ export function matchesTicketImportDate(ticket: any, cleanDate: string): boolean
   return d === cleanDate || ticket.date === cleanDate;
 }
 
-async function saveSoftDeleteOperation(
-  bridge: LocalStoreBridge,
-  op: SoftDeleteOperationState
-): Promise<void> {
-  const snapshot: SoftDeleteOperationState = JSON.parse(JSON.stringify(op));
-  SOFT_DELETE_OP_HOT_CACHE.set(op.operationId, snapshot);
+function mapJobStatusToSoftDeleteStatus(status: BulkOperationJobRecord['status']): SoftDeleteOperationStatus {
+  switch (status) {
+    case 'queued':
+      return 'preparing';
+    case 'processing':
+      return 'processing';
+    case 'completed':
+      return 'completed';
+    case 'completed_with_errors':
+      return 'partial';
+    case 'failed':
+    case 'cancelled':
+      return 'failed';
+    default:
+      return 'processing';
+  }
+}
 
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    const list: SoftDeleteOperationState[] = bridge.db.softDeleteOperations;
-    const idx = list.findIndex(x => x.operationId === op.operationId);
-    if (idx >= 0) list[idx] = snapshot;
-    else {
-      list.unshift(snapshot);
-      if (list.length > 100) list.length = 100;
+function mapBundleToSoftDeleteState(
+  job: BulkOperationJobRecord,
+  items: BulkOperationItemRecord[]
+): SoftDeleteOperationState {
+  const mode: 'import_purge' | 'bulk_soft_delete' =
+    job.jobType === 'import_purge' ? 'import_purge' : 'bulk_soft_delete';
+  const params = job.params || {};
+  const summary = job.summary || {};
+
+  const targetIds = items.map(it => it.targetId);
+  const deletedIds: string[] = [];
+  const alreadyDeletedIds: string[] = [];
+  const failedItems: Array<{ id: string; woNumber?: string; code: string; error: string }> = [];
+  let protectedCount = 0;
+  let notFoundCount = 0;
+  let nextIndex = items.length;
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.status === 'pending' || it.status === 'processing') {
+      if (nextIndex === items.length) nextIndex = i;
+      continue;
     }
-    bridge.saveDatabaseToDisk();
+    if (it.status === 'succeeded') {
+      deletedIds.push(it.targetId);
+    } else if (it.status === 'skipped') {
+      alreadyDeletedIds.push(it.targetId);
+      if (it.resultCode === 'NOT_FOUND') notFoundCount++;
+    } else {
+      if (it.resultCode === 'PROTECTED_RECORD') protectedCount++;
+      failedItems.push({
+        id: it.targetId,
+        woNumber: it.woNumber || undefined,
+        code: it.resultCode || 'DELETE_FAILED',
+        error: it.resultMessage || 'Gagal menandai soft delete Work Order.'
+      });
+    }
   }
 
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        await client.from('app_settings').upsert(
-          {
-            setting_key: `${SOFT_DELETE_OP_PREFIX}${op.operationId}`,
-            setting_value: sanitizeDeletionPayload(snapshot),
-            description: `Soft Delete Operation (${op.mode}, ${op.totalCount} records) by ${op.actorName}`,
-            updated_by: op.actorName,
-            updated_at: op.updatedAt
-          },
-          { onConflict: 'setting_key' }
-        );
-      } catch {
-        // Hot cache still preserves state in-process when persistence hiccups
-      }
-    }
-  }
+  const totalCount = Math.max(job.totalItems, items.length);
+  const succeededCount = items.length > 0 ? deletedIds.length : job.succeededItems;
+  const alreadyDeletedCount = items.length > 0 ? alreadyDeletedIds.length : job.skippedItems;
+  const failedCount = items.length > 0 ? failedItems.length : job.failedItems;
+  const processedCount = Math.min(totalCount, succeededCount + alreadyDeletedCount + failedCount);
+  const status = mapJobStatusToSoftDeleteStatus(job.status);
+
+  const stageLabel =
+    summary.stageLabel ||
+    (status === 'preparing'
+      ? `Menyiapkan soft delete ${totalCount} Work Order...`
+      : status === 'processing'
+        ? `Menghapus ${processedCount} dari ${totalCount} WO...`
+        : status === 'completed'
+          ? `Selesai: ${succeededCount} WO berhasil dihapus.`
+          : status === 'partial'
+            ? `Sebagian berhasil: ${succeededCount} dihapus, ${failedCount} gagal.`
+            : `Gagal menghapus ${failedCount} WO.`);
+
+  return {
+    operationId: job.id,
+    fingerprint: job.fingerprint || '',
+    mode,
+    importDate: params.importDate,
+    status,
+    stageLabel,
+    actorUserId: job.createdById,
+    actorName: job.createdByName,
+    actorRole: job.createdByRole,
+    reason: String(params.reason || ''),
+    totalCount,
+    processedCount,
+    succeededCount,
+    alreadyDeletedCount,
+    protectedCount,
+    notFoundCount,
+    failedCount,
+    chunkSize: job.chunkSize,
+    nextIndex,
+    targetIds,
+    deletedIds,
+    alreadyDeletedIds,
+    failedItems,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    completedAt: job.completedAt || null,
+    lastError: job.errorMessage || failedItems[0]?.error || null,
+    auditLogged: Boolean(summary.auditLogged)
+  };
 }
 
 export async function loadSoftDeleteOperation(
   bridge: LocalStoreBridge,
   operationId: string
 ): Promise<SoftDeleteOperationState | null> {
-  const cleanId = String(operationId || '').trim();
-  if (!cleanId) return null;
-
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client
-          .from('app_settings')
-          .select('setting_value')
-          .eq('setting_key', `${SOFT_DELETE_OP_PREFIX}${cleanId}`)
-          .maybeSingle();
-        if (data?.setting_value && typeof data.setting_value === 'object') {
-          const loaded = data.setting_value as SoftDeleteOperationState;
-          SOFT_DELETE_OP_HOT_CACHE.set(cleanId, loaded);
-          return JSON.parse(JSON.stringify(loaded));
-        }
-      } catch {}
-    }
+  const bundle = await loadBulkOperationJobBundle(bridge, operationId, { includeItems: true });
+  if (!bundle) return null;
+  if (bundle.job.jobType !== 'import_purge' && bundle.job.jobType !== 'bulk_soft_delete') {
+    return null;
   }
-
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    const found = (bridge.db.softDeleteOperations || []).find(
-      (x: SoftDeleteOperationState) => x.operationId === cleanId
-    );
-    if (found) return JSON.parse(JSON.stringify(found));
-  }
-
-  const cached = SOFT_DELETE_OP_HOT_CACHE.get(cleanId);
-  return cached ? JSON.parse(JSON.stringify(cached)) : null;
-}
-
-async function findInFlightSoftDeleteByFingerprint(
-  bridge: LocalStoreBridge,
-  fingerprint: string
-): Promise<SoftDeleteOperationState | null> {
-  const now = Date.now();
-  const MAX_ACTIVE_AGE_MS = 10 * 60_000;
-
-  for (const op of SOFT_DELETE_OP_HOT_CACHE.values()) {
-    if (
-      op.fingerprint === fingerprint &&
-      (op.status === 'preparing' || op.status === 'processing') &&
-      now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
-    ) {
-      return JSON.parse(JSON.stringify(op));
-    }
-  }
-
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client
-          .from('app_settings')
-          .select('setting_value')
-          .like('setting_key', `${SOFT_DELETE_OP_PREFIX}%`)
-          .order('updated_at', { ascending: false })
-          .limit(20);
-        for (const row of data || []) {
-          const op = row?.setting_value as SoftDeleteOperationState | undefined;
-          if (
-            op &&
-            op.fingerprint === fingerprint &&
-            (op.status === 'preparing' || op.status === 'processing') &&
-            now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
-          ) {
-            return op;
-          }
-        }
-      } catch {}
-    }
-  }
-
-  if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    const found = (bridge.db.softDeleteOperations || []).find(
-      (op: SoftDeleteOperationState) =>
-        op.fingerprint === fingerprint &&
-        (op.status === 'preparing' || op.status === 'processing') &&
-        now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
-    );
-    if (found) return JSON.parse(JSON.stringify(found));
-  }
-
-  return null;
+  return mapBundleToSoftDeleteState(bundle.job, bundle.items);
 }
 
 export async function getActiveOrRecentSoftDeleteOperations(
@@ -323,38 +299,13 @@ export async function getActiveOrRecentSoftDeleteOperations(
   actor: DeletionActor
 ): Promise<SoftDeleteOperationState[]> {
   if (actor.role !== 'super_admin') return [];
-  const map = new Map<string, SoftDeleteOperationState>();
-
-  for (const op of SOFT_DELETE_OP_HOT_CACHE.values()) {
-    map.set(op.operationId, JSON.parse(JSON.stringify(op)));
-  }
-
-  if (bridge.isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { data } = await client
-          .from('app_settings')
-          .select('setting_value')
-          .like('setting_key', `${SOFT_DELETE_OP_PREFIX}%`)
-          .order('updated_at', { ascending: false })
-          .limit(15);
-        for (const row of data || []) {
-          const op = row?.setting_value as SoftDeleteOperationState | undefined;
-          if (op?.operationId) map.set(op.operationId, op);
-        }
-      } catch {}
-    }
-  } else if (bridge.isLocalJsonModeAllowed()) {
-    ensureLocalSoftDeleteCollection(bridge.db);
-    for (const op of (bridge.db.softDeleteOperations || []).slice(0, 15)) {
-      if (op?.operationId) map.set(op.operationId, JSON.parse(JSON.stringify(op)));
-    }
-  }
-
-  return Array.from(map.values())
-    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
-    .slice(0, 10);
+  const jobs = await findActiveOrRecentBulkJob(bridge, {
+    jobType: ['import_purge', 'bulk_soft_delete'],
+    actorId: actor.id,
+    actorRole: actor.role,
+    limit: 10
+  });
+  return jobs.map(j => mapBundleToSoftDeleteState(j, []));
 }
 
 export async function startImportPurgeOperation(
@@ -400,101 +351,118 @@ export async function startImportPurgeOperation(
     };
   }
 
-  if (options?.operationId) {
-    const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
-    if (existingById) {
-      return { success: true, reused: true, operation: existingById };
+  try {
+    if (options?.operationId) {
+      const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
+      if (existingById) {
+        return { success: true, reused: true, operation: existingById };
+      }
     }
-  }
 
-  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
-    return {
-      success: false,
-      statusCode: 503,
-      code: 'DATABASE_UNAVAILABLE',
-      error: 'Database authoritative Supabase belum dikonfigurasi pada server.'
-    };
-  }
-
-  let targetIds: string[] = [];
-  if (bridge.isSupabaseMode()) {
-    const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
-    if (!lookupRes.success || !lookupRes.data) {
+    if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
       return {
         success: false,
-        statusCode: lookupRes.error?.isUnavailable ? 503 : 500,
-        code: lookupRes.error?.code || 'QUERY_FAILED',
-        error:
-          lookupRes.error?.message ||
-          `Gagal mengambil daftar Work Order tanggal import ${retention.cleanDate} dari Supabase.`
+        statusCode: 503,
+        code: 'DATABASE_UNAVAILABLE',
+        error: 'Database authoritative Supabase belum dikonfigurasi pada server.'
       };
     }
-    targetIds = lookupRes.data.map(r => r.id);
-  } else if (bridge.isLocalJsonModeAllowed()) {
-    targetIds = (bridge.db?.tickets || [])
-      .filter((t: any) => matchesTicketImportDate(t, retention.cleanDate))
-      .map((t: any) => String(t.id));
-  }
 
-  const cleanTargetIds = Array.from(new Set(targetIds.map(id => String(id).trim()).filter(Boolean)));
-  if (cleanTargetIds.length === 0) {
+    let targetIds: string[] = [];
+    if (bridge.isSupabaseMode()) {
+      const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
+      if (!lookupRes.success || !lookupRes.data) {
+        return {
+          success: false,
+          statusCode: lookupRes.error?.isUnavailable ? 503 : 500,
+          code: lookupRes.error?.code || 'QUERY_FAILED',
+          error: sanitizePublicErrorMessage(
+            lookupRes.error?.message,
+            `Gagal mengambil daftar Work Order tanggal import ${retention.cleanDate} dari Supabase.`
+          )
+        };
+      }
+      targetIds = lookupRes.data.map(r => r.id);
+    } else if (bridge.isLocalJsonModeAllowed()) {
+      targetIds = (bridge.db?.tickets || [])
+        .filter((t: any) => matchesTicketImportDate(t, retention.cleanDate))
+        .map((t: any) => String(t.id));
+    }
+
+    const cleanTargetIds = Array.from(new Set(targetIds.map(id => String(id).trim()).filter(Boolean)));
+    if (cleanTargetIds.length === 0) {
+      return {
+        success: false,
+        statusCode: 404,
+        code: 'NO_MATCHING_WORK_ORDERS',
+        error: `Tidak ditemukan Work Order aktif yang diimpor pada tanggal ${retention.cleanDate}.`
+      };
+    }
+
+    const fingerprint = buildSoftDeleteFingerprint(
+      actor.id,
+      'import_purge',
+      cleanTargetIds,
+      cleanReason,
+      retention.cleanDate
+    );
+
+    const inFlight = await findActiveOrRecentBulkJob(bridge, {
+      jobType: 'import_purge',
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (inFlight.length > 0) {
+      const full = await loadSoftDeleteOperation(bridge, inFlight[0].id);
+      if (full) return { success: true, reused: true, operation: full };
+    }
+
+    const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
+    const operationId = makeSoftDeleteOperationId(options?.operationId);
+
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: operationId,
+      jobType: 'import_purge',
+      fingerprint,
+      actor,
+      chunkSize,
+      params: {
+        reason: cleanReason,
+        importDate: retention.cleanDate
+      },
+      summary: {
+        stageLabel: `Menyiapkan penghapusan ${cleanTargetIds.length} WO tanggal ${retention.cleanDate}...`,
+        auditLogged: false
+      },
+      items: cleanTargetIds.map(id => ({
+        targetId: id,
+        inputPayload: { targetId: id, importDate: retention.cleanDate }
+      }))
+    });
+
+    logBulkOpEvent({
+      jobId: operationId,
+      jobType: 'import_purge',
+      stage: 'job_created',
+      total: cleanTargetIds.length,
+      actorRole: actor.role
+    });
+
+    return {
+      success: true,
+      reused: false,
+      operation: mapBundleToSoftDeleteState(created.job, created.items)
+    };
+  } catch (err: any) {
+    const pErr = err as BulkJobPersistenceError;
     return {
       success: false,
-      statusCode: 404,
-      code: 'NO_MATCHING_WORK_ORDERS',
-      error: `Tidak ditemukan Work Order aktif yang diimpor pada tanggal ${retention.cleanDate}.`
+      statusCode: pErr.httpStatus || 500,
+      code: pErr.code || 'SOFT_DELETE_START_FAILED',
+      error: sanitizePublicErrorMessage(err, 'Gagal menyiapkan operasi hapus batch import.')
     };
   }
-
-  const fingerprint = buildSoftDeleteFingerprint(
-    actor.id,
-    'import_purge',
-    cleanTargetIds,
-    cleanReason,
-    retention.cleanDate
-  );
-
-  const inFlight = await findInFlightSoftDeleteByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, operation: inFlight };
-  }
-
-  const nowIso = new Date().toISOString();
-  const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
-
-  const op: SoftDeleteOperationState = {
-    operationId: makeSoftDeleteOperationId(options?.operationId),
-    fingerprint,
-    mode: 'import_purge',
-    importDate: retention.cleanDate,
-    status: 'preparing',
-    stageLabel: `Menyiapkan penghapusan ${cleanTargetIds.length} WO tanggal ${retention.cleanDate}...`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: cleanReason,
-    totalCount: cleanTargetIds.length,
-    processedCount: 0,
-    succeededCount: 0,
-    alreadyDeletedCount: 0,
-    protectedCount: 0,
-    notFoundCount: 0,
-    failedCount: 0,
-    chunkSize,
-    nextIndex: 0,
-    targetIds: cleanTargetIds,
-    deletedIds: [],
-    alreadyDeletedIds: [],
-    failedItems: [],
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-
-  await saveSoftDeleteOperation(bridge, op);
-  return { success: true, reused: false, operation: op };
 }
 
 export async function startBulkSoftDeleteOperation(
@@ -542,76 +510,90 @@ export async function startBulkSoftDeleteOperation(
     };
   }
 
-  if (options?.operationId) {
-    const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
-    if (existingById) {
-      return { success: true, reused: true, operation: existingById };
+  try {
+    if (options?.operationId) {
+      const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
+      if (existingById) {
+        return { success: true, reused: true, operation: existingById };
+      }
     }
-  }
 
-  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+    if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        statusCode: 503,
+        code: 'DATABASE_UNAVAILABLE',
+        error: 'Database authoritative Supabase belum dikonfigurasi pada server.'
+      };
+    }
+
+    const fingerprint = buildSoftDeleteFingerprint(
+      actor.id,
+      'bulk_soft_delete',
+      cleanTargetIds,
+      cleanReason
+    );
+
+    const inFlight = await findActiveOrRecentBulkJob(bridge, {
+      jobType: 'bulk_soft_delete',
+      fingerprint,
+      onlyActive: true,
+      limit: 1
+    });
+    if (inFlight.length > 0) {
+      const full = await loadSoftDeleteOperation(bridge, inFlight[0].id);
+      if (full) return { success: true, reused: true, operation: full };
+    }
+
+    const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
+    const operationId = makeSoftDeleteOperationId(options?.operationId);
+
+    const created = await createBulkOperationJobRecord(bridge, {
+      jobId: operationId,
+      jobType: 'bulk_soft_delete',
+      fingerprint,
+      actor,
+      chunkSize,
+      params: { reason: cleanReason },
+      summary: {
+        stageLabel: `Menyiapkan soft delete ${cleanTargetIds.length} Work Order...`,
+        auditLogged: false
+      },
+      items: cleanTargetIds.map(id => ({
+        targetId: id,
+        inputPayload: { targetId: id }
+      }))
+    });
+
+    logBulkOpEvent({
+      jobId: operationId,
+      jobType: 'bulk_soft_delete',
+      stage: 'job_created',
+      total: cleanTargetIds.length,
+      actorRole: actor.role
+    });
+
+    return {
+      success: true,
+      reused: false,
+      operation: mapBundleToSoftDeleteState(created.job, created.items)
+    };
+  } catch (err: any) {
+    const pErr = err as BulkJobPersistenceError;
     return {
       success: false,
-      statusCode: 503,
-      code: 'DATABASE_UNAVAILABLE',
-      error: 'Database authoritative Supabase belum dikonfigurasi pada server.'
+      statusCode: pErr.httpStatus || 500,
+      code: pErr.code || 'SOFT_DELETE_START_FAILED',
+      error: sanitizePublicErrorMessage(err, 'Gagal menyiapkan operasi hapus massal Work Order.')
     };
   }
-
-  const fingerprint = buildSoftDeleteFingerprint(
-    actor.id,
-    'bulk_soft_delete',
-    cleanTargetIds,
-    cleanReason
-  );
-
-  const inFlight = await findInFlightSoftDeleteByFingerprint(bridge, fingerprint);
-  if (inFlight) {
-    return { success: true, reused: true, operation: inFlight };
-  }
-
-  const nowIso = new Date().toISOString();
-  const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
-
-  const op: SoftDeleteOperationState = {
-    operationId: makeSoftDeleteOperationId(options?.operationId),
-    fingerprint,
-    mode: 'bulk_soft_delete',
-    status: 'preparing',
-    stageLabel: `Menyiapkan soft delete ${cleanTargetIds.length} Work Order...`,
-    actorUserId: actor.id,
-    actorName: actor.name,
-    actorRole: actor.role,
-    reason: cleanReason,
-    totalCount: cleanTargetIds.length,
-    processedCount: 0,
-    succeededCount: 0,
-    alreadyDeletedCount: 0,
-    protectedCount: 0,
-    notFoundCount: 0,
-    failedCount: 0,
-    chunkSize,
-    nextIndex: 0,
-    targetIds: cleanTargetIds,
-    deletedIds: [],
-    alreadyDeletedIds: [],
-    failedItems: [],
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    completedAt: null,
-    lastError: null,
-    auditLogged: false
-  };
-
-  await saveSoftDeleteOperation(bridge, op);
-  return { success: true, reused: false, operation: op };
 }
 
 export async function stepSoftDeleteOperation(
   bridge: LocalStoreBridge,
   actor: DeletionActor,
   operationId: string,
-  requestedChunkSize?: number
+  _requestedChunkSize?: number
 ): Promise<{
   success: boolean;
   inProgress?: boolean;
@@ -629,8 +611,8 @@ export async function stepSoftDeleteOperation(
     };
   }
 
-  const op = await loadSoftDeleteOperation(bridge, operationId);
-  if (!op) {
+  const loaded = await loadSoftDeleteOperation(bridge, operationId);
+  if (!loaded) {
     return {
       success: false,
       statusCode: 404,
@@ -639,244 +621,228 @@ export async function stepSoftDeleteOperation(
     };
   }
 
-  if (op.status === 'completed' || op.nextIndex >= op.totalCount) {
-    return { success: true, operation: op };
+  if (loaded.status === 'completed' || loaded.status === 'partial' || loaded.nextIndex >= loaded.totalCount) {
+    return { success: true, operation: loaded };
   }
 
-  if (!acquireSoftDeleteStepMutex(op.operationId, actor.id)) {
-    return { success: true, inProgress: true, operation: op };
+  const workerId = makeWorkerLockId('sd');
+  const startedMs = Date.now();
+  const claimRes = await claimNextBulkOperationBatch(bridge, operationId, workerId, 45);
+  if (!claimRes.claimed || !claimRes.batch) {
+    const fresh = (await loadSoftDeleteOperation(bridge, operationId)) || loaded;
+    return {
+      success: true,
+      inProgress: Boolean(claimRes.conflict),
+      operation: fresh
+    };
   }
 
-  try {
-    const chunkSize = Math.max(
-      10,
-      Math.min(100, Number(requestedChunkSize || op.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE)
+  const batch = claimRes.batch;
+  const claimedItems = claimRes.items;
+  const pendingSlice = claimedItems.map(it => it.targetId);
+  const itemByTargetId = new Map(claimedItems.map(it => [it.targetId, it]));
+  const commitResults: BulkOperationItemCommitInput[] = [];
+  const handledIdxSet = new Set<number>();
+
+  const recordItem = (
+    targetId: string,
+    status: BulkOperationItemCommitInput['status'],
+    code?: string,
+    message?: string,
+    woNumber?: string
+  ) => {
+    const item = itemByTargetId.get(targetId);
+    if (!item || handledIdxSet.has(item.itemIndex)) return;
+    handledIdxSet.add(item.itemIndex);
+    commitResults.push({
+      itemIndex: item.itemIndex,
+      status,
+      code,
+      message,
+      woNumber
+    });
+  };
+
+  if (pendingSlice.length > 0 && bridge.isSupabaseMode()) {
+    const batchRes = await softDeleteWorkOrdersBatchInSupabase(
+      pendingSlice,
+      loaded.reason,
+      loaded.actorName
     );
-    const totalBatches = Math.max(1, Math.ceil(op.totalCount / chunkSize));
-    const currentBatchNum = Math.min(totalBatches, Math.floor(op.nextIndex / chunkSize) + 1);
-    const chunkEnd = Math.min(op.totalCount, op.nextIndex + chunkSize);
-    const rawSlice = op.targetIds.slice(op.nextIndex, chunkEnd);
 
-    op.status = 'processing';
-    op.stageLabel = `Menghapus batch ${currentBatchNum}/${totalBatches} (${chunkEnd} dari ${op.totalCount} WO)...`;
-    op.updatedAt = new Date().toISOString();
-    await saveSoftDeleteOperation(bridge, op);
-
-    const alreadyProcessedSet = new Set<string>([
-      ...op.deletedIds,
-      ...op.alreadyDeletedIds
-    ]);
-    const pendingSlice = rawSlice.filter(id => !alreadyProcessedSet.has(id));
-
-    const deletedSet = new Set<string>(op.deletedIds);
-    const alreadyDeletedSet = new Set<string>(op.alreadyDeletedIds);
-    const failedById = new Map<string, { id: string; woNumber?: string; code: string; error: string }>();
-    for (const f of op.failedItems) {
-      failedById.set(f.id, f);
-    }
-
-    if (pendingSlice.length > 0 && bridge.isSupabaseMode()) {
-      const batchRes = await softDeleteWorkOrdersBatchInSupabase(
-        pendingSlice,
-        op.reason,
-        op.actorName
+    if (
+      batchRes.error &&
+      batchRes.succeededIds.length === 0 &&
+      batchRes.alreadyDeletedIds.length === 0
+    ) {
+      const safeMsg = sanitizePublicErrorMessage(
+        batchRes.error.message,
+        'Gagal menghubungi database Supabase saat memproses batch.'
       );
-
-      if (
-        batchRes.error &&
-        batchRes.succeededIds.length === 0 &&
-        batchRes.alreadyDeletedIds.length === 0
-      ) {
-        op.lastError = batchRes.error.message || 'Gagal menghubungi database Supabase saat memproses batch.';
-        op.updatedAt = new Date().toISOString();
-        if (!batchRes.error.isUnavailable) {
-          op.status = 'failed';
-          op.stageLabel = `Gagal pada batch ${currentBatchNum}/${totalBatches}`;
-        } else {
-          op.stageLabel = `Menunggu retry batch ${currentBatchNum}/${totalBatches} (koneksi terputus)`;
-        }
-        await saveSoftDeleteOperation(bridge, op);
-        return {
-          success: false,
-          statusCode: batchRes.error.isUnavailable ? 503 : 500,
-          code: batchRes.error.code || 'SOFT_DELETE_STEP_FAILED',
-          error: op.lastError,
-          operation: op
-        };
+      for (const it of claimedItems) {
+        recordItem(it.targetId, 'failed', batchRes.error.code || 'SOFT_DELETE_STEP_FAILED', safeMsg);
       }
-
-      for (const id of batchRes.succeededIds) {
-        deletedSet.add(id);
-        failedById.delete(id);
-      }
-      for (const id of batchRes.alreadyDeletedIds) {
-        alreadyDeletedSet.add(id);
-        failedById.delete(id);
-      }
-      for (const id of batchRes.protectedIds) {
-        op.protectedCount += 1;
-        failedById.set(id, {
-          id,
-          code: 'PROTECTED_RECORD',
-          error: 'Record WO produksi dilindungi secara mutlak.'
-        });
-      }
-      for (const id of batchRes.lockedIds) {
-        failedById.set(id, {
-          id,
-          code: 'ACTIVE_IMPORT_IN_PROGRESS',
-          error: 'Work Order terkait job import yang masih aktif.'
-        });
-      }
-      for (const id of batchRes.notFoundIds) {
-        op.notFoundCount += 1;
-        alreadyDeletedSet.add(id);
-      }
-      for (const f of batchRes.failed) {
-        failedById.set(f.id, {
-          id: f.id,
-          code: f.code,
-          error: f.message
-        });
-      }
-
-      for (const updatedTicket of batchRes.updatedTickets) {
-        if (updatedTicket) {
-          bridge.broadcastSupabaseChange('work_orders', 'DELETE', updatedTicket);
-        }
-      }
+      await commitBulkOperationBatch(
+        bridge,
+        operationId,
+        batch.batchNumber,
+        workerId,
+        commitResults,
+        Math.max(1, Date.now() - startedMs)
+      );
+      const updatedOp = (await loadSoftDeleteOperation(bridge, operationId)) || loaded;
+      return {
+        success: false,
+        statusCode: batchRes.error.isUnavailable ? 503 : 500,
+        code: batchRes.error.code || 'SOFT_DELETE_STEP_FAILED',
+        error: safeMsg,
+        operation: updatedOp
+      };
     }
 
-    // Mirror / execute on Local JSON store when permitted
-    if (pendingSlice.length > 0 && bridge.isLocalJsonModeAllowed()) {
-      const nowIso = new Date().toISOString();
-      const targetSet = new Set(pendingSlice);
-      const ticketsList: any[] = bridge.db?.tickets || [];
-      const foundLocal = new Set<string>();
+    for (const id of batchRes.succeededIds) recordItem(id, 'succeeded', 'DELETED');
+    for (const id of batchRes.alreadyDeletedIds) recordItem(id, 'skipped', 'ALREADY_DELETED');
+    for (const id of batchRes.notFoundIds) recordItem(id, 'skipped', 'NOT_FOUND');
+    for (const id of batchRes.protectedIds) {
+      recordItem(id, 'failed', 'PROTECTED_RECORD', 'Record WO produksi dilindungi secara mutlak.');
+    }
+    for (const id of batchRes.lockedIds) {
+      recordItem(id, 'failed', 'ACTIVE_IMPORT_IN_PROGRESS', 'Work Order terkait job import yang masih aktif.');
+    }
+    for (const f of batchRes.failed) {
+      recordItem(f.id, 'failed', f.code, sanitizePublicErrorMessage(f.message));
+    }
 
-      for (const t of ticketsList) {
-        if (!t || (!targetSet.has(String(t.id)) && !targetSet.has(String(t.woNumber || '')))) {
-          continue;
-        }
-        const tId = String(t.id);
-        foundLocal.add(tId);
-        if (t.woNumber) foundLocal.add(String(t.woNumber));
-
-        if (!bridge.isSupabaseMode()) {
-          if (
-            PROTECTED_PRODUCTION_WO_IDS.has(tId) ||
-            PROTECTED_PRODUCTION_WO_IDS.has(String(t.woNumber || '')) ||
-            PROTECTED_WO_NUMBERS.has(String(t.woNumber || '').toUpperCase())
-          ) {
-            op.protectedCount += 1;
-            failedById.set(tId, {
-              id: tId,
-              woNumber: t.woNumber,
-              code: 'PROTECTED_RECORD',
-              error: 'Record WO produksi dilindungi secara mutlak.'
-            });
-            continue;
-          }
-          if (t.isDeleted) {
-            alreadyDeletedSet.add(tId);
-            continue;
-          }
-        }
-
-        if (!bridge.isSupabaseMode() || deletedSet.has(tId)) {
-          t.isDeleted = true;
-          t.deletedAt = nowIso;
-          t.deletedBy = op.actorName;
-          t.deletionReason = op.reason;
-          t.updatedAt = nowIso;
-          t.updatedBy = op.actorName;
-          if (!bridge.isSupabaseMode()) {
-            deletedSet.add(tId);
-          }
-        }
+    for (const updatedTicket of batchRes.updatedTickets) {
+      if (updatedTicket) {
+        bridge.broadcastSupabaseChange('work_orders', 'DELETE', updatedTicket);
       }
+    }
+  }
+
+  if (pendingSlice.length > 0 && bridge.isLocalJsonModeAllowed()) {
+    const nowIso = new Date().toISOString();
+    const targetSet = new Set(pendingSlice);
+    const ticketsList: any[] = bridge.db?.tickets || [];
+    const foundLocal = new Set<string>();
+
+    for (const t of ticketsList) {
+      if (!t || (!targetSet.has(String(t.id)) && !targetSet.has(String(t.woNumber || '')))) continue;
+      const tId = String(t.id);
+      foundLocal.add(tId);
+      if (t.woNumber) foundLocal.add(String(t.woNumber));
 
       if (!bridge.isSupabaseMode()) {
-        for (const id of pendingSlice) {
-          if (!foundLocal.has(id) && !deletedSet.has(id) && !alreadyDeletedSet.has(id) && !failedById.has(id)) {
-            op.notFoundCount += 1;
-            alreadyDeletedSet.add(id);
-          }
+        if (
+          PROTECTED_PRODUCTION_WO_IDS.has(tId) ||
+          PROTECTED_PRODUCTION_WO_IDS.has(String(t.woNumber || '')) ||
+          PROTECTED_WO_NUMBERS.has(String(t.woNumber || '').toUpperCase())
+        ) {
+          recordItem(tId, 'failed', 'PROTECTED_RECORD', 'Record WO produksi dilindungi secara mutlak.', t.woNumber);
+          continue;
+        }
+        if (t.isDeleted) {
+          recordItem(tId, 'skipped', 'ALREADY_DELETED', undefined, t.woNumber);
+          continue;
         }
       }
-      bridge.saveDatabaseToDisk();
-    }
 
-    op.deletedIds = Array.from(deletedSet);
-    op.alreadyDeletedIds = Array.from(alreadyDeletedSet);
-    op.failedItems = Array.from(failedById.values());
-    op.nextIndex = chunkEnd;
-    op.succeededCount = op.deletedIds.length;
-    op.alreadyDeletedCount = op.alreadyDeletedIds.length;
-    op.failedCount = op.failedItems.length;
-    op.processedCount = Math.min(
-      op.totalCount,
-      op.succeededCount + op.alreadyDeletedCount + op.failedCount
-    );
-    op.lastError = op.failedItems[0]?.error || null;
-    op.updatedAt = new Date().toISOString();
-
-    if (op.nextIndex >= op.totalCount) {
-      const anySuccess = op.succeededCount + op.alreadyDeletedCount > 0;
-      if (op.failedCount === 0) {
-        op.status = 'completed';
-        op.stageLabel = `Selesai: ${op.succeededCount} WO berhasil dihapus.`;
-      } else if (anySuccess) {
-        op.status = 'partial';
-        op.stageLabel = `Sebagian berhasil: ${op.succeededCount} dihapus, ${op.failedCount} gagal.`;
-      } else {
-        op.status = 'failed';
-        op.stageLabel = `Gagal menghapus ${op.failedCount} WO.`;
-      }
-      op.completedAt = new Date().toISOString();
-
-      if (!op.auditLogged) {
-        op.auditLogged = true;
-        await recordDeletionLog(bridge, {
-          transactionId: op.operationId,
-          deletionType: 'soft_delete',
-          category: 'work_orders',
-          sourceTable: 'work_orders',
-          recordId:
-            op.mode === 'import_purge'
-              ? String(op.importDate || op.deletedIds[0] || op.operationId)
-              : op.deletedIds.slice(0, 10).join(',') || op.operationId,
-          actorUserId: op.actorUserId,
-          actorName: op.actorName,
-          actorRole: op.actorRole,
-          reason: op.reason,
-          relatedCounts: {
-            total: op.totalCount,
-            succeeded: op.succeededCount,
-            alreadyDeleted: op.alreadyDeletedCount,
-            protected: op.protectedCount,
-            failed: op.failedCount
-          },
-          status: op.status === 'failed' ? 'failed' : 'success',
-          metadata: {
-            mode: op.mode,
-            importDate: op.importDate || null,
-            chunkSize
-          }
-        });
-        await bridge.logServerAuditAsync(
-          op.mode === 'import_purge' ? 'Imported Tickets Soft Deleted by Date' : 'Bulk WO Soft Deleted',
-          op.mode === 'import_purge' ? 'import_batch' : 'ticket',
-          op.importDate || `${op.succeededCount} items`,
-          `Super Admin ${op.actorName} menandai soft delete ${op.succeededCount} dari ${op.totalCount} WO (${op.mode}${op.importDate ? ` tanggal ${op.importDate}` : ''}). Alasan: ${op.reason}`,
-          { id: op.actorUserId, name: op.actorName, role: op.actorRole }
-        );
+      if (!bridge.isSupabaseMode() || handledIdxSet.has(itemByTargetId.get(tId)?.itemIndex ?? -1)) {
+        t.isDeleted = true;
+        t.deletedAt = nowIso;
+        t.deletedBy = loaded.actorName;
+        t.deletionReason = loaded.reason;
+        t.updatedAt = nowIso;
+        t.updatedBy = loaded.actorName;
+        if (!bridge.isSupabaseMode()) {
+          recordItem(tId, 'succeeded', 'DELETED', undefined, t.woNumber);
+        }
       }
     }
 
-    await saveSoftDeleteOperation(bridge, op);
-    return { success: true, operation: op };
-  } finally {
-    releaseSoftDeleteStepMutex(op.operationId);
+    if (!bridge.isSupabaseMode()) {
+      for (const id of pendingSlice) {
+        if (!foundLocal.has(id)) {
+          recordItem(id, 'skipped', 'NOT_FOUND');
+        }
+      }
+    }
+    bridge.saveDatabaseToDisk();
   }
+
+  // Ensure every claimed item has a status commit entry
+  for (const it of claimedItems) {
+    if (!handledIdxSet.has(it.itemIndex)) {
+      recordItem(it.targetId, 'skipped', 'ALREADY_HANDLED');
+    }
+  }
+
+  const durationMs = Math.max(1, Date.now() - startedMs);
+  const committed = await commitBulkOperationBatch(
+    bridge,
+    operationId,
+    batch.batchNumber,
+    workerId,
+    commitResults,
+    durationMs
+  );
+
+  const updatedOp = (await loadSoftDeleteOperation(bridge, operationId)) || mapBundleToSoftDeleteState(committed.job, []);
+
+  if (!committed.hasMorePending && !updatedOp.auditLogged) {
+    await updateBulkOperationJobMetadata(bridge, operationId, {
+      summary: { ...(committed.job.summary || {}), auditLogged: true, stageLabel: updatedOp.stageLabel }
+    });
+    updatedOp.auditLogged = true;
+    await recordDeletionLog(bridge, {
+      transactionId: updatedOp.operationId,
+      deletionType: 'soft_delete',
+      category: 'work_orders',
+      sourceTable: 'work_orders',
+      recordId:
+        updatedOp.mode === 'import_purge'
+          ? String(updatedOp.importDate || updatedOp.deletedIds[0] || updatedOp.operationId)
+          : updatedOp.deletedIds.slice(0, 10).join(',') || updatedOp.operationId,
+      actorUserId: updatedOp.actorUserId,
+      actorName: updatedOp.actorName,
+      actorRole: updatedOp.actorRole,
+      reason: updatedOp.reason,
+      relatedCounts: {
+        total: updatedOp.totalCount,
+        succeeded: updatedOp.succeededCount,
+        alreadyDeleted: updatedOp.alreadyDeletedCount,
+        protected: updatedOp.protectedCount,
+        failed: updatedOp.failedCount
+      },
+      status: updatedOp.status === 'failed' ? 'failed' : 'success',
+      metadata: {
+        mode: updatedOp.mode,
+        importDate: updatedOp.importDate || null,
+        chunkSize: updatedOp.chunkSize
+      }
+    });
+    await bridge.logServerAuditAsync(
+      updatedOp.mode === 'import_purge' ? 'Imported Tickets Soft Deleted by Date' : 'Bulk WO Soft Deleted',
+      updatedOp.mode === 'import_purge' ? 'import_batch' : 'ticket',
+      updatedOp.importDate || `${updatedOp.succeededCount} items`,
+      `Super Admin ${updatedOp.actorName} menandai soft delete ${updatedOp.succeededCount} dari ${updatedOp.totalCount} WO (${updatedOp.mode}${updatedOp.importDate ? ` tanggal ${updatedOp.importDate}` : ''}). Alasan: ${updatedOp.reason}`,
+      { id: updatedOp.actorUserId, name: updatedOp.actorName, role: updatedOp.actorRole }
+    );
+  }
+
+  logBulkOpEvent({
+    jobId: operationId,
+    jobType: committed.job.jobType,
+    stage: committed.hasMorePending ? 'batch_committed' : 'job_completed',
+    batchNumber: batch.batchNumber,
+    durationMs,
+    processed: updatedOp.processedCount,
+    succeeded: updatedOp.succeededCount,
+    failed: updatedOp.failedCount,
+    skipped: updatedOp.alreadyDeletedCount,
+    total: updatedOp.totalCount,
+    actorRole: actor.role
+  });
+
+  return { success: true, operation: updatedOp };
 }

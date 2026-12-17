@@ -2323,7 +2323,7 @@ export async function getAllInstallerWorkOrdersFromSupabasePaginated(
 
 export async function getWorkOrdersByImportJobFromSupabase(
   jobId: string,
-  options: { limit?: number } = {}
+  options: { limit?: number; offset?: number } = {}
 ): Promise<SupabaseOpResult<any[]>> {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -2335,13 +2335,16 @@ export async function getWorkOrdersByImportJobFromSupabase(
   }
 
   const maxRows = Math.min(5000, Math.max(1, Number(options.limit || 3000) || 3000));
-  const safePrefix = sanitizePostgrestIlikeTerm(`${cleanJobId}_b`);
+  const startOffset = Math.max(0, Number(options.offset || 0) || 0);
+  const rangeStartPrefix = `${cleanJobId}_b`;
+  const rangeEndPrefix = `${cleanJobId}_c`;
+  const safePrefix = sanitizePostgrestIlikeTerm(rangeStartPrefix);
   const chunkSize = 1000;
   const collected: any[] = [];
   let forceWildcardSelect = false;
 
   try {
-    let offset = 0;
+    let offset = startOffset;
     while (collected.length < maxRows) {
       const fetchSize = Math.min(chunkSize, maxRows - collected.length);
       let pageData: any[] | null = null;
@@ -2356,7 +2359,7 @@ export async function getWorkOrdersByImportJobFromSupabase(
           .eq('is_archived', false);
 
         if (!missingWorkOrderColumnsCache.has('import_batch_id')) {
-          query = query.ilike('import_batch_id', `${safePrefix}%`);
+          query = query.gte('import_batch_id', rangeStartPrefix).lt('import_batch_id', rangeEndPrefix);
         } else {
           query = query.ilike('payload->>importBatchId', `${safePrefix}%`);
         }
@@ -2694,51 +2697,76 @@ export async function getClassifiedWorkOrdersFromSupabase(
 
   if (canUseLiveView) {
     try {
-      let query = client.from('v_work_orders_classified').select('*');
-      if (options.classification) {
-        query = query.eq('wo_classification', options.classification);
-      }
-      if (options.area) {
-        query = query.eq('area', options.area);
-      }
-      if (options.contractorId) {
-        query = query.eq('contractor_id', options.contractorId);
-      }
-      if (options.installerName) {
-        query = query.eq('installer_name', options.installerName);
-      }
-      if (options.appointmentDate) {
-        query = query.eq('appointment_date', options.appointmentDate);
-      }
-
-      if (options.classification === 'OVERDUE') {
-        query = query.order('appointment_date', { ascending: true });
-      } else {
-        query = query.order('created_at', { ascending: false });
-      }
+      const buildViewQuery = () => {
+        let q = client.from('v_work_orders_classified').select('*');
+        if (options.classification) {
+          q = q.eq('wo_classification', options.classification);
+        }
+        if (options.area) {
+          q = q.eq('area', options.area);
+        }
+        if (options.contractorId) {
+          q = q.eq('contractor_id', options.contractorId);
+        }
+        if (options.installerName) {
+          q = q.eq('installer_name', options.installerName);
+        }
+        if (options.appointmentDate) {
+          q = q.eq('appointment_date', options.appointmentDate);
+        }
+        if (options.classification === 'OVERDUE') {
+          q = q.order('appointment_date', { ascending: true }).order('id', { ascending: true });
+        } else {
+          q = q.order('created_at', { ascending: false }).order('id', { ascending: true });
+        }
+        return q;
+      };
 
       if (typeof options.limit === 'number' && options.limit > 0) {
-        query = query.limit(options.limit);
-      }
-      if (typeof options.offset === 'number' && options.offset > 0) {
-        query = query.range(options.offset, options.offset + (options.limit || 50) - 1);
-      }
-
-      const { data, error } = await query;
-      if (!error) {
-        const tickets = (data || []).map((row: any) => attachClassificationMetadata(postgresRowToTicket(row), refDate));
-        return { success: true, data: tickets };
-      }
-
-      const code = String((error as any)?.code || '');
-      const msg = String((error as any)?.message || '');
-      const viewMissing =
-        code === '42P01' ||
-        code === 'PGRST205' ||
-        msg.toLowerCase().includes('v_work_orders_classified');
-      if (!viewMissing) {
-        const classified = classifySupabaseError(error);
-        console.error('[Supabase DAL] v_work_orders_classified query failed:', classified.message);
+        const start = typeof options.offset === 'number' && options.offset >= 0 ? options.offset : 0;
+        const { data, error } = await buildViewQuery().range(start, start + options.limit - 1);
+        if (!error) {
+          const tickets = (data || []).map((row: any) => attachClassificationMetadata(postgresRowToTicket(row), refDate));
+          return { success: true, data: tickets };
+        }
+        const code = String((error as any)?.code || '');
+        const msg = String((error as any)?.message || '');
+        const viewMissing =
+          code === '42P01' || code === 'PGRST205' || msg.toLowerCase().includes('v_work_orders_classified');
+        if (!viewMissing) {
+          const classified = classifySupabaseError(error);
+          console.error('[Supabase DAL] v_work_orders_classified query failed:', classified.message);
+        }
+      } else {
+        // Unbounded read: paginate in 1,000-row chunks so >1,000 overdue WOs are never silently truncated
+        const CHUNK_SIZE = 1000;
+        const MAX_CHUNKS = 25;
+        const allViewRows: any[] = [];
+        let viewError: any = null;
+        for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+          const start = chunkIdx * CHUNK_SIZE;
+          const end = start + CHUNK_SIZE - 1;
+          const { data, error } = await buildViewQuery().range(start, end);
+          if (error) {
+            viewError = error;
+            break;
+          }
+          const rows = Array.isArray(data) ? data : [];
+          allViewRows.push(...rows);
+          if (rows.length < CHUNK_SIZE) break;
+        }
+        if (!viewError) {
+          const tickets = allViewRows.map((row: any) => attachClassificationMetadata(postgresRowToTicket(row), refDate));
+          return { success: true, data: tickets };
+        }
+        const code = String((viewError as any)?.code || '');
+        const msg = String((viewError as any)?.message || '');
+        const viewMissing =
+          code === '42P01' || code === 'PGRST205' || msg.toLowerCase().includes('v_work_orders_classified');
+        if (!viewMissing) {
+          const classified = classifySupabaseError(viewError);
+          console.error('[Supabase DAL] v_work_orders_classified paginated query failed:', classified.message);
+        }
       }
     } catch {
       // Fallback transparently to base table below
@@ -2753,6 +2781,173 @@ export async function getClassifiedWorkOrdersFromSupabase(
     .filter(t => (!options.classification ? true : classifyWorkOrderServer(t, refDate).classification === options.classification));
 
   return { success: true, data: enriched };
+}
+
+export interface DbCursorWorkOrdersOptions extends DbPaginatedWorkOrdersOptions {
+  cursorCreatedAt?: string;
+  cursorId?: string;
+}
+
+export interface DbCursorWorkOrdersResult {
+  tickets: any[];
+  limit: number;
+  hasMore: boolean;
+  nextCursor: { createdAt: string; id: string } | null;
+}
+
+/**
+ * Deterministic keyset/cursor pagination ordered by `(created_at DESC, id ASC)` backed by
+ * `idx_work_orders_active_keyset` so exports scale to 10,000+ Work Orders with O(1) seek cost
+ * and zero duplicates or missed rows across concurrent mutations.
+ */
+export async function getWorkOrdersCursorPageFromSupabase(
+  options: DbCursorWorkOrdersOptions = {}
+): Promise<SupabaseOpResult<DbCursorWorkOrdersResult>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+
+  const limit = Math.min(1000, Math.max(1, Number(options.limit || 500) || 500));
+  const fetchLimit = limit + 1;
+
+  const applyFilters = (baseQuery: any, useExtendedInstallerCols = true) => {
+    let q = baseQuery;
+    if (!options.includeDeleted) {
+      q = q.eq('is_deleted', false);
+    }
+    if (!options.includeArchived) {
+      q = q.eq('is_archived', false);
+    }
+    if (options.area && options.area.toLowerCase() !== 'all') {
+      q = q.ilike('area', options.area.trim());
+    }
+    if (options.contractorId) {
+      q = q.eq('contractor_id', options.contractorId.trim());
+    }
+    if (options.contractor && options.contractor.toLowerCase() !== 'all') {
+      const cVal = sanitizePostgrestIlikeTerm(options.contractor);
+      if (cVal) {
+        q = q.or(`contractor_name.ilike.%${cVal}%,contactor_name.ilike.%${cVal}%`);
+      }
+    }
+    if (options.installerName) {
+      q = q.ilike('installer_name', options.installerName.trim());
+    }
+    if (options.appointmentDate) {
+      q = q.eq('appointment_date', options.appointmentDate.trim());
+    }
+    if (options.appointmentDateFrom) {
+      q = q.gte('appointment_date', options.appointmentDateFrom.trim());
+    }
+    if (options.appointmentDateTo) {
+      q = q.lte('appointment_date', options.appointmentDateTo.trim());
+    }
+    if (options.statusWOAgent && options.statusWOAgent.toLowerCase() !== 'all') {
+      q = q.ilike('status_wo_agent', options.statusWOAgent.trim());
+    }
+    if (options.statusWOInstaller && options.statusWOInstaller.toLowerCase() !== 'all') {
+      q = q.ilike('status_wo_installer', options.statusWOInstaller.trim());
+    }
+    if (options.search && options.search.trim()) {
+      const s = sanitizePostgrestIlikeTerm(options.search);
+      if (s) {
+        q = q.or(
+          `wo_number.ilike.%${s}%,id_customer.ilike.%${s}%,customer_name.ilike.%${s}%,area.ilike.%${s}%,contractor_name.ilike.%${s}%,installer_name.ilike.%${s}%`
+        );
+      }
+    }
+    if (options.userRole === 'installer' && options.userId) {
+      const candidateUids = Array.from(
+        new Set([options.userId, options.userFirebaseUid].map(v => String(v || '').trim()).filter(Boolean))
+      );
+      const installerOrParts: string[] = [];
+      for (const uid of candidateUids) {
+        const safeUid = sanitizePostgrestQuotedValue(uid);
+        if (useExtendedInstallerCols) {
+          if (!missingWorkOrderColumnsCache.has('installer_id')) installerOrParts.push(`installer_id.eq.${safeUid}`);
+          if (!missingWorkOrderColumnsCache.has('installer_uid')) installerOrParts.push(`installer_uid.eq.${safeUid}`);
+          if (!missingWorkOrderColumnsCache.has('assigned_to_uid')) installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
+        }
+        installerOrParts.push(`payload->>installerId.eq.${safeUid}`, `payload->>installerUid.eq.${safeUid}`);
+      }
+      if (installerOrParts.length > 0) q = q.or(installerOrParts.join(','));
+    } else if (options.userRole === 'leader' && options.userContractor) {
+      const lc = sanitizePostgrestIlikeTerm(options.userContractor);
+      if (lc) q = q.or(`contractor_name.ilike.%${lc}%,contactor_name.ilike.%${lc}%`);
+    }
+
+    if (options.cursorCreatedAt && options.cursorId) {
+      const safeTs = sanitizePostgrestQuotedValue(options.cursorCreatedAt);
+      const safeId = sanitizePostgrestQuotedValue(options.cursorId);
+      q = q.or(`created_at.lt.${safeTs},and(created_at.eq.${safeTs},id.gt.${safeId})`);
+    } else if (options.cursorId) {
+      q = q.gt('id', options.cursorId);
+    }
+
+    return q;
+  };
+
+  try {
+    let useExtendedCols = !(
+      missingWorkOrderColumnsCache.has('installer_id') &&
+      missingWorkOrderColumnsCache.has('installer_uid') &&
+      missingWorkOrderColumnsCache.has('assigned_to_uid')
+    );
+    let forceWildcardSelect = false;
+    let data: any[] | null = null;
+    let error: any = null;
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const selectCols = forceWildcardSelect ? '*' : getCompatWorkOrderListColumns();
+      const query = applyFilters(client.from('work_orders').select(selectCols), useExtendedCols)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .limit(fetchLimit);
+
+      const res = await query;
+      data = res.data as any;
+      error = res.error;
+      if (!error || !isMissingSchemaObjectError(error)) break;
+      const recorded = recordMissingWorkOrderColumn(error);
+      if (
+        recorded === 'installer_id' &&
+        missingWorkOrderColumnsCache.has('installer_uid') &&
+        missingWorkOrderColumnsCache.has('assigned_to_uid')
+      ) {
+        useExtendedCols = false;
+      }
+      if (!recorded) {
+        if (forceWildcardSelect) break;
+        forceWildcardSelect = true;
+      }
+    }
+
+    if (error) {
+      return { success: false, error: classifySupabaseError(error) };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const tickets = pageRows.map(postgresRowToTicket);
+
+    return {
+      success: true,
+      data: {
+        tickets,
+        limit,
+        hasMore,
+        nextCursor:
+          hasMore && lastRow?.id && lastRow?.created_at
+            ? { createdAt: String(lastRow.created_at), id: String(lastRow.id) }
+            : null
+      }
+    };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
 }
 
 /**
@@ -3137,7 +3332,11 @@ export async function insertWorkOrderToSupabase(ticket: any): Promise<SupabaseOp
  * - Never modifies statuses automatically.
  * - Safely merges payload and additional_fields without overwriting untouched data.
  */
-export async function updateWorkOrderInSupabase(id: string, updates: Record<string, any>): Promise<SupabaseOpResult<any>> {
+export async function updateWorkOrderInSupabase(
+  id: string,
+  updates: Record<string, any>,
+  options: { existingRow?: any; preloadedExistingTicket?: any } = {}
+): Promise<SupabaseOpResult<any>> {
   if (!id || typeof id !== 'string' || !id.trim()) {
     return { success: false, error: { code: 'INVALID_ID', message: 'ID Work Order wajib diisi.' } };
   }
@@ -3164,21 +3363,28 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
   }
 
   try {
-    // 1. Fetch current existing row to ensure atomic partial update
-    const { data: existingRow, error: fetchError } = await client
-      .from('work_orders')
-      .select('*')
-      .eq('id', cleanId)
-      .maybeSingle();
-
-    if (fetchError) {
-      return { success: false, error: classifySupabaseError(fetchError) };
+    // 1. Use preloaded authoritative snapshot if supplied by batch executor, otherwise fetch existing row
+    let existingRow: any = options.existingRow || null;
+    if (!existingRow && options.preloadedExistingTicket && String(options.preloadedExistingTicket.id || '') === cleanId) {
+      existingRow = ticketToPostgresRow(options.preloadedExistingTicket);
     }
     if (!existingRow) {
-      return {
-        success: false,
-        error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
-      };
+      const { data: fetchedRow, error: fetchError } = await client
+        .from('work_orders')
+        .select('*')
+        .eq('id', cleanId)
+        .maybeSingle();
+
+      if (fetchError) {
+        return { success: false, error: classifySupabaseError(fetchError) };
+      }
+      if (!fetchedRow) {
+        return {
+          success: false,
+          error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
+        };
+      }
+      existingRow = fetchedRow;
     }
 
     // 2. Validate date fields: if provided and invalid, reject immediately without mutating data
@@ -4825,6 +5031,88 @@ export async function listWoNumbersByPrefixFromSupabase(
       .map((r: any) => String(r?.wo_number || '').trim())
       .filter(Boolean);
     return { success: true, data: woList };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
+  }
+}
+
+/**
+ * Batch lookup of existing active replacement Work Orders for a slice of original WO IDs
+ * using the idx_work_orders_rescheduled_from expression index.
+ */
+export async function findReplacementWorkOrdersByOriginalIdsInSupabase(
+  originalWoIds: string[]
+): Promise<SupabaseOpResult<Map<string, any>>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const cleanIds = Array.from(new Set((originalWoIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+  const out = new Map<string, any>();
+  if (cleanIds.length === 0) return { success: true, data: out };
+
+  try {
+    for (let i = 0; i < cleanIds.length; i += 80) {
+      const slice = cleanIds.slice(i, i + 80);
+      const { data, error } = await client
+        .from('work_orders')
+        .select('*')
+        .eq('is_deleted', false)
+        .in('payload->>rescheduledFromWoId', slice)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
+      }
+      for (const row of data || []) {
+        const ticket = postgresRowToTicket(row);
+        const origId = String(ticket?.rescheduledFromWoId || row?.payload?.rescheduledFromWoId || '').trim();
+        if (origId && !out.has(origId)) {
+          out.set(origId, ticket);
+        }
+      }
+    }
+    return { success: true, data: out };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
+  }
+}
+
+/**
+ * Batch lookup of active WO numbers matching multiple `-RS` prefixes in minimal roundtrips.
+ */
+export async function listWoNumbersByPrefixesFromSupabaseBatch(
+  prefixes: string[]
+): Promise<SupabaseOpResult<Set<string>>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const cleanPrefixes = Array.from(new Set((prefixes || []).map(p => normalizeWoNumber(p)).filter(Boolean)));
+  const resultSet = new Set<string>();
+  if (cleanPrefixes.length === 0) return { success: true, data: resultSet };
+
+  try {
+    for (let i = 0; i < cleanPrefixes.length; i += 25) {
+      const slice = cleanPrefixes.slice(i, i + 25);
+      const orClause = slice
+        .map(p => `wo_number.ilike.${sanitizePostgrestQuotedValue(`${escapePostgrestLikeValue(p)}%`)}`)
+        .join(',');
+      const { data, error } = await client
+        .from('work_orders')
+        .select('wo_number')
+        .eq('is_deleted', false)
+        .or(orClause)
+        .limit(1000);
+      if (error) {
+        return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
+      }
+      for (const row of data || []) {
+        const w = String(row?.wo_number || '').trim();
+        if (w) resultSet.add(w.toUpperCase().replace(/\s+/g, ''));
+      }
+    }
+    return { success: true, data: resultSet };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
   }
@@ -7081,6 +7369,8 @@ export interface ReassignTicketOptions {
   requestId?: string;
   leaveOverride?: boolean;
   leaveOverrideReason?: string | null;
+  preloadedTicket?: any;
+  preloadedUsers?: any[];
 }
 
 export interface ConsistentAssignmentResult {
@@ -7982,20 +8272,22 @@ export async function reassignTicketInSupabase(
     return { success: false, error: { code: 'NOT_CONFIGURED', httpStatus: 503, message: 'Supabase client belum dikonfigurasi.', isUnavailable: true, details: { stage: 'DB_CLIENT', requestId } } };
   }
 
-  // 1. Fetch current WO from Supabase
-  let targetTicket: any = null;
-  const supaGet = await getWorkOrderByIdFromSupabase(cleanKey);
-  if (supaGet.success && supaGet.data) {
-    targetTicket = supaGet.data;
-  } else {
-    const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
-    if (supaByWo.success && supaByWo.data) {
-      targetTicket = supaByWo.data;
+  // 1. Fetch current WO from Supabase (or use preloaded authoritative ticket in bulk mode)
+  let targetTicket: any = options.preloadedTicket || null;
+  if (!targetTicket) {
+    const supaGet = await getWorkOrderByIdFromSupabase(cleanKey);
+    if (supaGet.success && supaGet.data) {
+      targetTicket = supaGet.data;
     } else {
-      if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
-        return { success: false, error: { code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: 'Database authoritative Supabase tidak tersedia.', isUnavailable: true, details: { stage: 'WO_LOOKUP', requestId } } };
+      const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
+      if (supaByWo.success && supaByWo.data) {
+        targetTicket = supaByWo.data;
+      } else {
+        if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
+          return { success: false, error: { code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: 'Database authoritative Supabase tidak tersedia.', isUnavailable: true, details: { stage: 'WO_LOOKUP', requestId } } };
+        }
+        return { success: false, error: { code: 'NOT_FOUND', httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: 'WO_LOOKUP', requestId } } };
       }
-      return { success: false, error: { code: 'NOT_FOUND', httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: 'WO_LOOKUP', requestId } } };
     }
   }
 
@@ -8079,7 +8371,9 @@ export async function reassignTicketInSupabase(
   // 2b. Strictly validate target Installer account (active, non-deleted, unambiguous, within scope)
   let resolvedNewInstallerId = (newInstallerId || installerId || '').trim() || undefined;
   let resolvedNewInstallerName = effNewInstaller;
-  const usersRes = await getUsersFromSupabase(false);
+  const usersRes = Array.isArray(options.preloadedUsers)
+    ? { success: true, data: options.preloadedUsers }
+    : await getUsersFromSupabase(false);
   if (!usersRes.success || !Array.isArray(usersRes.data)) {
     return {
       success: false,
@@ -8319,8 +8613,10 @@ export async function reassignTicketInSupabase(
     updatedBy: performedBy
   };
 
-  // 4. Update Work Order in Supabase
-  const updateRes = await updateWorkOrderInSupabase(targetTicket.id, woUpdates);
+  // 4. Update Work Order in Supabase (reusing preloadedTicket when supplied)
+  const updateRes = await updateWorkOrderInSupabase(targetTicket.id, woUpdates, {
+    preloadedExistingTicket: options.preloadedTicket ? targetTicket : undefined
+  });
   if (!updateRes.success) {
     return {
       success: false,

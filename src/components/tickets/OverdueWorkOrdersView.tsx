@@ -299,6 +299,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const [bulkJobProgress, setBulkJobProgress] = useState<RescheduleJobState | null>(null);
   const [resumableJobs, setResumableJobs] = useState<RescheduleJobState[]>([]);
   const [isResumingJobId, setIsResumingJobId] = useState<string | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
 
   // Superadmin Overdue Import Reschedule modal state
   const isSuperAdmin = currentUser.role === 'super_admin';
@@ -727,32 +728,83 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    if (filteredTickets.length === 0) {
-      toast.warning('Tidak ada data untuk diekspor.', 'Export Kosong');
+  const handleExportExcel = async () => {
+    if (filteredTickets.length === 0 || isExportingExcel) {
+      if (filteredTickets.length === 0) {
+        toast.warning('Tidak ada data untuk diekspor.', 'Export Kosong');
+      }
       return;
     }
-    const rows = filteredTickets.map(t => ({
-      'WO Number': t.woNumber,
-      'Customer ID': t.idCustomer || t.customerId || '-',
-      'Customer Name': t.customerName,
-      'Contractor/Vendor': t.contactorName || t.contractorName || '-',
-      Area: t.area || '-',
-      'Appointment Date': t.appointmentDate || '-',
-      Leader: t.leaderName || t.corlapName || '-',
-      'Installer/Technician': t.installerName || 'Unassigned',
-      'Status WO Agent': t.statusWOAgent || '-',
-      'Status WO Installer': t.statusWOInstaller || '-',
-      'Approval Status': t.approvalStatus || 'NONE',
-      'Overdue Duration':
-        viewMode === 'exception' ? 'Exception (Tanggal Invalid)' : getOverdueDurationLabel(t.overdueDays || 0),
-      'Last Updated': formatLastUpdatedJakarta(t.updatedAt || t.createdAt)
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, viewMode === 'exception' ? 'Exception WO' : 'Overdue WO');
-    XLSX.writeFile(wb, `MoraJaws_${viewMode === 'exception' ? 'Exception' : 'Overdue'}_WO_${todayWIB}.xlsx`);
-    toast.success(`${rows.length} baris berhasil diekspor ke Excel.`, 'Export Berhasil');
+
+    setIsExportingExcel(true);
+    try {
+      let sourcePool: Ticket[] = filteredTickets;
+      const exportRes = await supabaseDb.exportAllWorkOrdersCursor({
+        mode: viewMode === 'exception' ? 'exception' : 'overdue',
+        contractor: contractorFilter !== 'ALL' ? contractorFilter : undefined,
+        area: areaFilter !== 'ALL' ? areaFilter : undefined,
+        appointmentDate: exactAppointmentDate || undefined,
+        appointmentDateFrom: dateFrom || undefined,
+        appointmentDateTo: dateTo || undefined,
+        pageSize: 500
+      });
+
+      if (exportRes.success && exportRes.data && exportRes.data.tickets.length >= filteredTickets.length) {
+        const qWo = woSearch.trim().toLowerCase();
+        const qCid = customerIdSearch.trim().toLowerCase();
+        const qCname = customerNameSearch.trim().toLowerCase();
+        sourcePool = exportRes.data.tickets.filter(t => {
+          if (qWo && !String(t.woNumber || '').toLowerCase().includes(qWo)) return false;
+          if (qCid && !String(t.idCustomer || t.customerId || '').toLowerCase().includes(qCid)) return false;
+          if (qCname && !String(t.customerName || '').toLowerCase().includes(qCname)) return false;
+          if (installerFilter !== 'ALL') {
+            const inst = String(t.installerName || '').trim().toLowerCase();
+            if (inst !== installerFilter.trim().toLowerCase()) return false;
+          }
+          if (viewMode === 'overdue' && durationFilter !== 'ALL') {
+            if (t.overdueDurationBucket !== durationFilter) return false;
+          }
+          if (statusFilter !== 'ALL') {
+            const sa = String(t.statusWOAgent || '').trim().toLowerCase();
+            const si = String(t.statusWOInstaller || '').trim().toLowerCase();
+            const target = statusFilter.trim().toLowerCase();
+            if (sa !== target && si !== target) return false;
+          }
+          return true;
+        });
+      }
+
+      if (sourcePool.length === 0) {
+        toast.warning('Tidak ada data untuk diekspor.', 'Export Kosong');
+        return;
+      }
+
+      const rows = sourcePool.map(t => ({
+        'WO Number': t.woNumber,
+        'Customer ID': t.idCustomer || t.customerId || '-',
+        'Customer Name': t.customerName,
+        'Contractor/Vendor': t.contactorName || t.contractorName || '-',
+        Area: t.area || '-',
+        'Appointment Date': t.appointmentDate || '-',
+        Leader: t.leaderName || t.corlapName || '-',
+        'Installer/Technician': t.installerName || 'Unassigned',
+        'Status WO Agent': t.statusWOAgent || '-',
+        'Status WO Installer': t.statusWOInstaller || '-',
+        'Approval Status': t.approvalStatus || 'NONE',
+        'Overdue Duration':
+          viewMode === 'exception' ? 'Exception (Tanggal Invalid)' : getOverdueDurationLabel(t.overdueDays || 0),
+        'Last Updated': formatLastUpdatedJakarta(t.updatedAt || t.createdAt)
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, viewMode === 'exception' ? 'Exception WO' : 'Overdue WO');
+      XLSX.writeFile(wb, `MoraJaws_${viewMode === 'exception' ? 'Exception' : 'Overdue'}_WO_${todayWIB}.xlsx`);
+      toast.success(`${rows.length} baris berhasil diekspor ke Excel.`, 'Export Berhasil');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengekspor data Overdue WO.', 'Export Gagal');
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   const handleOpenReassign = (ticket: Ticket) => {
@@ -1405,11 +1457,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           <button
             type="button"
             onClick={handleExportExcel}
-            disabled={filteredTickets.length === 0}
+            disabled={filteredTickets.length === 0 || isExportingExcel}
             className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
+            <span>{isExportingExcel ? 'Mengekspor...' : 'Export Excel'}</span>
           </button>
         </div>
       </div>
@@ -1426,7 +1478,16 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 Job {resumableJobs[0].source === 'superadmin_import' ? 'Import Reschedule' : 'Bulk Reschedule'} Tertunda ({resumableJobs[0].processedCount}/{resumableJobs[0].totalItems} WO diproses)
               </div>
               <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                {resumableJobs[0].succeededCount} berhasil · {resumableJobs[0].remainingCount} belum diproses · Status: {resumableJobs[0].status}
+                {resumableJobs[0].succeededCount} berhasil · {resumableJobs[0].remainingCount} belum diproses · Status:{' '}
+                {resumableJobs[0].status === 'QUEUED'
+                  ? 'Queued'
+                  : resumableJobs[0].status === 'PROCESSING'
+                  ? 'Processing'
+                  : resumableJobs[0].status === 'COMPLETED'
+                  ? 'Completed'
+                  : resumableJobs[0].status === 'PARTIAL_FAILED'
+                  ? 'Completed with errors'
+                  : 'Failed'}
               </div>
             </div>
           </div>
@@ -2588,7 +2649,16 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   <span>{bulkJobProgress.stageLabel || 'Memproses batch...'}</span>
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  {bulkJobProgress.status} · {bulkJobProgress.progressPercent}%
+                  {bulkJobProgress.status === 'QUEUED'
+                    ? 'Queued'
+                    : bulkJobProgress.status === 'PROCESSING'
+                    ? 'Processing'
+                    : bulkJobProgress.status === 'COMPLETED'
+                    ? 'Completed'
+                    : bulkJobProgress.status === 'PARTIAL_FAILED'
+                    ? 'Completed with errors'
+                    : 'Failed'}{' '}
+                  · {bulkJobProgress.progressPercent}%
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/80 dark:bg-[#160D29] overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E]">
@@ -3175,7 +3245,16 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                       <span>{importJobState.stageLabel}</span>
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-white dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                      {importJobState.status} · {importJobState.progressPercent}%
+                      {importJobState.status === 'QUEUED'
+                        ? 'Queued'
+                        : importJobState.status === 'PROCESSING'
+                        ? 'Processing'
+                        : importJobState.status === 'COMPLETED'
+                        ? 'Completed'
+                        : importJobState.status === 'PARTIAL_FAILED'
+                        ? 'Completed with errors'
+                        : 'Failed'}{' '}
+                      · {importJobState.progressPercent}%
                     </span>
                   </div>
                   <div className="w-full h-2.5 rounded-full bg-white/80 dark:bg-[#160D29] overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E]">

@@ -75,6 +75,59 @@ export interface SoftDeleteOperationState {
   lastError?: string | null;
 }
 
+export type BulkOperationJobType = 'bulk_verify' | 'bulk_approve' | 'bulk_reassign';
+
+export interface BulkOperationJobRecord {
+  id: string;
+  jobType: BulkOperationJobType;
+  status: 'queued' | 'processing' | 'completed' | 'completed_with_errors' | 'failed' | 'cancelled';
+  chunkSize: number;
+  totalItems: number;
+  processedItems: number;
+  succeededItems: number;
+  failedItems: number;
+  skippedItems: number;
+  totalBatches: number;
+  completedBatches: number;
+  retryCount: number;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+}
+
+export interface BulkOperationItemSummary {
+  itemIndex: number;
+  ticketId: string;
+  woNumber?: string | null;
+  status: string;
+  code?: string | null;
+  error?: string | null;
+}
+
+export interface WorkOrderExportCursorPage {
+  tickets: Ticket[];
+  count: number;
+  hasMore: boolean;
+  nextCursor: { createdAt: string; id: string } | null;
+  operationalDateWIB?: string;
+}
+
+export interface WorkOrderExportQueryParams {
+  mode?: 'all' | 'report_data' | 'overdue' | 'exception';
+  limit?: number;
+  includeArchived?: boolean;
+  search?: string;
+  area?: string;
+  contractor?: string;
+  statusWOAgent?: string;
+  statusWOInstaller?: string;
+  appointmentDate?: string;
+  appointmentDateFrom?: string;
+  appointmentDateTo?: string;
+}
+
 async function fetchJsonSafe(
   url: string,
   init: RequestInit = {},
@@ -1399,6 +1452,292 @@ export class SupabaseRepository {
     return { success: true, data: json.ticket || json.data, historyEntryId: json.historyEntryId };
   }
 
+  async startBulkOperationJob(payload: {
+    jobType: BulkOperationJobType;
+    ticketIds: string[];
+    remarks?: string;
+    woAgentStatus?: 'Done' | 'Pending' | 'Reschedule' | 'Cancel';
+    remarksAgent?: string;
+    newInstallerName?: string;
+    newInstallerId?: string;
+    reason?: string;
+    leaveOverride?: boolean;
+    leaveOverrideReason?: string;
+    chunkSize?: number;
+    idempotencyKey?: string;
+  }): Promise<SupabaseResponse<{ job: BulkOperationJobRecord; reused?: boolean }>> {
+    const cleanIds = Array.from(new Set((payload.ticketIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      '/api/work-orders/bulk-operations/start',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payload,
+          ticketIds: cleanIds
+        })
+      },
+      25_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'INSERT', 'bulk_operation_jobs', 'Gagal memulai operasi bulk')
+      };
+    }
+    return { success: true, data: { job: json.job as BulkOperationJobRecord, reused: Boolean(json.reused) } };
+  }
+
+  async stepBulkOperationJob(
+    jobId: string
+  ): Promise<
+    SupabaseResponse<{
+      job: BulkOperationJobRecord;
+      inProgress: boolean;
+      updatedTickets: Ticket[];
+      errors: Array<{ ticketId: string; code: string; error: string }>;
+    }> & { isTimeoutOrGateway?: boolean; httpStatus?: number }
+  > {
+    const { ok, status, json, networkError, networkCode, timedOut } = await fetchJsonSafe(
+      `/api/work-orders/bulk-operations/${encodeURIComponent(jobId)}/step`,
+      {
+        method: 'POST',
+        body: JSON.stringify({})
+      },
+      28_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError || status === 504 || status === 502 || status === 503) {
+      return {
+        success: false,
+        isTimeoutOrGateway: Boolean(timedOut || status === 504 || status === 502 || status === 503 || networkError),
+        httpStatus: status,
+        error: networkError
+          ? { code: timedOut ? 'REQUEST_TIMEOUT' : networkCode || 'NETWORK_ERROR', message: networkError, httpStatus: status }
+          : normalizeProxyError(status, json, 'UPDATE', 'bulk_operation_jobs', `Koneksi batch terputus (HTTP ${status})`)
+      };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        httpStatus: status,
+        error: normalizeProxyError(status, json, 'UPDATE', 'bulk_operation_jobs', 'Gagal memproses batch operasi bulk')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        job: json.job as BulkOperationJobRecord,
+        inProgress: Boolean(json.inProgress),
+        updatedTickets: Array.isArray(json.updatedTickets) ? json.updatedTickets : [],
+        errors: Array.isArray(json.errors) ? json.errors : []
+      }
+    };
+  }
+
+  async getBulkOperationJobStatus(
+    jobId: string
+  ): Promise<SupabaseResponse<{ job: BulkOperationJobRecord; items: BulkOperationItemSummary[] }>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/bulk-operations/${encodeURIComponent(jobId)}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'bulk_operation_jobs', 'Gagal membaca status operasi bulk')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        job: json.job as BulkOperationJobRecord,
+        items: Array.isArray(json.items) ? json.items : []
+      }
+    };
+  }
+
+  async listActiveBulkOperationJobs(onlyActive: boolean = true): Promise<SupabaseResponse<BulkOperationJobRecord[]>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/bulk-operations/active?onlyActive=${onlyActive ? 'true' : 'false'}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'bulk_operation_jobs', 'Gagal memuat daftar pekerjaan bulk')
+      };
+    }
+    return { success: true, data: Array.isArray(json.jobs) ? json.jobs : [] };
+  }
+
+  async retryFailedBulkOperationJob(jobId: string): Promise<SupabaseResponse<{ job: BulkOperationJobRecord; retriedCount: number }>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/bulk-operations/${encodeURIComponent(jobId)}/retry-failed`,
+      { method: 'POST', body: JSON.stringify({}) },
+      20_000,
+      { idempotent: false, maxRetries: 0 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success || !json?.job) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'UPDATE', 'bulk_operation_jobs', 'Gagal mengulang item yang gagal')
+      };
+    }
+    return {
+      success: true,
+      data: { job: json.job as BulkOperationJobRecord, retriedCount: Number(json.retriedCount || 0) }
+    };
+  }
+
+  private async runChunkedBulkReportJob(
+    startPayload: Parameters<SupabaseRepository['startBulkOperationJob']>[0],
+    operationName: string
+  ): Promise<
+    SupabaseResponse<Ticket[]> & {
+      succeededCount?: number;
+      failedCount?: number;
+      errors?: Array<{ ticketId: string; error: string; code: string }>;
+      job?: BulkOperationJobRecord;
+    }
+  > {
+    const startRes = await this.startBulkOperationJob(startPayload);
+    if (!startRes.success || !startRes.data?.job) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: startPayload.ticketIds.length,
+        error: startRes.error
+      };
+    }
+
+    let latestJob = startRes.data.job;
+    const updatedMap = new Map<string, Ticket>();
+    const errorMap = new Map<string, { ticketId: string; error: string; code: string }>();
+    let loops = 0;
+    let consecutiveGatewayErrors = 0;
+
+    while ((latestJob.status === 'queued' || latestJob.status === 'processing') && loops < 400) {
+      loops++;
+      const stepRes = await this.stepBulkOperationJob(latestJob.id);
+      if (stepRes.success && stepRes.data) {
+        consecutiveGatewayErrors = 0;
+        latestJob = stepRes.data.job;
+        for (const t of stepRes.data.updatedTickets) {
+          if (t?.id) updatedMap.set(t.id, t);
+        }
+        for (const e of stepRes.data.errors) {
+          if (e?.ticketId) errorMap.set(e.ticketId, e);
+        }
+        if (!stepRes.data.inProgress) break;
+        continue;
+      }
+
+      if (stepRes.isTimeoutOrGateway) {
+        // Reconcile persisted job checkpoint with exponential backoff + jitter before stepping again
+        let reconciled: BulkOperationJobRecord | null = null;
+        for (let poll = 0; poll < 3; poll++) {
+          const delayMs = Math.min(8000, 900 * Math.pow(2, poll)) + Math.floor(Math.random() * 350);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          const stRes = await this.getBulkOperationJobStatus(latestJob.id);
+          if (stRes.success && stRes.data?.job) {
+            reconciled = stRes.data.job;
+            for (const it of stRes.data.items || []) {
+              if (it.status === 'failed' && it.error) {
+                errorMap.set(it.ticketId, {
+                  ticketId: it.ticketId,
+                  code: it.code || 'BATCH_ITEM_ERROR',
+                  error: it.error
+                });
+              }
+            }
+            break;
+          }
+        }
+        if (reconciled) {
+          latestJob = reconciled;
+          if (!['queued', 'processing'].includes(latestJob.status)) break;
+          consecutiveGatewayErrors++;
+          if (consecutiveGatewayErrors < 4) continue;
+        }
+        return {
+          success: updatedMap.size > 0 && latestJob.failedItems === 0,
+          partialSuccess: updatedMap.size > 0,
+          data: Array.from(updatedMap.values()),
+          succeededCount: latestJob.succeededItems,
+          failedCount: latestJob.failedItems,
+          errors: Array.from(errorMap.values()),
+          job: latestJob,
+          error: stepRes.error || { code: 'REQUEST_TIMEOUT', message: `${operationName} terputus sementara di batch ke-${latestJob.completedBatches}.` }
+        };
+      }
+
+      if (stepRes.httpStatus === 409) {
+        const delayMs = 800 + Math.floor(Math.random() * 400);
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+        const stRes = await this.getBulkOperationJobStatus(latestJob.id);
+        if (stRes.success && stRes.data?.job) {
+          latestJob = stRes.data.job;
+          continue;
+        }
+      }
+
+      return {
+        success: false,
+        data: Array.from(updatedMap.values()),
+        succeededCount: latestJob.succeededItems,
+        failedCount: latestJob.failedItems,
+        errors: Array.from(errorMap.values()),
+        job: latestJob,
+        error: stepRes.error
+      };
+    }
+
+    // Reconcile final failed items from persistent job if any failed items weren't collected in memory (e.g. recovered 504 batch)
+    if (latestJob.failedItems > errorMap.size) {
+      const finalStatus = await this.getBulkOperationJobStatus(latestJob.id);
+      if (finalStatus.success && finalStatus.data?.items) {
+        for (const it of finalStatus.data.items) {
+          if (it.status === 'failed' && !errorMap.has(it.ticketId)) {
+            errorMap.set(it.ticketId, {
+              ticketId: it.ticketId,
+              code: it.code || 'BATCH_ITEM_ERROR',
+              error: it.error || 'Gagal memproses Work Order.'
+            });
+          }
+        }
+      }
+    }
+
+    const updatedTickets = Array.from(updatedMap.values());
+    const errors = Array.from(errorMap.values());
+    return {
+      success: latestJob.failedItems === 0 && latestJob.succeededItems > 0,
+      partialSuccess: latestJob.failedItems > 0 && latestJob.succeededItems > 0,
+      data: updatedTickets,
+      succeededCount: latestJob.succeededItems,
+      failedCount: latestJob.failedItems,
+      errors,
+      job: latestJob
+    };
+  }
+
   async bulkVerifyWorkOrderReports(
     ticketIds: string[],
     remarks: string
@@ -1416,11 +1755,25 @@ export class SupabaseRepository {
         error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
       };
     }
+    const cleanIds = Array.from(new Set((ticketIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+    if (cleanIds.length > 20) {
+      return this.runChunkedBulkReportJob(
+        {
+          jobType: 'bulk_verify',
+          ticketIds: cleanIds,
+          remarks: check.trimmed,
+          chunkSize: 16,
+          idempotencyKey: `bverify_${cleanIds.length}_${Date.now().toString(36)}`
+        },
+        'Bulk Verifikasi WO'
+      );
+    }
+
     const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
       `/api/work-orders/bulk-verify-report`,
       {
         method: 'POST',
-        body: JSON.stringify({ ticketIds, remarks: check.trimmed })
+        body: JSON.stringify({ ticketIds: cleanIds, remarks: check.trimmed })
       },
       45_000
     );
@@ -1432,7 +1785,7 @@ export class SupabaseRepository {
       return {
         success: false,
         succeededCount: 0,
-        failedCount: json?.failedCount ?? ticketIds.length,
+        failedCount: json?.failedCount ?? cleanIds.length,
         errors: json?.errors,
         error: normalizeProxyError(status, json, 'BULK_VERIFY', 'work_orders', 'Gagal memverifikasi WO secara massal')
       };
@@ -1468,8 +1821,24 @@ export class SupabaseRepository {
         error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
       };
     }
+    const cleanIds = Array.from(new Set((ticketIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+    if (cleanIds.length > 20) {
+      return this.runChunkedBulkReportJob(
+        {
+          jobType: 'bulk_approve',
+          ticketIds: cleanIds,
+          remarks: check.trimmed,
+          woAgentStatus: options?.woAgentStatus,
+          remarksAgent: options?.remarksAgent,
+          chunkSize: 16,
+          idempotencyKey: `bapprove_${cleanIds.length}_${Date.now().toString(36)}`
+        },
+        'Bulk Approval WO'
+      );
+    }
+
     const payload: Record<string, any> = {
-      ticketIds,
+      ticketIds: cleanIds,
       remarks: check.trimmed,
       notes: check.trimmed
     };
@@ -1496,7 +1865,7 @@ export class SupabaseRepository {
       return {
         success: false,
         succeededCount: 0,
-        failedCount: json?.failedCount ?? ticketIds.length,
+        failedCount: json?.failedCount ?? cleanIds.length,
         errors: json?.errors,
         error: normalizeProxyError(status, json, 'BULK_APPROVE', 'work_orders', 'Gagal menyetujui WO secara massal')
       };
@@ -2868,6 +3237,127 @@ export class SupabaseRepository {
       hasMore: Boolean(json.hasMore),
       nextCursor: json.nextCursor || null,
       hasProgressTrigger: Boolean(json.hasProgressTrigger)
+    };
+  }
+
+  async exportWorkOrdersCursorPage(
+    params?: WorkOrderExportQueryParams & { cursorCreatedAt?: string; cursorId?: string }
+  ): Promise<SupabaseResponse<WorkOrderExportCursorPage>> {
+    const qs = new URLSearchParams();
+    if (params?.mode) qs.set('mode', params.mode);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.includeArchived) qs.set('includeArchived', 'true');
+    if (params?.search) qs.set('search', params.search);
+    if (params?.area && params.area !== 'ALL') qs.set('area', params.area);
+    if (params?.contractor && params.contractor !== 'ALL') qs.set('contractor', params.contractor);
+    if (params?.statusWOAgent && params.statusWOAgent !== 'ALL') qs.set('statusWOAgent', params.statusWOAgent);
+    if (params?.statusWOInstaller && params.statusWOInstaller !== 'ALL') qs.set('statusWOInstaller', params.statusWOInstaller);
+    if (params?.appointmentDate) qs.set('appointmentDate', params.appointmentDate);
+    if (params?.appointmentDateFrom) qs.set('appointmentDateFrom', params.appointmentDateFrom);
+    if (params?.appointmentDateTo) qs.set('appointmentDateTo', params.appointmentDateTo);
+    if (params?.cursorCreatedAt && params?.cursorId) {
+      qs.set('cursorCreatedAt', params.cursorCreatedAt);
+      qs.set('cursorId', params.cursorId);
+    }
+
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/export${suffix}`,
+      {},
+      25_000,
+      { idempotent: true, maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal mengekspor halaman Work Order')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        tickets: Array.isArray(json.tickets) ? json.tickets : [],
+        count: Number(json.count || 0),
+        hasMore: Boolean(json.hasMore),
+        nextCursor: json.nextCursor || null,
+        operationalDateWIB: json.operationalDateWIB
+      }
+    };
+  }
+
+  async exportAllWorkOrdersCursor(
+    params?: WorkOrderExportQueryParams & {
+      pageSize?: number;
+      onPageLoaded?: (info: { page: number; loadedCount: number }) => void;
+    }
+  ): Promise<SupabaseResponse<{ tickets: Ticket[]; pagesFetched: number; operationalDateWIB?: string }>> {
+    const pageSize = Math.min(1000, Math.max(100, Number(params?.pageSize || 500) || 500));
+    const collected: Ticket[] = [];
+    const seenIds = new Set<string>();
+    let cursorCreatedAt: string | undefined;
+    let cursorId: string | undefined;
+    let pagesFetched = 0;
+    let operationalDateWIB: string | undefined;
+    const MAX_PAGES = 200;
+
+    while (pagesFetched < MAX_PAGES) {
+      let pageRes = await this.exportWorkOrdersCursorPage({
+        ...params,
+        limit: pageSize,
+        cursorCreatedAt,
+        cursorId
+      });
+
+      if (!pageRes.success && pageRes.error && (pageRes.error.httpStatus === 502 || pageRes.error.httpStatus === 503 || pageRes.error.httpStatus === 504)) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const delayMs = 800 * Math.pow(2, attempt) + Math.floor(Math.random() * 300);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          pageRes = await this.exportWorkOrdersCursorPage({
+            ...params,
+            limit: pageSize,
+            cursorCreatedAt,
+            cursorId
+          });
+          if (pageRes.success) break;
+        }
+      }
+
+      if (!pageRes.success || !pageRes.data) {
+        return {
+          success: false,
+          error: pageRes.error || { code: 'EXPORT_FAILED', message: 'Gagal mengunduh halaman data export.' }
+        };
+      }
+
+      pagesFetched++;
+      if (pageRes.data.operationalDateWIB) {
+        operationalDateWIB = pageRes.data.operationalDateWIB;
+      }
+      for (const t of pageRes.data.tickets) {
+        const key = String(t?.id || t?.woNumber || '');
+        if (!key || seenIds.has(key)) continue;
+        seenIds.add(key);
+        collected.push(t);
+      }
+      params?.onPageLoaded?.({ page: pagesFetched, loadedCount: collected.length });
+
+      if (!pageRes.data.hasMore || !pageRes.data.nextCursor) {
+        break;
+      }
+      cursorCreatedAt = pageRes.data.nextCursor.createdAt;
+      cursorId = pageRes.data.nextCursor.id;
+    }
+
+    return {
+      success: true,
+      data: {
+        tickets: collected,
+        pagesFetched,
+        operationalDateWIB
+      }
     };
   }
 

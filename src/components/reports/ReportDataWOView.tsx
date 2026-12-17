@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useToast } from '../../context/ToastContext';
+import { supabaseDb } from '../../services/supabaseDb';
 import { getJakartaDateString, parseAppointmentDate } from '../../services/appointmentDateParser';
 import { classifyWorkOrder } from '../../services/woClassificationService';
 import {
@@ -117,9 +118,10 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
     direction: 'asc'
   });
 
-  // Pagination
+  // Pagination & Export Progress
   const [pageSize, setPageSize] = useState<number | 'ALL'>(25);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
 
   // Centralized Overdue calculation (past appointment date in Asia/Jakarta and not completed/closed)
   const isOverdue = (t: Ticket): boolean => {
@@ -362,97 +364,221 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
     }
   };
 
+  const matchesAllReportViewFilters = (t: Ticket): boolean => {
+    if (isExcludedTicketCanonical(t)) return false;
+    if (reportType === 'wo_agent') {
+      if (!t.agentId && !t.remarksAgent) return false;
+    } else if (reportType === 'wo_installer') {
+      if (!isReportDataWoInstallerTicket(t)) return false;
+    } else if (reportType === 'pending') {
+      if (
+        t.statusWOInstaller !== 'Pending Technical' &&
+        t.statusWOAgent !== 'Pending' &&
+        t.statusWOAgent !== 'Reschedule'
+      )
+        return false;
+    } else if (reportType === 'completed') {
+      if (!isReportDataWoCompletedTicket(t)) return false;
+    } else if (reportType === 'overdue') {
+      if (!isOverdue(t)) return false;
+    } else if (reportType === 'reassign_history') {
+      if (!t.assignmentHistory || t.assignmentHistory.length === 0) return false;
+    } else if (reportType === 'incomplete_data') {
+      const isCid7 = /^[0-9]{7}$/.test((t.idCustomer || t.customerId || '').trim());
+      const hasAppDate = Boolean(t.appointmentDate && t.appointmentDate.trim());
+      const hasPhone = Boolean(t.customerPhone && t.customerPhone.trim());
+      if (isCid7 && hasAppDate && hasPhone) return false;
+    }
+
+    if (contractorFilter !== 'ALL') {
+      const c = (t.contactorName || t.contractorName || '').trim();
+      if (c !== contractorFilter) return false;
+    }
+    if (areaFilter !== 'ALL' && (t.area || '').trim() !== areaFilter) return false;
+    if (installerFilter !== 'ALL') {
+      const inst = String(t.installerName || '').trim();
+      if (installerFilter === '__UNASSIGNED__') {
+        if (inst) return false;
+      } else if (inst !== installerFilter) {
+        return false;
+      }
+    }
+    if (statusInstallerFilter !== 'ALL' && String(t.statusWOInstaller || '').trim() !== statusInstallerFilter) {
+      return false;
+    }
+
+    const parsedDate = parseAppointmentDate(t.appointmentDate).date || '';
+    if (exactAppointmentDate && parsedDate !== exactAppointmentDate) return false;
+    if (dateStart && (!parsedDate || parsedDate < dateStart)) return false;
+    if (dateEnd && (!parsedDate || parsedDate > dateEnd)) return false;
+
+    if (colFilters.woNumber.trim()) {
+      const q = colFilters.woNumber.toLowerCase().trim();
+      if (!(t.woNumber ? String(t.woNumber).toLowerCase() : '').includes(q)) return false;
+    }
+    if (colFilters.customerId.trim()) {
+      const q = colFilters.customerId.toLowerCase().trim();
+      const cid = String(t.idCustomer || t.customerId || '').toLowerCase();
+      if (!cid.includes(q)) return false;
+    }
+    if (colFilters.customerName.trim()) {
+      const q = colFilters.customerName.toLowerCase().trim();
+      if (!String(t.customerName ?? '').toLowerCase().includes(q)) return false;
+    }
+    if (colFilters.slotTime.trim()) {
+      const q = colFilters.slotTime.toLowerCase().trim();
+      if (!String(t.slotTime ?? '').toLowerCase().includes(q)) return false;
+    }
+    if (colFilters.remarks.trim()) {
+      const q = colFilters.remarks.toLowerCase().trim();
+      const r = String(t.remarksWOInstaller || t.remarksAgent || '').toLowerCase();
+      if (!r.includes(q)) return false;
+    }
+
+    return true;
+  };
+
+  const fetchFullCursorExportIfAvailable = async (allMaster: boolean): Promise<Ticket[]> => {
+    const cursorRes = await supabaseDb.exportAllWorkOrdersCursor({
+      mode: reportType === 'overdue' && !allMaster ? 'overdue' : allMaster ? 'all' : 'report_data',
+      ...(allMaster
+        ? {}
+        : {
+            contractor: contractorFilter !== 'ALL' ? contractorFilter : undefined,
+            area: areaFilter !== 'ALL' ? areaFilter : undefined,
+            statusWOInstaller: statusInstallerFilter !== 'ALL' ? statusInstallerFilter : undefined,
+            appointmentDate: exactAppointmentDate || undefined,
+            appointmentDateFrom: dateStart || undefined,
+            appointmentDateTo: dateEnd || undefined
+          }),
+      pageSize: 500
+    });
+
+    if (cursorRes.success && cursorRes.data && cursorRes.data.tickets.length > 0) {
+      return allMaster ? cursorRes.data.tickets.filter(t => !isExcludedTicketCanonical(t)) : cursorRes.data.tickets.filter(matchesAllReportViewFilters);
+    }
+    return allMaster ? activeTickets : sortedReportData;
+  };
+
   // Export to Excel (Current Filtered View)
-  const handleExportExcel = () => {
-    if (sortedReportData.length === 0) {
-      toast.warning('Tidak ada data pada laporan ini untuk diekspor.', 'Data Kosong');
+  const handleExportExcel = async () => {
+    if (sortedReportData.length === 0 || isExporting) {
+      if (sortedReportData.length === 0) {
+        toast.warning('Tidak ada data pada laporan ini untuk diekspor.', 'Data Kosong');
+      }
       return;
     }
-    const rows = sortedReportData.map((t, idx) => ({
-      'No': idx + 1,
-      'WO Number': t.woNumber,
-      'Customer ID': t.idCustomer || t.customerId,
-      'Customer Name': t.customerName,
-      'Phone': t.customerPhone,
-      'Appointment Date': t.appointmentDate || '',
-      'Slot Time': t.slotTime,
-      'Area': t.area,
-      'Cluster': t.clusterName,
-      'Contractor': t.contactorName || t.contractorName,
-      'Leader': t.leaderName,
-      'Installer': t.installerName,
-      'Status Agent': t.statusWOAgent,
-      'Status Installer': t.statusWOInstaller,
-      'Work Result': t.technicalReport?.workResult || '-',
-      'Remarks': t.remarksWOInstaller || t.remarksAgent || '-'
-    }));
+    setIsExporting(true);
+    try {
+      const exportList = await fetchFullCursorExportIfAvailable(false);
+      const rows = exportList.map((t, idx) => ({
+        'No': idx + 1,
+        'WO Number': t.woNumber,
+        'Customer ID': t.idCustomer || t.customerId,
+        'Customer Name': t.customerName,
+        'Phone': t.customerPhone,
+        'Appointment Date': t.appointmentDate || '',
+        'Slot Time': t.slotTime,
+        'Area': t.area,
+        'Cluster': t.clusterName,
+        'Contractor': t.contactorName || t.contractorName,
+        'Leader': t.leaderName,
+        'Installer': t.installerName,
+        'Status Agent': t.statusWOAgent,
+        'Status Installer': t.statusWOInstaller,
+        'Work Result': t.technicalReport?.workResult || '-',
+        'Remarks': t.remarksWOInstaller || t.remarksAgent || '-'
+      }));
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Laporan_WO');
-    const fileName = `MoraJaws_Laporan_${reportType}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-    XLSX.writeFile(wb, fileName);
-    toast.success(`Laporan ${sortedReportData.length} baris berhasil diekspor ke Excel.`, 'Ekspor Berhasil');
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Laporan_WO');
+      const fileName = `MoraJaws_Laporan_${reportType}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      toast.success(`Laporan ${rows.length} baris berhasil diekspor ke Excel.`, 'Ekspor Berhasil');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengekspor laporan Excel.', 'Ekspor Gagal');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   // Export ALL Work Orders in Database
-  const handleExportAllWO = () => {
-    if (activeTickets.length === 0) {
-      toast.warning('Database Work Order kosong.', 'Data Kosong');
+  const handleExportAllWO = async () => {
+    if (activeTickets.length === 0 || isExporting) {
+      if (activeTickets.length === 0) {
+        toast.warning('Database Work Order kosong.', 'Data Kosong');
+      }
       return;
     }
-    const rows = activeTickets.map((t, idx) => ({
-      'No': idx + 1,
-      'WO Number': t.woNumber,
-      'Customer ID': t.idCustomer || t.customerId,
-      'Customer Name': t.customerName,
-      'Phone': t.customerPhone,
-      'Appointment Date': t.appointmentDate || '',
-      'Slot Time': t.slotTime,
-      'Area': t.area,
-      'Cluster': t.clusterName,
-      'Contractor': t.contactorName || t.contractorName,
-      'Leader': t.leaderName,
-      'Installer': t.installerName,
-      'Status Agent': t.statusWOAgent,
-      'Status Installer': t.statusWOInstaller,
-      'Work Result': t.technicalReport?.workResult || '-',
-      'Remarks': t.remarksWOInstaller || t.remarksAgent || '-'
-    }));
+    setIsExporting(true);
+    try {
+      const exportList = await fetchFullCursorExportIfAvailable(true);
+      const rows = exportList.map((t, idx) => ({
+        'No': idx + 1,
+        'WO Number': t.woNumber,
+        'Customer ID': t.idCustomer || t.customerId,
+        'Customer Name': t.customerName,
+        'Phone': t.customerPhone,
+        'Appointment Date': t.appointmentDate || '',
+        'Slot Time': t.slotTime,
+        'Area': t.area,
+        'Cluster': t.clusterName,
+        'Contractor': t.contactorName || t.contractorName,
+        'Leader': t.leaderName,
+        'Installer': t.installerName,
+        'Status Agent': t.statusWOAgent,
+        'Status Installer': t.statusWOInstaller,
+        'Work Result': t.technicalReport?.workResult || '-',
+        'Remarks': t.remarksWOInstaller || t.remarksAgent || '-'
+      }));
 
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Semua_Master_WO');
-    const fileName = `MoraJaws_ALL_WO_MASTER_${new Date().toISOString().slice(0, 10)}.xlsx`;
-    XLSX.writeFile(wb, fileName);
-    toast.success(`Seluruh ${activeTickets.length} Work Order berhasil diunduh.`, 'Download All WO Selesai');
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Semua_Master_WO');
+      const fileName = `MoraJaws_ALL_WO_MASTER_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      toast.success(`Seluruh ${rows.length} Work Order berhasil diunduh.`, 'Download All WO Selesai');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengunduh seluruh Work Order.', 'Download All WO Gagal');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   // Export to CSV
-  const handleExportCSV = () => {
-    if (sortedReportData.length === 0) return;
-    const rows = sortedReportData.map(t => ({
-      'WO Number': t.woNumber,
-      'Customer ID': t.idCustomer || t.customerId,
-      'Customer Name': t.customerName,
-      'Phone': t.customerPhone,
-      'Appointment Date': t.appointmentDate || '',
-      'Slot Time': t.slotTime,
-      'Area': t.area,
-      'Contractor': t.contactorName || t.contractorName,
-      'Installer': t.installerName,
-      'Status': t.statusWOInstaller
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const csv = XLSX.utils.sheet_to_csv(ws);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `MoraJaws_Laporan_${reportType}_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Laporan CSV berhasil diunduh.', 'Ekspor CSV');
+  const handleExportCSV = async () => {
+    if (sortedReportData.length === 0 || isExporting) return;
+    setIsExporting(true);
+    try {
+      const exportList = await fetchFullCursorExportIfAvailable(false);
+      const rows = exportList.map(t => ({
+        'WO Number': t.woNumber,
+        'Customer ID': t.idCustomer || t.customerId,
+        'Customer Name': t.customerName,
+        'Phone': t.customerPhone,
+        'Appointment Date': t.appointmentDate || '',
+        'Slot Time': t.slotTime,
+        'Area': t.area,
+        'Contractor': t.contactorName || t.contractorName,
+        'Installer': t.installerName,
+        'Status': t.statusWOInstaller
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const csv = XLSX.utils.sheet_to_csv(ws);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MoraJaws_Laporan_${reportType}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Laporan CSV (${rows.length} baris) berhasil diunduh.`, 'Ekspor CSV');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengekspor CSV.', 'Ekspor CSV Gagal');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const activeFilterCount =
@@ -502,7 +628,8 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
           <button
             type="button"
             onClick={handleExportCSV}
-            className="btn-3d-lilac px-3 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            disabled={isExporting}
+            className="btn-3d-lilac px-3 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             <span>CSV</span>
@@ -511,16 +638,18 @@ export const ReportDataWOView: React.FC<ReportDataWOViewProps> = ({
           <button
             type="button"
             onClick={handleExportExcel}
-            className="btn-3d-emerald px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            disabled={isExporting}
+            className="btn-3d-emerald px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Ekspor XLSX</span>
+            <span>{isExporting ? 'Mengekspor...' : 'Ekspor XLSX'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportAllWO}
-            className="btn-3d-primary px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            disabled={isExporting}
+            className="btn-3d-primary px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             title="Download seluruh Work Order master tanpa terpengaruh filter"
           >
             <Archive className="w-3.5 h-3.5" />

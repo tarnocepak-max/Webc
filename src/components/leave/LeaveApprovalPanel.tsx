@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Check,
@@ -21,6 +22,8 @@ import {
   resolveRuleForStaffClient
 } from '../../utils/staffLeaveHelpers';
 import { isContractorScopeMatchClient, isScopeStringMatch } from '../../services/assignmentClientHelpers';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 interface LeaveApprovalPanelProps {
   requests: StaffLeaveRequest[];
@@ -68,25 +71,49 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
   const [rejectValidationErr, setRejectValidationErr] = useState<string | null>(null);
   const [cancelConfirmTarget, setCancelConfirmTarget] = useState<StaffLeaveRequest | null>(null);
 
-  useEffect(() => {
-    if (!detailTarget && !rejectTarget && !cancelConfirmTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (cancelConfirmTarget) {
-        if (busyRequestId !== cancelConfirmTarget.id) setCancelConfirmTarget(null);
-        return;
-      }
-      if (rejectTarget) {
-        if (busyRequestId !== rejectTarget.id) setRejectTarget(null);
-        return;
-      }
-      if (detailTarget && busyRequestId !== detailTarget.id) {
-        setDetailTarget(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [detailTarget, rejectTarget, cancelConfirmTarget, busyRequestId]);
+  const detailDialogRef = useRef<HTMLDivElement | null>(null);
+  const rejectDialogRef = useRef<HTMLFormElement | null>(null);
+  const cancelDialogRef = useRef<HTMLDivElement | null>(null);
+
+  const isDetailOpen = Boolean(detailTarget);
+  const isRejectOpen = Boolean(rejectTarget);
+  const isCancelOpen = Boolean(cancelConfirmTarget);
+
+  const isDetailBusy = Boolean(detailTarget && busyRequestId === detailTarget.id);
+  const isRejectBusy = Boolean(rejectTarget && busyRequestId === rejectTarget.id);
+  const isCancelBusy = Boolean(cancelConfirmTarget && busyRequestId === cancelConfirmTarget.id);
+
+  const detailLayer = useModalLayerInfo(isDetailOpen, { tier: 'modal', lockScroll: true });
+  const rejectLayer = useModalLayerInfo(isRejectOpen, { tier: 'nested', lockScroll: true });
+  const cancelLayer = useModalLayerInfo(isCancelOpen, { tier: 'nested', lockScroll: true });
+
+  useDialogA11y({
+    isOpen: isDetailOpen,
+    containerRef: detailDialogRef,
+    onClose: () => setDetailTarget(null),
+    canClose: !isDetailBusy,
+    layerId: detailLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+  useDialogA11y({
+    isOpen: isRejectOpen,
+    containerRef: rejectDialogRef,
+    onClose: () => setRejectTarget(null),
+    canClose: !isRejectBusy,
+    layerId: rejectLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+  useDialogA11y({
+    isOpen: isCancelOpen,
+    containerRef: cancelDialogRef,
+    onClose: () => setCancelConfirmTarget(null),
+    canClose: !isCancelBusy,
+    layerId: cancelLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   const countsByStatus = useMemo(() => {
     const counts: Record<LeaveRequestStatus | 'ALL', number> = {
@@ -355,14 +382,22 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
       )}
 
       {/* DETAIL MODAL / DRAWER */}
-      {detailTarget && (
+      {detailTarget && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          style={{ zIndex: detailLayer.zIndex }}
+          onClick={() => {
+            if (!isDetailBusy) setDetailTarget(null);
+          }}
+          className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="approval-detail-modal-title"
         >
-          <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
+          <div
+            ref={detailDialogRef}
+            onClick={e => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3
@@ -475,8 +510,11 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
               <button
                 type="button"
-                onClick={() => setDetailTarget(null)}
-                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer"
+                disabled={isDetailBusy}
+                onClick={() => {
+                  if (!isDetailBusy) setDetailTarget(null);
+                }}
+                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Tutup
               </button>
@@ -509,20 +547,27 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* REJECT REASON MODAL */}
-      {rejectTarget && (
+      {rejectTarget && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          style={{ zIndex: rejectLayer.zIndex }}
+          onClick={() => {
+            if (!isRejectBusy) setRejectTarget(null);
+          }}
+          className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="reject-modal-title"
         >
           <form
+            ref={rejectDialogRef}
+            onClick={e => e.stopPropagation()}
             onSubmit={handleRejectSubmit}
-            className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -570,8 +615,11 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setRejectTarget(null)}
-                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
+                disabled={isRejectBusy}
+                onClick={() => {
+                  if (!isRejectBusy) setRejectTarget(null);
+                }}
+                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Batal
               </button>
@@ -584,18 +632,27 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* CANCEL CONFIRMATION MODAL */}
-      {cancelConfirmTarget && (
+      {cancelConfirmTarget && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          style={{ zIndex: cancelLayer.zIndex }}
+          onClick={() => {
+            if (!isCancelBusy) setCancelConfirmTarget(null);
+          }}
+          className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-confirm-title"
         >
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
+          <div
+            ref={cancelDialogRef}
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs"
+          >
             <h3 id="cancel-confirm-title" className="text-base font-bold text-slate-900 dark:text-white">
               Batalkan {cancelConfirmTarget.status === 'APPROVED' ? 'Jadwal Disetujui' : 'Pengajuan'}?
             </h3>
@@ -613,8 +670,11 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setCancelConfirmTarget(null)}
-                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer"
+                disabled={isCancelBusy}
+                onClick={() => {
+                  if (!isCancelBusy) setCancelConfirmTarget(null);
+                }}
+                className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Kembali
               </button>
@@ -633,7 +693,8 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

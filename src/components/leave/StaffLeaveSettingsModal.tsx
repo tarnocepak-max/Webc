@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   CalendarPlus,
@@ -20,6 +21,8 @@ import type {
   StaffNationalHoliday
 } from '../../types/staffLeave';
 import { formatIndonesianDateShort, resolveRuleForStaffClient } from '../../utils/staffLeaveHelpers';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 const WEEKDAY_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 0, label: 'Min' },
@@ -179,6 +182,19 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
   const [ruleName, setRuleName] = useState<string>('');
   const [ruleScopeType, setRuleScopeType] = useState<ScheduleRuleScopeType>('global');
   const [rulePriority, setRulePriority] = useState<number>(100);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isBusy = savingConfig || previewing || directSubmitting || Boolean(updatingGroupUserId);
+  const { zIndex: modalZ, layerId } = useModalLayerInfo(isOpen, { tier: 'modal', lockScroll: true });
+
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    canClose: !isBusy,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   const activeRules = useMemo(
     () =>
@@ -259,7 +275,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
     );
   }, [holidays, autoStartDate, autoEndDate]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const isAllMode = autoSelectedUserIds.length === 0;
   const effectiveSelectedCount = isAllMode ? manageableStaff.length : autoSelectedUserIds.length;
@@ -312,14 +328,22 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
       ]
     : [{ code: 'installer', label: 'INSTALLER' }];
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
+      style={{ zIndex: modalZ }}
+      onClick={() => {
+        if (!isBusy) onClose();
+      }}
+      className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="staff-leave-settings-title"
     >
-      <div className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        onClick={e => e.stopPropagation()}
+        className="w-full sm:max-w-3xl max-h-[92dvh] mj-dialog-max-92 flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 shadow-2xl overflow-hidden"
+      >
         {/* Modal Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-start justify-between gap-3 shrink-0">
           <div>
@@ -336,8 +360,11 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center shrink-0"
+            disabled={isBusy}
+            onClick={() => {
+              if (!isBusy) onClose();
+            }}
+            className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
             aria-label="Tutup Pengaturan Libur Staff"
           >
             <X className="w-4 h-4" />
@@ -906,8 +933,11 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
         <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-white/10 bg-[#FDF7FF]/80 dark:bg-[#160D29]/80 flex flex-wrap items-center justify-end gap-2 shrink-0">
           <button
             type="button"
-            onClick={onClose}
-            className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
+            disabled={isBusy}
+            onClick={() => {
+              if (!isBusy) onClose();
+            }}
+            className="btn-3d-secondary px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Tutup
           </button>
@@ -937,6 +967,7 @@ export const StaffLeaveSettingsModal: React.FC<StaffLeaveSettingsModalProps> = (
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -88,6 +88,10 @@ test('Automatic Installer GPS stage labels, failure messages, and maximumAge: 0 
 });
 
 test('Backend enforces Installer GPS verification before allowing access to protected routes and Monitoring Maps sync', async () => {
+  const dataFile = path.resolve('data/morajaws_database.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  const prevLocalMode = process.env.ALLOW_LOCAL_JSON_MODE;
   const prevSupabaseUrl = process.env.SUPABASE_URL;
   const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.SUPABASE_URL;
@@ -103,6 +107,10 @@ test('Backend enforces Installer GPS verification before allowing access to prot
   const token = `tok_auto_gps_${crypto.randomBytes(10).toString('hex')}`;
   const sessionId = `sess_auto_gps_${crypto.randomBytes(8).toString('hex')}`;
   const installerId = 'inst-auto-gps-01';
+  const testTicketId = 'wo-test-1';
+  const todayWib = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+  const hadExistingTicket = db.tickets.some(t => t.id === testTicketId);
+
   db.users.push({
     id: installerId,
     name: 'Installer Auto GPS',
@@ -116,6 +124,30 @@ test('Backend enforces Installer GPS verification before allowing access to prot
     passwordHash: 'test_hash',
     createdAt: new Date().toISOString()
   });
+
+  if (!hadExistingTicket) {
+    db.tickets.push({
+      id: testTicketId,
+      woNumber: 'WO-AUTO-GPS-001',
+      customerId: 'CUST-AUTO-GPS-001',
+      idCustomer: 'CUST-AUTO-GPS-001',
+      customerName: 'Pelanggan Auto GPS',
+      customerAddress: 'Jl. Sudirman No. 1, Jakarta',
+      customerContact: '081234560001',
+      contractorName: 'Mitra JKT-01',
+      contactorName: 'Mitra JKT-01',
+      area: 'Jakarta',
+      appointmentDate: todayWib,
+      slotTime: '09:00 - 11:00',
+      installerId,
+      installerName: 'Installer Auto GPS',
+      statusWOAgent: 'In Progress',
+      statusWOInstaller: 'Assigned',
+      workSessionStatus: 'Belum Check-in',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    } as any);
+  }
 
   SERVER_SESSIONS.push({
     sessionId,
@@ -285,9 +317,20 @@ test('Backend enforces Installer GPS verification before allowing access to prot
     if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);
     const uIdx = db.users.findIndex(u => u.id === installerId);
     if (uIdx >= 0) db.users.splice(uIdx, 1);
+    if (!hadExistingTicket) {
+      const tIdx = db.tickets.findIndex(t => t.id === testTicketId);
+      if (tIdx >= 0) db.tickets.splice(tIdx, 1);
+    }
     await new Promise<void>(resolve => server.close(() => resolve()));
     if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
     if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
+    if (prevLocalMode !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevLocalMode;
+    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+    if (hadDataFile && originalDataBytes) {
+      fs.writeFileSync(dataFile, originalDataBytes);
+    } else if (!hadDataFile && fs.existsSync(dataFile)) {
+      fs.unlinkSync(dataFile);
+    }
   }
 });
 

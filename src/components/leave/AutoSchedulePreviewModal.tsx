@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react';
 import type { AutoSchedulePreviewItem, AutoSchedulePreviewResponse } from '../../types/staffLeave';
 import { formatIndonesianDateShort } from '../../utils/staffLeaveHelpers';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 type PreviewTab = 'coverage' | 'staff' | 'slots' | 'warnings';
 
@@ -39,6 +42,19 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<PreviewTab>('coverage');
   const [confirmPublishChecked, setConfirmPublishChecked] = useState<boolean>(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isBusy = previewing || publishing;
+  const { zIndex: modalZ, layerId } = useModalLayerInfo(isOpen, { tier: 'modal', lockScroll: true });
+
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    canClose: !isBusy,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   React.useEffect(() => {
     setConfirmPublishChecked(false);
@@ -194,18 +210,26 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
     return { avgBeforePct, avgAfterPct, minActiveFound };
   }, [dateCoverageRows]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const isValidReady = Boolean(previewResult && previewResult.proposedCount > 0 && warningStats.shortage === 0);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
+      style={{ zIndex: modalZ }}
+      onClick={() => {
+        if (!isBusy) onClose();
+      }}
+      className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auto-schedule-preview-title"
     >
-      <div className="w-full sm:max-w-4xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        onClick={e => e.stopPropagation()}
+        className="w-full sm:max-w-4xl max-h-[92dvh] mj-dialog-max-92 flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 shadow-2xl overflow-hidden"
+      >
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-start justify-between gap-3 shrink-0">
           <div>
@@ -224,8 +248,11 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center shrink-0"
+            disabled={isBusy}
+            onClick={() => {
+              if (!isBusy) onClose();
+            }}
+            className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
             aria-label="Tutup Preview Jadwal"
           >
             <X className="w-4 h-4" />
@@ -554,8 +581,11 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onOpenSettings}
-              className="btn-3d-lilac flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
+              disabled={isBusy}
+              onClick={() => {
+                if (!isBusy) onOpenSettings();
+              }}
+              className="btn-3d-lilac flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Settings2 className="w-3.5 h-3.5" />
               <span>Pengaturan Libur Staff</span>
@@ -577,8 +607,11 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="btn-3d-secondary px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer"
+              disabled={isBusy}
+              onClick={() => {
+                if (!isBusy) onClose();
+              }}
+              className="btn-3d-secondary px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Tutup
             </button>
@@ -604,6 +637,7 @@ export const AutoSchedulePreviewModal: React.FC<AutoSchedulePreviewModalProps> =
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

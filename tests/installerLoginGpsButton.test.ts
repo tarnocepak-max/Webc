@@ -41,11 +41,24 @@ test('Step A & B: Pre-login GPS button/detection completely removed; Installer c
   assert.match(handleSubmitSlice, /deferInstallerPortalEntry:\s*true/);
   assert.match(handleSubmitSlice, /res\.pendingInstallerConfirmation && res\.pendingInstallerPayload/);
 
-  // Non-installer roles still open workspace directly without confirmation dialog
+  // Non-installer roles still open workspace directly without confirmation dialog,
+  // and installers under LEAVE_RESTRICTED or failed leave verification bypass the GPS confirmation step (fail-closed).
   assert.match(appCtxSrc, /deferInstallerPortalEntry\?: boolean/);
   assert.match(
     appCtxSrc,
-    /authedUser\.role === 'installer' &&\s*!authedUser\.mustChangePassword &&\s*options\?\.deferInstallerPortalEntry/
+    /const bypassInstallerGpsStep =\s*loginAccessMode === 'LEAVE_RESTRICTED' \|\| loginLeaveVerificationFailed;/
+  );
+  assert.match(
+    appCtxSrc,
+    /authedUser\.role === 'installer' &&\s*!authedUser\.mustChangePassword &&\s*!bypassInstallerGpsStep &&\s*options\?\.deferInstallerPortalEntry/
+  );
+  assert.match(
+    appCtxSrc,
+    /if \(authedUser\.role === 'installer' && !authedUser\.mustChangePassword && !bypassInstallerGpsStep\)\s*\{\s*options\?\.onStageChange\?\.\(INSTALLER_AUTO_GPS_STAGE_LABELS\.opening_portal\);/
+  );
+  assert.match(
+    appCtxSrc,
+    /if \(payload\.verificationFailed\)\s*\{[\s\S]*?setLeaveAccessVerificationError\(errObj\);[\s\S]*?setTickets\(\[\]\);[\s\S]*?installerGpsTracker\.stopTracking\(\);/
   );
   assert.match(handleSubmitSlice, /res\.user\.role !== 'installer'/);
 

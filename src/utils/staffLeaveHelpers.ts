@@ -640,3 +640,74 @@ export function getStaffRoleBadgeMeta(role?: string | null): StaffRoleBadgeMeta 
   }
 }
 
+export type LeaveOverrideRetryResult = { success: boolean; error?: string } | void;
+
+export interface LeaveOverrideModalState {
+  isOpen: boolean;
+  conflict: InstallerLeaveConflictDetails | null;
+  errorMessage: string;
+  isSubmitting: boolean;
+  retryAction: (overrideReason: string) => Promise<LeaveOverrideRetryResult>;
+}
+
+export function canCloseLeaveOverrideModal(
+  state: LeaveOverrideModalState | null,
+  inFlight: boolean
+): boolean {
+  if (inFlight) return false;
+  if (state?.isSubmitting) return false;
+  return true;
+}
+
+/**
+ * Executes a LeaveOverrideConfirmModal retry safely without prematurely closing the modal:
+ * 1. Guards against concurrent/double submissions via both ref flag and modal submitting state.
+ * 2. Keeps the modal open with `isSubmitting: true` until the retry finishes.
+ * 3. Closes the modal (`null`) ONLY when retry completes without failure.
+ * 4. Keeps the modal open and displays the actual error when retry returns `{ success: false }` or throws.
+ */
+export async function executeLeaveOverrideSubmission(params: {
+  getState: () => LeaveOverrideModalState | null;
+  setState: (
+    updater:
+      | LeaveOverrideModalState
+      | null
+      | ((prev: LeaveOverrideModalState | null) => LeaveOverrideModalState | null)
+  ) => void;
+  inFlightRef: { current: boolean };
+  overrideReason: string;
+}): Promise<{ closed: boolean; skipped?: boolean; error?: string }> {
+  const { getState, setState, inFlightRef, overrideReason } = params;
+  const current = getState();
+  if (!current || inFlightRef.current || current.isSubmitting) {
+    return { closed: false, skipped: true };
+  }
+
+  const retry = current.retryAction;
+  inFlightRef.current = true;
+  setState(prev => (prev ? { ...prev, isSubmitting: true } : prev));
+
+  try {
+    const result = await retry(overrideReason);
+    if (result && result.success === false) {
+      const nextError =
+        (typeof result.error === 'string' && result.error.trim()) ||
+        current.errorMessage ||
+        'Gagal memproses override penugasan teknisi. Silakan periksa alasan atau coba lagi.';
+      setState(prev => (prev ? { ...prev, isSubmitting: false, errorMessage: nextError } : prev));
+      return { closed: false, error: nextError };
+    }
+    setState(null);
+    return { closed: true };
+  } catch (err: any) {
+    const nextError =
+      (typeof err?.message === 'string' && err.message.trim()) ||
+      (typeof err === 'string' && err.trim()) ||
+      current.errorMessage ||
+      'Gagal memproses override penugasan teknisi. Silakan periksa alasan atau coba lagi.';
+    setState(prev => (prev ? { ...prev, isSubmitting: false, errorMessage: nextError } : prev));
+    return { closed: false, error: nextError };
+  } finally {
+    inFlightRef.current = false;
+  }
+}

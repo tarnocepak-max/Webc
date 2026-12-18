@@ -78,8 +78,13 @@ import {
 import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
 import { getNextSortDirection, sortDataArray, SortDirection } from '../../utils/tableSorting';
 import { LeaveOverrideConfirmModal } from './LeaveOverrideConfirmModal';
-import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
-import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
+import {
+  canCloseLeaveOverrideModal,
+  executeLeaveOverrideSubmission,
+  extractInstallerLeaveConflict,
+  type LeaveOverrideModalState,
+  type LeaveOverrideRetryResult
+} from '../../utils/staffLeaveHelpers';
 import {
   computePageSelectionState,
   evaluateOverdueRescheduleEligibility,
@@ -258,16 +263,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const { withFloatingLoading } = useAnimation();
   const refreshInFlightRef = useRef(false);
   const reassignInFlightRef = useRef(false);
+  const leaveOverrideInFlightRef = useRef(false);
   const rescheduleInFlightRef = useRef(false);
   const bulkInFlightRef = useRef(false);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
-  const [leaveConflictModal, setLeaveConflictModal] = useState<{
-    isOpen: boolean;
-    conflict: InstallerLeaveConflictDetails | null;
-    errorMessage: string;
-    isSubmitting: boolean;
-    retryAction: (overrideReason: string) => Promise<void>;
-  } | null>(null);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<LeaveOverrideModalState | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -846,12 +846,17 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       prepareWhatsAppNotice: boolean;
     },
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
-  ) => {
-    if (reassignInFlightRef.current || isReassignSubmitting) return;
+  ): Promise<LeaveOverrideRetryResult> => {
+    if (reassignInFlightRef.current || isReassignSubmitting) {
+      return {
+        success: false,
+        error: 'Permintaan pengalihan teknisi sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
     reassignInFlightRef.current = true;
     setIsReassignSubmitting(true);
     try {
-      await withFloatingLoading(`overdue_reassign_${payload.ticket.id}`, 'Menyimpan pengalihan teknisi...', async () => {
+      return await withFloatingLoading(`overdue_reassign_${payload.ticket.id}`, 'Menyimpan pengalihan teknisi...', async () => {
         const result = await reassignTicketPersonnel(
           payload.ticket.id,
           payload.targetInstallerName,
@@ -862,7 +867,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         if (result.success) {
           setReassignTicket(null);
           await refreshOverdueTickets().catch(() => {});
-          return;
+          return { success: true };
         }
         const leaveConflict = extractInstallerLeaveConflict(result, {
           installerId: payload.targetInstallerId,
@@ -878,14 +883,26 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await executeConfirmReassign(payload, {
+              return await executeConfirmReassign(payload, {
                 leaveOverride: true,
                 leaveOverrideReason: overrideReason
               });
             }
           });
         }
+        return {
+          success: false,
+          error:
+            result.error ||
+            (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+            'Gagal menyimpan pengalihan teknisi.'
+        };
       });
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Gagal menyimpan pengalihan teknisi.'
+      };
     } finally {
       reassignInFlightRef.current = false;
       setIsReassignSubmitting(false);
@@ -2982,18 +2999,17 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         userRole={currentUser.role}
         submitting={Boolean(leaveConflictModal?.isSubmitting)}
         onClose={() => {
-          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+          if (canCloseLeaveOverrideModal(leaveConflictModal, leaveOverrideInFlightRef.current)) {
+            setLeaveConflictModal(null);
+          }
         }}
         onConfirmOverride={async overrideReason => {
-          if (!leaveConflictModal) return;
-          const retry = leaveConflictModal.retryAction;
-          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
-          try {
-            setLeaveConflictModal(null);
-            await retry(overrideReason);
-          } catch {
-            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
-          }
+          await executeLeaveOverrideSubmission({
+            getState: () => leaveConflictModal,
+            setState: setLeaveConflictModal,
+            inFlightRef: leaveOverrideInFlightRef,
+            overrideReason
+          });
         }}
       />
 

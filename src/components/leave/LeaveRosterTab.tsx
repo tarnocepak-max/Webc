@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,6 +18,8 @@ import {
   X
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import {
   formatIndonesianDateShort,
   formatRosterTeamTitle,
@@ -108,30 +111,57 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   const [bulkDate, setBulkDate] = useState<string>(todayDate);
   const [bulkSaving, setBulkSaving] = useState<boolean>(false);
 
-  // Keyboard Escape handler: closes only the topmost active dialog when not submitting
-  useEffect(() => {
-    if (!editingCell && !editingGroupStaff && !showResetModal && !mobileDetailStaff) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (editingCell) {
-        if (!savingCell) setEditingCell(null);
-        return;
-      }
-      if (editingGroupStaff) {
-        if (!savingGroup) setEditingGroupStaff(null);
-        return;
-      }
-      if (showResetModal) {
-        if (!resettingRoster) setShowResetModal(false);
-        return;
-      }
-      if (mobileDetailStaff) {
-        setMobileDetailStaff(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingCell, savingCell, editingGroupStaff, savingGroup, showResetModal, resettingRoster, mobileDetailStaff]);
+  const editCellDialogRef = useRef<HTMLDivElement | null>(null);
+  const editGroupDialogRef = useRef<HTMLDivElement | null>(null);
+  const resetDialogRef = useRef<HTMLDivElement | null>(null);
+  const mobileStaffDialogRef = useRef<HTMLDivElement | null>(null);
+
+  const isMobileStaffOpen = Boolean(mobileDetailStaff && roster);
+  const isEditCellOpen = Boolean(editingCell);
+  const isEditGroupOpen = Boolean(editingGroupStaff);
+  const isResetModalOpen = Boolean(showResetModal && roster);
+
+  const mobileStaffLayer = useModalLayerInfo(isMobileStaffOpen, { tier: 'modal', lockScroll: true });
+  const editCellLayer = useModalLayerInfo(isEditCellOpen, { tier: 'nested', lockScroll: true });
+  const editGroupLayer = useModalLayerInfo(isEditGroupOpen, { tier: 'nested', lockScroll: true });
+  const resetModalLayer = useModalLayerInfo(isResetModalOpen, { tier: 'nested', lockScroll: true });
+
+  useDialogA11y({
+    isOpen: isMobileStaffOpen,
+    containerRef: mobileStaffDialogRef,
+    onClose: () => setMobileDetailStaff(null),
+    canClose: true,
+    layerId: mobileStaffLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+  useDialogA11y({
+    isOpen: isEditCellOpen,
+    containerRef: editCellDialogRef,
+    onClose: () => setEditingCell(null),
+    canClose: !savingCell,
+    layerId: editCellLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+  useDialogA11y({
+    isOpen: isEditGroupOpen,
+    containerRef: editGroupDialogRef,
+    onClose: () => setEditingGroupStaff(null),
+    canClose: !savingGroup,
+    layerId: editGroupLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+  useDialogA11y({
+    isOpen: isResetModalOpen,
+    containerRef: resetDialogRef,
+    onClose: () => setShowResetModal(false),
+    canClose: !resettingRoster,
+    layerId: resetModalLayer.layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   const loadRoster = useCallback(async () => {
     setLoading(true);
@@ -1415,14 +1445,22 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
       )}
 
       {/* MODAL: UBAH SEL TABEL JADWAL */}
-      {editingCell && (
+      {editingCell && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          style={{ zIndex: editCellLayer.zIndex }}
+          onClick={() => {
+            if (!savingCell) setEditingCell(null);
+          }}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="roster-edit-cell-title"
         >
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
+          <div
+            ref={editCellDialogRef}
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="roster-edit-cell-title" className="text-base font-bold text-slate-900 dark:text-white">
@@ -1521,18 +1559,27 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL: TETAPKAN GRUP JADWAL (G1-G4) */}
-      {editingGroupStaff && (
+      {editingGroupStaff && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          style={{ zIndex: editGroupLayer.zIndex }}
+          onClick={() => {
+            if (!savingGroup) setEditingGroupStaff(null);
+          }}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="roster-group-modal-title"
         >
-          <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
+          <div
+            ref={editGroupDialogRef}
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-sm max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="roster-group-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
@@ -1603,18 +1650,27 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               </button>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL KONFIRMASI: RESET JADWAL STAFF */}
-      {showResetModal && roster && (
+      {showResetModal && roster && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          style={{ zIndex: resetModalLayer.zIndex }}
+          onClick={() => {
+            if (!resettingRoster) setShowResetModal(false);
+          }}
+          className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="roster-reset-modal-title"
         >
-          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
+          <div
+            ref={resetDialogRef}
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="roster-reset-modal-title" className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1754,17 +1810,24 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
       {/* MODAL: DETAIL KALENDER BULANAN PER STAF (MOBILE) */}
-      {mobileDetailStaff && roster && (
+      {mobileDetailStaff && roster && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
+          style={{ zIndex: mobileStaffLayer.zIndex }}
+          onClick={() => setMobileDetailStaff(null)}
+          className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="mobile-staff-cal-title"
         >
-          <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-5 space-y-4 shadow-2xl text-xs">
+          <div
+            ref={mobileStaffDialogRef}
+            onClick={e => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[92dvh] mj-dialog-max-92 overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-4 sm:p-5 space-y-4 shadow-2xl text-xs"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="mobile-staff-cal-title" className="text-base font-bold text-slate-900 dark:text-white">
@@ -1831,7 +1894,8 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               );
             })()}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

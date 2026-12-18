@@ -7878,3 +7878,8 @@ html.dark {
   }
 }
 
+@supports not (height: 1dvh) {
+  .mj-dialog-max-92 {
+    max-height: 92vh;
+  }
+}

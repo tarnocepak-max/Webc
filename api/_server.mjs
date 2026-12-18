@@ -4313,22 +4313,22 @@ function normStr(val) {
   return String(val || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 function isLeaderScopeVerified(actor) {
-  const hasContractor = Boolean(normStr(actor.contractorId) || normStr(actor.contractor));
-  const hasArea = Boolean(normStr(actor.area));
-  return hasContractor && hasArea;
+  return hasValidLeaderScopeCanonical({
+    role: "leader",
+    contractorId: actor.contractorId,
+    contractor: actor.contractor,
+    area: actor.area
+  });
 }
 function doesStaffScopeMatch(actor, target) {
-  const contrOk = doesContractorScopeMatch({
+  const contrOk = doesContractorScopeMatchCanonical({
     userContractorId: actor.contractorId,
     userContractorName: actor.contractor,
     targetContractorId: target.contractorId,
     targetContractorName: target.contractor
   });
   if (!contrOk) return false;
-  const actorArea = String(actor.area || "").trim();
-  const targetArea = String(target.area || "").trim();
-  if (!actorArea || !targetArea) return false;
-  return doesAreaScopeMatch(actorArea, targetArea);
+  return doesAreaScopeMatchCanonical(actor.area, target.area);
 }
 function isInstallerRole(role) {
   return normStr(role) === "installer";
@@ -5168,15 +5168,15 @@ function resolveRuleForUser(rules, user) {
   const matching = (rules || []).filter((r) => {
     if (!r.isActive) return false;
     if (r.scopeType === "contractor_area") {
-      return doesContractorScopeMatch({
+      return doesContractorScopeMatchCanonical({
         userContractorId: r.contractorId,
         userContractorName: r.contractorName,
         targetContractorId: user.contractorId,
         targetContractorName: user.contractor
-      }) && doesAreaScopeMatch(r.area || "", user.area || "");
+      }) && doesAreaScopeMatchCanonical(r.area, user.area);
     }
     if (r.scopeType === "contractor") {
-      return doesContractorScopeMatch({
+      return doesContractorScopeMatchCanonical({
         userContractorId: r.contractorId,
         userContractorName: r.contractorName,
         targetContractorId: user.contractorId,
@@ -5266,7 +5266,11 @@ function calculateCutiDeductionBreakdown(params) {
     deductibleDates
   };
 }
-async function previewCutiDeductionForUser(ctx, input) {
+async function previewCutiDeductionForUser(ctx, actor, input) {
+  const actorId = String(actor?.id || "").trim();
+  if (!actorId) {
+    return { success: false, statusCode: 401, code: "UNAUTHORIZED", error: "Sesi operator tidak valid." };
+  }
   const leaveType = String(input.leaveType || "").trim().toUpperCase();
   const startDate = String(input.startDate || "").trim();
   const endDate = String(input.endDate || startDate).trim();
@@ -5281,9 +5285,44 @@ async function previewCutiDeductionForUser(ctx, input) {
   }
   const usersRes = await fetchActiveUsers(ctx);
   if (!usersRes.success) return usersRes;
-  const targetUser = (usersRes.data || []).find((u) => u.id === input.userId && u.active);
-  if (!targetUser) {
-    return { success: false, statusCode: 404, code: "USER_NOT_FOUND", error: "User tidak ditemukan." };
+  const activeUsers = (usersRes.data || []).filter((u) => u && u.active && !u.isDeleted && !u.isArchived);
+  const actorUser = activeUsers.find((u) => u.id === actorId);
+  if (!actorUser) {
+    return { success: false, statusCode: 403, code: "ACTOR_NOT_FOUND_OR_INACTIVE", error: "Akun operator tidak ditemukan atau tidak aktif." };
+  }
+  const requestedTargetId = String(input.userId || "").trim() || actorUser.id;
+  const isSelfPreview = requestedTargetId === actorUser.id;
+  let targetUser = actorUser;
+  if (!isSelfPreview) {
+    const actorPolRes = await getLeaveRolePolicyForRole(ctx, actorUser.role);
+    if (!actorPolRes.success) return actorPolRes;
+    const actorPolicy = actorPolRes.data;
+    if (!actorPolicy || !actorPolicy.isLeaveEnabled) {
+      return { success: false, statusCode: 403, code: "ROLE_POLICY_DISABLED", error: "Kebijakan cuti untuk role Anda tidak aktif." };
+    }
+    if (!actorPolicy.canApproveSubordinates || actorPolicy.approverScope === "none") {
+      return { success: false, statusCode: 403, code: "OUT_OF_APPROVER_SCOPE", error: "Anda tidak memiliki izin melihat pratinjau cuti staf lain." };
+    }
+    if (normStr(actorUser.role) === "leader" && !isLeaderScopeVerified(actorUser)) {
+      return {
+        success: false,
+        statusCode: 403,
+        code: "LEADER_SCOPE_INCOMPLETE",
+        error: "Cakupan kontraktor atau area Leader belum lengkap untuk melihat pratinjau cuti staf lain."
+      };
+    }
+    const foundTarget = activeUsers.find((u) => u.id === requestedTargetId);
+    if (!foundTarget) {
+      return { success: false, statusCode: 404, code: "USER_NOT_FOUND", error: "User tidak ditemukan." };
+    }
+    const targetRoleAllowed = (actorPolicy.targetRoles || []).some((r) => normStr(r) === normStr(foundTarget.role));
+    if (!targetRoleAllowed) {
+      return { success: false, statusCode: 403, code: "OUT_OF_APPROVER_SCOPE", error: "Role staf target di luar cakupan kebijakan approver Anda." };
+    }
+    if (actorPolicy.approverScope === "contractor_area" && !doesStaffScopeMatch(actorUser, foundTarget)) {
+      return { success: false, statusCode: 403, code: "OUT_OF_APPROVER_SCOPE", error: "Staf target berada di luar cakupan kontraktor/area Anda." };
+    }
+    targetUser = foundTarget;
   }
   const [rulesRes, holRes, schedMapRes] = await Promise.all([
     listScheduleRules(ctx),
@@ -5339,12 +5378,12 @@ async function listStaffQuotas(ctx, actor, filters) {
     if (!u || !u.active || u.isDeleted || u.isArchived) return false;
     if (filters?.userId && u.id !== filters.userId) return false;
     if (actorRole === "super_admin") {
-      if (filters?.contractor && !doesContractorScopeMatch({
+      if (filters?.contractor && !doesContractorScopeMatchCanonical({
         userContractorName: filters.contractor,
         targetContractorId: u.contractorId,
         targetContractorName: u.contractor
       })) return false;
-      if (filters?.area && !doesAreaScopeMatch(filters.area, u.area || "")) return false;
+      if (filters?.area && !doesAreaScopeMatchCanonical(filters.area, u.area)) return false;
       return true;
     }
     if (actorRole === "leader") {
@@ -5435,20 +5474,19 @@ async function upsertStaffQuota(ctx, actor, targetUserId, input) {
         error: `Total kuota (${annualQuotaDays + carryOverDays + adjustmentDays} hari) tidak boleh lebih kecil dari CUTI yang sudah terpakai (${currentUsed} hari).`
       };
     }
-    const { data, error } = await client.from("staff_leave_quotas").upsert({
+    const upsertPayload = {
       id: existing?.id || deterministicId,
       user_id: cleanUserId,
       quota_year: quotaYear,
       annual_quota_days: annualQuotaDays,
       carry_over_days: carryOverDays,
       adjustment_days: adjustmentDays,
-      used_days: currentUsed,
       notes: input.notes !== void 0 ? input.notes ? String(input.notes).trim() : null : existing?.notes ?? null,
       updated_by_id: actor.id,
       updated_by_name: actorName,
-      created_at: existing?.created_at || nowIso,
       updated_at: nowIso
-    }, { onConflict: "user_id,quota_year" }).select("*").single();
+    };
+    const { data, error } = await client.from("staff_leave_quotas").upsert(upsertPayload, { onConflict: "user_id,quota_year" }).select("*").single();
     if (error) {
       if (isLeaveSchemaMissingError(error)) return schemaNotInitializedResult();
       return { success: false, statusCode: 500, code: "QUOTA_SAVE_FAILED", error: error.message };
@@ -5911,6 +5949,7 @@ function mapRpcErrorStatus(code) {
     case "APPROVER_NOT_AUTHORIZED":
     case "TARGET_ROLE_OUT_OF_POLICY":
     case "OUT_OF_APPROVER_SCOPE":
+    case "LEADER_SCOPE_INCOMPLETE":
     case "CANCEL_NOT_AUTHORIZED":
     case "ROLE_POLICY_DISABLED":
     case "TARGET_ROLE_NOT_SCHEDULABLE":
@@ -5975,12 +6014,12 @@ async function listLeaveRequests(ctx, actor, filters) {
       return false;
     }
     if (actorRole === "super_admin") {
-      if (filters?.contractor && !doesContractorScopeMatch({
+      if (filters?.contractor && !doesContractorScopeMatchCanonical({
         userContractorName: filters.contractor,
         targetContractorId: r.contractorIdSnapshot,
         targetContractorName: r.contractorSnapshot
       })) return false;
-      if (filters?.area && !doesAreaScopeMatch(filters.area, r.areaSnapshot || "")) return false;
+      if (filters?.area && !doesAreaScopeMatchCanonical(filters.area, r.areaSnapshot)) return false;
       return true;
     }
     if (actorRole === "leader") {
@@ -6040,12 +6079,12 @@ async function listStaffSchedules(ctx, actor, filters) {
   for (const u of usersRes.data || []) userByIdMap.set(u.id, u);
   const scopedSchedules = schedules.filter((s) => {
     if (actorRole === "super_admin") {
-      if (filters?.contractor && !doesContractorScopeMatch({
+      if (filters?.contractor && !doesContractorScopeMatchCanonical({
         userContractorName: filters.contractor,
         targetContractorId: s.contractorIdSnapshot,
         targetContractorName: s.contractorSnapshot
       })) return false;
-      if (filters?.area && !doesAreaScopeMatch(filters.area, s.areaSnapshot || "")) return false;
+      if (filters?.area && !doesAreaScopeMatchCanonical(filters.area, s.areaSnapshot)) return false;
       return true;
     }
     if (actorRole === "leader") {
@@ -6478,6 +6517,22 @@ async function approveLeaveRequestUnlocked(ctx, actor, cleanId) {
       }
     }
   }
+  const targetUserRecord = (usersRes.data || []).find((u) => u.id === reqRow.userId);
+  if (targetUserRecord) {
+    const lockedUntilRaw = targetUserRecord.lockedUntil ?? targetUserRecord.payload?.lockedUntil;
+    const lockedUntilMs = lockedUntilRaw ? Date.parse(String(lockedUntilRaw)) : NaN;
+    const isLockedByTime = Number.isFinite(lockedUntilMs) && lockedUntilMs > Date.now();
+    const acctStatus = normStr(targetUserRecord.accountStatus ?? targetUserRecord.account_status ?? targetUserRecord.payload?.accountStatus);
+    const isInactive = targetUserRecord.active === false || targetUserRecord.isArchived === true;
+    if (isInactive || isLockedByTime || acctStatus === "locked") {
+      return {
+        success: false,
+        statusCode: 409,
+        code: "TARGET_USER_INACTIVE_OR_LOCKED",
+        error: "Akun staff target tidak aktif atau sedang terkunci."
+      };
+    }
+  }
   const existingRangeSchedules = ctx.localWorkSchedules.filter(
     (s) => s.userId === reqRow.userId && s.status === "APPROVED" && s.scheduleDate >= reqRow.startDate && s.scheduleDate <= reqRow.endDate
   );
@@ -6505,9 +6560,20 @@ async function approveLeaveRequestUnlocked(ctx, actor, cleanId) {
   const targetPol = (await getLeaveRolePolicyForRole(ctx, targetUser.role)).data;
   const targetDefaultQuota = targetPol?.annualLeaveQuotaDays ?? DEFAULT_ANNUAL_CUTI_QUOTA;
   if (reqRow.leaveType === "CUTI") {
-    for (const [yrStr, needed] of Object.entries(breakdown.perYearCounts)) {
-      const qYear = Number(yrStr);
-      if (needed <= 0) continue;
+    const neededYears = Object.entries(breakdown.perYearCounts).map(([yrStr, needed]) => ({ qYear: Number(yrStr), needed })).filter((e) => e.needed > 0).sort((a, b) => a.qYear - b.qYear);
+    for (const { qYear, needed } of neededYears) {
+      const qRow = ctx.localQuotas.find((q) => q.userId === reqRow.userId && q.quotaYear === qYear);
+      const available = qRow ? qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays : targetDefaultQuota;
+      if (available < needed) {
+        return {
+          success: false,
+          statusCode: 409,
+          code: "INSUFFICIENT_LEAVE_QUOTA",
+          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
+        };
+      }
+    }
+    for (const { qYear, needed } of neededYears) {
       let qRow = ctx.localQuotas.find((q) => q.userId === reqRow.userId && q.quotaYear === qYear);
       if (!qRow) {
         qRow = {
@@ -6522,15 +6588,6 @@ async function approveLeaveRequestUnlocked(ctx, actor, cleanId) {
           updatedAt: nowIso
         };
         ctx.localQuotas.push(qRow);
-      }
-      const available = qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays;
-      if (available < needed) {
-        return {
-          success: false,
-          statusCode: 409,
-          code: "INSUFFICIENT_LEAVE_QUOTA",
-          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
-        };
       }
       qRow.usedDays += needed;
       qRow.updatedAt = nowIso;
@@ -6754,9 +6811,20 @@ async function createDirectStaffSchedule(ctx, actor, input) {
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   if (leaveType === "CUTI") {
     const defaultQ = targetPolicy.annualLeaveQuotaDays ?? DEFAULT_ANNUAL_CUTI_QUOTA;
-    for (const [yrStr, needed] of Object.entries(breakdown.perYearCounts)) {
-      const qYear = Number(yrStr);
-      if (needed <= 0) continue;
+    const neededYears = Object.entries(breakdown.perYearCounts).map(([yrStr, needed]) => ({ qYear: Number(yrStr), needed })).filter((e) => e.needed > 0).sort((a, b) => a.qYear - b.qYear);
+    for (const { qYear, needed } of neededYears) {
+      const qRow = ctx.localQuotas.find((q) => q.userId === targetUser.id && q.quotaYear === qYear);
+      const available = qRow ? qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays : defaultQ;
+      if (available < needed) {
+        return {
+          success: false,
+          statusCode: 409,
+          code: "INSUFFICIENT_LEAVE_QUOTA",
+          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
+        };
+      }
+    }
+    for (const { qYear, needed } of neededYears) {
       let qRow = ctx.localQuotas.find((q) => q.userId === targetUser.id && q.quotaYear === qYear);
       if (!qRow) {
         qRow = {
@@ -6771,15 +6839,6 @@ async function createDirectStaffSchedule(ctx, actor, input) {
           updatedAt: nowIso
         };
         ctx.localQuotas.push(qRow);
-      }
-      const available = qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays;
-      if (available < needed) {
-        return {
-          success: false,
-          statusCode: 409,
-          code: "INSUFFICIENT_LEAVE_QUOTA",
-          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
-        };
       }
       qRow.usedDays += needed;
       qRow.updatedAt = nowIso;
@@ -7212,7 +7271,7 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
     if (input.roleFilter && normStr(input.roleFilter) !== "installer") {
       return { success: false, statusCode: 403, code: "TARGET_ROLE_OUT_OF_POLICY", error: "Leader hanya dapat menjadwalkan role installer." };
     }
-    if ((input.contractorId || input.contractor) && !doesContractorScopeMatch({
+    if ((input.contractorId || input.contractor) && !doesContractorScopeMatchCanonical({
       userContractorId: actorUser.contractorId,
       userContractorName: actorUser.contractor,
       targetContractorId: input.contractorId,
@@ -7220,7 +7279,7 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
     })) {
       return { success: false, statusCode: 403, code: "OUT_OF_APPROVER_SCOPE", error: "Filter kontraktor di luar cakupan Leader." };
     }
-    if (input.area && !doesAreaScopeMatch(actorUser.area, input.area)) {
+    if (input.area && !doesAreaScopeMatchCanonical(actorUser.area, input.area)) {
       return { success: false, statusCode: 403, code: "OUT_OF_APPROVER_SCOPE", error: "Filter area di luar cakupan Leader." };
     }
   } else if (authoritativeActorRole === "super_admin") {
@@ -7281,14 +7340,14 @@ async function previewAutoGenerateSchedules(ctx, actor, input) {
       if (!doesStaffScopeMatch(actorUser, u)) return false;
     } else {
       if (input.contractorId || input.contractor) {
-        if (!doesContractorScopeMatch({
+        if (!doesContractorScopeMatchCanonical({
           userContractorId: input.contractorId,
           userContractorName: input.contractor,
           targetContractorId: u.contractorId,
           targetContractorName: u.contractor
         })) return false;
       }
-      if (input.area && !doesAreaScopeMatch(input.area, u.area || "")) return false;
+      if (input.area && !doesAreaScopeMatchCanonical(input.area, u.area)) return false;
     }
     return true;
   }).sort((a, b) => a.name.localeCompare(b.name, "id-ID"));
@@ -7993,23 +8052,23 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
   if (forceSelfOnly) {
     targetStaff = [actorUser];
   } else if (isLeader) {
-    targetStaff = !leaderVerified ? [] : allActiveUsers.filter((u) => {
+    targetStaff = !leaderVerified ? [actorUser] : allActiveUsers.filter((u) => {
       if (normStr(u.role) !== "installer") return false;
       if (!doesStaffScopeMatch(actorUser, u)) return false;
-      if (options?.contractor && !doesContractorScopeMatch({
+      if (options?.contractor && !doesContractorScopeMatchCanonical({
         userContractorName: options.contractor,
         targetContractorId: u.contractorId,
         targetContractorName: u.contractor
       })) {
         return false;
       }
-      if (options?.area && !doesAreaScopeMatch(options.area, u.area || "")) return false;
+      if (options?.area && !doesAreaScopeMatchCanonical(options.area, u.area)) return false;
       return true;
     }).sort((a, b) => a.name.localeCompare(b.name, "id-ID") || a.id.localeCompare(b.id));
   } else {
     targetStaff = allActiveUsers.filter((u) => {
       if (requestedContractor) {
-        if (!doesContractorScopeMatch({
+        if (!doesContractorScopeMatchCanonical({
           userContractorName: requestedContractor,
           targetContractorId: u.contractorId,
           targetContractorName: u.contractor
@@ -8017,7 +8076,7 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
           return false;
         }
       }
-      if (requestedArea && !doesAreaScopeMatch(requestedArea, u.area || "")) {
+      if (requestedArea && !doesAreaScopeMatchCanonical(requestedArea, u.area)) {
         return false;
       }
       return true;
@@ -8139,9 +8198,10 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
         latestManualMarker: latestMarkerByUserDate.get(key) || null
       });
     });
-    const manageCheck = forceSelfOnly ? { allowed: false } : canActorManageStaffSchedule(actorUser, u);
+    const isUnverifiedLeaderSelf = isLeader && !leaderVerified && u.id === actorUser.id;
+    const manageCheck = forceSelfOnly || isUnverifiedLeaderSelf ? { allowed: false } : canActorManageStaffSchedule(actorUser, u);
     const canManage = Boolean(manageCheck.allowed);
-    const readOnlyReason = !forceSelfOnly && isSuperAdmin && isInstallerRole(u.role) ? "READ ONLY \u2014 MANAGED BY LEADER" : null;
+    const readOnlyReason = isUnverifiedLeaderSelf ? "READ ONLY \u2014 SCOPE LEADER BELUM LENGKAP" : !forceSelfOnly && isSuperAdmin && isInstallerRole(u.role) ? "READ ONLY \u2014 MANAGED BY LEADER" : null;
     return {
       userId: u.id,
       name: u.name,
@@ -8203,9 +8263,11 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
   }
   const publicationStatus = expectedCycleOffCount === 0 ? "NO_GROUPED_CYCLE" : unpublishedCycleOffCount === 0 ? "PUBLISHED" : publishedAutoOffCount === 0 ? "NOT_PUBLISHED" : "PARTIAL";
   const isMonthPublished = expectedCycleOffCount > 0 && unpublishedCycleOffCount === 0;
+  const isUnverifiedLeaderSelfOnly = isLeader && !leaderVerified;
+  const effectiveSelfOnly = forceSelfOnly || isUnverifiedLeaderSelfOnly;
   const monthLabel = ROSTER_MONTH_NAMES_ID[monthNumber - 1] || monthRaw;
   const teamParts = [requestedContractor, requestedArea].filter(Boolean);
-  const teamLabel = forceSelfOnly ? String(actorUser.name || "PRIBADI").toUpperCase() : teamParts.length > 0 ? teamParts.join(" - ").toUpperCase() : "SEMUA TIM";
+  const teamLabel = effectiveSelfOnly ? String(actorUser.name || "PRIBADI").toUpperCase() : teamParts.length > 0 ? teamParts.join(" - ").toUpperCase() : "SEMUA TIM";
   return {
     success: true,
     data: {
@@ -8217,10 +8279,10 @@ async function getLeaveRosterMatrix(ctx, actor, options) {
       selectedContractor: requestedContractor,
       selectedArea: requestedArea,
       minActiveStaff,
-      canEdit: !forceSelfOnly && (isSuperAdmin || isLeader && leaderVerified),
-      canManageInstallers: !forceSelfOnly && isLeader && leaderVerified,
-      canManageNonInstallers: !forceSelfOnly && isSuperAdmin,
-      isSelfOnly: forceSelfOnly,
+      canEdit: !effectiveSelfOnly && (isSuperAdmin || isLeader && leaderVerified),
+      canManageInstallers: !effectiveSelfOnly && isLeader && leaderVerified,
+      canManageNonInstallers: !effectiveSelfOnly && isSuperAdmin,
+      isSelfOnly: effectiveSelfOnly,
       publicationStatus,
       expectedCycleOffCount,
       publishedAutoOffCount,
@@ -8265,7 +8327,7 @@ async function publishMonthlyRosterSchedules(ctx, actor, input) {
         error: "Contractor atau Area Leader tidak dapat diverifikasi."
       };
     }
-    if (input?.contractor && !doesContractorScopeMatch({
+    if (input?.contractor && !doesContractorScopeMatchCanonical({
       userContractorId: actorUser.contractorId,
       userContractorName: actorUser.contractor,
       targetContractorName: input.contractor
@@ -8277,7 +8339,7 @@ async function publishMonthlyRosterSchedules(ctx, actor, input) {
         error: "Anda tidak berwenang mempublikasikan jadwal untuk kontraktor di luar cakupan Anda."
       };
     }
-    if (input?.area && !doesAreaScopeMatch(actorUser.area, input.area)) {
+    if (input?.area && !doesAreaScopeMatchCanonical(actorUser.area, input.area)) {
       return {
         success: false,
         statusCode: 403,
@@ -8453,7 +8515,7 @@ async function resetLeaveRoster(ctx, actor, input) {
         error: "Contractor atau Area Leader tidak dapat diverifikasi sehingga reset jadwal ditolak."
       };
     }
-    if (input?.contractor && !doesContractorScopeMatch({
+    if (input?.contractor && !doesContractorScopeMatchCanonical({
       userContractorId: actorUser.contractorId,
       userContractorName: actorUser.contractor,
       targetContractorName: input.contractor
@@ -8465,7 +8527,7 @@ async function resetLeaveRoster(ctx, actor, input) {
         error: "Filter kontraktor di luar cakupan Leader."
       };
     }
-    if (input?.area && !doesAreaScopeMatch(actorUser.area, input.area)) {
+    if (input?.area && !doesAreaScopeMatchCanonical(actorUser.area, input.area)) {
       return {
         success: false,
         statusCode: 403,
@@ -8496,7 +8558,7 @@ async function resetLeaveRoster(ctx, actor, input) {
     scopedStaff = allActiveUsers.filter((u) => {
       if (isInstallerRole(u.role)) return false;
       if (input?.contractor) {
-        if (!doesContractorScopeMatch({
+        if (!doesContractorScopeMatchCanonical({
           userContractorName: input.contractor,
           targetContractorId: u.contractorId,
           targetContractorName: u.contractor
@@ -8504,7 +8566,7 @@ async function resetLeaveRoster(ctx, actor, input) {
           return false;
         }
       }
-      if (input?.area && !doesAreaScopeMatch(input.area, u.area || "")) return false;
+      if (input?.area && !doesAreaScopeMatchCanonical(input.area, u.area)) return false;
       return true;
     }).sort((a, b) => a.name.localeCompare(b.name, "id-ID") || a.id.localeCompare(b.id));
   }
@@ -65682,9 +65744,9 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
   app.post("/api/staff-leave/cuti-preview", requireAuth, async (req, res) => {
     const user = req.user;
     const { leaveType, startDate, endDate, targetUserId } = req.body || {};
-    const effectiveUserId = targetUserId && (user.role === "super_admin" || user.role === "leader") ? String(targetUserId).trim() : user.id;
-    const result = await previewCutiDeductionForUser(getLeaveCtx(), {
-      userId: effectiveUserId,
+    const requestedTargetId = targetUserId !== void 0 && targetUserId !== null && String(targetUserId).trim() !== "" ? String(targetUserId).trim() : user.id;
+    const result = await previewCutiDeductionForUser(getLeaveCtx(), toLeaveActor(user), {
+      userId: requestedTargetId,
       leaveType,
       startDate,
       endDate

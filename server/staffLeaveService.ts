@@ -3411,6 +3411,23 @@ async function approveLeaveRequestUnlocked(
     }
   }
 
+  const targetUserRecord = (usersRes.data || []).find(u => u.id === reqRow.userId);
+  if (targetUserRecord) {
+    const lockedUntilRaw = targetUserRecord.lockedUntil ?? targetUserRecord.payload?.lockedUntil;
+    const lockedUntilMs = lockedUntilRaw ? Date.parse(String(lockedUntilRaw)) : NaN;
+    const isLockedByTime = Number.isFinite(lockedUntilMs) && lockedUntilMs > Date.now();
+    const acctStatus = normStr(targetUserRecord.accountStatus ?? targetUserRecord.account_status ?? targetUserRecord.payload?.accountStatus);
+    const isInactive = targetUserRecord.active === false || targetUserRecord.isArchived === true;
+    if (isInactive || isLockedByTime || acctStatus === 'locked') {
+      return {
+        success: false,
+        statusCode: 409,
+        code: 'TARGET_USER_INACTIVE_OR_LOCKED',
+        error: 'Akun staff target tidak aktif atau sedang terkunci.'
+      };
+    }
+  }
+
   const existingRangeSchedules = ctx.localWorkSchedules!.filter(
     s => s.userId === reqRow.userId && s.status === 'APPROVED' && s.scheduleDate >= reqRow.startDate && s.scheduleDate <= reqRow.endDate
   );
@@ -3442,9 +3459,29 @@ async function approveLeaveRequestUnlocked(
   const targetDefaultQuota = targetPol?.annualLeaveQuotaDays ?? DEFAULT_ANNUAL_CUTI_QUOTA;
 
   if (reqRow.leaveType === 'CUTI') {
-    for (const [yrStr, needed] of Object.entries(breakdown.perYearCounts)) {
-      const qYear = Number(yrStr);
-      if (needed <= 0) continue;
+    const neededYears = Object.entries(breakdown.perYearCounts)
+      .map(([yrStr, needed]) => ({ qYear: Number(yrStr), needed }))
+      .filter(e => e.needed > 0)
+      .sort((a, b) => a.qYear - b.qYear);
+
+    // Pass 1: validate sufficiency across ALL years before creating or mutating any quota row.
+    for (const { qYear, needed } of neededYears) {
+      const qRow = ctx.localQuotas!.find(q => q.userId === reqRow.userId && q.quotaYear === qYear);
+      const available = qRow
+        ? qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays
+        : targetDefaultQuota;
+      if (available < needed) {
+        return {
+          success: false,
+          statusCode: 409,
+          code: 'INSUFFICIENT_LEAVE_QUOTA',
+          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
+        };
+      }
+    }
+
+    // Pass 2: all years passed validation -> insert missing rows and deduct usedDays.
+    for (const { qYear, needed } of neededYears) {
       let qRow = ctx.localQuotas!.find(q => q.userId === reqRow.userId && q.quotaYear === qYear);
       if (!qRow) {
         qRow = {
@@ -3459,15 +3496,6 @@ async function approveLeaveRequestUnlocked(
           updatedAt: nowIso
         };
         ctx.localQuotas!.push(qRow);
-      }
-      const available = qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays;
-      if (available < needed) {
-        return {
-          success: false,
-          statusCode: 409,
-          code: 'INSUFFICIENT_LEAVE_QUOTA',
-          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
-        };
       }
       qRow.usedDays += needed;
       qRow.updatedAt = nowIso;
@@ -3738,9 +3766,29 @@ export async function createDirectStaffSchedule(
   const nowIso = new Date().toISOString();
   if (leaveType === 'CUTI') {
     const defaultQ = targetPolicy.annualLeaveQuotaDays ?? DEFAULT_ANNUAL_CUTI_QUOTA;
-    for (const [yrStr, needed] of Object.entries(breakdown.perYearCounts)) {
-      const qYear = Number(yrStr);
-      if (needed <= 0) continue;
+    const neededYears = Object.entries(breakdown.perYearCounts)
+      .map(([yrStr, needed]) => ({ qYear: Number(yrStr), needed }))
+      .filter(e => e.needed > 0)
+      .sort((a, b) => a.qYear - b.qYear);
+
+    // Pass 1: validate sufficiency across ALL years before creating or mutating any quota row.
+    for (const { qYear, needed } of neededYears) {
+      const qRow = ctx.localQuotas!.find(q => q.userId === targetUser.id && q.quotaYear === qYear);
+      const available = qRow
+        ? qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays
+        : defaultQ;
+      if (available < needed) {
+        return {
+          success: false,
+          statusCode: 409,
+          code: 'INSUFFICIENT_LEAVE_QUOTA',
+          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
+        };
+      }
+    }
+
+    // Pass 2: all years passed validation -> insert missing rows and deduct usedDays.
+    for (const { qYear, needed } of neededYears) {
       let qRow = ctx.localQuotas!.find(q => q.userId === targetUser.id && q.quotaYear === qYear);
       if (!qRow) {
         qRow = {
@@ -3755,15 +3803,6 @@ export async function createDirectStaffSchedule(
           updatedAt: nowIso
         };
         ctx.localQuotas!.push(qRow);
-      }
-      const available = qRow.annualQuotaDays + qRow.carryOverDays + qRow.adjustmentDays - qRow.usedDays;
-      if (available < needed) {
-        return {
-          success: false,
-          statusCode: 409,
-          code: 'INSUFFICIENT_LEAVE_QUOTA',
-          error: `Sisa kuota CUTI tahun ${qYear} tidak mencukupi (tersisa ${Math.max(0, available)} hari, dibutuhkan ${needed} hari kerja).`
-        };
       }
       qRow.usedDays += needed;
       qRow.updatedAt = nowIso;

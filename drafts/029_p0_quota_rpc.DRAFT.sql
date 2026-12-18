@@ -25,25 +25,102 @@
 --       6. quotas (ORDER BY quota_year ASC FOR UPDATE)
 --       7. schedules (staff_work_schedules)
 --
--- Peringatan Dependensi (WAJIB dicek pada TASK 05 / Keputusan A-C):
---   - Di migrations/026_staff_leave_and_schedule_system.sql:835-836,
---     public.morajaws_is_cuti_day_deductible() memanggil
---     public.morajaws_staff_scope_matches(r.contractor_id, r.contractor_name, NULL, ...)
---     untuk rule scope_type = 'contractor'. Setelah morajaws_staff_scope_matches
---     diperketat (area kosong = FALSE), rule scope_type = 'contractor' tidak akan
---     cocok sampai pemanggilan di morajaws_is_cuti_day_deductible dipisahkan atau
---     disesuaikan dalam versi final migrasi.
+-- Catatan Dependensi & Pemisahan Helper (TASK 06c):
+--   - Normalisasi whitespace pada matcher SQL disamakan dengan JS
+--     `String(v || '').trim().toLowerCase().replace(/\s+/g, ' ')`:
+--       lower(COALESCE(x, ''))
+--       -> regexp_replace(..., '^\s+|\s+$', '', 'g')
+--       -> regexp_replace(..., '\s+', ' ', 'g')
+--     (btrim() tidak dipakai karena btrim hanya menghapus spasi ASCII 0x20, bukan \t/\n/\r.)
+--   - Helper kontraktor saja `public.morajaws_contractor_scope_matches` dipisahkan dari
+--     matcher gabungan `public.morajaws_staff_scope_matches` (kontraktor + area).
+--   - `public.morajaws_is_cuti_day_deductible` disertakan di draf ini (catatan: di
+--     Migration 026 fungsi ini SECURITY DEFINER; di draf ini diselaraskan ke SECURITY INVOKER
+--     sesuai konvensi Migration 028 — wajib ditinjau sebelum promosi dari DRAFT):
+--       * rule scope_type = 'contractor'      -> morajaws_contractor_scope_matches(...)
+--       * rule scope_type = 'contractor_area' -> morajaws_staff_scope_matches(...)
 --   - Tidak mengubah migrations/026_* pada file draf ini.
+--
+-- Tabel Parity TS vs SQL (Scope Matcher):
+-- +-----------------------------------+------------------------------------+--------------------------------------+-----------------------------------+-----------------------------------+
+-- | Kasus Uji                         | TS Kontraktor-Saja                 | SQL Kontraktor-Saja                  | TS Gabungan (Kontraktor + Area)   | SQL Gabungan (Kontraktor + Area)  |
+-- |                                   | doesContractorScopeMatchCanonical  | morajaws_contractor_scope_matches    | doesStaffScopeMatch               | morajaws_staff_scope_matches      |
+-- +-----------------------------------+------------------------------------+--------------------------------------+-----------------------------------+-----------------------------------+
+-- | Whitespace tab/newline:           | true (trim + collapse \s+ -> ' ')  | true (lower + trim \s+ + collapse)   | true (area & ctr dinormalisasi)   | true (area & ctr dinormalisasi)   |
+-- | " \tPT\n  Alpha\r " vs "pt alpha" |                                    |                                      |                                   |                                   |
+-- | Nama sama, ID berbeda:            | false (ID-first, no fallback nama) | false (ID-first, no fallback nama)   | false (gagal di tahap kontraktor) | false (gagal di tahap kontraktor) |
+-- | (ctr-1, PT Alpha) vs (ctr-2, ...) |                                    |                                      |                                   |                                   |
+-- | Area kosong / NULL / 'all'        | N/A (tidak memeriksa area)         | N/A (tidak memeriksa area)           | false (fail-closed area kosong)   | false (fail-closed area kosong)   |
+-- | pada salah satu sisi              |                                    |                                      |                                   |                                   |
+-- | Jakarta vs Jakarta Timur          | N/A (tidak memeriksa area)         | N/A (tidak memeriksa area)           | false (exact match, no substring) | false (exact match, no substring) |
+-- +-----------------------------------+------------------------------------+--------------------------------------+-----------------------------------+-----------------------------------+
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
--- 1. public.morajaws_staff_scope_matches
---    Fail-closed canonical contractor & area scope matcher.
---    Parity with shared/woKpiEngine.ts:
---      - AMBIGUOUS_SCOPE_TOKENS / INVALID_IDENTIFIER_TOKENS rejected
---      - Contractor ID-first: if both sides have contractor_id, mismatch = FALSE
---      - NO substring/position() matching ("Jakarta" != "Jakarta Timur")
---      - Empty or ambiguous area on EITHER side = FALSE (contractor_area strict)
+-- 1a. public.morajaws_contractor_scope_matches
+--     Fail-closed canonical contractor-only scope matcher.
+--     Parity with shared/woKpiEngine.ts doesContractorScopeMatchCanonical():
+--       - Whitespace parity with JS trim().toLowerCase().replace(/\s+/g, ' ')
+--       - AMBIGUOUS_SCOPE_TOKENS / INVALID_IDENTIFIER_TOKENS rejected
+--       - Contractor ID-first: if both sides have contractor_id, mismatch = FALSE
+--       - NO substring/position() matching ("PT Alpha" != "PT Alpha Fiber")
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.morajaws_contractor_scope_matches(
+  p_actor_contractor_id TEXT,
+  p_actor_contractor TEXT,
+  p_target_contractor_id TEXT,
+  p_target_contractor TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_ambiguous CONSTANT TEXT[] := ARRAY[
+    'null', 'undefined', 'nan', '-', '—', '–', 'n/a', 'na', 'none', 'unknown',
+    'all', '*', 'any', 'semua', 'semua area', 'semua vendor', 'semua contractor', 'semua kontraktor'
+  ];
+  v_a_cid TEXT := regexp_replace(regexp_replace(lower(COALESCE(p_actor_contractor_id, '')), '^\s+|\s+$', '', 'g'), '\s+', ' ', 'g');
+  v_a_cname TEXT := regexp_replace(regexp_replace(lower(COALESCE(p_actor_contractor, '')), '^\s+|\s+$', '', 'g'), '\s+', ' ', 'g');
+  v_t_cid TEXT := regexp_replace(regexp_replace(lower(COALESCE(p_target_contractor_id, '')), '^\s+|\s+$', '', 'g'), '\s+', ' ', 'g');
+  v_t_cname TEXT := regexp_replace(regexp_replace(lower(COALESCE(p_target_contractor, '')), '^\s+|\s+$', '', 'g'), '\s+', ' ', 'g');
+BEGIN
+  IF v_a_cid = ANY(v_ambiguous) THEN v_a_cid := ''; END IF;
+  IF v_a_cname = ANY(v_ambiguous) THEN v_a_cname := ''; END IF;
+  IF v_t_cid = ANY(v_ambiguous) THEN v_t_cid := ''; END IF;
+  IF v_t_cname = ANY(v_ambiguous) THEN v_t_cname := ''; END IF;
+
+  IF (v_a_cid = '' AND v_a_cname = '') OR (v_t_cid = '' AND v_t_cname = '') THEN
+    RETURN FALSE;
+  END IF;
+
+  -- Priority 1: Both IDs present -> strictly authoritative (no fallback to name)
+  IF v_a_cid <> '' AND v_t_cid <> '' THEN
+    RETURN (v_a_cid = v_t_cid);
+  -- Priority 2: Exact normalized name fallback when at least one side lacks ID
+  ELSIF v_a_cname <> '' AND v_t_cname <> '' THEN
+    RETURN (v_a_cname = v_t_cname);
+  -- Priority 3: Exact cross-field token match when one side only supplies raw ID in name slot
+  ELSIF v_a_cid <> '' AND v_t_cid = '' AND v_t_cname <> '' THEN
+    RETURN (v_a_cid = v_t_cname);
+  ELSIF v_t_cid <> '' AND v_a_cid = '' AND v_a_cname <> '' THEN
+    RETURN (v_a_cname = v_t_cid);
+  END IF;
+
+  RETURN FALSE;
+END;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 1b. public.morajaws_staff_scope_matches
+--     Fail-closed canonical contractor + area scope matcher.
+--     Parity with server/staffLeaveService.ts doesStaffScopeMatch():
+--       - Delegates contractor matching to morajaws_contractor_scope_matches()
+--       - Whitespace parity with JS trim().toLowerCase().replace(/\s+/g, ' ')
+--       - NO substring/position() matching ("Jakarta" != "Jakarta Timur")
+--       - Empty or ambiguous area on EITHER side = FALSE (contractor_area strict)
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.morajaws_staff_scope_matches(
   p_actor_contractor_id TEXT,
@@ -64,43 +141,18 @@ DECLARE
     'null', 'undefined', 'nan', '-', '—', '–', 'n/a', 'na', 'none', 'unknown',
     'all', '*', 'any', 'semua', 'semua area', 'semua vendor', 'semua contractor', 'semua kontraktor'
   ];
-  v_a_cid TEXT := lower(regexp_replace(btrim(COALESCE(p_actor_contractor_id, '')), '\s+', ' ', 'g'));
-  v_a_cname TEXT := lower(regexp_replace(btrim(COALESCE(p_actor_contractor, '')), '\s+', ' ', 'g'));
-  v_a_area TEXT := lower(regexp_replace(btrim(COALESCE(p_actor_area, '')), '\s+', ' ', 'g'));
-  v_t_cid TEXT := lower(regexp_replace(btrim(COALESCE(p_target_contractor_id, '')), '\s+', ' ', 'g'));
-  v_t_cname TEXT := lower(regexp_replace(btrim(COALESCE(p_target_contractor, '')), '\s+', ' ', 'g'));
-  v_t_area TEXT := lower(regexp_replace(btrim(COALESCE(p_target_area, '')), '\s+', ' ', 'g'));
-  v_contractor_ok BOOLEAN := FALSE;
+  v_a_area TEXT := regexp_replace(regexp_replace(lower(COALESCE(p_actor_area, '')), '^\s+|\s+$', '', 'g'), '\s+', ' ', 'g');
+  v_t_area TEXT := regexp_replace(regexp_replace(lower(COALESCE(p_target_area, '')), '^\s+|\s+$', '', 'g'), '\s+', ' ', 'g');
 BEGIN
-  IF v_a_cid = ANY(v_ambiguous) THEN v_a_cid := ''; END IF;
-  IF v_a_cname = ANY(v_ambiguous) THEN v_a_cname := ''; END IF;
+  IF NOT public.morajaws_contractor_scope_matches(
+    p_actor_contractor_id, p_actor_contractor,
+    p_target_contractor_id, p_target_contractor
+  ) THEN
+    RETURN FALSE;
+  END IF;
+
   IF v_a_area = ANY(v_ambiguous) THEN v_a_area := ''; END IF;
-  IF v_t_cid = ANY(v_ambiguous) THEN v_t_cid := ''; END IF;
-  IF v_t_cname = ANY(v_ambiguous) THEN v_t_cname := ''; END IF;
   IF v_t_area = ANY(v_ambiguous) THEN v_t_area := ''; END IF;
-
-  IF (v_a_cid = '' AND v_a_cname = '') OR (v_t_cid = '' AND v_t_cname = '') THEN
-    RETURN FALSE;
-  END IF;
-
-  -- Priority 1: Both IDs present -> strictly authoritative (no fallback to name)
-  IF v_a_cid <> '' AND v_t_cid <> '' THEN
-    v_contractor_ok := (v_a_cid = v_t_cid);
-  -- Priority 2: Exact normalized name fallback when at least one side lacks ID
-  ELSIF v_a_cname <> '' AND v_t_cname <> '' THEN
-    v_contractor_ok := (v_a_cname = v_t_cname);
-  -- Priority 3: Exact cross-field token match when one side only supplies raw ID in name slot
-  ELSIF v_a_cid <> '' AND v_t_cid = '' AND v_t_cname <> '' THEN
-    v_contractor_ok := (v_a_cid = v_t_cname);
-  ELSIF v_t_cid <> '' AND v_a_cid = '' AND v_a_cname <> '' THEN
-    v_contractor_ok := (v_a_cname = v_t_cid);
-  ELSE
-    v_contractor_ok := FALSE;
-  END IF;
-
-  IF NOT v_contractor_ok THEN
-    RETURN FALSE;
-  END IF;
 
   -- Strict contractor_area requirement: empty or ambiguous area on either side = FALSE
   IF v_a_area = '' OR v_t_area = '' THEN
@@ -108,6 +160,110 @@ BEGIN
   END IF;
 
   RETURN (v_a_area = v_t_area);
+END;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 1c. public.morajaws_is_cuti_day_deductible
+--     Signature matches migrations/026_staff_leave_and_schedule_system.sql:770-778.
+--     Uses morajaws_contractor_scope_matches for scope_type = 'contractor'
+--     and morajaws_staff_scope_matches for scope_type = 'contractor_area'.
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.morajaws_is_cuti_day_deductible(
+  p_user_id TEXT,
+  p_user_role TEXT,
+  p_contractor_id TEXT,
+  p_contractor TEXT,
+  p_area TEXT,
+  p_date DATE
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_dow INTEGER := EXTRACT(DOW FROM p_date)::INTEGER; -- 0=Sun..6=Sat
+  v_is_holiday BOOLEAN := FALSE;
+  v_has_auto_off BOOLEAN := FALSE;
+  v_rule public.staff_leave_schedule_rules%ROWTYPE;
+  v_has_rule BOOLEAN := FALSE;
+BEGIN
+  IF p_date IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  -- 1. Exclude active national / joint / company holidays unless explicitly marked deduct_annual_quota = TRUE
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.staff_national_holidays h
+    WHERE h.is_active = TRUE
+      AND h.holiday_date = p_date
+      AND COALESCE(h.deduct_annual_quota, FALSE) = FALSE
+      AND (
+        jsonb_array_length(COALESCE(h.applicable_roles, '[]'::jsonb)) = 0
+        OR h.applicable_roles ? COALESCE(p_user_role, '')
+      )
+  ) INTO v_is_holiday;
+
+  IF v_is_holiday THEN
+    RETURN FALSE;
+  END IF;
+
+  -- 2. Exclude dates with an existing APPROVED published 'auto' schedule row for the user
+  IF NULLIF(btrim(COALESCE(p_user_id, '')), '') IS NOT NULL THEN
+    SELECT EXISTS (
+      SELECT 1
+      FROM public.staff_work_schedules s
+      WHERE s.user_id = p_user_id
+        AND s.schedule_date = p_date
+        AND s.status = 'APPROVED'
+        AND s.source = 'auto'
+    ) INTO v_has_auto_off;
+
+    IF v_has_auto_off THEN
+      RETURN FALSE;
+    END IF;
+  END IF;
+
+  -- 3. Exclude user's fixed weekly off-day from the highest-specificity active rule
+  SELECT * INTO v_rule
+  FROM public.staff_leave_schedule_rules r
+  WHERE r.is_active = TRUE
+    AND (
+      (r.scope_type = 'contractor_area'
+        AND public.morajaws_staff_scope_matches(r.contractor_id, r.contractor_name, r.area, p_contractor_id, p_contractor, p_area))
+      OR (r.scope_type = 'contractor'
+        AND public.morajaws_contractor_scope_matches(r.contractor_id, r.contractor_name, p_contractor_id, p_contractor))
+      OR (r.scope_type = 'role' AND r.role_code = p_user_role)
+      OR (r.scope_type = 'global')
+    )
+  ORDER BY
+    CASE r.scope_type
+      WHEN 'contractor_area' THEN 1
+      WHEN 'contractor' THEN 2
+      WHEN 'role' THEN 3
+      ELSE 4
+    END ASC,
+    r.priority ASC,
+    r.created_at ASC
+  LIMIT 1;
+
+  v_has_rule := FOUND;
+  IF v_has_rule AND COALESCE(v_rule.weekly_off_days, 0) > 0 THEN
+    IF v_rule.rotation_mode = 'fixed' AND jsonb_array_length(COALESCE(v_rule.fixed_weekdays, '[]'::jsonb)) > 0 THEN
+      IF EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(v_rule.fixed_weekdays) AS wd(val)
+        WHERE wd.val ~ '^[0-6]$' AND wd.val::INTEGER = v_dow
+      ) THEN
+        RETURN FALSE;
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN TRUE;
 END;
 $$;
 
@@ -1194,7 +1350,11 @@ $$;
 -- -----------------------------------------------------------------------------
 -- 5. Privileges (strictly service_role only, matching Migration 028)
 -- -----------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.morajaws_contractor_scope_matches(TEXT, TEXT, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.morajaws_staff_scope_matches(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.morajaws_is_cuti_day_deductible(TEXT, TEXT, TEXT, TEXT, TEXT, DATE)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.morajaws_approve_staff_leave_tx(TEXT, TEXT, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated;
@@ -1203,7 +1363,11 @@ REVOKE ALL ON FUNCTION public.morajaws_create_direct_staff_schedule_tx(TEXT, TEX
 REVOKE ALL ON FUNCTION public.morajaws_upsert_staff_leave_quota_tx(TEXT, INTEGER, INTEGER, INTEGER, INTEGER, TEXT, TEXT, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated;
 
+GRANT EXECUTE ON FUNCTION public.morajaws_contractor_scope_matches(TEXT, TEXT, TEXT, TEXT)
+  TO service_role;
 GRANT EXECUTE ON FUNCTION public.morajaws_staff_scope_matches(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT)
+  TO service_role;
+GRANT EXECUTE ON FUNCTION public.morajaws_is_cuti_day_deductible(TEXT, TEXT, TEXT, TEXT, TEXT, DATE)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.morajaws_approve_staff_leave_tx(TEXT, TEXT, TEXT, TEXT)
   TO service_role;

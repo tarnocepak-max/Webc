@@ -26,6 +26,9 @@ export const TableSelectionToolbar: React.FC<TableSelectionToolbarProps> = ({
 
   return (
     <div
+      role="region"
+      aria-live="polite"
+      aria-label={`${selectedCount} ${label}`}
       data-testid={testId || 'table-selection-toolbar'}
       className={`flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[var(--theme-primary-soft)]/95 border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-xs dark:bg-[#231144]/95 dark:border-[#5B289B] dark:text-[#EEE5FF] mj-popover-enter ${className}`}
     >
@@ -41,7 +44,7 @@ export const TableSelectionToolbar: React.FC<TableSelectionToolbarProps> = ({
         <button
           type="button"
           onClick={onClearSelection}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-white/70 dark:text-[#C4B5FD] dark:hover:text-white dark:hover:bg-white/10 cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg text-[11px] font-bold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-white/70 dark:text-[#C4B5FD] dark:hover:text-white dark:hover:bg-white/10 active:scale-[0.97] cursor-pointer transition-[background-color,color,transform] mj-focus-ring"
         >
           <X className="w-3 h-3" />
           <span>Batal Pilih</span>

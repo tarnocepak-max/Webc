@@ -209,12 +209,12 @@ export interface UseModalLayerOptions {
 
 /**
  * Registers an open modal / drawer / lightbox in the global stack
- * and returns its deterministic z-index.
+ * and returns both its deterministic z-index and stable layerId.
  */
-export function useModalLayer(
+export function useModalLayerInfo(
   isOpen: boolean,
   options: UseModalLayerOptions = {}
-): number {
+): { zIndex: number; layerId: string } {
   const reactId = useId();
   const layerId = `layer-${reactId}`;
   const tier = options.tier ?? 'modal';
@@ -230,9 +230,22 @@ export function useModalLayer(
     });
   }, [isOpen, layerId, tier, hidesBottomNav, lockScroll]);
 
-  return useSyncExternalStore(
+  const zIndex = useSyncExternalStore(
     subscribeModalStack,
     () => getLayerZIndex(isOpen ? layerId : null, tier),
     () => getLayerZIndex(null, tier)
   );
+
+  return { zIndex, layerId };
+}
+
+/**
+ * Registers an open modal / drawer / lightbox in the global stack
+ * and returns its deterministic z-index.
+ */
+export function useModalLayer(
+  isOpen: boolean,
+  options: UseModalLayerOptions = {}
+): number {
+  return useModalLayerInfo(isOpen, options).zIndex;
 }

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CalendarOff, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, CalendarOff, Loader2, ShieldAlert, X } from 'lucide-react';
 import type { UserRole } from '../../types/index';
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { formatIndonesianDateShort, validateOverrideReason } from '../../utils/staffLeaveHelpers';
 
 export interface LeaveOverrideConfirmModalProps {
@@ -25,9 +26,20 @@ export const LeaveOverrideConfirmModal: React.FC<LeaveOverrideConfirmModalProps>
   onConfirmOverride,
   onClose
 }) => {
-  const modalZ = useModalLayer(isOpen, { tier: 'modal', lockScroll: true });
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const { zIndex: modalZ, layerId } = useModalLayerInfo(isOpen, { tier: 'modal', lockScroll: true });
   const [overrideReason, setOverrideReason] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    canClose: !submitting,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   const isSuperAdmin = userRole === 'super_admin';
 
@@ -55,13 +67,20 @@ export const LeaveOverrideConfirmModal: React.FC<LeaveOverrideConfirmModalProps>
   return createPortal(
     <div
       style={{ zIndex: modalZ }}
-      className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-sm"
+      onClick={() => {
+        if (!submitting) onClose();
+      }}
+      className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-sm mj-modal-backdrop-enter"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mj-leave-override-title"
       data-testid="leave-override-confirm-modal"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#190C30] border border-amber-300 dark:border-amber-500/40 shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        onClick={e => e.stopPropagation()}
+        className="w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-[#190C30] border border-amber-300 dark:border-amber-500/40 shadow-2xl overflow-hidden mj-modal-enter"
+      >
         <div className="px-4 py-3.5 border-b border-[var(--theme-border)] dark:border-[#3D1D72] bg-amber-50/90 dark:bg-amber-950/35 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0">
@@ -85,13 +104,13 @@ export const LeaveOverrideConfirmModal: React.FC<LeaveOverrideConfirmModalProps>
             onClick={onClose}
             disabled={submitting}
             aria-label="Tutup dialog konflik libur teknisi"
-            className="p-1.5 rounded-lg text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#BFB2DC] dark:hover:text-white cursor-pointer disabled:opacity-50"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1.5 flex items-center justify-center rounded-lg text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#BFB2DC] dark:hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleConfirm} className="p-4 space-y-3.5">
+        <form onSubmit={handleConfirm} className="p-4 space-y-3.5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/35 flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500 dark:text-rose-300" />
             <span className="leading-relaxed">
@@ -180,10 +199,12 @@ export const LeaveOverrideConfirmModal: React.FC<LeaveOverrideConfirmModalProps>
                 </button>
                 <button
                   type="submit"
+                  aria-busy={submitting}
                   disabled={submitting || overrideReason.trim().length < 5}
-                  className="btn-3d-primary px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  className="btn-3d-primary px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
                 >
-                  {submitting ? 'Memproses Override...' : 'Override & Tetap Tugaskan'}
+                  {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{submitting ? 'Memproses Override...' : 'Override & Tetap Tugaskan'}</span>
                 </button>
               </div>
             </div>

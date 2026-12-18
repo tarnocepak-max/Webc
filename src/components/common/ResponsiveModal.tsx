@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import type { ModalLayerTier } from '../../utils/modalStack';
 
 export interface ResponsiveModalProps {
@@ -56,28 +57,19 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
   dialogClassName = ''
 }) => {
   const { isCompactUI } = useResponsiveViewport();
+  const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const vvMetrics = useVisualViewportModal(isOpen, dialogRef);
-  const layerZ = useModalLayer(isOpen, { tier: layerTier, hidesBottomNav });
+  const { zIndex: layerZ, layerId } = useModalLayerInfo(isOpen, { tier: layerTier, hidesBottomNav });
 
-  useEffect(() => {
-    if (!isOpen) return;
-    previousFocusRef.current =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
-        requestAnimationFrame(() => prev.focus());
-      }
-    };
-  }, [isOpen, onClose]);
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   if (!isOpen) return null;
 
@@ -112,6 +104,7 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
         style={modalHeightStyle}
         onClick={e => e.stopPropagation()}
         className={`relative w-full border shadow-2xl flex flex-col overflow-hidden ${
@@ -154,7 +147,7 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
               )}
               <div className="min-w-0 flex-1">
                 {title && (
-                  <h2 className="font-display font-extrabold text-sm sm:text-base leading-snug break-normal [overflow-wrap:anywhere] text-[var(--theme-text-primary)] dark:text-white">
+                  <h2 id={titleId} className="font-display font-extrabold text-sm sm:text-base leading-snug break-normal [overflow-wrap:anywhere] text-[var(--theme-text-primary)] dark:text-white">
                     {title}
                   </h2>
                 )}

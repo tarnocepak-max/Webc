@@ -362,7 +362,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
       {showAddForm && canRegister && (
         <form
           onSubmit={handleSubmitAddInstaller}
-          className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-4 sm:p-5 shadow-[0_4px_14px_rgba(var(--theme-text-rgb),0.05)] space-y-4 animate-fadeIn"
+          className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-4 sm:p-5 shadow-[0_4px_14px_rgba(var(--theme-text-rgb),0.05)] space-y-4 mj-expand-reveal"
         >
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
             <div className="flex items-center gap-2.5">

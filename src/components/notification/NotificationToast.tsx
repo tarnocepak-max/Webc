@@ -202,7 +202,18 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
   return (
     <div
       role="status"
+      tabIndex={hasAction ? 0 : undefined}
       onClick={handleToastClick}
+      onKeyDown={
+        hasAction
+          ? e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleToastClick();
+              }
+            }
+          : undefined
+      }
       onMouseEnter={() => onPauseTimer(item.id)}
       onMouseLeave={() => onResumeTimer(item.id)}
       onTouchStart={handleTouchStart}
@@ -224,7 +235,7 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
           ? 'mj-ios-toast-loading mx-auto sm:ml-auto sm:mr-0 w-full max-w-[264px] sm:max-w-[274px] rounded-[12px] px-2.5 py-1.5'
           : 'rounded-[15px] px-3 py-2.5'
       } group pointer-events-auto relative text-[var(--theme-text-primary)] dark:text-[#F5EEFF] select-none ${
-        hasAction ? 'cursor-pointer active:scale-[0.985] transition-transform' : ''
+        hasAction ? 'cursor-pointer active:scale-[0.985] transition-transform mj-focus-ring' : ''
       }`}
     >
       <div className={`flex items-start ${isLoadingToast ? 'gap-2' : 'gap-2.5'}`}>
@@ -263,7 +274,7 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
                   onDismiss(item.id);
                 }}
                 aria-label="Tutup notifikasi"
-                className={`${
+                className={`relative before:content-[''] before:absolute before:-inset-2.5 sm:before:-inset-1.5 ${
                   isLoadingToast ? 'w-3.5 h-3.5' : 'w-4 h-4'
                 } -mr-0.5 rounded-full flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] hover:bg-[var(--theme-primary-soft)] dark:text-[#BFB2DC]/75 dark:hover:text-white dark:hover:bg-white/15 active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#A380FE] transition-[background-color,color,transform] duration-150 cursor-pointer`}
               >

@@ -102,7 +102,10 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
       data-testid="installer-gps-sync-widget"
     >
       {expanded && (
-        <div className="mb-2 w-[300px] sm:w-[316px] rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]/95 backdrop-blur-md shadow-xl p-3.5 text-left mj-gps-panel-enter">
+        <div
+          id="mj-gps-sync-panel"
+          className="mb-2 w-[300px] sm:w-[316px] rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]/95 backdrop-blur-md shadow-xl p-3.5 text-left mj-gps-panel-enter"
+        >
           <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -123,7 +126,8 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="min-w-[36px] min-h-[36px] p-1 rounded-lg hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] active:scale-95 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150"
+              aria-label="Perkecil panel GPS"
+              className="min-w-[36px] min-h-[36px] p-1 rounded-lg hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] active:scale-95 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 mj-focus-ring"
               title="Perkecil panel GPS"
             >
               <ChevronDown className="w-4 h-4" />
@@ -221,6 +225,9 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
       <button
         type="button"
         onClick={() => setExpanded(prev => !prev)}
+        aria-expanded={expanded}
+        aria-controls="mj-gps-sync-panel"
+        aria-label={`Status Live GPS Installer: ${snap.locationStatus === 'Permission Denied' ? 'Location Permission Required' : snap.locationStatus}`}
         className={`group flex items-center gap-2 rounded-2xl border px-3 py-1.5 shadow-lg backdrop-blur-md transition-[transform,filter,background-color,border-color] duration-150 hover:scale-[1.015] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A380FE] cursor-pointer ${statusPillClass}`}
         title="Status Live GPS Installer"
       >

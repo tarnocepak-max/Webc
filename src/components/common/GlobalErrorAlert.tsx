@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ErrorDetails, sanitizeErrorMessage } from '../../services/errorSystem';
 import {
   AlertTriangle,
@@ -11,7 +11,8 @@ import {
   Terminal
 } from 'lucide-react';
 import { MoraJawsLogo } from './MoraJawsLogo';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 export interface GlobalErrorAlertProps {
   error: ErrorDetails | null;
@@ -25,44 +26,58 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
   onClose
 }) => {
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [isRetrying, setIsRetrying] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const alertActive = isOpen && Boolean(error);
-  const alertZ = useModalLayer(alertActive, {
+  const { zIndex: alertZ, layerId } = useModalLayerInfo(alertActive, {
     tier: 'critical',
     hidesBottomNav: true,
     lockScroll: true
   });
 
-  useEffect(() => {
-    if (!alertActive || typeof document === 'undefined') return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isRetrying) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [alertActive, isRetrying, onClose]);
+  useDialogA11y({
+    isOpen: alertActive,
+    containerRef: cardRef,
+    onClose,
+    canClose: !isRetrying,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   if (!isOpen || !error) return null;
 
   const sanitizedTechnical = sanitizeErrorMessage(error.technicalDetails || error.description);
 
+  const scheduleCopyReset = () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyStatus('idle');
+      copyTimerRef.current = null;
+    }, 2500);
+  };
+
   const handleCopyCode = async () => {
+    const copyPayload = `[MORAJAWS SYSTEM ALERT]\nError Code: ${error.errorCode}\nModule: ${error.module}\nOperation: ${error.operation}\nMessage: ${error.description}\nTechnical Details: ${sanitizedTechnical}\nTimestamp: ${new Date().toISOString()}`;
     try {
-      const copyPayload = `[MORAJAWS SYSTEM ALERT]\nError Code: ${error.errorCode}\nModule: ${error.module}\nOperation: ${error.operation}\nMessage: ${error.description}\nTechnical Details: ${sanitizedTechnical}\nTimestamp: ${new Date().toISOString()}`;
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
       await navigator.clipboard.writeText(copyPayload);
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2500);
+      setCopyStatus('copied');
+      scheduleCopyReset();
     } catch {
-      // Fallback
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2500);
+      setCopyStatus('error');
+      scheduleCopyReset();
     }
   };
 
   const handleRetry = async () => {
+    if (isRetrying) return;
     if (error.onRetry) {
       setIsRetrying(true);
       try {
@@ -87,10 +102,16 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
       className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-[#30104B]/65 backdrop-blur-[6px] animate-in fade-in duration-200"
     >
       {/* Click outside backdrop */}
-      <div className="absolute inset-0" onClick={onClose} />
+      <div
+        className="absolute inset-0"
+        onClick={() => {
+          if (!isRetrying) onClose();
+        }}
+      />
 
       {/* Main Imperial Violet Floating Glassmorphism Card */}
       <div
+        ref={cardRef}
         className="relative z-10 w-full max-w-lg max-h-[92dvh] flex flex-col rounded-t-[24px] sm:rounded-[22px] bg-gradient-to-br from-[#30104B]/95 via-[#250E40]/95 to-[#160829]/95 border border-[#8648F5]/45 shadow-[0_28px_64px_-12px_rgba(16,4,36,0.78),inset_0_1px_0_rgba(255,255,255,0.22)] text-white overflow-hidden"
         style={{
           animation: 'morajaws-scale-up 0.25s cubic-bezier(0.16, 1, 0.3, 1), morajaws-shake 0.4s ease-in-out'
@@ -117,7 +138,8 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="mj-notif-btn-3d-glass w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-[11px] flex items-center justify-center cursor-pointer shrink-0"
+            disabled={isRetrying}
+            className="mj-notif-btn-3d-glass w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-[11px] flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
             title="Tutup Alert"
             aria-label="Tutup Alert"
           >
@@ -179,8 +201,9 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
           <div>
             <button
               type="button"
+              aria-expanded={showTechnicalDetails}
               onClick={() => setShowTechnicalDetails(!showTechnicalDetails)}
-              className="w-full min-h-[40px] flex items-center justify-between text-[11px] font-semibold text-purple-300 hover:text-purple-100 py-1 transition-colors cursor-pointer"
+              className="w-full min-h-[40px] flex items-center justify-between text-[11px] font-semibold text-purple-300 hover:text-purple-100 py-1 transition-colors cursor-pointer rounded-md mj-focus-ring"
             >
               <span className="flex items-center gap-1.5">
                 <Terminal className="w-3.5 h-3.5" />
@@ -205,16 +228,17 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
               type="button"
               onClick={handleRetry}
               disabled={isRetrying}
-              className="mj-notif-btn-3d min-h-[44px] sm:min-h-0 py-2.5 px-3 font-extrabold text-xs rounded-[13px] flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              aria-busy={isRetrying}
+              className="mj-notif-btn-3d min-h-[44px] sm:min-h-0 py-2.5 px-3 font-extrabold text-xs rounded-[13px] flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer mj-focus-ring"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
-              <span>COBA LAGI</span>
+              <span>{isRetrying ? 'MENCOBA...' : 'COBA LAGI'}</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={onClose}
-              className="mj-notif-btn-3d min-h-[44px] sm:min-h-0 py-2.5 px-3 font-extrabold text-xs rounded-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
+              className="mj-notif-btn-3d min-h-[44px] sm:min-h-0 py-2.5 px-3 font-extrabold text-xs rounded-[13px] flex items-center justify-center gap-1.5 cursor-pointer mj-focus-ring"
             >
               <span>MENGERTI</span>
             </button>
@@ -223,8 +247,9 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
           {/* Toggle Details */}
           <button
             type="button"
+            aria-expanded={showTechnicalDetails}
             onClick={() => setShowTechnicalDetails(!showTechnicalDetails)}
-            className="mj-notif-btn-3d-glass min-h-[44px] sm:min-h-0 py-2.5 px-3 font-bold text-xs rounded-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
+            className="mj-notif-btn-3d-glass min-h-[44px] sm:min-h-0 py-2.5 px-3 font-bold text-xs rounded-[13px] flex items-center justify-center gap-1.5 cursor-pointer mj-focus-ring"
           >
             <span>DETAIL</span>
           </button>
@@ -233,18 +258,27 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
           <button
             type="button"
             onClick={handleCopyCode}
-            className="mj-notif-btn-3d-glass min-h-[44px] sm:min-h-0 py-2.5 px-3 font-bold text-xs rounded-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
+            className={`mj-notif-btn-3d-glass min-h-[44px] sm:min-h-0 py-2.5 px-3 font-bold text-xs rounded-[13px] flex items-center justify-center gap-1.5 cursor-pointer mj-focus-ring ${
+              copyStatus === 'error' ? 'border-rose-400/60 text-rose-200' : ''
+            }`}
             title="Salin rincian kode error"
           >
-            {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{isCopied ? 'TERSALIN' : 'SALIN KODE'}</span>
+            {copyStatus === 'copied' ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : copyStatus === 'error' ? (
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-300" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span>{copyStatus === 'copied' ? 'TERSALIN' : copyStatus === 'error' ? 'GAGAL SALIN' : 'SALIN KODE'}</span>
           </button>
 
           {/* Close Button */}
           <button
             type="button"
             onClick={onClose}
-            className="mj-notif-btn-3d-glass min-h-[44px] sm:min-h-0 py-2.5 px-3 font-bold text-xs rounded-[13px] flex items-center justify-center cursor-pointer"
+            disabled={isRetrying}
+            className="mj-notif-btn-3d-glass min-h-[44px] sm:min-h-0 py-2.5 px-3 font-bold text-xs rounded-[13px] flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
           >
             <span>TUTUP</span>
           </button>

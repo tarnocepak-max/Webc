@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, RefreshCw, UploadCloud, X } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw, UploadCloud, X } from 'lucide-react';
 import { GlobalConfigConflictDetails } from '../../services/globalConfigService';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 interface ConfigConflictModalProps {
   conflict: GlobalConfigConflictDetails | null;
@@ -22,16 +23,30 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
   onClose
 }) => {
   const isOpen = Boolean(conflict);
-  const layerZ = useModalLayer(isOpen, { tier: 'confirm' });
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [pendingAction, setPendingAction] = useState<'reload' | 'overwrite' | null>(null);
+  const busy = isResolving || pendingAction !== null;
+  const { zIndex: layerZ, layerId } = useModalLayerInfo(isOpen, { tier: 'confirm' });
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isResolving) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, isResolving, onClose]);
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    canClose: !busy,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+
+  const handleAction = async (type: 'reload' | 'overwrite', fn: () => Promise<void> | void) => {
+    if (busy) return;
+    setPendingAction(type);
+    try {
+      await Promise.resolve(fn());
+    } finally {
+      setPendingAction(null);
+    }
+  };
 
   if (!conflict) return null;
 
@@ -42,13 +57,18 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
   const content = (
     <div
       style={{ zIndex: layerZ }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[var(--theme-text-primary)]/35 dark:bg-slate-950/60 p-0 sm:p-4 backdrop-blur-sm"
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[var(--theme-text-primary)]/35 dark:bg-slate-950/60 p-0 sm:p-4 backdrop-blur-sm mj-modal-backdrop-enter"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="conflict-modal-title"
-        className="w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden rounded-t-[24px] sm:rounded-2xl border border-[#F2CF95] bg-white/95 backdrop-blur-xl dark:backdrop-blur-none shadow-xl dark:border-amber-900/60 dark:bg-slate-900"
+        onClick={e => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden rounded-t-[24px] sm:rounded-2xl border border-[#F2CF95] bg-white/95 backdrop-blur-xl dark:backdrop-blur-none shadow-xl dark:border-amber-900/60 dark:bg-slate-900 mj-sheet-enter sm:mj-modal-enter"
       >
         <div className="px-4 pt-4 pb-3 sm:px-6 sm:pt-6 flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
@@ -68,8 +88,8 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            disabled={isResolving}
-            className="rounded-lg w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-secondary)] hover:text-[var(--theme-text-primary)] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer shrink-0"
+            disabled={busy}
+            className="rounded-lg w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-secondary)] hover:text-[var(--theme-text-primary)] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
             aria-label="Tutup dialog konflik"
           >
             <X className="h-4 w-4" />
@@ -110,21 +130,27 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
         <div className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end shrink-0">
           <button
             type="button"
-            disabled={isResolving}
-            onClick={() => void onReloadLatest()}
-            className="btn-3d-secondary min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={busy}
+            aria-busy={pendingAction === 'reload' || (isResolving && !pendingAction)}
+            onClick={() => void handleAction('reload', onReloadLatest)}
+            className="btn-3d-secondary min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed mj-focus-ring"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isResolving ? 'animate-spin' : ''}`} />
-            <span>Muat Versi Terbaru (v{conflict.currentVersion})</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${pendingAction === 'reload' || (isResolving && !pendingAction) ? 'animate-spin' : ''}`} />
+            <span>{pendingAction === 'reload' ? 'Memuat...' : `Muat Versi Terbaru (v${conflict.currentVersion})`}</span>
           </button>
           <button
             type="button"
-            disabled={isResolving}
-            onClick={() => void onForceOverwrite()}
-            className="btn-3d-primary min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={busy}
+            aria-busy={pendingAction === 'overwrite'}
+            onClick={() => void handleAction('overwrite', onForceOverwrite)}
+            className="btn-3d-primary min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed mj-focus-ring"
           >
-            <UploadCloud className="h-3.5 w-3.5" />
-            <span>Timpa dengan Perubahan Saya</span>
+            {pendingAction === 'overwrite' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <UploadCloud className="h-3.5 w-3.5" />
+            )}
+            <span>{pendingAction === 'overwrite' ? 'Menyimpan...' : 'Timpa dengan Perubahan Saya'}</span>
           </button>
         </div>
       </div>

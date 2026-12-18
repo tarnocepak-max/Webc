@@ -73,6 +73,8 @@ function useHeaderPopover(desiredWidth: number, estimatedHeight = 230) {
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus();
       }
@@ -81,13 +83,13 @@ function useHeaderPopover(desiredWidth: number, estimatedHeight = 230) {
     const handleViewportChange = () => updatePos();
 
     document.addEventListener('mousedown', handleDocClick);
-    document.addEventListener('keydown', handleKey);
+    window.addEventListener('keydown', handleKey, true);
     window.addEventListener('resize', handleViewportChange);
     window.addEventListener('scroll', handleViewportChange, true);
     window.visualViewport?.addEventListener('resize', handleViewportChange);
     return () => {
       document.removeEventListener('mousedown', handleDocClick);
-      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('resize', handleViewportChange);
       window.removeEventListener('scroll', handleViewportChange, true);
       window.visualViewport?.removeEventListener('resize', handleViewportChange);
@@ -426,7 +428,24 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
               </div>
             )}
 
-            <div className="mt-1.5 max-h-52 overflow-y-auto space-y-0.5 pr-0.5">
+            <div
+              onKeyDown={e => {
+                if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+                const buttons = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+                );
+                if (buttons.length === 0) return;
+                e.preventDefault();
+                const activeIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                let nextIdx = 0;
+                if (e.key === 'Home') nextIdx = 0;
+                else if (e.key === 'End') nextIdx = buttons.length - 1;
+                else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % buttons.length;
+                else nextIdx = activeIdx <= 0 ? buttons.length - 1 : activeIdx - 1;
+                buttons[nextIdx]?.focus();
+              }}
+              className="mt-1.5 max-h-52 overflow-y-auto space-y-0.5 pr-0.5"
+            >
               {defaultValue === 'all' && (
                 <button
                   type="button"

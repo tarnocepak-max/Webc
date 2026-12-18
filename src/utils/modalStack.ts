@@ -163,6 +163,30 @@ export function getDynamicPopoverZIndex(): number {
   return Math.max(120, topModalZ + 20);
 }
 
+/**
+ * Returns the ID of the currently topmost active modal layer based on effective z-index
+ * (ties broken by most-recent registration order).
+ */
+export function getTopmostModalLayerId(): string | null {
+  if (entries.length === 0) return null;
+  let topEntry: ModalLayerEntry = entries[0];
+  let topZ = getLayerZIndex(topEntry.id, topEntry.tier);
+  for (let i = 1; i < entries.length; i++) {
+    const candidate = entries[i];
+    const z = getLayerZIndex(candidate.id, candidate.tier);
+    if (z > topZ || (z === topZ && candidate.order > topEntry.order)) {
+      topZ = z;
+      topEntry = candidate;
+    }
+  }
+  return topEntry.id;
+}
+
+export function isTopmostModalLayer(id: string | null): boolean {
+  if (!id) return false;
+  return getTopmostModalLayerId() === id;
+}
+
 export function subscribeModalStack(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

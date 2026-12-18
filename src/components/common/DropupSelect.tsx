@@ -128,6 +128,15 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
 
+    const getOptionEls = () =>
+      Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]:not(:disabled)') || []);
+
+    const focusRaf = requestAnimationFrame(() => {
+      const items = getOptionEls();
+      const selected = items.find(el => el.getAttribute('aria-selected') === 'true');
+      (selected || items[0])?.focus({ preventScroll: true });
+    });
+
     const handleReposition = () => computeMenuPosition();
     const handlePointerDown = (evt: MouseEvent | TouchEvent) => {
       const target = evt.target as Node | null;
@@ -138,8 +147,28 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
     };
     const handleKeyDown = (evt: KeyboardEvent) => {
       if (evt.key === 'Escape') {
+        evt.preventDefault();
+        evt.stopPropagation();
         setIsOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      if (evt.key === 'Tab') {
+        setIsOpen(false);
+        return;
+      }
+      if (evt.key === 'ArrowDown' || evt.key === 'ArrowUp' || evt.key === 'Home' || evt.key === 'End') {
+        const items = getOptionEls();
+        if (items.length === 0) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        const activeIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIdx = 0;
+        if (evt.key === 'Home') nextIdx = 0;
+        else if (evt.key === 'End') nextIdx = items.length - 1;
+        else if (evt.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % items.length;
+        else nextIdx = activeIdx <= 0 ? items.length - 1 : activeIdx - 1;
+        items[nextIdx]?.focus();
       }
     };
 
@@ -150,16 +179,17 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
     window.addEventListener('scroll', handleReposition, true);
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('touchstart', handlePointerDown, { passive: true });
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
 
     return () => {
+      cancelAnimationFrame(focusRaf);
       vv?.removeEventListener('resize', handleReposition);
       vv?.removeEventListener('scroll', handleReposition);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('touchstart', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isOpen, computeMenuPosition]);
 
@@ -191,7 +221,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
           compact
             ? 'h-8 sm:h-9 min-h-[32px] sm:min-h-[36px] px-2.5 max-w-[144px] sm:max-w-[192px] shrink-0 gap-1.5 rounded-xl'
             : 'w-full min-h-[44px] h-[44px] sm:h-[38px] sm:min-h-[38px] px-3 justify-between gap-2 rounded-xl'
-        } border text-left inline-flex items-center transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
+        } border text-left inline-flex items-center transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed mj-focus-ring ${
           isOpen
             ? 'border-[#38BDF8] dark:border-[#A855F7] ring-2 ring-[#38BDF8]/25 dark:ring-[#A855F7]/30 bg-white dark:bg-[#1E2B4A]'
             : 'border-[var(--theme-border)] dark:border-[#2B3D63] bg-white/95 dark:bg-[#15223D] text-[var(--theme-text-primary)] dark:text-[#F1F5F9] hover:border-[#94A3B8] dark:hover:border-[#475569]'
@@ -268,7 +298,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
                 role="option"
                 aria-selected={!selectedOption}
                 onClick={() => handleSelect('')}
-                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer mj-focus-ring ${
                   !selectedOption
                     ? 'bg-[#EFF6FF] dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#93C5FD] border border-[#BFDBFE] dark:border-[#3B82F6]/40 font-bold'
                     : 'text-[#334155] dark:text-[#CBD5E1] hover:bg-[#F8FAFC] dark:hover:bg-[#162442] border border-transparent font-medium'
@@ -299,7 +329,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => handleSelect(opt.value)}
-                    className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer mj-focus-ring ${
                       isSelected
                         ? 'bg-[#EFF6FF] dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#E0F2FE] border border-[#BFDBFE] dark:border-[#38BDF8]/40 font-bold'
                         : 'text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#F8FAFC] dark:hover:bg-[#162442] border border-transparent font-medium'

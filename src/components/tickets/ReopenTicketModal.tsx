@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Loader2, RotateCcw, ShieldAlert, X } from 'lucide-react';
 import { Ticket } from '../../types/index.ts';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { formatJakartaTimestamp } from '../../services/workSessionService';
@@ -26,7 +27,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const isOpen = Boolean(ticket);
-  const layerZ = useModalLayer(isOpen, { tier: 'modal' });
+  const { zIndex: layerZ, layerId } = useModalLayerInfo(isOpen, { tier: 'modal' });
   const viewport = useVisualViewportModal(isOpen, dialogRef);
   const viewportStyle = computeHotdeskModalViewportStyle(viewport);
 
@@ -34,28 +35,22 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    canClose: !isSubmitting,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true,
+    initialFocusRef: textareaRef
+  });
+
   useEffect(() => {
     setReason('');
     setErrorMsg(null);
     setIsSubmitting(false);
-    if (ticket) {
-      const timer = window.setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 80);
-      return () => window.clearTimeout(timer);
-    }
   }, [ticket?.id]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   const latestApproval = useMemo(
     () => (ticket ? getLatestDispatchApprovalRecord(ticket) : null),
@@ -98,7 +93,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 flex items-center justify-center p-3 sm:p-5 bg-[#160D29]/60 dark:bg-black/80 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 flex items-center justify-center p-3 sm:p-5 bg-[#160D29]/60 dark:bg-black/80 backdrop-blur-md mj-modal-backdrop-enter"
       style={{
         zIndex: layerZ,
         paddingTop: viewportStyle.backdropPaddingTop,
@@ -118,7 +113,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
           height: viewportStyle.dialogHeight,
           maxHeight: viewportStyle.dialogMaxHeight || 'calc(100dvh - 2rem)'
         }}
-        className="w-full max-w-xl rounded-[24px] overflow-hidden flex flex-col bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[#F2C97D] dark:border-amber-700/70 shadow-[0_24px_60px_-15px_rgba(var(--theme-text-rgb),0.34)] dark:shadow-2xl"
+        className="w-full max-w-xl rounded-[24px] overflow-hidden flex flex-col bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[#F2C97D] dark:border-amber-700/70 shadow-[0_24px_60px_-15px_rgba(var(--theme-text-rgb),0.34)] dark:shadow-2xl mj-modal-enter"
       >
         {/* 1. Header Warning */}
         <div className="shrink-0 px-5 sm:px-6 py-4 bg-gradient-to-r from-[#FFF7E6] via-[#FFFDF8] to-[#FCEEEB] dark:from-[#2C1810] dark:via-[#231438] dark:to-[#1E1238] border-b border-[#F5D69B] dark:border-amber-800/60 flex items-start justify-between gap-3">
@@ -241,7 +236,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F2BCC2] dark:border-rose-700 px-3.5 py-2.5 flex items-start gap-2 text-xs text-[#9B2C37] dark:text-rose-200"
+                className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F2BCC2] dark:border-rose-700 px-3.5 py-2.5 flex items-start gap-2 text-xs text-[#9B2C37] dark:text-rose-200 mj-expand-reveal"
               >
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
@@ -261,8 +256,9 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
             </button>
             <button
               type="submit"
+              aria-busy={isSubmitting}
               disabled={isSubmitting || !validation.valid}
-              className="btn-3d-crimson px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn-3d-crimson px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
             >
               {isSubmitting ? (
                 <>

@@ -88,6 +88,16 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
     if (!open) return;
     updatePosition();
 
+    const getMenuItems = () =>
+      Array.from(
+        menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') || []
+      );
+
+    const focusRaf = requestAnimationFrame(() => {
+      const items = getMenuItems();
+      items[0]?.focus({ preventScroll: true });
+    });
+
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -95,22 +105,43 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
       if (menuRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const handleEsc = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      if (e.key === 'Tab') {
+        setOpen(false);
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getMenuItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const activeIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIdx = 0;
+        if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % items.length;
+        else nextIdx = activeIdx <= 0 ? items.length - 1 : activeIdx - 1;
+        items[nextIdx]?.focus();
       }
     };
     const handleReposition = () => updatePosition();
 
     document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleEsc);
+    window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('resize', handleReposition);
     window.addEventListener('scroll', handleReposition, true);
     window.visualViewport?.addEventListener('resize', handleReposition);
     return () => {
+      cancelAnimationFrame(focusRaf);
       document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
+      window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
       window.visualViewport?.removeEventListener('resize', handleReposition);
@@ -144,7 +175,7 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
         aria-expanded={open}
         aria-label={triggerLabel}
         title={triggerLabel}
-        className={`btn-3d-icon cursor-pointer ${
+        className={`btn-3d-icon mj-focus-ring cursor-pointer ${
           size === 'sm' ? 'w-9 h-9' : 'min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px]'
         } ${triggerClassName}`}
       >

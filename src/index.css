@@ -2525,6 +2525,11 @@ html.dark .tactile-debossed-input:focus-visible {
   filter: saturate(0.75);
 }
 
+.mj-focus-ring:focus-visible {
+  outline: 2px solid #a380fe;
+  outline-offset: 2px;
+}
+
 .mj-toast-card:hover .mj-toast-progress-bar {
   animation-play-state: paused !important;
 }
@@ -2533,6 +2538,8 @@ html.dark .tactile-debossed-input:focus-visible {
   .mj-shimmer::after,
   .animate-spin,
   .animate-pulse,
+  .animate-ping,
+  .animate-bounce,
   .animate-in,
   .mj-toast-enter,
   .mj-sheet-enter,

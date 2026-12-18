@@ -151,7 +151,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
     >
       {/* Error Alert */}
       {errorMessage && (
-        <div className="mx-3 mt-2 p-2 rounded-xl bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs flex items-center justify-between gap-2">
+        <div role="alert" className="mx-3 mt-2 p-2 rounded-xl bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs flex items-center justify-between gap-2 mj-expand-reveal">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span className="truncate">{errorMessage}</span>
@@ -160,7 +160,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
             <button
               type="button"
               onClick={onDismissError}
-              className="p-1 hover:opacity-75 cursor-pointer shrink-0"
+              className="p-1 hover:opacity-75 cursor-pointer shrink-0 rounded-md mj-focus-ring"
               aria-label="Tutup pesan error"
             >
               <X className="w-3.5 h-3.5" />
@@ -171,7 +171,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
 
       {/* Pending Attachments Strip */}
       {pendingAttachments.length > 0 && (
-        <div className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#131F38] border-b border-[var(--theme-border)] dark:border-[#1E2E4E] flex items-center gap-2 overflow-x-auto">
+        <div className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#131F38] border-b border-[var(--theme-border)] dark:border-[#1E2E4E] flex items-center gap-2 overflow-x-auto mj-expand-reveal">
           {pendingAttachments.map(att => (
             <div
               key={att.id}
@@ -197,10 +197,10 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
               <button
                 type="button"
                 onClick={() => onRemoveAttachment(att.id)}
-                className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full cursor-pointer"
+                className="absolute top-0.5 right-0.5 p-1 bg-rose-600 hover:bg-rose-700 text-white rounded-full cursor-pointer shadow-xs before:content-[''] before:absolute before:-inset-1.5 mj-focus-ring"
                 aria-label="Hapus lampiran"
               >
-                <X className="w-2.5 h-2.5" />
+                <X className="w-3 h-3" />
               </button>
             </div>
           ))}
@@ -287,7 +287,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
               data-testid="livechat-attach-btn"
               disabled={isSubmitting}
               onClick={() => fileInputRef.current?.click()}
-              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
+              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all mj-focus-ring"
               title="Lampirkan Foto Lapangan"
               aria-label="Lampirkan Foto"
             >
@@ -309,7 +309,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
                 }
                 cameraInputRef?.current?.click();
               }}
-              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
+              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all mj-focus-ring"
               title="Ambil Foto Kamera"
               aria-label="Ambil Foto Kamera"
             >
@@ -353,8 +353,9 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
           <button
             type="submit"
             data-testid="livechat-send-btn"
+            aria-busy={isSubmitting}
             disabled={!canSend}
-            className={`w-[42px] h-[42px] rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+            className={`w-[42px] h-[42px] rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer mj-focus-ring ${
               canSend
                 ? 'bg-gradient-to-b from-[#3B82F6] to-[#2563EB] hover:from-[#2563EB] hover:to-[#1D4ED8] dark:bg-none dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8] text-white border border-white/30 dark:border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2.5px_0_0_#1D4ED8,0_4px_10px_-2px_rgba(37,99,235,0.32)] dark:shadow-sm active:translate-y-[1.5px] dark:active:translate-y-0 dark:active:scale-95'
                 : 'bg-[#CBD5E1] dark:bg-[#1E2E4E] text-[#64748B] dark:text-[#64748B] border border-transparent opacity-70 cursor-not-allowed shadow-none'

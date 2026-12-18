@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
@@ -61,33 +62,38 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
 }) => {
   const { currentUser, getMessagesForTicket } = useApp();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
   const isOpen = Boolean(ticket);
-  const layerZ = useModalLayer(isOpen, { tier: 'modal' });
+  const { zIndex: layerZ, layerId } = useModalLayerInfo(isOpen, { tier: 'modal' });
   const viewport = useVisualViewportModal(isOpen, dialogRef);
   const viewportStyle = computeHotdeskModalViewportStyle(viewport);
 
   const [zoomPhoto, setZoomPhoto] = useState<EvidencePhotoItem | null>(null);
-  const lightboxLayerZ = useModalLayer(Boolean(zoomPhoto), { tier: 'nested' });
+  const { zIndex: lightboxLayerZ, layerId: lightboxLayerId } = useModalLayerInfo(Boolean(zoomPhoto), { tier: 'nested' });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
+
+  useDialogA11y({
+    isOpen: Boolean(zoomPhoto),
+    containerRef: lightboxRef,
+    onClose: () => setZoomPhoto(null),
+    layerId: lightboxLayerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   useEffect(() => {
     setZoomPhoto(null);
     setFailedImages({});
   }, [ticket?.id]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (zoomPhoto) {
-        setZoomPhoto(null);
-      } else {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, zoomPhoto, onClose]);
 
   const evaluation = useMemo(
     () => (ticket ? evaluateTicketMyRepublicStatus(ticket, currentUser.role) : null),
@@ -296,7 +302,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
   return createPortal(
     <>
       <div
-        className="fixed inset-0 flex items-center justify-center p-3 sm:p-5 bg-[#160D29]/55 dark:bg-black/75 backdrop-blur-md animate-fadeIn"
+        className="fixed inset-0 flex items-center justify-center p-3 sm:p-5 bg-[#160D29]/55 dark:bg-black/75 backdrop-blur-md mj-modal-backdrop-enter"
         style={{
           zIndex: layerZ,
           paddingTop: viewportStyle.backdropPaddingTop,
@@ -314,7 +320,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
             height: viewportStyle.dialogHeight,
             maxHeight: viewportStyle.dialogMaxHeight || 'calc(100dvh - 2rem)'
           }}
-          className="w-full max-w-4xl rounded-[24px] overflow-hidden flex flex-col bg-[var(--theme-surface)]/95 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_24px_60px_-15px_rgba(var(--theme-text-rgb),0.28)] dark:shadow-2xl"
+          className="w-full max-w-4xl rounded-[24px] overflow-hidden flex flex-col bg-[var(--theme-surface)]/95 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_24px_60px_-15px_rgba(var(--theme-text-rgb),0.28)] dark:shadow-2xl mj-modal-enter"
         >
           {/* 1. Header */}
           <div className="shrink-0 px-5 sm:px-6 py-4 bg-gradient-to-r from-[#F6F1FE] via-[var(--theme-surface)] to-[var(--theme-primary-soft)] dark:from-[#160D29] dark:via-[#1E1238] dark:to-[#241349] border-b border-[var(--theme-primary-border)] dark:border-[#35105E] flex items-start justify-between gap-3">
@@ -699,15 +705,17 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
       {/* Nested Photo Lightbox */}
       {zoomPhoto && (
         <div
-          className="fixed inset-0 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+          className="fixed inset-0 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm mj-modal-backdrop-enter"
           style={{ zIndex: lightboxLayerZ }}
           onClick={() => setZoomPhoto(null)}
           role="dialog"
           aria-modal="true"
+          aria-label={`Pratinjau foto: ${zoomPhoto.title}`}
         >
           <div
+            ref={lightboxRef}
             onClick={e => e.stopPropagation()}
-            className="max-w-4xl w-full rounded-2xl overflow-hidden bg-[#160D29] border border-[#4B2C8A] shadow-2xl flex flex-col max-h-[90dvh]"
+            className="max-w-4xl w-full rounded-2xl overflow-hidden bg-[#160D29] border border-[#4B2C8A] shadow-2xl flex flex-col max-h-[90dvh] mj-modal-enter"
           >
             <div className="px-4 py-3 bg-[#1E1238] border-b border-[#35105E] flex items-center justify-between gap-3">
               <div className="min-w-0">

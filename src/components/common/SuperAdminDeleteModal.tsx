@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import {
@@ -7,10 +7,12 @@ import {
   Trash2,
   Archive,
   X,
-  Lock
+  Lock,
+  Loader2
 } from 'lucide-react';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 export type DeleteTargetType = 'customer' | 'user';
 
@@ -35,33 +37,37 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
 }) => {
   const { currentUser, deleteCustomerData, deleteUser } = useApp();
 
+  const titleId = useId();
   const [deleteMode, setDeleteMode] = useState<'soft' | 'permanent'>('soft');
   const [reason, setReason] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const vv = useVisualViewportModal(isOpen, dialogRef);
-  const layerZ = useModalLayer(isOpen, { tier: 'confirm' });
+  const { zIndex: layerZ, layerId } = useModalLayerInfo(isOpen, { tier: 'confirm' });
+
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose,
+    canClose: !isSubmitting,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
+  });
 
   useEffect(() => {
-    if (!isOpen) return;
-    previousFocusRef.current =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
-        requestAnimationFrame(() => prev.focus());
-      }
-    };
-  }, [isOpen, isSubmitting, onClose]);
+    if (!isOpen) {
+      setDeleteMode('soft');
+      setReason('');
+      setConfirmPhrase('');
+      setError(null);
+      return;
+    }
+    setError(null);
+    setConfirmPhrase('');
+  }, [isOpen, targetId, targetType]);
 
   if (!isOpen) return null;
 
@@ -69,6 +75,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
   const REQUIRED_PHRASE = deleteMode === 'permanent' ? 'HAPUS PERMANEN' : 'HAPUS';
 
   const handleExecuteDelete = async () => {
+    if (isSubmitting) return;
     setError(null);
 
     if (!isSuperAdmin) {
@@ -134,9 +141,10 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         onClick={e => e.stopPropagation()}
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}
-        className="bg-white/95 backdrop-blur-xl dark:backdrop-blur-none dark:bg-slate-900 rounded-t-[24px] sm:rounded-2xl shadow-2xl border border-[#F3C5CA] dark:border-rose-900/80 w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="bg-white/95 backdrop-blur-xl dark:backdrop-blur-none dark:bg-slate-900 rounded-t-[24px] sm:rounded-2xl shadow-2xl border border-[#F3C5CA] dark:border-rose-900/80 w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden mj-sheet-enter sm:mj-modal-enter"
       >
         {/* Header with Security Badge */}
         <div className="px-4 sm:px-5 py-4 bg-[#FCE9EB]/85 dark:bg-rose-950/60 border-b border-[#F3C5CA] dark:border-rose-900/60 flex items-start justify-between gap-3 shrink-0">
@@ -153,7 +161,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                   Protokol Keamanan Ketat
                 </span>
               </div>
-              <h3 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-sm sm:text-base mt-0.5 truncate">
+              <h3 id={titleId} className="font-bold text-[var(--theme-text-primary)] dark:text-white text-sm sm:text-base mt-0.5 leading-snug break-normal [overflow-wrap:anywhere]">
                 Konfirmasi Penghapusan {getTargetTitle()}
               </h3>
             </div>
@@ -162,8 +170,9 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
             aria-label="Tutup"
-            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-slate-400 dark:hover:text-slate-200 rounded-lg cursor-pointer shrink-0"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-slate-400 dark:hover:text-slate-200 rounded-lg cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed mj-focus-ring"
           >
             <X className="w-5 h-5" />
           </button>
@@ -211,8 +220,10 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={isSubmitting}
+                    aria-pressed={deleteMode === 'soft'}
                     onClick={() => setDeleteMode('soft')}
-                    className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mj-focus-ring ${
                       deleteMode === 'soft'
                         ? 'border-[var(--theme-primary)] dark:border-indigo-600 bg-[var(--theme-primary-softer)] dark:bg-indigo-950/50 text-[var(--theme-primary-deep)] dark:text-indigo-200 ring-2 ring-[var(--theme-primary)]/25 dark:ring-indigo-500/30'
                         : 'border-[var(--theme-border)] dark:border-slate-700 hover:bg-[var(--theme-surface-soft)] dark:hover:bg-slate-800 text-[var(--theme-text-secondary)] dark:text-slate-300'
@@ -229,8 +240,10 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
 
                   <button
                     type="button"
+                    disabled={isSubmitting}
+                    aria-pressed={deleteMode === 'permanent'}
                     onClick={() => setDeleteMode('permanent')}
-                    className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed mj-focus-ring ${
                       deleteMode === 'permanent'
                         ? 'border-[#D45B66] dark:border-rose-600 bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-200 ring-2 ring-[#D45B66]/25 dark:ring-rose-500/30'
                         : 'border-[var(--theme-border)] dark:border-slate-700 hover:bg-[var(--theme-surface-soft)] dark:hover:bg-slate-800 text-[var(--theme-text-secondary)] dark:text-slate-300'
@@ -277,7 +290,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
               </div>
 
               {error && (
-                <div className="p-2.5 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-900 text-[#9B2C37] dark:text-rose-300 font-medium text-xs flex items-center gap-2">
+                <div role="alert" className="p-2.5 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-900 text-[#9B2C37] dark:text-rose-300 font-medium text-xs flex items-center gap-2 mj-expand-reveal">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -306,10 +319,11 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
               <button
                 type="button"
                 onClick={handleExecuteDelete}
+                aria-busy={isSubmitting}
                 disabled={isSubmitting || confirmPhrase.trim().toUpperCase() !== REQUIRED_PHRASE || !reason.trim()}
-                className="btn-3d-danger px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="btn-3d-danger px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed mj-focus-ring"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                 <span>{isSubmitting ? 'Memproses...' : deleteMode === 'permanent' ? 'Hapus Permanen' : 'Eksekusi Soft Delete'}</span>
               </button>
             )}

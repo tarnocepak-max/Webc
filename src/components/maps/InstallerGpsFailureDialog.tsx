@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -10,7 +10,8 @@ import {
   ShieldAlert,
   X
 } from 'lucide-react';
-import { useModalLayer } from '../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../hooks/useModalLayer';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import type { InstallerGpsFailureState } from '../../context/AppContext';
 
 interface InstallerGpsFailureDialogProps {
@@ -28,10 +29,21 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
   onLogout,
   onDismiss
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const isOpen = Boolean(failure?.isDialogOpen);
-  const zIndex = useModalLayer(isOpen, {
+  const { zIndex, layerId } = useModalLayerInfo(isOpen, {
     tier: 'critical',
     lockScroll: true
+  });
+
+  useDialogA11y({
+    isOpen,
+    containerRef: dialogRef,
+    onClose: onDismiss,
+    canClose: !isRetrying,
+    layerId,
+    trapFocus: true,
+    restoreFocus: true
   });
 
   if (!isOpen || !failure) return null;
@@ -58,6 +70,7 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
       className="fixed inset-0 flex items-center justify-center bg-[#0B041B]/75 backdrop-blur-sm p-4 animate-in fade-in duration-150"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="installer-gps-failure-title"
@@ -99,7 +112,7 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
               disabled={isRetrying}
               onClick={onDismiss}
               aria-label="Tutup dialog dan lanjut baca WO hari ini"
-              className="min-w-[36px] min-h-[36px] rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[var(--theme-text-secondary)] dark:text-white/60 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+              className="min-w-[36px] min-h-[36px] rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[var(--theme-text-secondary)] dark:text-white/60 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 mj-focus-ring"
             >
               <X className="w-4 h-4" />
             </button>
@@ -129,7 +142,7 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
               data-testid="installer-gps-logout-btn"
               disabled={isRetrying}
               onClick={onLogout}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/80 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 text-xs font-bold text-rose-700 dark:text-rose-200 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-500/35 bg-rose-50/80 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 text-xs font-bold text-rose-700 dark:text-rose-200 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors mj-focus-ring"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span>Logout</span>
@@ -141,7 +154,7 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
                 data-testid="installer-gps-continue-readonly-btn"
                 disabled={isRetrying}
                 onClick={onDismiss}
-                className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[var(--theme-border-strong)] dark:border-white/[0.16] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.12] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white/90 cursor-pointer disabled:opacity-50 transition-colors"
+                className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[var(--theme-border-strong)] dark:border-white/[0.16] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.12] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white/90 cursor-pointer disabled:opacity-50 transition-colors mj-focus-ring"
               >
                 Lihat WO Hari Ini
               </button>
@@ -149,9 +162,10 @@ export const InstallerGpsFailureDialog: React.FC<InstallerGpsFailureDialogProps>
               <button
                 type="button"
                 data-testid="installer-gps-retry-btn"
+                aria-busy={isRetrying}
                 disabled={isRetrying}
                 onClick={onRetry}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#4F46E5] hover:brightness-110 border border-purple-300/40 shadow-[0_3px_0_#4C1D95,0_8px_18px_-4px_rgba(109,40,217,0.45)] inline-flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-65 disabled:cursor-wait"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#4F46E5] hover:brightness-110 border border-purple-300/40 shadow-[0_3px_0_#4C1D95,0_8px_18px_-4px_rgba(109,40,217,0.45)] inline-flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-65 disabled:cursor-wait mj-focus-ring"
               >
                 {isRetrying ? (
                   <>

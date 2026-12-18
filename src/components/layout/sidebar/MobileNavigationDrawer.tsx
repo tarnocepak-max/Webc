@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { useModalLayer } from '../../../hooks/useModalLayer';
+import { useModalLayerInfo } from '../../../hooks/useModalLayer';
+import { isTopmostModalLayer } from '../../../utils/modalStack';
 
 interface MobileNavigationDrawerProps {
   isOpen: boolean;
@@ -112,7 +113,7 @@ export const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
   const drawerRef = useRef<HTMLElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  const drawerZ = useModalLayer(isOpen, {
+  const { zIndex: drawerZ, layerId } = useModalLayerInfo(isOpen, {
     tier: 'drawer',
     hidesBottomNav: true,
     lockScroll: true
@@ -143,7 +144,7 @@ export const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) {
+      if (e.defaultPrevented || !isTopmostModalLayer(layerId)) {
         return;
       }
       if (e.key === 'Escape') {
@@ -169,7 +170,7 @@ export const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
         triggerEl.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, layerId]);
 
   if (!isOpen) return null;
 

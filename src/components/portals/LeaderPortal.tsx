@@ -25,6 +25,7 @@ import {
 } from '../../services/woLifecycleService';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
+import { FloatingScrollToTableButton } from '../common/FloatingScrollToTableButton';
 import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl } from '../../services/whatsappService';
 import {
   parseAppointmentDate,
@@ -193,6 +194,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const bulkReassignInFlightRef = useRef(false);
   const assignWoTableSectionRef = useRef<HTMLDivElement | null>(null);
   const lastScrolledAssignDrilldownKeyRef = useRef<string | null>(null);
+  const [samePageKpiKey, setSamePageKpiKey] = useState<'unassigned' | 'total_wo' | null>(null);
 
   // Navigation tab in portal: Assign WO & Reassign WO
   const normalizeLeaderTab = (tab?: string): LeaderPortalTab =>
@@ -210,6 +212,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   }, [activeLeaderTab]);
 
   const setActiveTab = (tab: LeaderPortalTab) => {
+    if (tab !== 'wo_assignment') {
+      setSamePageKpiKey(null);
+    }
     setInternalTab(tab);
     if (onLeaderTabChange) onLeaderTabChange(tab);
   };
@@ -3112,36 +3117,57 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           {/* ============================================================ */}
           <div className={`grid gap-2.5 sm:gap-3 ${isCompactUI ? 'grid-cols-3' : 'grid-cols-3 lg:grid-cols-6'}`}>
             {/* Mobile Compact 1 / Desktop 2: Unassigned */}
-            <div
-              onClick={() => {
-                setStatusFilter('unassigned');
-                setActiveTab('wo_assignment');
-                setCurrentPage(1);
-              }}
-              className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between cursor-pointer hover:border-[var(--theme-primary)] transition-all"
-            >
-              <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                <span className="text-[10.5px] font-bold truncate">Unassigned</span>
-                <AlertCircle className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-1">
-                <span
-                  className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
-                  style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+            {(() => {
+              const isUnassignedKpiSelected =
+                activeTab === 'wo_assignment' &&
+                (samePageKpiKey === 'unassigned' || (statusFilter === 'unassigned' && !activeKpiDrilldown));
+              return (
+                <button
+                  type="button"
+                  aria-pressed={isUnassignedKpiSelected}
+                  data-selected={isUnassignedKpiSelected ? 'true' : undefined}
+                  onClick={() => {
+                    if (activeKpiDrilldown) setActiveKpiDrilldown(null);
+                    if (activeTab === 'wo_assignment' && samePageKpiKey === 'unassigned') {
+                      setStatusFilter('all');
+                      setSamePageKpiKey(null);
+                    } else {
+                      setStatusFilter('unassigned');
+                      setSamePageKpiKey('unassigned');
+                      setActiveTab('wo_assignment');
+                    }
+                    setCurrentPage(1);
+                  }}
+                  className={`w-full text-left bg-white dark:bg-[#1E1238] rounded-2xl border p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between cursor-pointer transition-all ${
+                    isUnassignedKpiSelected
+                      ? 'border-[var(--theme-primary)] ring-2 ring-[var(--theme-primary)]/25 dark:border-[#A78BFA] dark:ring-[#A78BFA]/25 bg-[var(--theme-primary-soft)]/50 dark:bg-[#2A174F]'
+                      : 'border-[var(--theme-border)] dark:border-[#3E246F] hover:border-[var(--theme-primary)]'
+                  }`}
                 >
-                  <AnimatedCount value={isLeaderKpiHardError ? null : activeAssignUnassignedCount} isLoading={showLoadingPlaceholder} />
-                </span>
-                <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">
-                  {isLeaderKpiHardError ? 'Tidak tersedia' : 'WO'}
-                </span>
-              </div>
-              <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[var(--theme-primary)] rounded-full"
-                  style={{ width: `${!isLeaderKpiHardError && summaryMetrics.total > 0 ? Math.min(100, Math.round((activeAssignUnassignedCount / summaryMetrics.total) * 100)) : 0}%` }}
-                />
-              </div>
-            </div>
+                  <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <span className="text-[10.5px] font-bold truncate">Unassigned</span>
+                    <AlertCircle className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-1">
+                    <span
+                      className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
+                      style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+                    >
+                      <AnimatedCount value={isLeaderKpiHardError ? null : activeAssignUnassignedCount} isLoading={showLoadingPlaceholder} />
+                    </span>
+                    <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">
+                      {isLeaderKpiHardError ? 'Tidak tersedia' : 'WO'}
+                    </span>
+                  </div>
+                  <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--theme-primary)] rounded-full"
+                      style={{ width: `${!isLeaderKpiHardError && summaryMetrics.total > 0 ? Math.min(100, Math.round((activeAssignUnassignedCount / summaryMetrics.total) * 100)) : 0}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })()}
 
             {/* Mobile Compact 2 / Desktop 4: Teknisi Ready */}
             <div
@@ -3199,27 +3225,47 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             {/* Desktop Extra KPIs (hidden in Mobile Mode for clean 3-card density) */}
             {!isCompactUI && (
               <>
-                <div
-                  onClick={() => {
-                    setStatusFilter('all');
-                    setActiveTab('wo_assignment');
-                  }}
-                  className="hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex-col justify-between cursor-pointer hover:border-[var(--theme-primary)] transition-all"
-                >
-                  <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                    <span className="text-[10.5px] font-bold truncate">Total WO</span>
-                    <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-1">
-                    <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      <AnimatedCount value={isLeaderKpiHardError ? null : summaryMetrics.total} isLoading={showLoadingPlaceholder} />
-                    </span>
-                    <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">
-                      {isLeaderKpiHardError ? 'Tidak tersedia' : 'Hari Ini'}
-                    </span>
-                  </div>
-                  <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 tabular-nums">{todayAppointmentDisplay}</div>
-                </div>
+                {(() => {
+                  const isTotalWoKpiSelected =
+                    activeTab === 'wo_assignment' && samePageKpiKey === 'total_wo';
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={isTotalWoKpiSelected}
+                      data-selected={isTotalWoKpiSelected ? 'true' : undefined}
+                      onClick={() => {
+                        if (activeKpiDrilldown) setActiveKpiDrilldown(null);
+                        if (activeTab === 'wo_assignment' && samePageKpiKey === 'total_wo') {
+                          setSamePageKpiKey(null);
+                        } else {
+                          setStatusFilter('all');
+                          setSamePageKpiKey('total_wo');
+                          setActiveTab('wo_assignment');
+                          setCurrentPage(1);
+                        }
+                      }}
+                      className={`hidden lg:flex w-full text-left bg-white dark:bg-[#1E1238] rounded-2xl border p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex-col justify-between cursor-pointer transition-all ${
+                        isTotalWoKpiSelected
+                          ? 'border-[var(--theme-primary)] ring-2 ring-[var(--theme-primary)]/25 dark:border-[#A78BFA] dark:ring-[#A78BFA]/25 bg-[var(--theme-primary-soft)]/50 dark:bg-[#2A174F]'
+                          : 'border-[var(--theme-border)] dark:border-[#3E246F] hover:border-[var(--theme-primary)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                        <span className="text-[10.5px] font-bold truncate">Total WO</span>
+                        <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-1">
+                        <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                          <AnimatedCount value={isLeaderKpiHardError ? null : summaryMetrics.total} isLoading={showLoadingPlaceholder} />
+                        </span>
+                        <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">
+                          {isLeaderKpiHardError ? 'Tidak tersedia' : 'Hari Ini'}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 tabular-nums">{todayAppointmentDisplay}</div>
+                    </button>
+                  );
+                })()}
 
                 <div
                   onClick={() => {
@@ -3420,6 +3466,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 onClick={() => {
                   setActiveKpiDrilldown(null);
                   setStatusFilter('all');
+                  setSamePageKpiKey(null);
                   setSelectedInstallerFilter('ALL');
                   setCurrentPage(1);
                 }}
@@ -3461,6 +3508,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 statusFilter={statusFilter}
                 onStatusFilterChange={s => {
                   setStatusFilter(s as LeaderStatusFilter);
+                  setSamePageKpiKey(null);
                   setCurrentPage(1);
                 }}
                 categoryFilter={categoryFilter}
@@ -3509,6 +3557,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   setClusterFilter('ALL');
                   setSelectedInstallerFilter('ALL');
                   setActiveKpiDrilldown(null);
+                  setSamePageKpiKey(null);
                   setSortState({ column: null, direction: null });
                   handleResetDateRange();
                 }}
@@ -4114,6 +4163,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
           }
         }}
+      />
+
+      <FloatingScrollToTableButton
+        enabled={activeTab === 'wo_assignment' && samePageKpiKey !== null}
+        targetRef={assignWoTableSectionRef}
+        isLoading={showLoadingPlaceholder}
+        ariaLabel="Scroll ke tabel penugasan Work Order"
+        title="Lihat tabel Assign WO"
+        testId="leader-assign-scroll-to-table-btn"
       />
     </div>
   );

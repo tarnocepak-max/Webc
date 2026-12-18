@@ -1134,10 +1134,10 @@ test('Leader KPI drilldown navigation targets progress_dashboard in DashboardOve
   const hubPath = path.resolve(process.cwd(), 'src/components/portals/StitchLeaderCommandHub.tsx');
   const hubSrc = fs.readFileSync(hubPath, 'utf8');
 
-  // 1. DashboardOverview routes leader -> progress_dashboard, installer -> installer_tasks, others -> tickets
+  // 1. DashboardOverview routes via canonical resolveCrossMenuKpiTarget (leader/dispatch/installer/super_admin)
   assert.match(
     overviewSrc,
-    /if\s*\(currentUser\?\.role === 'leader'\)\s*\{\s*onNavigate\('progress_dashboard'\);\s*\}\s*else if\s*\(currentUser\?\.role === 'installer'\)\s*\{\s*onNavigate\('installer_tasks'\);\s*\}\s*else\s*\{\s*onNavigate\('tickets'\);\s*\}/
+    /const targetMenu = resolveCrossMenuKpiTarget\(\{\s*role: currentUser\?\.role,\s*filterKey,\s*hasPermission\s*\}\);\s*onNavigate\(targetMenu\);/
   );
 
   // 2. StitchLeaderCommandHub navigateWithDrilldown fallback targets progress_dashboard
@@ -1417,13 +1417,13 @@ test('LeaderProgressDashboardView auto-scrolls directly to WO list section with 
   // 4. Sync effect sets selectedCategory via mapKpiDrilldownToLifecycleCategory and resets currentPage(1)
   assert.match(
     src,
-    /useEffect\(\(\) => \{\s*if \(!activeKpiDrilldown\) return;\s*setSelectedCategory\(mappedDrilldownCategory \?\? 'all'\);\s*setCurrentPage\(1\);/
+    /useEffect\(\(\) => \{\s*if \(!activeKpiDrilldown\) return;[\s\S]*?setSelectedCategory\(mappedDrilldownCategory \?\? 'all'\);\s*setCurrentPage\(1\);/
   );
 
-  // 5. Reset Filter KPI & Semua Status clear both activeKpiDrilldown and selectedCategory('all')
+  // 5. Reset Filter KPI & Semua Status clear activeKpiDrilldown, selectedCategory('all'), and same-page floating state
   assert.match(
     src,
-    /onClick=\{\(\) => \{\s*setActiveKpiDrilldown\(null\);\s*setSelectedCategory\('all'\);\s*setCurrentPage\(1\);\s*\}\}[\s\S]*?Reset Filter KPI/
+    /onClick=\{\(\) => \{\s*setActiveKpiDrilldown\(null\);\s*setSelectedCategory\('all'\);[\s\S]*?setCurrentPage\(1\);\s*\}\}[\s\S]*?Reset Filter KPI/
   );
   assert.match(
     src,

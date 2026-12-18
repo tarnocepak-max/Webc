@@ -45,6 +45,7 @@ import { DispatchApprovalWoAgentStatus, TechnicalPhotoSlot, Ticket, WOKpiSummary
 import { KPI_DEFINITIONS } from '../../constants/kpiDefinitions';
 import {
   DISPATCH_APPROVAL_OPTIONS,
+  KPI_FILTER_LABELS,
   computeClientKpiSummary,
   formatWibTimestampShort,
   getDispatchApprovalOutcomeLabel,
@@ -85,6 +86,8 @@ import {
   validateMandatoryRemarks,
   type WoVerificationActionType
 } from '../../utils/verificationRemarksHelpers';
+import { FloatingScrollToTableButton } from '../common/FloatingScrollToTableButton';
+import { mapKpiDrilldownToVerificationQueueFilter } from '../../utils/kpiNavigationHelpers';
 
 interface DispatchVerificationDeskProps {
   onNavigate: (tab: string) => void;
@@ -255,6 +258,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     isDataLoading,
     kpiContractorFilter,
     kpiAreaFilter,
+    activeKpiDrilldown,
+    setActiveKpiDrilldown,
     refreshDatabaseData,
     refreshKpiSummary,
     refreshTicketById,
@@ -319,10 +324,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
 
   const studioRef = useRef<HTMLDivElement>(null);
+  const queueSectionRef = useRef<HTMLDivElement>(null);
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const modalNotesInputRef = useRef<HTMLTextAreaElement>(null);
   const approveInFlightRef = useRef(false);
   const prevSelectedTicketIdRef = useRef<string | null>(null);
+  const [hasSamePageKpiSelection, setHasSamePageKpiSelection] = useState(false);
 
   const canManageApproval = currentUser.role === 'dispatch' || currentUser.role === 'super_admin';
 
@@ -614,6 +621,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
     return displayedQueue[0] || queueBuckets.pendingList[0] || null;
   }, [selectedTicketId, displayedQueue, queueBuckets.pendingList, activeOperationalTickets]);
+
+  // Sync MODE B KPI drilldown arrival from Dispatch Dashboard -> Verification Desk
+  const mappedVerificationDrilldownFilter = useMemo(
+    () => mapKpiDrilldownToVerificationQueueFilter(activeKpiDrilldown?.filterKey),
+    [activeKpiDrilldown?.filterKey]
+  );
+
+  useEffect(() => {
+    if (!mappedVerificationDrilldownFilter) return;
+    setCriticalOnlyToggle(false);
+    setQueueFilter(mappedVerificationDrilldownFilter);
+    setQueueLimit(12);
+    setHasSamePageKpiSelection(false);
+  }, [mappedVerificationDrilldownFilter, activeKpiDrilldown?.dateWIB, activeKpiDrilldown?.contractor, activeKpiDrilldown?.area]);
 
   // Invalidate stale ticket selection, confirm dialogs, and queue pagination when Vendor/Area filters change
   useEffect(() => {
@@ -1299,9 +1320,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               aria-busy={showLoadingPlaceholder || undefined}
               data-selected={isApprovalSelected ? 'true' : undefined}
               onClick={() => {
+                if (activeKpiDrilldown && setActiveKpiDrilldown) setActiveKpiDrilldown(null);
                 setCriticalOnlyToggle(false);
-                setQueueFilter('all');
-                handleJumpToHotDesk();
+                if (queueFilter === 'all' && !criticalOnlyToggle && hasSamePageKpiSelection) {
+                  setHasSamePageKpiSelection(false);
+                } else {
+                  setQueueFilter('all');
+                  setQueueLimit(12);
+                  setHasSamePageKpiSelection(true);
+                }
               }}
               className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer ${
                 hasApprovalAction ? 'mj-stitch-kpi-card--action-warn' : ''
@@ -1422,8 +1449,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               aria-busy={showLoadingPlaceholder || undefined}
               data-selected={isRevisionSelected ? 'true' : undefined}
               onClick={() => {
+                if (activeKpiDrilldown && setActiveKpiDrilldown) setActiveKpiDrilldown(null);
                 setCriticalOnlyToggle(false);
-                setQueueFilter(prev => (prev === 'revision' && !criticalOnlyToggle ? 'all' : 'revision'));
+                const nextFilter: QueueFilterTab =
+                  queueFilter === 'revision' && !criticalOnlyToggle ? 'all' : 'revision';
+                setQueueFilter(nextFilter);
+                setQueueLimit(12);
+                setHasSamePageKpiSelection(nextFilter === 'revision');
               }}
               className={`mj-stitch-kpi-card mj-stitch-kpi-card--compact mj-stitch-kpi-card--interactive text-left flex flex-col justify-between gap-2 sm:gap-2.5 cursor-pointer ${
                 hasRevisionAction ? 'mj-stitch-kpi-card--action-warn' : ''
@@ -1540,10 +1572,57 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         )}
       </div>
 
+      {/* 2C. Active MODE B KPI Drilldown Banner (only when routed from Dispatch Dashboard) */}
+      {activeKpiDrilldown && mappedVerificationDrilldownFilter && (
+        <div
+          data-testid="verification-desk-kpi-drilldown-banner"
+          className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#1f1638] text-[var(--theme-text-primary)] dark:text-white px-4 py-2.5 border border-[var(--theme-primary-border)] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-2.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
+              Filter KPI Dashboard
+            </span>
+            <span className="font-bold">
+              {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
+            </span>
+            {activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL' && (
+              <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[var(--theme-primary-deep)] dark:text-purple-200 border border-[var(--theme-border)] dark:border-transparent font-medium">
+                Vendor: {activeKpiDrilldown.contractor}
+              </span>
+            )}
+            {activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL' && (
+              <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[var(--theme-primary-deep)] dark:text-purple-200 border border-[var(--theme-border)] dark:border-transparent font-medium">
+                Area: {activeKpiDrilldown.area}
+              </span>
+            )}
+            <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] tabular-nums">
+              ({displayedQueue.length} WO dalam antrean)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveKpiDrilldown?.(null);
+              setCriticalOnlyToggle(false);
+              setQueueFilter('all');
+              setHasSamePageKpiSelection(false);
+            }}
+            className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Reset Filter KPI</span>
+          </button>
+        </div>
+      )}
+
       {/* 3. Dedicated Verification Queue Hot Desk Workbench */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Pane: Verification Queue List (5 Columns) */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
+        <div
+          ref={queueSectionRef}
+          data-testid="verification-queue-section"
+          className="lg:col-span-5 flex flex-col gap-4 scroll-mt-4"
+        >
           {/* Search & Filter Header Card */}
           <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col gap-3">
             <div className="flex items-center gap-2 min-w-0">
@@ -1583,6 +1662,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 onClick={() => {
                   setCriticalOnlyToggle(false);
                   setQueueFilter('all');
+                  setHasSamePageKpiSelection(false);
                 }}
                 className={`py-1.5 px-2 min-h-[34px] text-center text-[11px] font-bold rounded transition-all cursor-pointer leading-tight break-normal ${
                   queueFilter === 'all' && !criticalOnlyToggle
@@ -1597,6 +1677,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 onClick={() => {
                   setCriticalOnlyToggle(false);
                   setQueueFilter('critical');
+                  setHasSamePageKpiSelection(false);
                 }}
                 className={`py-1.5 px-2 min-h-[34px] text-center text-[11px] font-bold rounded transition-all cursor-pointer leading-tight break-normal ${
                   queueFilter === 'critical' || criticalOnlyToggle
@@ -1611,6 +1692,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 onClick={() => {
                   setCriticalOnlyToggle(false);
                   setQueueFilter('revision');
+                  setHasSamePageKpiSelection(false);
                 }}
                 className={`py-1.5 px-2 min-h-[34px] text-center text-[11px] font-bold rounded transition-all cursor-pointer leading-tight break-normal ${
                   queueFilter === 'revision'
@@ -4116,6 +4198,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         isSubmitting={isApproving || isRejecting || isBulkSubmitting}
         serverError={confirmModalError}
         onConfirm={handleConfirmModalSubmit}
+      />
+
+      <FloatingScrollToTableButton
+        enabled={hasSamePageKpiSelection}
+        targetRef={queueSectionRef}
+        isLoading={showLoadingPlaceholder}
+        ariaLabel="Scroll ke antrean verifikasi Work Order"
+        title="Lihat antrean verifikasi"
+        testId="verification-desk-scroll-to-table-btn"
       />
     </section>
   );

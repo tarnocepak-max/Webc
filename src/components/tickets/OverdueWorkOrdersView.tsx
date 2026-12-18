@@ -66,6 +66,7 @@ import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../
 import { PaginationBar } from '../common/PaginationBar';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { TableSelectionToolbar } from '../common/TableSelectionToolbar';
+import { FloatingScrollToTableButton } from '../common/FloatingScrollToTableButton';
 import { LeaderTwoStepReassignModal } from '../portals/LeaderTwoStepReassignModal';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import {
@@ -267,6 +268,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const rescheduleInFlightRef = useRef(false);
   const bulkInFlightRef = useRef(false);
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
+  const overdueTableSectionRef = useRef<HTMLDivElement | null>(null);
+  const [hasSamePageKpiSelection, setHasSamePageKpiSelection] = useState(false);
   const [leaveConflictModal, setLeaveConflictModal] = useState<LeaveOverrideModalState | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -720,6 +723,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     setDateTo('');
     setSortColumn('appointmentDate');
     setSortDirection('asc');
+    setHasSamePageKpiSelection(false);
+    setCurrentPage(1);
   };
 
   const handleManualRefresh = async () => {
@@ -1482,7 +1487,10 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={viewMode === 'exception'}
-                onClick={() => setViewMode('exception')}
+                onClick={() => {
+                  setViewMode('exception');
+                  setHasSamePageKpiSelection(false);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'exception'
                     ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
@@ -1594,14 +1602,38 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {DURATION_BUCKET_CARDS.map(card => {
             const count = overdueSummary[card.countKey];
-            const isSelected = durationFilter === card.key;
+            const isSelected =
+              card.key === 'ALL'
+                ? durationFilter === 'ALL' && hasSamePageKpiSelection
+                : durationFilter === card.key;
+            const isVisuallyActive = durationFilter === card.key;
             return (
               <button
                 key={card.key}
                 type="button"
-                onClick={() => setDurationFilter(card.key)}
+                aria-pressed={isSelected}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={() => {
+                  if (card.key === 'ALL') {
+                    if (durationFilter === 'ALL' && hasSamePageKpiSelection) {
+                      setHasSamePageKpiSelection(false);
+                    } else {
+                      setDurationFilter('ALL');
+                      setHasSamePageKpiSelection(true);
+                      setCurrentPage(1);
+                    }
+                  } else if (durationFilter === card.key) {
+                    setDurationFilter('ALL');
+                    setHasSamePageKpiSelection(false);
+                    setCurrentPage(1);
+                  } else {
+                    setDurationFilter(card.key);
+                    setHasSamePageKpiSelection(true);
+                    setCurrentPage(1);
+                  }
+                }}
                 className={`min-w-0 text-left rounded-2xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                  isSelected
+                  isVisuallyActive
                     ? card.activeRing
                     : 'bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)]/50 dark:hover:border-[#A78BFA]'
                 }`}
@@ -1669,6 +1701,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       )}
 
       {/* Results Area */}
+      <div
+        ref={overdueTableSectionRef}
+        data-testid="overdue-wo-table-section"
+        className="scroll-mt-4"
+      >
       {filteredTickets.length === 0 ? (
         <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-10 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-300 flex items-center justify-center mx-auto">
@@ -2236,6 +2273,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {filteredTickets.length > 0 && (
         <PaginationBar
@@ -3541,6 +3579,15 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </div>
         </ResponsiveModal>
       )}
+
+      <FloatingScrollToTableButton
+        enabled={viewMode === 'overdue' && hasSamePageKpiSelection}
+        targetRef={overdueTableSectionRef}
+        isLoading={isSyncing}
+        ariaLabel="Scroll ke tabel Overdue Work Order"
+        title="Lihat tabel Overdue WO"
+        testId="overdue-scroll-to-table-btn"
+      />
     </div>
   );
 };

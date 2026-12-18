@@ -5,6 +5,7 @@ import { DashboardKpiSummaryCards } from './DashboardKpiSummaryCards';
 import { OpsCommandHero, OpsCommandViewTab } from './OpsCommandHero';
 import { SlaAnalyticsAccordion } from './SlaAnalyticsAccordion';
 import { StitchLeaderCommandHub } from '../portals/StitchLeaderCommandHub';
+import { resolveCrossMenuKpiTarget } from '../../utils/kpiNavigationHelpers';
 
 interface DashboardOverviewProps {
   onNavigate: (tab: string) => void;
@@ -25,7 +26,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     setActiveKpiDrilldown,
     setActiveImportBatchFilter,
     setKpiContractorFilter,
-    setKpiAreaFilter
+    setKpiAreaFilter,
+    hasPermission
   } = useApp();
 
   const [activeCommandView, setActiveCommandView] = useState<OpsCommandViewTab>('overview');
@@ -69,13 +71,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       installerName: filters?.installerName
     });
 
-    if (currentUser?.role === 'leader') {
-      onNavigate('progress_dashboard');
-    } else if (currentUser?.role === 'installer') {
-      onNavigate('installer_tasks');
-    } else {
-      onNavigate('tickets');
-    }
+    const targetMenu = resolveCrossMenuKpiTarget({
+      role: currentUser?.role,
+      filterKey,
+      hasPermission
+    });
+    onNavigate(targetMenu);
   };
 
   if (currentUser?.role === 'leader') {

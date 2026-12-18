@@ -73,6 +73,7 @@ import { KPI_ICON_MAP, getKpiToneStyles } from '../common/kpiIconMap';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { KpiFreshnessBadge } from '../common/KpiFreshnessBadge';
 import { KpiCard, mapKpiToneToCardTone } from '../common/KpiCard';
+import { FloatingScrollToTableButton } from '../common/FloatingScrollToTableButton';
 import {
   HeaderCategoryDropdown,
   HeaderSearchPopover,
@@ -160,6 +161,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const lastValidRangeSnapshotRef = useRef<{ key: string; tickets: Ticket[] } | null>(null);
   const woListSectionRef = useRef<HTMLElement | null>(null);
   const lastScrolledDrilldownKeyRef = useRef<string | null>(null);
+  const samePageDrilldownSignatureRef = useRef<string | null>(null);
+  const [hasSamePageKpiSelection, setHasSamePageKpiSelection] = useState(false);
 
   // Filter, UI, and pagination state
   const [searchQuery, setSearchQuery] = useState('');
@@ -263,6 +266,9 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   // Sync activeKpiDrilldown into lifecycle filter & reset pagination to page 1
   useEffect(() => {
     if (!activeKpiDrilldown) return;
+    if (samePageDrilldownSignatureRef.current !== drilldownSignature) {
+      setHasSamePageKpiSelection(false);
+    }
     setSelectedCategory(mappedDrilldownCategory ?? 'all');
     setCurrentPage(1);
     const drillDate = String(activeKpiDrilldown.dateWIB || '').trim();
@@ -812,6 +818,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     setWorkStatusFilter('ALL');
     setSelectedCategory('all');
     if (activeKpiDrilldown) setActiveKpiDrilldown(null);
+    setHasSamePageKpiSelection(false);
+    samePageDrilldownSignatureRef.current = null;
     setSortState({ column: 'woNumber', direction: 'asc' });
     setCurrentPage(1);
   };
@@ -849,6 +857,11 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       return;
     }
     if (lastScrolledDrilldownKeyRef.current === drilldownSignature) {
+      return;
+    }
+    if (samePageDrilldownSignatureRef.current === drilldownSignature) {
+      // Same-page KPI click uses the floating down-arrow button instead of jumping immediately
+      lastScrolledDrilldownKeyRef.current = drilldownSignature;
       return;
     }
     const targetEl = woListSectionRef.current;
@@ -1239,12 +1252,22 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         <DashboardKpiSummaryCards
           compact={true}
           onDrillDown={(filterKey, filters) => {
+            const nextContractor = filters?.contractor;
+            const nextArea = filters?.area;
+            samePageDrilldownSignatureRef.current = [
+              filterKey,
+              effectiveStartDate || '',
+              nextContractor || '',
+              nextArea || '',
+              ''
+            ].join('|');
             setActiveKpiDrilldown({
               filterKey,
               dateWIB: effectiveStartDate,
-              contractor: filters?.contractor,
-              area: filters?.area
+              contractor: nextContractor,
+              area: nextArea
             });
+            setHasSamePageKpiSelection(true);
             setCurrentPage(1);
           }}
         />
@@ -1319,7 +1342,10 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             type="button"
             onClick={() => {
               if (activeKpiDrilldown) setActiveKpiDrilldown(null);
-              setSelectedCategory(prev => (prev === 'butuh_approval' ? 'all' : 'butuh_approval'));
+              samePageDrilldownSignatureRef.current = null;
+              const nextCat = selectedCategory === 'butuh_approval' ? 'all' : 'butuh_approval';
+              setSelectedCategory(nextCat);
+              setHasSamePageKpiSelection(nextCat !== 'all');
               setCurrentPage(1);
             }}
             aria-pressed={selectedCategory === 'butuh_approval'}
@@ -1390,7 +1416,13 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   type="button"
                   onClick={() => {
                     if (activeKpiDrilldown) setActiveKpiDrilldown(null);
-                    setSelectedCategory('status_tidak_terpetakan');
+                    samePageDrilldownSignatureRef.current = null;
+                    const nextCat =
+                      selectedCategory === 'status_tidak_terpetakan'
+                        ? 'all'
+                        : 'status_tidak_terpetakan';
+                    setSelectedCategory(nextCat);
+                    setHasSamePageKpiSelection(nextCat !== 'all');
                     setCurrentPage(1);
                   }}
                   className="px-2.5 py-1 rounded-lg bg-[#FCE9EB] dark:bg-rose-950/70 border border-[#F3C5CA] dark:border-rose-700 text-[#9B2C37] dark:text-rose-200 font-bold text-[11px] cursor-pointer"
@@ -1547,7 +1579,10 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               ariaLabel={`${item.label}: ${displayCount !== null ? `${displayCount} WO` : '—'} (${pctDisplay})`}
               onClick={() => {
                 if (activeKpiDrilldown) setActiveKpiDrilldown(null);
-                setSelectedCategory(isActive ? 'all' : item.category);
+                samePageDrilldownSignatureRef.current = null;
+                const nextCat = isActive ? 'all' : item.category;
+                setSelectedCategory(nextCat);
+                setHasSamePageKpiSelection(nextCat !== 'all');
                 setCurrentPage(1);
               }}
             />
@@ -1676,6 +1711,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 onClick={() => {
                   setActiveKpiDrilldown(null);
                   setSelectedCategory('all');
+                  setHasSamePageKpiSelection(false);
+                  samePageDrilldownSignatureRef.current = null;
                   setCurrentPage(1);
                 }}
                 className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[var(--theme-text-primary)] dark:text-white text-xs cursor-pointer"
@@ -2882,6 +2919,15 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           </div>
         </div>
       </ResponsiveModal>
+
+      <FloatingScrollToTableButton
+        enabled={hasSamePageKpiSelection && !showLoadingPlaceholder && !(isCustomPeriod && isRangeLoading)}
+        targetRef={woListSectionRef}
+        isLoading={showLoadingPlaceholder || (isCustomPeriod && isRangeLoading)}
+        ariaLabel="Scroll ke daftar Work Order sesuai filter KPI"
+        title="Lihat daftar Work Order"
+        testId="leader-progress-scroll-to-table-btn"
+      />
     </div>
   );
 };

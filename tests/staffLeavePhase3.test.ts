@@ -10,8 +10,8 @@ import {
   cancelLeaveRequest,
   createDirectStaffSchedule,
   getAttendanceLeaveExemptionForDate,
+  getLeaveRosterMatrix,
   getLeaveStatistics,
-  getStaffAvailabilityList,
   listLeaveRequests,
   listStaffNotifications,
   listStaffQuotas,
@@ -395,13 +395,15 @@ test('Auto-generate preview/publish honors holidays, minActiveStaff, maxConcurre
   assert.equal(pubAgain.data?.publishedCount, 0);
   assert.equal(pubAgain.data?.skippedCount, preview.data!.items.length);
 
-  // Pick a scheduled off-date and verify availability + attendance monitoring enrichment
+  // Pick a scheduled off-date and verify roster matrix + attendance monitoring enrichment
+  // Note: getStaffAvailabilityList was superseded by getLeaveRosterMatrix (/api/leave/roster).
   const sampleItem = preview.data!.items[0];
-  const avail = await getStaffAvailabilityList(ctx, leaderA, { date: sampleItem.scheduleDate });
-  assert.equal(avail.success, true);
-  const offRow = avail.data?.staff.find(s => s.userId === sampleItem.userId);
-  assert.equal(offRow?.isAvailable, false);
-  assert.equal(offRow?.leaveType, 'LIBUR');
+  const roster = await getLeaveRosterMatrix(ctx, leaderA, { month: sampleItem.scheduleDate.slice(0, 7) });
+  assert.equal(roster.success, true);
+  const offStaffRow = roster.data?.staffRows.find(s => s.userId === sampleItem.userId);
+  const offCell = offStaffRow?.cells.find(c => c.date === sampleItem.scheduleDate);
+  assert.equal(offCell?.code, 'OFF');
+  assert.equal(offCell?.isPublished, true);
 
   // Enriched attendance monitoring (when leaveCtx passed) sets leaveStatusSupported = true
   const attMon = await getInstallerAttendanceMonitoringData({

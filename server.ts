@@ -29478,12 +29478,12 @@ export async function createExpressApp(options?: {
   app.post('/api/staff-leave/cuti-preview', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const { leaveType, startDate, endDate, targetUserId } = req.body || {};
-    const effectiveUserId =
-      targetUserId && (user.role === 'super_admin' || user.role === 'leader')
+    const requestedTargetId =
+      targetUserId !== undefined && targetUserId !== null && String(targetUserId).trim() !== ''
         ? String(targetUserId).trim()
         : user.id;
-    const result = await previewCutiDeductionForUser(getLeaveCtx(), {
-      userId: effectiveUserId,
+    const result = await previewCutiDeductionForUser(getLeaveCtx(), toLeaveActor(user), {
+      userId: requestedTargetId,
       leaveType,
       startDate,
       endDate

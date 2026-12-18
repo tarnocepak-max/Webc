@@ -1120,11 +1120,16 @@ test('Superadmin VIEW-all / MANAGE-non-Installer split vs Leader verified-scope 
   assert.equal(leaderSpoofUsers.success, false);
   assert.equal(leaderSpoofUsers.statusCode, 403);
 
-  // Leader without verified area fails closed everywhere
+  // Leader without verified area sees only self (read-only), empty team, cannot edit or reset
   const unverifiedRoster = await getLeaveRosterMatrix(ctx, leaderNoArea, { month: '2026-12' });
   assert.equal(unverifiedRoster.success, true);
   assert.equal(unverifiedRoster.data!.canEdit, false);
-  assert.equal(unverifiedRoster.data!.staffRows.length, 0);
+  assert.equal(unverifiedRoster.data!.canManageInstallers, false);
+  assert.equal(unverifiedRoster.data!.isSelfOnly, true);
+  assert.equal(unverifiedRoster.data!.availableTeams.length, 0);
+  assert.equal(unverifiedRoster.data!.staffRows.length, 1);
+  assert.equal(unverifiedRoster.data!.staffRows[0].userId, leaderNoArea.id);
+  assert.equal(unverifiedRoster.data!.staffRows[0].canManage, false);
 
   const unverifiedEdit = await updateLeaveRoster(ctx, leaderNoArea, {
     targetUserId: 'inst-1',

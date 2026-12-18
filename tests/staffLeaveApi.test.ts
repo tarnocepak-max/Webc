@@ -1249,7 +1249,7 @@ test('HTTP API: Superadmin global scope sees all active roles, Leader fail-close
     });
     assert.equal(adminDirectDisp.status, 200);
 
-    // 2. Leader with missing area fails closed (empty staff list, cannot reset)
+    // 2. Leader with missing area sees only self (read-only), empty team, cannot reset
     const noAreaRoster = await httpJson(
       fx.baseUrl,
       'GET',
@@ -1258,7 +1258,12 @@ test('HTTP API: Superadmin global scope sees all active roles, Leader fail-close
     );
     assert.equal(noAreaRoster.status, 200);
     assert.equal(noAreaRoster.json.data.canEdit, false);
-    assert.equal(noAreaRoster.json.data.staffRows.length, 0);
+    assert.equal(noAreaRoster.json.data.canManageInstallers, false);
+    assert.equal(noAreaRoster.json.data.isSelfOnly, true);
+    assert.equal(noAreaRoster.json.data.availableTeams.length, 0);
+    assert.equal(noAreaRoster.json.data.staffRows.length, 1);
+    assert.equal(noAreaRoster.json.data.staffRows[0].userId, 'leader-noarea-1');
+    assert.equal(noAreaRoster.json.data.staffRows[0].canManage, false);
 
     const noAreaReset = await httpJson(fx.baseUrl, 'PUT', '/api/leave/roster', 'tok-leader-noarea', {
       action: 'RESET_ROSTER',

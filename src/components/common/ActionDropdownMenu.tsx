@@ -96,7 +96,10 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
       setOpen(false);
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     const handleReposition = () => updatePosition();
 
@@ -156,7 +159,7 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
             role="menu"
             style={{ top: coords.top, left: coords.left, maxHeight: coords.maxHeight, zIndex }}
             onClick={e => e.stopPropagation()}
-            className="fixed min-w-[208px] max-w-[calc(100vw-1rem)] overflow-y-auto bg-white/96 dark:bg-[#1E1238] backdrop-blur-xl border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl shadow-xl py-1.5 text-xs"
+            className="fixed min-w-[208px] max-w-[calc(100vw-1rem)] overflow-y-auto bg-white/96 dark:bg-[#1E1238] backdrop-blur-xl border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl shadow-xl py-1.5 text-xs mj-popover-enter"
           >
             {visibleActions.map(action => (
               <React.Fragment key={action.id}>
@@ -172,7 +175,7 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
                     setOpen(false);
                     action.onClick();
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${toneClasses(
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#A380FE] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${toneClasses(
                     action.tone
                   )}`}
                 >

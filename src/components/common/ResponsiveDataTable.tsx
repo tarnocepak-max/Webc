@@ -360,11 +360,11 @@ export function ResponsiveDataTable<T>({
                   <article
                     key={key}
                     onClick={() => onRowClick?.(row)}
-                    className={`bg-[var(--mj-surface-card)] rounded-[16px] border p-4 transition-all space-y-3 shadow-[var(--mj-kpi-shadow-default)] ${
+                    className={`bg-[var(--mj-surface-card)] rounded-[16px] border p-4 space-y-3 shadow-[var(--mj-kpi-shadow-default)] ${
                       isSelected
                         ? 'bg-[var(--mj-surface-selected)] border-2 border-[var(--mj-border-hover)] shadow-[var(--mj-kpi-shadow-selected)]'
                         : 'border-[var(--mj-border-card)] border-b-2'
-                    } ${onRowClick ? 'cursor-pointer active:scale-[0.995]' : ''}`}
+                    } ${onRowClick ? 'cursor-pointer mj-card-interactive' : 'transition-colors duration-150'}`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -376,9 +376,9 @@ export function ResponsiveDataTable<T>({
                               onToggleSelect(key);
                             }}
                             aria-label="Pilih item"
-                            className="min-w-[44px] min-h-[44px] -ml-1.5 -mt-1.5 flex items-center justify-center text-[var(--theme-primary)] dark:text-[#DAB9FF] cursor-pointer shrink-0"
+                            className="min-w-[44px] min-h-[44px] -ml-1.5 -mt-1.5 flex items-center justify-center text-[var(--theme-primary)] dark:text-[#DAB9FF] cursor-pointer shrink-0 active:scale-90 transition-transform"
                           >
-                            {isSelected ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5 opacity-60" />}
+                            {isSelected ? <CheckSquare className="w-4.5 h-4.5 mj-checkbox-pop" /> : <Square className="w-4.5 h-4.5 opacity-60" />}
                           </button>
                         )}
 
@@ -436,7 +436,7 @@ export function ResponsiveDataTable<T>({
                         </button>
 
                         {isExpanded && (
-                          <div className="mt-2.5 pt-2.5 border-t border-dashed border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                          <div className="mt-2.5 pt-2.5 border-t border-dashed border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs mj-expand-reveal">
                             {secondaryColumns.map(col => (
                               <div key={col.key} className="min-w-0">
                                 <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
@@ -540,7 +540,7 @@ export function ResponsiveDataTable<T>({
                       <tr
                         key={key}
                         onClick={() => onRowClick?.(row)}
-                        className={`transition-colors hover:bg-[var(--mj-surface-soft)]/85 ${
+                        className={`mj-row-interactive hover:bg-[var(--mj-surface-soft)]/85 ${
                           isSelected
                             ? 'bg-[var(--mj-surface-selected)]'
                             : 'bg-[var(--mj-surface-card)] even:bg-[var(--mj-surface-soft)]/55'
@@ -557,9 +557,9 @@ export function ResponsiveDataTable<T>({
                             <button
                               type="button"
                               aria-label="Pilih baris"
-                              className="text-[var(--theme-primary)] dark:text-[#DAB9FF] cursor-pointer inline-flex items-center justify-center"
+                              className="text-[var(--theme-primary)] dark:text-[#DAB9FF] cursor-pointer inline-flex items-center justify-center active:scale-90 transition-transform"
                             >
-                              {isSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 opacity-60" />}
+                              {isSelected ? <CheckSquare className="w-4 h-4 mj-checkbox-pop" /> : <Square className="w-4 h-4 opacity-60" />}
                             </button>
                           </td>
                         )}

@@ -80,12 +80,14 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
   if (currentUser?.role === 'leader') {
     return (
-      <StitchLeaderCommandHub
-        onNavigate={onNavigate}
-        onSelectTicket={onSelectTicket}
-        onOpenWhatsApp={onOpenWhatsApp}
-        onDrillDown={handleKpiDrillDown}
-      />
+      <div className="mj-page-enter">
+        <StitchLeaderCommandHub
+          onNavigate={onNavigate}
+          onSelectTicket={onSelectTicket}
+          onOpenWhatsApp={onOpenWhatsApp}
+          onDrillDown={handleKpiDrillDown}
+        />
+      </div>
     );
   }
 
@@ -93,7 +95,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-4 sm:space-y-5 mj-page-enter">
       {/* Stitch 3D Tactile Ops Command Header & 3-Tab Operational Workspace */}
       <OpsCommandHero
         activeView={activeCommandView}

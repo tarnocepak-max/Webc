@@ -102,7 +102,7 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
       data-testid="installer-gps-sync-widget"
     >
       {expanded && (
-        <div className="mb-2 w-[300px] sm:w-[316px] rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]/95 backdrop-blur-md shadow-xl p-3.5 text-left transition-all">
+        <div className="mb-2 w-[300px] sm:w-[316px] rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white/95 dark:bg-[#160D29]/95 backdrop-blur-md shadow-xl p-3.5 text-left mj-gps-panel-enter">
           <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -123,7 +123,7 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="min-w-[36px] min-h-[36px] p-1 rounded-lg hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center cursor-pointer"
+              className="min-w-[36px] min-h-[36px] p-1 rounded-lg hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] active:scale-95 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150"
               title="Perkecil panel GPS"
             >
               <ChevronDown className="w-4 h-4" />
@@ -199,7 +199,7 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
                   data-testid="installer-gps-widget-retry-btn"
                   disabled={retryBusy || snap.isBusy}
                   onClick={onRetryGps}
-                  className="w-full min-h-[34px] rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#4F46E5] hover:brightness-110 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="w-full min-h-[38px] rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#4F46E5] hover:brightness-110 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A380FE] text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-[filter,transform] duration-150"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${retryBusy || snap.isBusy ? 'animate-spin' : ''}`} />
                   <span>{retryBusy || snap.isBusy ? 'Menghubungkan GPS...' : 'Retry GPS'}</span>
@@ -221,7 +221,7 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
       <button
         type="button"
         onClick={() => setExpanded(prev => !prev)}
-        className={`group flex items-center gap-2 rounded-2xl border px-3 py-1.5 shadow-lg backdrop-blur-md transition-all hover:scale-[1.01] ${statusPillClass}`}
+        className={`group flex items-center gap-2 rounded-2xl border px-3 py-1.5 shadow-lg backdrop-blur-md transition-[transform,filter,background-color,border-color] duration-150 hover:scale-[1.015] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A380FE] cursor-pointer ${statusPillClass}`}
         title="Status Live GPS Installer"
       >
         <span className="relative flex h-2 w-2 shrink-0">
@@ -237,14 +237,14 @@ export const InstallerGpsSyncWidget: React.FC<InstallerGpsSyncWidgetProps> = ({
             : snap.locationStatus}
         </span>
         {snap.queuedPointsCount > 0 && (
-          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[9px] font-extrabold">
+          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-[9px] font-extrabold tabular-nums">
             {snap.queuedPointsCount}
           </span>
         )}
         {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0 transition-transform duration-150" />
         ) : (
-          <ChevronUp className="w-3.5 h-3.5 opacity-75 shrink-0" />
+          <ChevronUp className="w-3.5 h-3.5 opacity-75 shrink-0 transition-transform duration-150" />
         )}
       </button>
     </div>

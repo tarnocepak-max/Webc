@@ -17,7 +17,7 @@ export const CollapsedFloatingTooltip: React.FC<CollapsedFloatingTooltipProps> =
       id={id}
       role="tooltip"
       style={{ top: tooltip.top, left: tooltip.left }}
-      className="fixed -translate-y-1/2 z-[70] pointer-events-none px-3 py-1.5 rounded-xl mj-sb-tooltip flex items-center gap-2 whitespace-nowrap transition-opacity duration-150"
+      className="fixed -translate-y-1/2 z-[70] pointer-events-none px-3 py-1.5 rounded-xl mj-sb-tooltip flex items-center gap-2 whitespace-nowrap mj-tooltip-enter"
     >
       <span className="text-xs font-semibold tracking-tight">{tooltip.label}</span>
       {tooltip.badgeText !== undefined && (

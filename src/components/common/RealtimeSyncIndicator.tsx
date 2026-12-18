@@ -122,7 +122,7 @@ export const RealtimeSyncIndicator: React.FC<RealtimeSyncIndicatorProps> = ({
         type="button"
         onClick={onClick}
         title={title || `Status sinkronisasi: ${label}`}
-        className={`${baseClasses} cursor-pointer hover:brightness-95 transition-all`}
+        className={`${baseClasses} cursor-pointer hover:brightness-95 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A380FE] transition-[background-color,border-color,color,filter,transform] duration-150`}
       >
         {content}
       </button>
@@ -132,7 +132,7 @@ export const RealtimeSyncIndicator: React.FC<RealtimeSyncIndicatorProps> = ({
   return (
     <span
       title={title || `Status sinkronisasi: ${label}`}
-      className={baseClasses}
+      className={`${baseClasses} transition-[background-color,border-color,color] duration-200`}
     >
       {content}
     </span>

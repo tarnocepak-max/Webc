@@ -265,7 +265,7 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
                 aria-label="Tutup notifikasi"
                 className={`${
                   isLoadingToast ? 'w-3.5 h-3.5' : 'w-4 h-4'
-                } -mr-0.5 rounded-full flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] hover:bg-[var(--theme-primary-soft)] dark:text-[#BFB2DC]/75 dark:hover:text-white dark:hover:bg-white/15 transition-colors cursor-pointer`}
+                } -mr-0.5 rounded-full flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] hover:bg-[var(--theme-primary-soft)] dark:text-[#BFB2DC]/75 dark:hover:text-white dark:hover:bg-white/15 active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#A380FE] transition-[background-color,color,transform] duration-150 cursor-pointer`}
               >
                 <X className={isLoadingToast ? 'w-2.5 h-2.5' : 'w-3 h-3'} strokeWidth={2.2} />
               </button>

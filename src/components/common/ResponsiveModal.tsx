@@ -57,16 +57,26 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
 }) => {
   const { isCompactUI } = useResponsiveViewport();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const vvMetrics = useVisualViewportModal(isOpen, dialogRef);
   const layerZ = useModalLayer(isOpen, { tier: layerTier, hidesBottomNav });
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        requestAnimationFrame(() => prev.focus());
+      }
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -93,7 +103,7 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
           : isFullscreenMobile
           ? 'items-stretch justify-center p-0'
           : 'items-center justify-center p-3 sm:p-5'
-      } bg-[var(--theme-text-primary)]/35 dark:bg-black/70 backdrop-blur-[4px] transition-opacity`}
+      } bg-[var(--theme-text-primary)]/35 dark:bg-black/70 backdrop-blur-[4px] mj-modal-backdrop-enter`}
       onClick={() => {
         if (closeOnBackdropClick) onClose();
       }}
@@ -110,10 +120,10 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
             : 'bg-white/95 dark:bg-[#190C30]/95 backdrop-blur-xl border-[var(--theme-border)] dark:border-[#8648F5]/30 shadow-[0_24px_56px_-12px_rgba(var(--theme-text-rgb),0.22)] dark:shadow-[0_24px_56px_rgba(0,0,0,0.72)]'
         } ${
           isFullscreenMobile
-            ? 'h-dvh rounded-none'
+            ? 'h-dvh rounded-none mj-modal-backdrop-enter'
             : isSheetMobile
             ? 'max-h-[92dvh] rounded-t-[22px] mj-sheet-enter'
-            : `${SIZE_MAX_WIDTH[size]} max-h-[92dvh] rounded-[20px] ${dialogClassName}`
+            : `${SIZE_MAX_WIDTH[size]} max-h-[92dvh] rounded-[20px] mj-modal-enter ${dialogClassName}`
         }`}
       >
         {isSheetMobile && (

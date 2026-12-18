@@ -461,7 +461,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   };
 
   return (
-    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-4 sm:space-y-5 pb-24 sm:pb-8">
+    <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-4 sm:space-y-5 pb-24 sm:pb-8 mj-page-enter">
       {/* =============================================================== */}
       {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Purple + Lilac)      */}
       {/* =============================================================== */}

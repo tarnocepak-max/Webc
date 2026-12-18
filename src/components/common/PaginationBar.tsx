@@ -56,7 +56,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
                 const raw = e.target.value;
                 onPageSizeChange(raw === 'ALL' ? 'ALL' : Number(raw));
               }}
-              className="px-2 py-1 min-h-[34px] rounded-lg bg-white dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#4B386B] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white cursor-pointer"
+              className="px-2 py-1 min-h-[34px] rounded-lg bg-white dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#4B386B] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white cursor-pointer transition-colors hover:border-[#A380FE] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A380FE]/50"
             >
               {pageSizeOptions.map(opt => (
                 <option key={String(opt)} value={String(opt)}>

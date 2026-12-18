@@ -72,7 +72,10 @@ function useHeaderPopover(desiredWidth: number, estimatedHeight = 230) {
     };
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
 
     const handleViewportChange = () => updatePos();
@@ -233,7 +236,7 @@ export const HeaderSearchPopover: React.FC<HeaderSearchPopoverProps> = ({
             role="dialog"
             aria-label={`Pencarian kolom ${label}`}
             style={{ top: pos.top, left: pos.left, width: pos.width, zIndex }}
-            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal"
+            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal mj-popover-enter"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <label
@@ -389,7 +392,7 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
             role="dialog"
             aria-label={`Pilihan filter ${label}`}
             style={{ top: pos.top, left: pos.left, width: pos.width, zIndex }}
-            className="fixed p-2.5 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal"
+            className="fixed p-2.5 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal mj-popover-enter"
           >
             <div className="flex items-center justify-between gap-2 px-1 pb-2 border-b border-[#E6EEF6] dark:border-[#35105E]">
               <span className="font-bold text-[11px] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] uppercase tracking-wider">
@@ -555,7 +558,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
             role="dialog"
             aria-label={`Filter tanggal ${label}`}
             style={{ top: pos.top, left: pos.left, width: pos.width, zIndex }}
-            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal space-y-2.5"
+            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal space-y-2.5 mj-popover-enter"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-[11px] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] uppercase tracking-wider">

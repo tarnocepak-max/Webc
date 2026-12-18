@@ -112,7 +112,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
                 type="button"
                 onClick={onLoadOlder}
                 disabled={isLoadingOlder}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#13203A]/95 border border-[#2A3E66] text-[11px] font-semibold text-[#93C5FD] hover:bg-[#1A2B4D] cursor-pointer disabled:opacity-50 shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#13203A]/95 border border-[#2A3E66] text-[11px] font-semibold text-[#93C5FD] hover:bg-[#1A2B4D] active:scale-[0.97] cursor-pointer disabled:opacity-50 shadow-sm transition-[background-color,transform] duration-150"
               >
                 {isLoadingOlder ? <Loader2 className="w-3 h-3 animate-spin" /> : <ChevronUp className="w-3 h-3" />}
                 <span>{isLoadingOlder ? 'Memuat pesan...' : 'Muat pesan sebelumnya'}</span>
@@ -272,7 +272,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
               return (
                 <div
                   key={msg.id}
-                  className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'} ${
+                  className={`flex items-end gap-2 mj-chat-bubble-enter ${isMe ? 'justify-end' : 'justify-start'} ${
                     isGroupedWithPrev ? 'mt-1' : idx === 0 ? 'mt-0' : 'mt-3'
                   }`}
                 >
@@ -504,11 +504,11 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
 
       {/* Floating Jump-to-Latest Pill (strictly inside stream bounds, above composer) */}
       {showNewMessageJump && (
-        <div className="absolute bottom-3 right-4 z-20">
+        <div className="absolute bottom-3 right-4 z-20 mj-popover-enter">
           <button
             type="button"
             onClick={onJumpToLatest}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-lg cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.96] text-white text-xs font-bold shadow-lg cursor-pointer transition-[background-color,transform] duration-150"
           >
             <ArrowDown className="w-3.5 h-3.5" />
             <span>Pesan baru</span>

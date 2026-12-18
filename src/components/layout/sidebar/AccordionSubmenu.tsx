@@ -40,7 +40,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
       aria-current={isActive ? 'page' : undefined}
       className={`group relative overflow-hidden w-full flex items-center gap-2.5 px-2.5 ${
         isDrawerMode ? 'min-h-[44px] h-[44px]' : 'min-h-[38px] h-[38px]'
-      } rounded-[10px] text-[14px] cursor-pointer transition-colors duration-150 ${SIDEBAR_FOCUS_RING_CLASS} ${
+      } rounded-[10px] text-[14px] cursor-pointer transition-[background-color,color,transform] duration-150 active:scale-[0.985] ${SIDEBAR_FOCUS_RING_CLASS} ${
         isActive
           ? 'bg-[var(--sb-soft)] text-[var(--sb-active-text)] font-semibold'
           : isHighlighted
@@ -51,7 +51,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
       {isActive && (
         <span
           aria-hidden="true"
-          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)]"
+          className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--sb-primary)] mj-expand-reveal"
         />
       )}
       <SubIcon
@@ -59,7 +59,7 @@ export const AccordionSubmenu: React.FC<AccordionSubmenuProps> = ({
         strokeWidth={1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
-        className={`w-5 h-5 shrink-0 transition-colors duration-150 ${
+        className={`w-5 h-5 shrink-0 transition-[color,transform] duration-150 group-hover:scale-105 ${
           isActive
             ? 'text-[var(--sb-primary)]'
             : 'text-[var(--sb-text-secondary)] group-hover:text-[var(--sb-text-primary)]'

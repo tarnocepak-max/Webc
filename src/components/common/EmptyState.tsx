@@ -27,7 +27,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <div
-      className={`flex flex-col items-center justify-center text-center bg-white/88 backdrop-blur-md dark:backdrop-blur-none dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl ${
+      className={`flex flex-col items-center justify-center text-center bg-white/88 backdrop-blur-md dark:backdrop-blur-none dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl mj-expand-reveal ${
         compact ? 'px-3 py-4' : 'px-4 py-6'
       } ${className}`}
     >

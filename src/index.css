@@ -2230,11 +2230,33 @@ html.dark .tactile-card-shell {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 3.5px 0 #160D29, 0 10px 24px rgba(0, 0, 0, 0.38);
 }
 
+:root {
+  --mj-motion-press: 120ms;
+  --mj-motion-hover: 170ms;
+  --mj-motion-dropdown: 180ms;
+  --mj-motion-tooltip: 140ms;
+  --mj-motion-modal: 220ms;
+  --mj-motion-drawer: 240ms;
+  --mj-motion-page: 210ms;
+  --mj-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --mj-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .tactile-debossed-input {
   box-shadow: inset 0 2px 4px rgba(27, 18, 48, 0.07), inset 0 0 0 1px rgba(216, 204, 243, 0.7), 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: box-shadow var(--mj-motion-hover) var(--mj-ease-out), border-color var(--mj-motion-hover) var(--mj-ease-out), background-color var(--mj-motion-hover) var(--mj-ease-out);
+}
+.tactile-debossed-input:focus,
+.tactile-debossed-input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 2px 4px rgba(27, 18, 48, 0.05), inset 0 0 0 1.5px rgba(113, 53, 181, 0.75), 0 0 0 3px rgba(163, 128, 254, 0.22);
 }
 html.dark .tactile-debossed-input {
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(91, 53, 177, 0.45);
+}
+html.dark .tactile-debossed-input:focus,
+html.dark .tactile-debossed-input:focus-visible {
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.36), inset 0 0 0 1.5px rgba(163, 128, 254, 0.82), 0 0 0 3px rgba(163, 128, 254, 0.22);
 }
 
 @keyframes morajaws-toast-spring {
@@ -2263,12 +2285,244 @@ html.dark .tactile-debossed-input {
   }
 }
 
+@keyframes morajaws-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes morajaws-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes morajaws-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes morajaws-slide-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes morajaws-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translate(-4px, -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%) scale(1);
+  }
+}
+
+@keyframes morajaws-expand-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes morajaws-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes morajaws-chat-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes morajaws-checkbox-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  65% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Native compositor-only replacements for Tailwind v3 animate-in utilities used across 26+ components */
+@keyframes mj-enter-composite {
+  from {
+    opacity: var(--mj-enter-opacity, 1);
+    transform: translate3d(0, var(--mj-enter-y, 0px), 0) scale(var(--mj-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-in {
+  animation-name: mj-enter-composite;
+  animation-duration: var(--mj-motion-dropdown);
+  animation-timing-function: var(--mj-ease-out);
+  animation-fill-mode: both;
+}
+.animate-in.duration-100 {
+  animation-duration: 100ms;
+}
+.animate-in.duration-150 {
+  animation-duration: 150ms;
+}
+.animate-in.duration-200 {
+  animation-duration: 200ms;
+}
+.fade-in {
+  --mj-enter-opacity: 0;
+}
+.zoom-in-95 {
+  --mj-enter-scale: 0.96;
+}
+.slide-in-from-top-1 {
+  --mj-enter-y: -4px;
+}
+.slide-in-from-top-2 {
+  --mj-enter-y: -8px;
+}
+.slide-in-from-bottom-2 {
+  --mj-enter-y: 8px;
+}
+
 .mj-toast-enter {
   animation: morajaws-toast-spring 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
 .mj-sheet-enter {
-  animation: morajaws-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: morajaws-sheet-up var(--mj-motion-drawer) var(--mj-ease-spring) forwards;
+}
+
+.mj-modal-backdrop-enter {
+  animation: morajaws-backdrop-fade 180ms var(--mj-ease-out) both;
+}
+
+.mj-modal-enter {
+  animation: morajaws-modal-in var(--mj-motion-modal) var(--mj-ease-out) both;
+}
+
+.mj-popover-enter {
+  animation: morajaws-popover-in var(--mj-motion-dropdown) var(--mj-ease-out) both;
+}
+
+.mj-gps-panel-enter {
+  animation: morajaws-slide-up-in 200ms var(--mj-ease-spring) both;
+  transform-origin: bottom right;
+}
+
+.mj-tooltip-enter {
+  animation: morajaws-tooltip-in var(--mj-motion-tooltip) var(--mj-ease-out) both;
+}
+
+.mj-expand-reveal {
+  animation: morajaws-expand-in 170ms var(--mj-ease-out) both;
+}
+
+.mj-page-enter {
+  animation: morajaws-page-in var(--mj-motion-page) var(--mj-ease-out) both;
+}
+
+.mj-chat-bubble-enter {
+  animation: morajaws-chat-bubble-in 180ms var(--mj-ease-out) both;
+}
+
+.mj-checkbox-pop {
+  animation: morajaws-checkbox-pop 180ms var(--mj-ease-spring);
+}
+
+.mj-card-interactive {
+  transition:
+    transform var(--mj-motion-hover) var(--mj-ease-out),
+    box-shadow var(--mj-motion-hover) var(--mj-ease-out),
+    border-color var(--mj-motion-hover) var(--mj-ease-out),
+    background-color var(--mj-motion-hover) var(--mj-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mj-card-interactive:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--mj-shadow-card-hover);
+    border-color: var(--mj-border-hover);
+  }
+}
+.mj-card-interactive:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.mj-row-interactive {
+  transition:
+    background-color 140ms var(--mj-ease-out),
+    color 140ms var(--mj-ease-out);
+}
+
+/* Tactile focus & disabled polish for 3D button primitives */
+.mj-tactile-btn-primary:focus-visible,
+.mj-tactile-btn-secondary:focus-visible,
+.mj-tactile-btn-success:focus-visible,
+.mj-tactile-btn-danger:focus-visible,
+.mj-tactile-btn-warning:focus-visible,
+.mj-tactile-icon-key:focus-visible {
+  outline: 2px solid #a380fe;
+  outline-offset: 2px;
+}
+
+.mj-tactile-btn-primary:disabled,
+.mj-tactile-btn-secondary:disabled,
+.mj-tactile-btn-success:disabled,
+.mj-tactile-btn-danger:disabled,
+.mj-tactile-btn-warning:disabled,
+.mj-tactile-icon-key:disabled,
+.btn-3d-primary:disabled,
+.btn-3d-secondary:disabled,
+.btn-3d-ceramic:disabled,
+.btn-3d-success:disabled,
+.btn-3d-danger:disabled,
+.btn-3d-warning:disabled,
+.btn-3d-icon:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  transform: none !important;
+  filter: saturate(0.75);
 }
 
 .mj-toast-card:hover .mj-toast-progress-bar {
@@ -2279,14 +2533,35 @@ html.dark .tactile-debossed-input {
   .mj-shimmer::after,
   .animate-spin,
   .animate-pulse,
+  .animate-in,
   .mj-toast-enter,
   .mj-sheet-enter,
+  .mj-modal-backdrop-enter,
+  .mj-modal-enter,
+  .mj-popover-enter,
+  .mj-gps-panel-enter,
+  .mj-tooltip-enter,
+  .mj-expand-reveal,
+  .mj-page-enter,
+  .mj-chat-bubble-enter,
+  .mj-checkbox-pop,
   .mj-rocket-launch-emblem,
   .mj-rocket-exhaust-glow,
   .mj-rocket-star-particle,
   .mj-rocket-star-particle-delay,
   .mj-banner-glossy-3d::after {
     animation: none !important;
+  }
+
+  .mj-card-interactive,
+  .mj-row-interactive,
+  .tactile-debossed-input {
+    transition: none !important;
+  }
+
+  .mj-card-interactive:hover,
+  .mj-card-interactive:active {
+    transform: none !important;
   }
 }
 

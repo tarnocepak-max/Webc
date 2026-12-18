@@ -41,16 +41,26 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const vv = useVisualViewportModal(isOpen, dialogRef);
   const layerZ = useModalLayer(isOpen, { tier: 'confirm' });
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSubmitting) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        requestAnimationFrame(() => prev.focus());
+      }
+    };
   }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
@@ -115,7 +125,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
         zIndex: layerZ,
         ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
       }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[var(--theme-text-primary)]/40 dark:bg-slate-950/70 p-0 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[var(--theme-text-primary)]/40 dark:bg-slate-950/70 p-0 sm:p-4 backdrop-blur-sm mj-modal-backdrop-enter"
       onClick={() => {
         if (!isSubmitting) onClose();
       }}

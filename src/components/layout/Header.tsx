@@ -110,7 +110,8 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
     refreshDatabaseData,
     setIsChangePasswordModalOpen,
     tickets,
-    scopedTickets
+    scopedTickets,
+    staffAccessMode
   } = useApp();
   const { config, setSidebarState, displayMode, canSwitchDisplayMode, setDisplayMode, isMobileView } = useUIConfig();
   const {
@@ -132,11 +133,15 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   const quickSearchRef = useRef<HTMLDivElement>(null);
   const quickSearchInputRef = useRef<HTMLInputElement>(null);
 
-  const canCrossDateSearch = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
+  const isLeaveRestricted =
+    (currentUser.role === 'dispatch' || currentUser.role === 'installer') &&
+    staffAccessMode === 'LEAVE_RESTRICTED';
+  const canCrossDateSearch =
+    !isLeaveRestricted && (currentUser.role === 'super_admin' || currentUser.role === 'dispatch');
 
   useEffect(() => {
     const q = quickSearch.trim();
-    if (!q || currentUser.role === 'installer') {
+    if (!q || currentUser.role === 'installer' || isLeaveRestricted) {
       setQuickResults([]);
       setIsQuickSearching(false);
       return;
@@ -189,7 +194,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [quickSearch, canCrossDateSearch, isOnline, tickets, scopedTickets, currentUser.role]);
+  }, [quickSearch, canCrossDateSearch, isOnline, tickets, scopedTickets, currentUser.role, isLeaveRestricted]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -285,9 +290,9 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => onNavigate('installer_dashboard')}
-              title="Kembali ke Dashboard Field Dispatch"
-              aria-label="Kembali ke Dashboard Field Dispatch"
+              onClick={() => onNavigate(isLeaveRestricted ? 'my_profile' : 'installer_dashboard')}
+              title={isLeaveRestricted ? 'Profil & Cuti Saya' : 'Kembali ke Dashboard Field Dispatch'}
+              aria-label={isLeaveRestricted ? 'Profil & Cuti Saya' : 'Kembali ke Dashboard Field Dispatch'}
               className="relative w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#7135B5] dark:via-[#58149C] dark:to-[#261442] p-0.5 shrink-0 shadow-[0_4px_12px_rgba(var(--theme-primary-rgb),0.28),inset_0_1px_1px_rgba(255,255,255,0.65)] dark:shadow-[0_4px_12px_rgba(88,20,156,0.35),inset_0_1px_1px_rgba(218,185,255,0.28)] active:scale-95 transition-transform cursor-pointer overflow-hidden"
             >
               <span className="relative w-full h-full rounded-full bg-[var(--theme-primary)]/95 dark:bg-[#160D29] flex items-center justify-center border border-white/40 dark:border-[#A380FE]/35">
@@ -302,10 +307,14 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
-                  onClick={() => onNavigate('installer_dashboard')}
+                  onClick={() => onNavigate(isLeaveRestricted ? 'my_profile' : 'installer_dashboard')}
                   className="font-display font-extrabold text-[14px] sm:text-[16px] tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-none truncate cursor-pointer text-left"
                 >
-                  {activeTab === 'installer_dashboard' ? 'Field Dispatch' : activePageTitle}
+                  {isLeaveRestricted
+                    ? 'Profil & Cuti Saya'
+                    : activeTab === 'installer_dashboard'
+                    ? 'Field Dispatch'
+                    : activePageTitle}
                 </button>
               </div>
               <span className="text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 mt-0.5 truncate uppercase tracking-wide">
@@ -472,10 +481,16 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           <button
             type="button"
             onClick={() =>
-              onNavigate(currentUser.role === 'installer' ? 'installer_dashboard' : 'dashboard')
+              onNavigate(
+                isLeaveRestricted
+                  ? 'my_profile'
+                  : currentUser.role === 'installer'
+                  ? 'installer_dashboard'
+                  : 'dashboard'
+              )
             }
-            aria-label="Beranda Operasional"
-            title="Beranda Operasional"
+            aria-label={isLeaveRestricted ? 'Profil & Cuti Saya' : 'Beranda Operasional'}
+            title={isLeaveRestricted ? 'Profil & Cuti Saya' : 'Beranda Operasional'}
             className="relative hidden min-[380px]:flex w-8 h-8 rounded-full bg-[#261442]/90 dark:bg-[#160D29] border border-[#A380FE]/45 dark:border-[#A380FE]/40 items-center justify-center shadow-[0_2px_8px_rgba(88,20,156,0.28)] shrink-0 overflow-hidden cursor-pointer active:scale-95 transition-transform"
           >
             <svg aria-hidden="true" viewBox="0 0 32 32" className="absolute inset-0 w-full h-full pointer-events-none">
@@ -551,8 +566,8 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           )}
         </div>
 
-        {/* Zone 2: Quick Cross-Date Search with 3D Inset Floating Pill (Desktop >= 1024px non-mobile mode) */}
-        {!isMobileView && (
+        {/* Zone 2: Quick Cross-Date Search with 3D Inset Floating Pill (hidden during LEAVE_RESTRICTED) */}
+        {!isMobileView && !isLeaveRestricted && (
           <div ref={quickSearchRef} className="hidden lg:block flex-1 max-w-xs xl:max-w-sm mx-2 relative">
             <div className="relative flex items-center w-full">
               <Search className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A380FE] absolute left-3.5 pointer-events-none" />
@@ -697,7 +712,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           )}
 
           {/* Exclusive Dispatch Sameday Express Quick Action on 2xl */}
-          {!isMobileView && currentUser.role === 'dispatch' && activeTab !== 'form_sameday' && (
+          {!isMobileView && !isLeaveRestricted && currentUser.role === 'dispatch' && activeTab !== 'form_sameday' && (
             <button
               type="button"
               onClick={() => onNavigate('form_sameday')}
@@ -847,7 +862,8 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           </div>
 
           {/* Compact Background Sync Indicator — Centralized strictly to allowed Database/Setup menus */}
-          {isSyncIndicatorAllowedOnTab(activeTab) &&
+          {!isLeaveRestricted &&
+            isSyncIndicatorAllowedOnTab(activeTab) &&
             activeTab !== 'offline_sync' &&
             (failedCount > 0 || activePendingCount > 0 || !isOnline) && (
               <CompactSyncIndicator

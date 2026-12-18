@@ -246,7 +246,7 @@ export interface WorkOrderFilterOptions {
 }
 
 export interface RealtimeSubscriptionOptions {
-  table?: 'work_orders' | 'ticket_messages' | 'progress_reports' | 'audit_logs' | 'users' | 'app_settings' | 'roles' | 'contractors' | 'coverage_areas' | 'wa_templates' | 'system_operational_date' | 'installer_tracking' | 'presence' | 'livechat_ephemeral';
+  table?: 'work_orders' | 'ticket_messages' | 'progress_reports' | 'audit_logs' | 'users' | 'app_settings' | 'roles' | 'contractors' | 'coverage_areas' | 'wa_templates' | 'system_operational_date' | 'installer_tracking' | 'presence' | 'livechat_ephemeral' | 'staff_access';
   event?: 'INSERT' | 'UPDATE' | 'DELETE' | 'TYPING' | 'PRESENCE_UPDATE' | 'DELIVERY_RECEIPT' | 'READ_RECEIPT' | 'ACCESS_REVOKED' | '*';
   filter?: string;
   onPayload: (payload: any) => void;

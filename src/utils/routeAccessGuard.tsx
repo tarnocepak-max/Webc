@@ -3,6 +3,7 @@ import { normalizeRoleIdentifier } from '../constants/roleNavigationLayout.ts';
 import { canAccessVerificationDesk, type Permission } from '../services/authService.ts';
 import { resolvePostLoginLandingTab } from './loginLanding.ts';
 import type { UserRole } from '../types/index.ts';
+import type { StaffAccessMode } from '../types/staffLeave.ts';
 import type { DataSyncTabKey } from '../components/database/DataSyncHubView.tsx';
 
 export type SetupHubTargetTab =
@@ -149,10 +150,35 @@ const SETUP_ROUTE_RULES: Readonly<Record<string, SetupRouteRule>> = {
 export function evaluateRouteAccess(
   rawRoute: string,
   role: UserRole | string | null | undefined,
-  permissionChecker: RoutePermissionChecker
+  permissionChecker: RoutePermissionChecker,
+  accessMode: StaffAccessMode = 'NORMAL'
 ): RouteGuardDecision {
   const cleanRoute = String(rawRoute || '').replace(/^#/, '').trim().toLowerCase();
   const normRole = normalizeRoleIdentifier(role);
+
+  // Strict temporary allowlist during approved leave for Dispatch & Installer ONLY.
+  // Super Admin and Leader are never restricted by this rule.
+  if (
+    accessMode === 'LEAVE_RESTRICTED' &&
+    (normRole === 'dispatch' || normRole === 'installer')
+  ) {
+    if (cleanRoute === 'my_profile') {
+      return {
+        route: cleanRoute,
+        allowed: true,
+        redirectTarget: 'my_profile'
+      };
+    }
+    return {
+      route: cleanRoute,
+      allowed: false,
+      restrictedTitle: 'Akses Operasional Dibatasi (Status Izin/Libur)',
+      restrictedDescription:
+        'Akun Anda sedang dalam jadwal izin/libur yang disetujui. Hanya menu profil, jadwal pribadi, riwayat cuti/izin, notifikasi pribadi, dan pengaturan akun yang dapat diakses.',
+      redirectTarget: 'my_profile'
+    };
+  }
+
   const redirectTarget = getRoleSafeHomeTab(normRole);
 
   if (DATA_SYNC_ROUTE_TO_TAB[cleanRoute]) {

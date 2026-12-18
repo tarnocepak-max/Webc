@@ -32,6 +32,39 @@ export const DEFAULT_ANNUAL_CUTI_QUOTA = 12;
 export const MAX_LEAVE_SPAN_DAYS = 90;
 const SUPABASE_IN_CHUNK_SIZE = 200;
 
+export type StaffAccessMode = 'NORMAL' | 'LEAVE_RESTRICTED';
+export const LEAVE_ACCESS_RESTRICTED_ROLES: ReadonlySet<string> = new Set(['dispatch', 'installer']);
+export const LEAVE_ACCESS_RESTRICTED_TYPES: ReadonlySet<LeaveType> = new Set(['LIBUR', 'CUTI', 'SAKIT', 'IZIN']);
+export const STAFF_LEAVE_ACCESS_RESTRICTED_CODE = 'STAFF_LEAVE_ACCESS_RESTRICTED';
+export const STAFF_LEAVE_STATUS_UNAVAILABLE_CODE = 'STAFF_LEAVE_STATUS_UNAVAILABLE';
+
+export interface ActiveLeaveAccessInfo {
+  id: string;
+  requestId: string | null;
+  leaveType: LeaveType;
+  status: 'APPROVED';
+  scheduleDate: string;
+  startDate: string;
+  endDate: string;
+  totalActiveDays: number;
+  source: 'auto' | 'leave_request' | 'leader_schedule' | 'admin_schedule';
+  notes: string | null;
+  approvedAt: string | null;
+  dateWIB: string;
+}
+
+export interface StaffLeaveAccessEvaluation {
+  accessMode: StaffAccessMode;
+  isRestricted: boolean;
+  roleApplies: boolean;
+  dateWIB: string;
+  verificationFailed: boolean;
+  schemaMissing?: boolean;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  activeLeave: ActiveLeaveAccessInfo | null;
+}
+
 const asyncKeyLocks = new Map<string, Promise<void>>();
 
 async function withAsyncLock<T>(lockKey: string, fn: () => Promise<T>): Promise<T> {
@@ -2494,6 +2527,8 @@ export async function getUserActiveLeaveForDate(
   userRole?: string | null
 ): Promise<{
   schemaMissing?: boolean;
+  dbUnavailable?: boolean;
+  queryError?: string;
   schedule: StaffWorkSchedule | null;
   nationalHoliday: StaffNationalHoliday | null;
 }> {
@@ -2503,7 +2538,14 @@ export async function getUserActiveLeaveForDate(
 
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
-    if (!client) return { schedule: null, nationalHoliday: null };
+    if (!client) {
+      return {
+        dbUnavailable: true,
+        queryError: 'Koneksi database Supabase tidak tersedia.',
+        schedule: null,
+        nationalHoliday: null
+      };
+    }
 
     const [schedRes, holRes] = await Promise.all([
       client
@@ -2512,23 +2554,38 @@ export async function getUserActiveLeaveForDate(
         .eq('user_id', userId)
         .eq('schedule_date', dateWIB)
         .eq('status', 'APPROVED')
-        .maybeSingle(),
+        .order('approved_at', { ascending: false })
+        .limit(5),
       client
         .from('staff_national_holidays')
         .select('*')
         .eq('holiday_date', dateWIB)
         .eq('is_active', true)
-        .maybeSingle()
+        .limit(3)
     ]);
 
-    if (schedRes.error && isLeaveSchemaMissingError(schedRes.error)) {
-      console.warn('[StaffLeave][Fail-Open] Tabel staff_work_schedules (Migrasi 026) belum tersedia; pengecekan libur/cuti dilewati.', {
+    if (schedRes.error) {
+      if (isLeaveSchemaMissingError(schedRes.error)) {
+        console.warn('[StaffLeave][Fail-Open] Tabel staff_work_schedules (Migrasi 026) belum tersedia; pengecekan libur/cuti dilewati.', {
+          userId,
+          dateWIB,
+          code: schedRes.error.code,
+          message: schedRes.error.message
+        });
+        return { schemaMissing: true, schedule: null, nationalHoliday: null };
+      }
+      console.error('[StaffLeave] Gagal memeriksa staff_work_schedules aktif:', {
         userId,
         dateWIB,
         code: schedRes.error.code,
         message: schedRes.error.message
       });
-      return { schemaMissing: true, schedule: null, nationalHoliday: null };
+      return {
+        dbUnavailable: true,
+        queryError: schedRes.error.message || 'Gagal memeriksa jadwal cuti/libur staf.',
+        schedule: null,
+        nationalHoliday: null
+      };
     }
     if (holRes.error && isLeaveSchemaMissingError(holRes.error)) {
       console.warn('[StaffLeave][Fail-Open] Tabel staff_national_holidays (Migrasi 026) belum tersedia; libur nasional dilewati.', {
@@ -2538,12 +2595,17 @@ export async function getUserActiveLeaveForDate(
         message: holRes.error.message
       });
     }
-    const schedule = !schedRes.error && schedRes.data ? mapWorkScheduleRow(schedRes.data) : null;
+    const schedRows = Array.isArray(schedRes.data) ? schedRes.data : [];
+    const primarySchedRow = schedRows.find((r: any) => r && r.status === 'APPROVED') || null;
+    const schedule = primarySchedRow ? mapWorkScheduleRow(primarySchedRow) : null;
+
     let nationalHoliday: StaffNationalHoliday | null = null;
-    if (!holRes.error && holRes.data) {
-      const mapped = mapHolidayRow(holRes.data);
+    const holRows = !holRes.error && Array.isArray(holRes.data) ? holRes.data : [];
+    for (const hr of holRows) {
+      const mapped = mapHolidayRow(hr);
       if (!userRole || isNationalHolidayApplicableToRole(mapped, userRole)) {
         nationalHoliday = mapped;
+        break;
       }
     }
     return { schedule, nationalHoliday };
@@ -2551,10 +2613,10 @@ export async function getUserActiveLeaveForDate(
 
   if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
-    const schedule =
-      ctx.localWorkSchedules!.find(
-        s => s.userId === userId && s.scheduleDate === dateWIB && s.status === 'APPROVED'
-      ) || null;
+    const matching = ctx.localWorkSchedules!
+      .filter(s => s.userId === userId && s.scheduleDate === dateWIB && s.status === 'APPROVED')
+      .sort((a, b) => String(b.approvedAt || '').localeCompare(String(a.approvedAt || '')));
+    const schedule = matching[0] || null;
     const rawHoliday =
       ctx.localHolidays!.find(h => h.isActive && h.holidayDate === dateWIB) || null;
     const nationalHoliday =
@@ -2564,7 +2626,489 @@ export async function getUserActiveLeaveForDate(
     return { schedule, nationalHoliday };
   }
 
-  return { schedule: null, nationalHoliday: null };
+  return {
+    dbUnavailable: true,
+    queryError: 'Sumber data jadwal staf tidak dikonfigurasi.',
+    schedule: null,
+    nationalHoliday: null
+  };
+}
+
+// ------------------------------------------------------------------------------
+// 6B. ROLE-BASED LEAVE ACCESS RESTRICTION (DISPATCH & INSTALLER ONLY)
+// ------------------------------------------------------------------------------
+
+export function isRoleSubjectToLeaveAccessRestriction(role?: string | null): boolean {
+  return LEAVE_ACCESS_RESTRICTED_ROLES.has(normStr(role));
+}
+
+function addDaysToWibDate(dateStr: string, deltaDays: number): string {
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function resolveContiguousLeaveSpan(params: {
+  anchorDate: string;
+  primarySchedule: StaffWorkSchedule;
+  nearbySchedules: StaffWorkSchedule[];
+  parentRequest?: { startDate: string; endDate: string; status?: string; leaveType?: string } | null;
+}): ActiveLeaveAccessInfo {
+  const { anchorDate, primarySchedule, nearbySchedules, parentRequest } = params;
+  const activeDates = new Set<string>();
+  activeDates.add(anchorDate);
+
+  for (const s of nearbySchedules) {
+    if (
+      s &&
+      s.status === 'APPROVED' &&
+      LEAVE_ACCESS_RESTRICTED_TYPES.has(String(s.leaveType || '').toUpperCase() as LeaveType) &&
+      isValidWibDate(s.scheduleDate)
+    ) {
+      activeDates.add(s.scheduleDate);
+    }
+  }
+
+  let startDate = anchorDate;
+  let endDate = anchorDate;
+
+  // Walk contiguous approved leave days backward & forward (handles adjacent/overlapping schedules)
+  while (activeDates.has(addDaysToWibDate(startDate, -1))) {
+    startDate = addDaysToWibDate(startDate, -1);
+  }
+  while (activeDates.has(addDaysToWibDate(endDate, 1))) {
+    endDate = addDaysToWibDate(endDate, 1);
+  }
+
+  // Merge authoritative parent request bounds if still APPROVED and covering anchorDate
+  if (
+    parentRequest &&
+    String(parentRequest.status || '').toUpperCase() === 'APPROVED' &&
+    isValidWibDate(parentRequest.startDate) &&
+    isValidWibDate(parentRequest.endDate) &&
+    parentRequest.startDate <= anchorDate &&
+    parentRequest.endDate >= anchorDate
+  ) {
+    if (parentRequest.startDate < startDate) {
+      startDate = parentRequest.startDate;
+    }
+    if (parentRequest.endDate > endDate) {
+      endDate = parentRequest.endDate;
+    }
+  }
+
+  // Re-check any additional contiguous schedule dates after merging parent request span
+  while (activeDates.has(addDaysToWibDate(startDate, -1))) {
+    startDate = addDaysToWibDate(startDate, -1);
+  }
+  while (activeDates.has(addDaysToWibDate(endDate, 1))) {
+    endDate = addDaysToWibDate(endDate, 1);
+  }
+
+  const totalActiveDays = Math.max(1, enumerateWibDates(startDate, endDate).length);
+
+  return {
+    id: primarySchedule.id,
+    requestId: primarySchedule.requestId || null,
+    leaveType: String(primarySchedule.leaveType).toUpperCase() as LeaveType,
+    status: 'APPROVED',
+    scheduleDate: primarySchedule.scheduleDate,
+    startDate,
+    endDate,
+    totalActiveDays,
+    source: primarySchedule.source,
+    notes: primarySchedule.notes || null,
+    approvedAt: primarySchedule.approvedAt || null,
+    dateWIB: anchorDate
+  };
+}
+
+/**
+ * Authoritative server-side evaluation of temporary LEAVE_RESTRICTED access mode.
+ *
+ * Rules:
+ * - Applies EXCLUSIVELY to roles `dispatch` and `installer`.
+ * - `super_admin`, `leader`, and all other roles ALWAYS return `NORMAL` without querying DB.
+ * - Fails CLOSED (`verificationFailed: true`) on DB timeout, Supabase outage, or missing schema
+ *   for `dispatch` / `installer` so operational access cannot be bypassed during outages.
+ * - Never persists or mutates user accounts, roles, sessions, or attendance history.
+ */
+export async function evaluateStaffLeaveAccessMode(
+  ctx: LeaveBackendContext,
+  user: { id?: string | null; role?: string | null } | null | undefined,
+  options?: { dateWIB?: string; now?: Date }
+): Promise<StaffLeaveAccessEvaluation> {
+  const dateWIB =
+    options?.dateWIB && isValidWibDate(options.dateWIB)
+      ? options.dateWIB
+      : getJakartaDateWib(options?.now || new Date());
+
+  const roleNorm = normStr(user?.role);
+  if (!isRoleSubjectToLeaveAccessRestriction(roleNorm)) {
+    return {
+      accessMode: 'NORMAL',
+      isRestricted: false,
+      roleApplies: false,
+      dateWIB,
+      verificationFailed: false,
+      activeLeave: null
+    };
+  }
+
+  const userId = String(user?.id || '').trim();
+  if (!userId) {
+    return {
+      accessMode: 'NORMAL',
+      isRestricted: false,
+      roleApplies: true,
+      dateWIB,
+      verificationFailed: true,
+      errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+      errorMessage: 'Identitas pengguna tidak valid saat memverifikasi status jadwal.',
+      activeLeave: null
+    };
+  }
+
+  if (ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        accessMode: 'NORMAL',
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: true,
+        errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        errorMessage: 'Layanan database tidak tersedia untuk memverifikasi status jadwal izin/libur. Akses operasional sementara ditangguhkan.',
+        activeLeave: null
+      };
+    }
+
+    let todayRes: { data: any[] | null; error: any };
+    try {
+      todayRes = await client
+        .from('staff_work_schedules')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('schedule_date', dateWIB)
+        .eq('status', 'APPROVED')
+        .order('approved_at', { ascending: false })
+        .limit(10);
+    } catch (err: any) {
+      console.error('[StaffLeaveAccess] Exception querying staff_work_schedules:', {
+        userId,
+        role: roleNorm,
+        dateWIB,
+        error: err?.message || String(err)
+      });
+      return {
+        accessMode: 'NORMAL',
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: true,
+        errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        errorMessage: 'Gangguan koneksi saat memverifikasi status jadwal izin/libur. Akses operasional sementara ditangguhkan sampai layanan pulih.',
+        activeLeave: null
+      };
+    }
+
+    if (todayRes.error) {
+      const schemaMissing = isLeaveSchemaMissingError(todayRes.error);
+      console.error('[StaffLeaveAccess] Failed verifying staff leave schedule (fail-closed):', {
+        userId,
+        role: roleNorm,
+        dateWIB,
+        schemaMissing,
+        code: todayRes.error.code,
+        message: todayRes.error.message
+      });
+      return {
+        accessMode: 'NORMAL',
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: true,
+        schemaMissing,
+        errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        errorMessage: schemaMissing
+          ? 'Skema jadwal izin/libur belum tersedia di database. Akses operasional sementara ditangguhkan sampai status dapat diverifikasi.'
+          : 'Layanan verifikasi status jadwal izin/libur sedang mengalami gangguan. Akses operasional sementara ditangguhkan sampai status dapat dipastikan.',
+        activeLeave: null
+      };
+    }
+
+    const activeRows = (Array.isArray(todayRes.data) ? todayRes.data : [])
+      .map(mapWorkScheduleRow)
+      .filter(
+        s =>
+          s.status === 'APPROVED' &&
+          s.scheduleDate === dateWIB &&
+          LEAVE_ACCESS_RESTRICTED_TYPES.has(String(s.leaveType || '').toUpperCase() as LeaveType)
+      );
+
+    if (activeRows.length === 0) {
+      return {
+        accessMode: 'NORMAL',
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: false,
+        activeLeave: null
+      };
+    }
+
+    const primarySchedule = activeRows[0];
+    const windowFrom = addDaysToWibDate(dateWIB, -MAX_LEAVE_SPAN_DAYS);
+    const windowTo = addDaysToWibDate(dateWIB, MAX_LEAVE_SPAN_DAYS);
+    let nearbySchedules: StaffWorkSchedule[] = activeRows;
+    let parentRequest: { startDate: string; endDate: string; status?: string; leaveType?: string } | null = null;
+
+    try {
+      const [rangeRes, reqRes] = await Promise.all([
+        client
+          .from('staff_work_schedules')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('status', 'APPROVED')
+          .gte('schedule_date', windowFrom)
+          .lte('schedule_date', windowTo),
+        primarySchedule.requestId
+          ? client
+              .from('staff_leave_requests')
+              .select('id, start_date, end_date, status, leave_type')
+              .eq('id', primarySchedule.requestId)
+              .limit(1)
+          : Promise.resolve({ data: null, error: null })
+      ]);
+      if (!rangeRes.error && Array.isArray(rangeRes.data) && rangeRes.data.length > 0) {
+        nearbySchedules = rangeRes.data.map(mapWorkScheduleRow);
+      }
+      if (!reqRes.error && Array.isArray(reqRes.data) && reqRes.data[0]) {
+        const rr: any = reqRes.data[0];
+        parentRequest = {
+          startDate: String(rr.start_date || ''),
+          endDate: String(rr.end_date || ''),
+          status: rr.status,
+          leaveType: rr.leave_type
+        };
+      }
+    } catch {
+      // Safe fallback: active row for today is already confirmed APPROVED, keep LEAVE_RESTRICTED with anchorDate
+    }
+
+    const activeLeave = resolveContiguousLeaveSpan({
+      anchorDate: dateWIB,
+      primarySchedule,
+      nearbySchedules,
+      parentRequest
+    });
+
+    return {
+      accessMode: 'LEAVE_RESTRICTED',
+      isRestricted: true,
+      roleApplies: true,
+      dateWIB,
+      verificationFailed: false,
+      activeLeave
+    };
+  }
+
+  if (ctx.isLocalJsonModeAllowed) {
+    ensureLocalLeaveContainers(ctx);
+    const activeRows = ctx.localWorkSchedules!
+      .filter(
+        s =>
+          s.userId === userId &&
+          s.scheduleDate === dateWIB &&
+          s.status === 'APPROVED' &&
+          LEAVE_ACCESS_RESTRICTED_TYPES.has(String(s.leaveType || '').toUpperCase() as LeaveType)
+      )
+      .sort((a, b) => String(b.approvedAt || '').localeCompare(String(a.approvedAt || '')));
+
+    if (activeRows.length === 0) {
+      return {
+        accessMode: 'NORMAL',
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: false,
+        activeLeave: null
+      };
+    }
+
+    const primarySchedule = activeRows[0];
+    const windowFrom = addDaysToWibDate(dateWIB, -MAX_LEAVE_SPAN_DAYS);
+    const windowTo = addDaysToWibDate(dateWIB, MAX_LEAVE_SPAN_DAYS);
+    const nearbySchedules = ctx.localWorkSchedules!.filter(
+      s =>
+        s.userId === userId &&
+        s.status === 'APPROVED' &&
+        s.scheduleDate >= windowFrom &&
+        s.scheduleDate <= windowTo
+    );
+    const foundParent = primarySchedule.requestId
+      ? (ctx.localLeaveRequests || []).find(r => r.id === primarySchedule.requestId)
+      : null;
+
+    const activeLeave = resolveContiguousLeaveSpan({
+      anchorDate: dateWIB,
+      primarySchedule,
+      nearbySchedules,
+      parentRequest: foundParent
+        ? {
+            startDate: foundParent.startDate,
+            endDate: foundParent.endDate,
+            status: foundParent.status,
+            leaveType: foundParent.leaveType
+          }
+        : null
+    });
+
+    return {
+      accessMode: 'LEAVE_RESTRICTED',
+      isRestricted: true,
+      roleApplies: true,
+      dateWIB,
+      verificationFailed: false,
+      activeLeave
+    };
+  }
+
+  return {
+    accessMode: 'NORMAL',
+    isRestricted: false,
+    roleApplies: true,
+    dateWIB,
+    verificationFailed: true,
+    errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+    errorMessage: 'Sumber data jadwal staf tidak tersedia. Akses operasional sementara ditangguhkan.',
+    activeLeave: null
+  };
+}
+
+export function buildLeaveRestrictedErrorPayload(evaluation: StaffLeaveAccessEvaluation) {
+  const leave = evaluation.activeLeave;
+  const leaveLabel = leave?.leaveType || 'IZIN';
+  const periodLabel =
+    leave && leave.startDate !== leave.endDate
+      ? `${leave.startDate} s.d. ${leave.endDate}`
+      : leave?.scheduleDate || evaluation.dateWIB;
+  return {
+    success: false,
+    code: STAFF_LEAVE_ACCESS_RESTRICTED_CODE,
+    accessMode: 'LEAVE_RESTRICTED' as const,
+    activeLeave: leave,
+    error: `Akses operasional sementara dibatasi karena akun Anda sedang menjalani jadwal ${leaveLabel} yang telah disetujui (${periodLabel}).`
+  };
+}
+
+export function buildLeaveStatusUnavailablePayload(evaluation: StaffLeaveAccessEvaluation) {
+  return {
+    success: false,
+    code: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+    accessMode: 'NORMAL' as const,
+    verificationFailed: true,
+    schemaMissing: Boolean(evaluation.schemaMissing),
+    error:
+      evaluation.errorMessage ||
+      'Layanan verifikasi status jadwal izin/libur sedang mengalami gangguan. Akses operasional sementara ditangguhkan.'
+  };
+}
+
+const LEAVE_RESTRICTED_ALWAYS_ALLOWED_PATHS = new Set<string>([
+  '/api/health',
+  '/api/supabase/status',
+  '/api/bootstrap',
+  '/api/auth/session',
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/auth/supabase-login',
+  '/api/auth/logout',
+  '/api/auth/supabase-logout',
+  '/api/auth/refresh',
+  '/api/auth/supabase-refresh',
+  '/api/auth/change-password',
+  '/api/auth/reset-password-token',
+  '/api/auth/resolve-identity',
+  '/api/roles/permissions',
+  '/api/config/global',
+  '/api/global-config/bootstrap',
+  '/api/supabase/preferences'
+]);
+
+const LEAVE_RESTRICTED_ALLOWED_GET_EXACT = new Set<string>([
+  '/api/attendance/today',
+  '/api/sync/delta',
+  '/api/supabase/realtime/stream',
+  '/api/staff-profile',
+  '/api/profile',
+  '/api/staff-profile/summary',
+  '/api/staff-leave/my-summary',
+  '/api/staff-leave/policies',
+  '/api/staff-leave/holidays',
+  '/api/staff-leave/rules',
+  '/api/staff-leave/quotas',
+  '/api/staff-leave/requests',
+  '/api/staff-leave/schedules',
+  '/api/leave/roster',
+  '/api/staff-notifications',
+  '/api/notifications'
+]);
+
+const LEAVE_RESTRICTED_ALLOWED_WRITE_EXACT = new Set<string>([
+  '/api/staff-profile',
+  '/api/profile',
+  '/api/staff-leave/cuti-preview',
+  '/api/staff-leave/requests',
+  '/api/staff-notifications/read-all',
+  '/api/notifications/read-all'
+]);
+
+const LEAVE_RESTRICTED_ALLOWED_POST_PATTERNS: ReadonlyArray<RegExp> = [
+  /^\/api\/staff-leave\/requests\/[^/]+\/cancel$/,
+  /^\/api\/staff-notifications\/[^/]+\/(read|dismiss)$/,
+  /^\/api\/notifications\/[^/]+\/(read|dismiss)$/
+];
+
+const LEAVE_RESTRICTED_ALLOWED_GET_PATTERNS: ReadonlyArray<RegExp> = [
+  /^\/api\/global-config\/[^/]+$/
+];
+
+/**
+ * Authoritative allowlist of API routes permitted for `dispatch` / `installer`
+ * while in `LEAVE_RESTRICTED` mode (or when leave status verification fails).
+ * All operational routes (WO, dispatch, installer GPS, monitoring, live chat,
+ * check-in, reports, bulk imports/exports, admin routes) are DENIED by default.
+ */
+export function isApiPathAllowedDuringLeaveRestriction(method: string, rawPath: string): boolean {
+  const cleanMethod = String(method || 'GET').trim().toUpperCase();
+  const cleanPath = String(rawPath || '').split('?')[0].replace(/\/+$/, '') || '/';
+
+  if (LEAVE_RESTRICTED_ALWAYS_ALLOWED_PATHS.has(cleanPath)) {
+    return true;
+  }
+
+  if (cleanMethod === 'GET' || cleanMethod === 'HEAD') {
+    if (LEAVE_RESTRICTED_ALLOWED_GET_EXACT.has(cleanPath)) {
+      return true;
+    }
+    return LEAVE_RESTRICTED_ALLOWED_GET_PATTERNS.some(re => re.test(cleanPath));
+  }
+
+  if (cleanMethod === 'PUT' || cleanMethod === 'PATCH') {
+    return cleanPath === '/api/staff-profile' || cleanPath === '/api/profile';
+  }
+
+  if (cleanMethod === 'POST') {
+    if (LEAVE_RESTRICTED_ALLOWED_WRITE_EXACT.has(cleanPath)) {
+      return true;
+    }
+    return LEAVE_RESTRICTED_ALLOWED_POST_PATTERNS.some(re => re.test(cleanPath));
+  }
+
+  return false;
 }
 
 export async function getLeaveSchedulesMapForRange(

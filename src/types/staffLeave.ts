@@ -8,6 +8,28 @@ export type ScheduleRuleScopeType = 'global' | 'role' | 'contractor' | 'contract
 export type RotationMode = 'fixed' | 'rotating';
 export type HolidayType = 'national_holiday' | 'joint_leave' | 'company_holiday';
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
+export type StaffAccessMode = 'NORMAL' | 'LEAVE_RESTRICTED';
+
+export interface ActiveLeaveAccessInfo {
+  id: string;
+  requestId: string | null;
+  leaveType: LeaveType;
+  status: 'APPROVED';
+  scheduleDate: string;
+  startDate: string;
+  endDate: string;
+  totalActiveDays: number;
+  source: 'auto' | 'leave_request' | 'leader_schedule' | 'admin_schedule';
+  notes: string | null;
+  approvedAt: string | null;
+  dateWIB: string;
+}
+
+export interface StaffLeaveAccessVerificationError {
+  code: string;
+  message: string;
+  schemaMissing?: boolean;
+}
 
 export interface StaffLeaveRolePolicy {
   roleCode: string;

@@ -50,8 +50,12 @@ import {
 } from './utils/loginLanding';
 import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
 import { StaffAttendanceDialog } from './components/attendance/StaffAttendanceDialog';
+import {
+  LeaveRestrictedBanner,
+  LeaveVerificationErrorView
+} from './components/leave/LeaveRestrictedView';
 import type { StaffAttendanceTodayResponse } from './types/attendance';
-import type { MyProfileSubTab } from './types/staffLeave';
+import type { ActiveLeaveAccessInfo, MyProfileSubTab } from './types/staffLeave';
 import { fetchTodayAttendance } from './services/staffAttendanceService';
 import { useStaffPresenceHeartbeat } from './hooks/useStaffPresenceHeartbeat';
 
@@ -1053,7 +1057,13 @@ const MainLayout: React.FC = () => {
     installerGpsFailure,
     installerGpsRetryBusy,
     retryInstallerGpsPairing,
-    closeInstallerGpsFailureDialog
+    closeInstallerGpsFailureDialog,
+    staffAccessMode,
+    activeLeaveInfo,
+    leaveAccessVerificationError,
+    applyLeaveAccessState,
+    refreshStaffNotifications,
+    loadCentralData
   } = useApp();
   const { config, setSidebarState, isMobileView, uiConflict, resolveUiConflict, clearUiConflict } = useUIConfig();
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
@@ -1068,6 +1078,14 @@ const MainLayout: React.FC = () => {
   const bootLoaderTriggeredRef = useRef(false);
   const { isHidden: isBottomNavHidden } = useBottomNavVisibility();
   const isInstaller = Boolean(isLoggedIn && currentUser?.role === 'installer');
+  const isLeaveSubjectRole = Boolean(
+    isLoggedIn && (currentUser?.role === 'dispatch' || currentUser?.role === 'installer')
+  );
+  const isLeaveRestricted = Boolean(isLeaveSubjectRole && staffAccessMode === 'LEAVE_RESTRICTED');
+  const isLeaveVerificationFailed = Boolean(
+    isLeaveSubjectRole && Boolean(leaveAccessVerificationError)
+  );
+  const [isCheckingLeaveStatus, setIsCheckingLeaveStatus] = useState(false);
 
   // Daily WIB Staff Attendance gate (checked once per workday after login & password change)
   const attendanceKey = isLoggedIn && currentUser?.id ? `${currentUser.id}:${todayWIB}` : '';
@@ -1096,13 +1114,15 @@ const MainLayout: React.FC = () => {
       attendanceGate.status === 'verified'
   );
 
-  // Lightweight independent Online/Offline staff presence heartbeat (deferred until attendance check clears to avoid request contention on login)
+  // Lightweight independent Online/Offline staff presence heartbeat (disabled during LEAVE_RESTRICTED or verification failure)
   useStaffPresenceHeartbeat({
     enabled: Boolean(
       isLoggedIn &&
         currentUser?.id &&
         currentUser?.mustChangePassword !== true &&
-        isAttendanceCleared
+        isAttendanceCleared &&
+        !isLeaveRestricted &&
+        !isLeaveVerificationFailed
     ),
     userId: currentUser?.id
   });
@@ -1124,8 +1144,8 @@ const MainLayout: React.FC = () => {
   );
 
   useEffect(() => {
-    setInstallerAttendanceCleared(isAttendanceCleared);
-  }, [isAttendanceCleared, setInstallerAttendanceCleared]);
+    setInstallerAttendanceCleared(isAttendanceCleared && !isLeaveRestricted && !isLeaveVerificationFailed);
+  }, [isAttendanceCleared, isLeaveRestricted, isLeaveVerificationFailed, setInstallerAttendanceCleared]);
 
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id) {
@@ -1148,6 +1168,35 @@ const MainLayout: React.FC = () => {
     fetchTodayAttendance({ signal: controller.signal })
       .then(res => {
         if (cancelled || controller.signal.aborted) return;
+
+        if (isLeaveSubjectRole && res.accessMode === 'LEAVE_RESTRICTED') {
+          applyLeaveAccessState({
+            accessMode: 'LEAVE_RESTRICTED',
+            activeLeave: (res.activeLeave as ActiveLeaveAccessInfo | null) || null,
+            verificationFailed: false,
+            error: null
+          });
+          setAttendanceGate({
+            key: attendanceKey,
+            status: 'verified',
+            attendanceDateWIB: res.attendanceDateWIB || todayWIB,
+            exemptFromCheckIn: true,
+            exemptionReason: res.exemptionReason || null,
+            leaveStatus: res.leaveStatus || null
+          });
+          return;
+        }
+
+        if (isLeaveSubjectRole && (isLeaveRestricted || isLeaveVerificationFailed)) {
+          applyLeaveAccessState({
+            accessMode: 'NORMAL',
+            activeLeave: null,
+            verificationFailed: false,
+            error: null
+          });
+          void loadCentralData({ silent: true });
+        }
+
         if (res.hasCheckedInToday) {
           setAttendanceGate({
             key: attendanceKey,
@@ -1179,7 +1228,17 @@ const MainLayout: React.FC = () => {
       .catch(err => {
         if (cancelled || controller.signal.aborted || err?.cancelled) return;
         const isAuthError = Boolean(err?.isAuthError);
+        const errCode = String(err?.code || '').trim().toUpperCase();
         const errMsg = err?.message || 'Gagal memverifikasi status absensi harian.';
+        if (isLeaveSubjectRole && errCode === 'STAFF_LEAVE_STATUS_UNAVAILABLE') {
+          applyLeaveAccessState({
+            verificationFailed: true,
+            error: {
+              code: errCode,
+              message: errMsg
+            }
+          });
+        }
         setAttendanceGate({
           key: attendanceKey,
           status: 'error',
@@ -1192,7 +1251,7 @@ const MainLayout: React.FC = () => {
       cancelled = true;
       controller.abort();
     };
-  }, [isLoggedIn, currentUser?.id, isAttendanceEligibleGate, attendanceKey, todayWIB, attendanceCheckNonce]);
+  }, [isLoggedIn, currentUser?.id, isAttendanceEligibleGate, attendanceKey, todayWIB, attendanceCheckNonce, isLeaveSubjectRole]);
 
   useEffect(() => {
     if (!isLoggedIn || currentUser?.mustChangePassword || currentUser?.role !== 'super_admin') {
@@ -1309,7 +1368,12 @@ const MainLayout: React.FC = () => {
         savedTab: saved,
         installerAllowedTabs
       });
-      const guard = evaluateRouteAccess(resolved, role, hasPermission);
+      const guard = evaluateRouteAccess(
+        resolved,
+        role,
+        hasPermission,
+        isLeaveRestricted ? 'LEAVE_RESTRICTED' : 'NORMAL'
+      );
       return guard.allowed ? resolved : guard.redirectTarget;
     } catch {
       return getRoleSafeDefaultTab(role);
@@ -1347,9 +1411,28 @@ const MainLayout: React.FC = () => {
     }
   }, [isLoggedIn, currentUser?.id, currentUser?.role]);
 
+  // Force my_profile while Dispatch or Installer is in LEAVE_RESTRICTED mode
+  useEffect(() => {
+    if (!isLeaveRestricted) return;
+    if (activeTab !== 'my_profile') {
+      setActiveTab('my_profile');
+      try {
+        const userKey = currentUser?.id || currentUser?.role || 'default';
+        safeLocalStorageSet(`morajaws_active_tab_${userKey}`, 'my_profile');
+        if (window.location.hash !== '#my_profile') {
+          window.history.replaceState({ tab: 'my_profile' }, '', '#my_profile');
+        }
+      } catch {}
+    }
+    setIsDetailModalOpen(false);
+    setSelectedTicket(null);
+    setIsWhatsAppModalOpen(false);
+    setWhatsAppTicket(null);
+  }, [isLeaveRestricted, activeTab, currentUser?.id, currentUser?.role]);
+
   // Security guard: Reject any cross-date query params or disallowed route/hash for Installer
   useEffect(() => {
-    if (!isInstaller) return;
+    if (!isInstaller || isLeaveRestricted) return;
 
     const inspectAndRejectCrossDateUrl = () => {
       try {
@@ -1419,6 +1502,12 @@ const MainLayout: React.FC = () => {
   // Dynamic RBAC enforcement when Super Admin updates role permissions live via SSE
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.role || currentUser.role === 'super_admin') return;
+    if (isLeaveRestricted) {
+      if (activeTab !== 'my_profile') {
+        setActiveTab('my_profile');
+      }
+      return;
+    }
     if (activeTab === 'database_management' || activeTab === 'data_deletion') {
       const canAccessDb = currentUser.role === 'dispatch' && hasPermission('delete_wo_data');
       if (canAccessDb) return;
@@ -1462,11 +1551,16 @@ const MainLayout: React.FC = () => {
       );
       return;
     }
-    const routeDecision = evaluateRouteAccess(activeTab, currentUser.role, hasPermission);
+    const routeDecision = evaluateRouteAccess(
+      activeTab,
+      currentUser.role,
+      hasPermission,
+      isLeaveRestricted ? 'LEAVE_RESTRICTED' : 'NORMAL'
+    );
     if (!routeDecision.allowed) {
       setActiveTab(routeDecision.redirectTarget);
     }
-  }, [rolePermissions, isLoggedIn, currentUser?.role, activeTab]);
+  }, [rolePermissions, isLoggedIn, currentUser?.role, activeTab, isLeaveRestricted]);
 
   const getInitialLeaderSubTab = (): LeaderTabType => {
     if (
@@ -1517,7 +1611,12 @@ const MainLayout: React.FC = () => {
     if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
-    const routeDecision = evaluateRouteAccess(targetTab, currentUser?.role, hasPermission);
+    const routeDecision = evaluateRouteAccess(
+      targetTab,
+      currentUser?.role,
+      hasPermission,
+      isLeaveRestricted ? 'LEAVE_RESTRICTED' : 'NORMAL'
+    );
     if (!routeDecision.allowed) {
       targetTab = routeDecision.redirectTarget;
     }
@@ -1575,7 +1674,12 @@ const MainLayout: React.FC = () => {
         if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
         }
-        const popDecision = evaluateRouteAccess(targetTab, currentUser?.role, hasPermission);
+        const popDecision = evaluateRouteAccess(
+          targetTab,
+          currentUser?.role,
+          hasPermission,
+          isLeaveRestricted ? 'LEAVE_RESTRICTED' : 'NORMAL'
+        );
         if (!popDecision.allowed) {
           targetTab = popDecision.redirectTarget;
           if (window.location.hash !== `#${targetTab}`) {
@@ -1600,7 +1704,7 @@ const MainLayout: React.FC = () => {
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isInstaller, installerAllowedTabs, currentUser?.role]);
+  }, [isInstaller, installerAllowedTabs, currentUser?.role, isLeaveRestricted]);
 
   // Compute active tab for Leader Bottom Navigation
   const activeLeaderBottomTab: LeaderTabType = useMemo(() => {
@@ -1701,7 +1805,7 @@ const MainLayout: React.FC = () => {
 
   // Global Ctrl+K / Cmd+K shortcut -> open Sidebar (if closed) & focus Sidebar Global Search
   useEffect(() => {
-    if (!isLoggedIn || isInstaller) return;
+    if (!isLoggedIn || isInstaller || isLeaveRestricted) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -1717,7 +1821,7 @@ const MainLayout: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLoggedIn, isInstaller, currentSidebarState, setSidebarState]);
+  }, [isLoggedIn, isInstaller, isLeaveRestricted, currentSidebarState, setSidebarState]);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -1751,7 +1855,13 @@ const MainLayout: React.FC = () => {
 
   // Explicit Dashboard Activation Fresh Fetch (initial post-gate mount, return from menu, re-click, scope/filter change)
   useEffect(() => {
-    if (!isLoggedIn || currentUser?.mustChangePassword || !isAttendanceCleared) {
+    if (
+      !isLoggedIn ||
+      currentUser?.mustChangePassword ||
+      !isAttendanceCleared ||
+      isLeaveRestricted ||
+      isLeaveVerificationFailed
+    ) {
       return;
     }
     if (!DASHBOARD_TABS.has(activeTab)) {
@@ -1796,6 +1906,8 @@ const MainLayout: React.FC = () => {
     currentUser?.area,
     currentUser?.mustChangePassword,
     isAttendanceCleared,
+    isLeaveRestricted,
+    isLeaveVerificationFailed,
     activeTab,
     dashboardActivationNonce,
     todayWIB,
@@ -1806,11 +1918,11 @@ const MainLayout: React.FC = () => {
 
   // SWR background revalidation whenever navigating between non-dashboard WO routes
   useEffect(() => {
-    if (!isLoggedIn || currentUser?.mustChangePassword) return;
+    if (!isLoggedIn || currentUser?.mustChangePassword || isLeaveRestricted || isLeaveVerificationFailed) return;
     if (WO_NAVIGATION_ROUTES.has(activeTab) && !DASHBOARD_TABS.has(activeTab)) {
       void revalidateWoView(activeTab, { silent: true });
     }
-  }, [isLoggedIn, currentUser?.mustChangePassword, activeTab, revalidateWoView]);
+  }, [isLoggedIn, currentUser?.mustChangePassword, isLeaveRestricted, isLeaveVerificationFailed, activeTab, revalidateWoView]);
 
   // Unauthenticated Staff Protection: Render dedicated Staff Login Portal
   if (!isLoggedIn) {
@@ -1837,8 +1949,66 @@ const MainLayout: React.FC = () => {
     );
   }
 
+  // Fail-closed service error screen if leave schedule verification fails for Dispatch / Installer
+  if (isLeaveVerificationFailed && leaveAccessVerificationError) {
+    const handleRetryLeaveVerification = async () => {
+      if (isCheckingLeaveStatus) return;
+      setIsCheckingLeaveStatus(true);
+      try {
+        const res = await fetchTodayAttendance();
+        if (res.accessMode === 'LEAVE_RESTRICTED') {
+          applyLeaveAccessState({
+            accessMode: 'LEAVE_RESTRICTED',
+            activeLeave: (res.activeLeave as ActiveLeaveAccessInfo | null) || null,
+            verificationFailed: false,
+            error: null
+          });
+          setAttendanceGate({
+            key: attendanceKey,
+            status: 'verified',
+            attendanceDateWIB: res.attendanceDateWIB || todayWIB,
+            exemptFromCheckIn: true,
+            exemptionReason: res.exemptionReason || null,
+            leaveStatus: res.leaveStatus || null
+          });
+        } else {
+          applyLeaveAccessState({
+            accessMode: 'NORMAL',
+            activeLeave: null,
+            verificationFailed: false,
+            error: null
+          });
+          setAttendanceCheckNonce(n => n + 1);
+          void loadCentralData({ silent: true });
+        }
+      } catch (err: any) {
+        applyLeaveAccessState({
+          verificationFailed: true,
+          error: {
+            code: String(err?.code || 'STAFF_LEAVE_STATUS_UNAVAILABLE'),
+            message:
+              err?.message ||
+              'Status jadwal izin/libur masih belum dapat diverifikasi. Silakan coba beberapa saat lagi.'
+          }
+        });
+      } finally {
+        setIsCheckingLeaveStatus(false);
+      }
+    };
+
+    return (
+      <LeaveVerificationErrorView
+        error={leaveAccessVerificationError}
+        userName={currentUser?.name}
+        isRetrying={isCheckingLeaveStatus}
+        onRetry={() => void handleRetryLeaveVerification()}
+        onLogout={() => { void logout(); }}
+      />
+    );
+  }
+
   // Mandatory Daily Staff Attendance Gate (WIB workday): Block portal access until checked in or exempted
-  if (!isAttendanceCleared) {
+  if (!isLeaveRestricted && !isAttendanceCleared) {
     if (
       attendanceGate.key === attendanceKey &&
       (attendanceGate.status === 'required' || attendanceGate.status === 'exempt')
@@ -1935,6 +2105,9 @@ const MainLayout: React.FC = () => {
   }
 
   const handleOpenTicketDetail = (ticket: Ticket, defaultTab: 'overview' | 'report' | 'chat' | 'history' = 'overview') => {
+    if (isLeaveRestricted || isLeaveVerificationFailed) {
+      return;
+    }
     if (isInstaller) {
       const myName = (currentUser.name || '').toLowerCase().trim();
       const myId = currentUser.id || '';
@@ -1970,6 +2143,9 @@ const MainLayout: React.FC = () => {
   };
 
   const handleOpenWhatsAppModal = (ticket: Ticket) => {
+    if (isLeaveRestricted || isLeaveVerificationFailed) {
+      return;
+    }
     if (isInstaller) {
       const myName = (currentUser.name || '').toLowerCase().trim();
       const myId = currentUser.id || '';
@@ -2000,6 +2176,72 @@ const MainLayout: React.FC = () => {
 
   // Render view based on active tab with fallback
   const renderContent = () => {
+    // Dedicated LEAVE_RESTRICTED view: ONLY allowlisted profile, personal schedule/leave, account settings
+    if (isLeaveRestricted) {
+      const handleRefreshLeaveStatus = async () => {
+        if (isCheckingLeaveStatus) return;
+        setIsCheckingLeaveStatus(true);
+        try {
+          const [attRes] = await Promise.all([
+            fetchTodayAttendance(),
+            refreshStaffNotifications().catch(() => {})
+          ]);
+          if (attRes.accessMode === 'LEAVE_RESTRICTED') {
+            applyLeaveAccessState({
+              accessMode: 'LEAVE_RESTRICTED',
+              activeLeave: (attRes.activeLeave as ActiveLeaveAccessInfo | null) || null,
+              verificationFailed: false,
+              error: null
+            });
+            toast.info('Status akun Anda masih dalam periode izin/libur yang disetujui.', 'Status Izin Aktif');
+          } else {
+            applyLeaveAccessState({
+              accessMode: 'NORMAL',
+              activeLeave: null,
+              verificationFailed: false,
+              error: null
+            });
+            setAttendanceCheckNonce(n => n + 1);
+            void loadCentralData({ silent: true });
+            toast.success('Periode izin/libur telah berakhir. Akses operasional dipulihkan otomatis.', 'Akses Normal');
+          }
+        } catch (err: any) {
+          if (String(err?.code || '').toUpperCase() === 'STAFF_LEAVE_STATUS_UNAVAILABLE') {
+            applyLeaveAccessState({
+              verificationFailed: true,
+              error: {
+                code: 'STAFF_LEAVE_STATUS_UNAVAILABLE',
+                message: err?.message || 'Status jadwal tidak dapat diverifikasi saat ini.'
+              }
+            });
+          } else {
+            toast.error(err?.message || 'Gagal memeriksa ulang status jadwal.');
+          }
+        } finally {
+          setIsCheckingLeaveStatus(false);
+        }
+      };
+
+      return (
+        <div data-testid="leave-restricted-workspace" className="space-y-2">
+          <LeaveRestrictedBanner
+            activeLeave={activeLeaveInfo}
+            userRole={currentUser?.role || 'installer'}
+            activeSubTab={myProfileSubTab}
+            onSelectSubTab={subTab => setMyProfileSubTab(subTab)}
+            onOpenChangePassword={() => setIsChangePasswordModalOpen(true)}
+            onLogout={() => { void logout(); }}
+            onRefreshStatus={() => void handleRefreshLeaveStatus()}
+            isRefreshing={isCheckingLeaveStatus}
+          />
+          <MyProfileView
+            initialSubTab={myProfileSubTab}
+            onSubTabChange={setMyProfileSubTab}
+          />
+        </div>
+      );
+    }
+
     const handleInstallerNavigateTab = (tab: string, filter?: string) => {
       if (filter === 'field_requested') {
         setInstallerTaskFilter('tugas_baru');
@@ -2209,12 +2451,8 @@ const MainLayout: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom Ergonomic Navigation:
-          - Dedicated 4-item Bar for Installer (Responsive across mobile, tablet, and desktop)
-          - Dedicated 5-item Bar for Leader
-          - Standard Android Bottom Navigation for other roles on mobile
-      */}
-      {isInstaller ? (
+      {/* Bottom Ergonomic Navigation (hidden during LEAVE_RESTRICTED — no operational tabs shown) */}
+      {isLeaveRestricted ? null : isInstaller ? (
         <InstallerBottomNav
           activeTab={activeTab}
           onTabChange={tab => {
@@ -2294,7 +2532,7 @@ const MainLayout: React.FC = () => {
         }}
       />
 
-      {isDetailModalOpen && liveSelectedTicket && (
+      {!isLeaveRestricted && !isLeaveVerificationFailed && isDetailModalOpen && liveSelectedTicket && (
         <Suspense fallback={null}>
           <TicketDetailModal
             ticket={liveSelectedTicket}
@@ -2319,7 +2557,7 @@ const MainLayout: React.FC = () => {
         </Suspense>
       )}
 
-      {isWhatsAppModalOpen && whatsAppTicket && (
+      {!isLeaveRestricted && !isLeaveVerificationFailed && isWhatsAppModalOpen && whatsAppTicket && (
         <Suspense fallback={null}>
           <WhatsAppSendModal
             ticket={whatsAppTicket}
@@ -2332,7 +2570,7 @@ const MainLayout: React.FC = () => {
         </Suspense>
       )}
 
-      {isInstaller && isAttendanceCleared && !currentUser?.mustChangePassword && (
+      {isInstaller && isAttendanceCleared && !currentUser?.mustChangePassword && !isLeaveRestricted && !isLeaveVerificationFailed && (
         <>
           <InstallerGpsSyncWidget
             onRetryGps={() => void retryInstallerGpsPairing()}

@@ -178,7 +178,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     hasPermission,
     rolePermissions,
     totalLiveChatUnreadCount,
-    ticketMyRepublicCount
+    ticketMyRepublicCount,
+    staffAccessMode
   } = useApp();
   const {
     isMobileView,
@@ -212,7 +213,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isMiniMode = !isDrawerMode && sidebarState === 'minimized';
   const userRole = currentUser?.role || 'installer';
   const isInstaller = userRole === 'installer';
-  const canCrossDateSearch = userRole === 'super_admin' || userRole === 'dispatch';
+  const isLeaveRestricted =
+    (userRole === 'dispatch' || userRole === 'installer') && staffAccessMode === 'LEAVE_RESTRICTED';
+  const canCrossDateSearch = !isLeaveRestricted && (userRole === 'super_admin' || userRole === 'dispatch');
 
   const handleTooltipShow = useCallback(
     (
@@ -270,23 +273,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // =========================================================================
   // 1 & 2. ROLE-BASED WORKSPACE RESOLUTION (Single Production Rule Engine)
   // =========================================================================
-  const { hasSidebar, mainMenus, workspaceCategories } = useMemo(
-    () =>
-      resolveSidebarMenuWorkspace(
-        {
-          categories: navCategories,
-          standaloneMenus,
-          submenuItems
-        },
-        userRole,
-        hasPermission
-      ),
-    [navCategories, standaloneMenus, submenuItems, userRole, hasPermission, rolePermissions]
-  );
+  const { hasSidebar, mainMenus, workspaceCategories } = useMemo(() => {
+    const resolved = resolveSidebarMenuWorkspace(
+      {
+        categories: navCategories,
+        standaloneMenus,
+        submenuItems
+      },
+      userRole,
+      hasPermission
+    );
+    if (isLeaveRestricted) {
+      return {
+        hasSidebar: true,
+        mainMenus: [
+          {
+            id: 'my_profile',
+            label: 'Profil & Cuti Saya',
+            icon: 'User',
+            order: 1
+          }
+        ],
+        workspaceCategories: []
+      };
+    }
+    return resolved;
+  }, [navCategories, standaloneMenus, submenuItems, userRole, hasPermission, rolePermissions, isLeaveRestricted]);
 
   const visibleRoleMenuCount = useMemo(
-    () => computeVisibleRoleMenuCount(mainMenus, workspaceCategories, userRole, hasPermission),
-    [mainMenus, workspaceCategories, userRole, hasPermission]
+    () =>
+      isLeaveRestricted
+        ? mainMenus.length
+        : computeVisibleRoleMenuCount(mainMenus, workspaceCategories, userRole, hasPermission),
+    [isLeaveRestricted, mainMenus, workspaceCategories, userRole, hasPermission]
   );
 
   // =========================================================================
@@ -422,7 +441,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Unified Work Order live search (cross-date server API for Superadmin/Dispatch, scoped local fallback for others/offline)
   useEffect(() => {
     const q = searchQuery.trim();
-    if (!q) {
+    if (!q || isLeaveRestricted) {
       setSearchResults([]);
       setSearchError('');
       setIsSearching(false);
@@ -482,6 +501,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const getItemBadge = useCallback(
     (itemId: string, defaultBadge?: string | number): SidebarBadgeInfo | null => {
+      if (isLeaveRestricted) {
+        return null;
+      }
       if (itemId === 'verification_desk' && butuhApprovalCount > 0) {
         return {
           text: butuhApprovalCount,
@@ -550,8 +572,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         tooltipId={SIDEBAR_MINI_TOOLTIP_ID}
       />
 
-      {/* Global Search Bar */}
-      {isMiniMode ? (
+      {/* Global Search Bar (hidden during LEAVE_RESTRICTED) */}
+      {isLeaveRestricted ? null : isMiniMode ? (
         <div className="px-2 py-2.5 border-b border-[var(--sb-divider-subtle)] flex flex-col items-center shrink-0">
           <button
             type="button"

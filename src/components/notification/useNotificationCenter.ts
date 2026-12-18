@@ -171,13 +171,16 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     staffNotifications,
     markStaffNotificationReadInApp,
     markAllStaffNotificationsReadInApp,
-    dismissStaffNotificationInApp
+    dismissStaffNotificationInApp,
+    staffAccessMode
   } = useApp();
 
   const { isOnline, pendingCount, failedCount, isSimulatedOffline, retryFailed, syncNow } = useOfflineSync();
   const { activeError } = useAnimation();
 
   const role = currentUser.role;
+  const isLeaveRestricted =
+    (role === 'dispatch' || role === 'installer') && staffAccessMode === 'LEAVE_RESTRICTED';
   const storageKey = getStorageKey(currentUser.id);
   const [prefs, setPrefs] = useState<StoredNotificationPrefs>(() => loadPrefs(storageKey));
   const [filters, setFilters] = useState<NotificationFilterState>(DEFAULT_FILTERS);
@@ -201,6 +204,47 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
   // Build real, role-scoped notifications from live app state (zero dummy data)
   const rawNotifications = useMemo<NotificationItem[]>(() => {
     const items: NotificationItem[] = [];
+
+    // During LEAVE_RESTRICTED for Dispatch/Installer, expose ONLY personal leave/schedule notifications.
+    if (isLeaveRestricted) {
+      if (Array.isArray(staffNotifications) && staffNotifications.length > 0) {
+        for (const sn of staffNotifications) {
+          if (!sn || !sn.id || sn.isDismissed) continue;
+          const mapped = mapStaffNotificationToNotificationItem(sn, role);
+          const mappedPriority: NotificationPriority =
+            mapped.severity === 'critical'
+              ? 'critical'
+              : mapped.severity === 'warning'
+              ? 'high'
+              : mapped.severity === 'success'
+              ? 'low'
+              : 'normal';
+
+          items.push({
+            id: mapped.id,
+            signature: `srv:${sn.id}:${sn.isRead ? '1' : '0'}:${sn.readAt || ''}`,
+            category: 'leave_schedule',
+            priority: mappedPriority,
+            title: mapped.title,
+            description: mapped.description,
+            timestamp: mapped.timestamp,
+            dateWIB: toWIBDateOnly(mapped.timestamp, todayWIB),
+            metaLabel: 'Jadwal',
+            isRead: Boolean(sn.isRead),
+            target: {
+              type: 'tab',
+              tab: 'my_profile',
+              profileSubTab: 'cuti_izin'
+            }
+          });
+        }
+      }
+      return items.sort((a, b) => {
+        if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
+        return Date.parse(b.timestamp) - Date.parse(a.timestamp);
+      });
+    }
+
     const canCentralOps = role === 'super_admin' || role === 'dispatch';
     const canViewOverdue =
       role === 'super_admin' ||
@@ -804,7 +848,8 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     activeError,
     auditLogs,
     staffNotifications,
-    prefs
+    prefs,
+    isLeaveRestricted
   ]);
 
   const counts = useMemo(() => {
@@ -820,6 +865,9 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
   }, [rawNotifications]);
 
   const availableCategories = useMemo<NotificationCategory[]>(() => {
+    if (isLeaveRestricted) {
+      return ['leave_schedule'];
+    }
     if (role === 'installer') {
       return ['live_chat', 'wo_assignment', 'leave_schedule', 'overdue_warning', 'system_database', 'success'];
     }
@@ -827,7 +875,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       return ['live_chat', 'wo_assignment', 'leave_schedule', 'overdue_warning', 'system_database', 'success', 'security'];
     }
     return ['live_chat', 'wo_assignment', 'leave_schedule', 'overdue_warning', 'system_database', 'success'];
-  }, [role]);
+  }, [role, isLeaveRestricted]);
 
   const filteredNotifications = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
@@ -935,6 +983,21 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
         return;
       }
 
+      if (isLeaveRestricted) {
+        if (typeof window !== 'undefined') {
+          try {
+            window.dispatchEvent(
+              new CustomEvent('morajaws:set-my-profile-subtab', {
+                detail: { subTab: 'cuti_izin' }
+              })
+            );
+          } catch {}
+        }
+        onNavigate('my_profile');
+        afterNavigate?.();
+        return;
+      }
+
       if (target.type === 'offline_sync') {
         if (canAccessOfflineSyncCenter(role)) {
           onNavigate('offline_sync');
@@ -977,7 +1040,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
       afterNavigate?.();
     },
-    [failedCount, isOnline, markAsRead, onNavigate, onSelectTicket, pendingCount, refreshDatabaseData, retryFailed, role, syncNow]
+    [failedCount, isLeaveRestricted, isOnline, markAsRead, onNavigate, onSelectTicket, pendingCount, refreshDatabaseData, retryFailed, role, syncNow]
   );
 
   return {

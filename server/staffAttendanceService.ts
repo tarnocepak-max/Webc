@@ -681,6 +681,12 @@ export async function submitStaffAttendanceCheckIn(params: {
   fileName?: unknown;
   clientAttemptId?: unknown;
   now?: Date;
+  leaveAccessGuard?: () => Promise<{
+    allowed: boolean;
+    statusCode?: number;
+    code?: string;
+    error?: string;
+  }>;
 }): Promise<SubmitStaffAttendanceCheckInResult> {
   if (!params.user?.id || !isAttendanceEligibleRole(params.user.role)) {
     return {
@@ -689,6 +695,18 @@ export async function submitStaffAttendanceCheckIn(params: {
       code: 'ATTENDANCE_ROLE_FORBIDDEN',
       error: 'Role pengguna tidak termasuk dalam cakupan absensi staf.'
     };
+  }
+
+  if (params.leaveAccessGuard) {
+    const guard = await params.leaveAccessGuard();
+    if (!guard.allowed) {
+      return {
+        success: false,
+        statusCode: guard.statusCode || 403,
+        code: guard.code || 'STAFF_LEAVE_ACCESS_RESTRICTED',
+        error: guard.error || 'Absensi tidak diperbolehkan selama periode izin/libur yang telah disetujui.'
+      };
+    }
   }
 
   if (params.clientAttemptId !== undefined && params.clientAttemptId !== null) {

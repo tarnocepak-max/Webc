@@ -34,6 +34,21 @@ export interface StaffAttendanceTodayResponse {
     holidayType: string;
   } | null;
   attendance: StaffAttendanceRecord | null;
+  accessMode?: 'NORMAL' | 'LEAVE_RESTRICTED';
+  activeLeave?: {
+    id: string;
+    requestId: string | null;
+    leaveType: string;
+    status: 'APPROVED';
+    scheduleDate: string;
+    startDate: string;
+    endDate: string;
+    totalActiveDays: number;
+    source: string;
+    notes: string | null;
+    approvedAt: string | null;
+    dateWIB: string;
+  } | null;
   code?: string;
   error?: string;
 }

@@ -230,17 +230,22 @@ import {
 } from './server/staffAttendanceService.ts';
 import {
   approveLeaveRequest,
+  buildLeaveRestrictedErrorPayload,
+  buildLeaveStatusUnavailablePayload,
   cancelLeaveRequest,
   createDirectStaffSchedule,
   deleteNationalHoliday,
   deleteScheduleRule,
   dismissStaffNotification,
+  evaluateStaffLeaveAccessMode,
   getJakartaYearWib,
   getLeaveRosterMatrix,
   getLeaveRolePolicyForRole,
   getLeaveStatistics,
   getStaffNotificationsDelta,
   getUserActiveLeaveForDate,
+  isApiPathAllowedDuringLeaveRestriction,
+  isRoleSubjectToLeaveAccessRestriction,
   listLeaveRequests,
   listLeaveRolePolicies,
   listNationalHolidays,
@@ -255,6 +260,8 @@ import {
   publishAutoGenerateSchedules,
   publishMonthlyRosterSchedules,
   rejectLeaveRequest,
+  STAFF_LEAVE_ACCESS_RESTRICTED_CODE,
+  STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
   submitLeaveRequest,
   updateLeaveRolePolicy,
   updateLeaveRoster,
@@ -264,6 +271,7 @@ import {
   validateSelfProfileUpdatePayload,
   type LeaveActor,
   type LeaveBackendContext,
+  type StaffLeaveAccessEvaluation,
   type StaffLeaveQuota,
   type StaffLeaveRequest,
   type StaffLeaveRolePolicy,
@@ -2401,6 +2409,7 @@ interface AuthenticatedRequest extends Request {
   session?: ServerSession;
   authSource?: 'server_session' | 'supabase_auth';
   supabaseAuthUser?: any;
+  leaveAccessEval?: StaffLeaveAccessEvaluation;
 }
 
 function isCookieOnlyAuthMode(): boolean {
@@ -4290,6 +4299,72 @@ export async function createExpressApp(options?: {
     });
   });
 
+  // Role-based LEAVE_RESTRICTED Access Control (applies EXCLUSIVELY to dispatch & installer)
+  const buildLeaveAccessCtx = (): LeaveBackendContext => ({
+    isSupabaseMode: isSupabaseMode(),
+    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+    localUsers: db.users,
+    localPolicies: (db.staffLeavePolicies ||= []),
+    localQuotas: (db.staffLeaveQuotas ||= []),
+    localScheduleRules: (db.staffLeaveScheduleRules ||= []),
+    localHolidays: (db.staffNationalHolidays ||= []),
+    localLeaveRequests: (db.staffLeaveRequests ||= []),
+    localWorkSchedules: (db.staffWorkSchedules ||= []),
+    localNotifications: (db.staffNotifications ||= []),
+    saveLocalDb: saveDatabaseToDisk
+  });
+
+  const resolveRequestLeaveAccess = async (
+    req: AuthenticatedRequest,
+    userOverride?: { id?: string | null; role?: string | null }
+  ): Promise<StaffLeaveAccessEvaluation> => {
+    if (!userOverride && req.leaveAccessEval) {
+      return req.leaveAccessEval;
+    }
+    const targetUser = userOverride || req.user;
+    const evaluation = await evaluateStaffLeaveAccessMode(
+      buildLeaveAccessCtx(),
+      targetUser,
+      { now: getNow() }
+    );
+    if (!userOverride) {
+      req.leaveAccessEval = evaluation;
+    }
+    return evaluation;
+  };
+
+  app.use('/api', async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const user = req.user;
+    if (!user || user.mustChangePassword) {
+      return next();
+    }
+    // Super Admin, Leader, and non-subject roles bypass completely with zero DB queries
+    if (!isRoleSubjectToLeaveAccessRestriction(user.role)) {
+      return next();
+    }
+
+    const cleanPath = String(req.originalUrl || req.path || '').split('?')[0].replace(/\/+$/, '') || '/';
+    // Auth/logout/refresh/health must always remain reachable without risking lockouts
+    if (MUST_CHANGE_PASSWORD_EXEMPT_PATHS.has(cleanPath)) {
+      return next();
+    }
+
+    const leaveAccess = await resolveRequestLeaveAccess(req);
+    if (!leaveAccess.isRestricted && !leaveAccess.verificationFailed) {
+      return next();
+    }
+
+    if (isApiPathAllowedDuringLeaveRestriction(req.method, cleanPath)) {
+      return next();
+    }
+
+    if (leaveAccess.isRestricted) {
+      return res.status(403).json(buildLeaveRestrictedErrorPayload(leaveAccess));
+    }
+
+    return res.status(503).json(buildLeaveStatusUnavailablePayload(leaveAccess));
+  });
+
   // Health check endpoint with infrastructure, Supabase PostgreSQL connectivity, Custom Auth, and Supabase Storage
   app.get('/api/health', async (_req, res) => {
     const supabaseHealth = await checkSupabaseConnection();
@@ -4457,7 +4532,7 @@ export async function createExpressApp(options?: {
   });
 
   // Current Auth Session Endpoint
-  app.get('/api/auth/session', (req: AuthenticatedRequest, res) => {
+  app.get('/api/auth/session', async (req: AuthenticatedRequest, res) => {
     if (!req.user) {
       return res.json({
         authenticated: false,
@@ -4466,10 +4541,21 @@ export async function createExpressApp(options?: {
       });
     }
     const safeUser = sanitizeServerUserForClient(req.user);
+    const leaveAccess = await resolveRequestLeaveAccess(req);
     res.json({
       authenticated: true,
       user: safeUser,
-      session: req.session || null
+      session: req.session || null,
+      accessMode: leaveAccess.accessMode,
+      activeLeave: leaveAccess.activeLeave,
+      leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+      leaveAccessError: leaveAccess.verificationFailed
+        ? {
+            code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+            message: leaveAccess.errorMessage || 'Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.',
+            schemaMissing: Boolean(leaveAccess.schemaMissing)
+          }
+        : null
     });
   });
 
@@ -4489,11 +4575,25 @@ export async function createExpressApp(options?: {
     const isCriticalMode = modeParam === 'critical';
     const isSecondaryMode = modeParam === 'secondary';
     const passwordChangeRequired = Boolean(user?.mustChangePassword);
-    const installerGpsAccess = (user?.role === 'installer' && !passwordChangeRequired)
+    const leaveAccess = user
+      ? await resolveRequestLeaveAccess(req)
+      : null;
+    const isLeaveRestricted = Boolean(leaveAccess?.isRestricted);
+    const leaveAccessVerificationFailed = Boolean(leaveAccess?.verificationFailed);
+    const leaveAccessError = leaveAccess?.verificationFailed
+      ? {
+          code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+          message: leaveAccess.errorMessage || 'Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.',
+          schemaMissing: Boolean(leaveAccess.schemaMissing)
+        }
+      : null;
+    const allowOperationalData = Boolean(
+      user && !passwordChangeRequired && !isLeaveRestricted && !leaveAccessVerificationFailed
+    );
+    const installerGpsAccess = (user?.role === 'installer' && allowOperationalData)
       ? await checkInstallerSessionGpsAccess(user, req.session)
       : { allowed: true, hasTrackingSession: false, gpsVerified: true };
-    const gpsVerificationRequired = Boolean(user?.role === 'installer' && !passwordChangeRequired && !installerGpsAccess.allowed);
-    const allowOperationalData = Boolean(user && !passwordChangeRequired);
+    const gpsVerificationRequired = Boolean(user?.role === 'installer' && allowOperationalData && !installerGpsAccess.allowed);
 
     const buildSafeBootstrapUser = (u: ServerUser | undefined) => u ? ({
       id: u.id,
@@ -4555,7 +4655,11 @@ export async function createExpressApp(options?: {
           operationalDate: todayWIB,
           operationalDateWIB: todayWIB,
           timezone: 'Asia/Jakarta',
-          serverTime: getNow().toISOString()
+          serverTime: getNow().toISOString(),
+          staffAccessMode: leaveAccess?.accessMode || 'NORMAL',
+          activeLeave: leaveAccess?.activeLeave || null,
+          leaveAccessVerificationFailed,
+          leaveAccessError
         });
       }
 
@@ -4588,18 +4692,22 @@ export async function createExpressApp(options?: {
         overdueSummary: classificationSummary.overdueBreakdown,
         ticketMessages: scopedMessages,
         unreadSummary,
-        contractors: db.contractors,
-        coverageAreas: db.coverageAreas,
-        templates: isCriticalMode ? [] : (db.templates || []).map(postgresRowToWaTemplate),
+        contractors: allowOperationalData ? db.contractors : [],
+        coverageAreas: allowOperationalData ? db.coverageAreas : [],
+        templates: (allowOperationalData && !isCriticalMode) ? (db.templates || []).map(postgresRowToWaTemplate) : [],
         globalConfig: db.appSettings?.global_config || db.globalConfig,
         rolePermissions: rolePermBundle?.permissions,
-        sheetsConfig: (!isCriticalMode && user?.role === 'super_admin') ? (db.appSettings?.google_sheets_config || db.sheetsConfig) : undefined,
+        sheetsConfig: (allowOperationalData && !isCriticalMode && user?.role === 'super_admin') ? (db.appSettings?.google_sheets_config || db.sheetsConfig) : undefined,
         realtimeTransport: isServerlessRuntime() ? 'delta_polling' : 'sse',
         sseSupported: !isServerlessRuntime(),
         operationalDate: todayWIB,
         operationalDateWIB: todayWIB,
         timezone: 'Asia/Jakarta',
-        serverTime: getNow().toISOString()
+        serverTime: getNow().toISOString(),
+        staffAccessMode: leaveAccess?.accessMode || 'NORMAL',
+        activeLeave: leaveAccess?.activeLeave || null,
+        leaveAccessVerificationFailed,
+        leaveAccessError
       });
     }
 
@@ -4613,13 +4721,13 @@ export async function createExpressApp(options?: {
         allowOperationalData
           ? getWorkOrdersFromSupabase({ lightweight: isCriticalMode })
           : Promise.resolve({ success: true, data: [] }),
-        isSecondaryMode
+        (isSecondaryMode || !allowOperationalData)
           ? Promise.resolve({ success: true, data: [] })
           : getContractorsFromSupabase(),
-        isSecondaryMode
+        (isSecondaryMode || !allowOperationalData)
           ? Promise.resolve({ success: true, data: [] })
           : getCoverageAreasFromSupabase(),
-        isCriticalMode
+        (isCriticalMode || !allowOperationalData)
           ? Promise.resolve({ success: true, data: [] })
           : getWaTemplatesFromSupabase()
       ]);
@@ -4726,7 +4834,11 @@ export async function createExpressApp(options?: {
         operationalDate: todayWIB,
         operationalDateWIB: todayWIB,
         timezone: 'Asia/Jakarta',
-        serverTime: getNow().toISOString()
+        serverTime: getNow().toISOString(),
+        staffAccessMode: leaveAccess?.accessMode || 'NORMAL',
+        activeLeave: leaveAccess?.activeLeave || null,
+        leaveAccessVerificationFailed,
+        leaveAccessError
       });
     }
 
@@ -4735,22 +4847,24 @@ export async function createExpressApp(options?: {
       : filterActiveTicketsForDate(scopedTickets, todayWIB);
     const classificationSummary = summarizeWorkOrderClassificationsServer(scopedTickets, todayWIB);
 
-    const safeContractors = (contractorsList || []).map((c: any) => {
-      const rawAreas = c?.coverageAreas ?? c?.coverage_areas ?? [];
-      const coverageAreas = Array.isArray(rawAreas) ? rawAreas : [];
-      return {
-        ...c,
-        id: String(c?.id ?? ''),
-        name: String(c?.name ?? ''),
-        code: String(c?.code ?? ''),
-        coverageAreas,
-        coverage_areas: coverageAreas
-      };
-    });
+    const safeContractors = allowOperationalData
+      ? (contractorsList || []).map((c: any) => {
+          const rawAreas = c?.coverageAreas ?? c?.coverage_areas ?? [];
+          const coverageAreas = Array.isArray(rawAreas) ? rawAreas : [];
+          return {
+            ...c,
+            id: String(c?.id ?? ''),
+            name: String(c?.name ?? ''),
+            code: String(c?.code ?? ''),
+            coverageAreas,
+            coverage_areas: coverageAreas
+          };
+        })
+      : [];
 
     const [gcSupaRes, scSupaRes, rolePermBundle] = await Promise.all([
       getVersionedAppSettingFromSupabase('global_config').catch(() => null),
-      (!isCriticalMode && user?.role === 'super_admin') ? getVersionedAppSettingFromSupabase('google_sheets_config').catch(() => null) : Promise.resolve(null),
+      (allowOperationalData && !isCriticalMode && user?.role === 'super_admin') ? getVersionedAppSettingFromSupabase('google_sheets_config').catch(() => null) : Promise.resolve(null),
       user ? getEffectiveRolePermissions().catch(() => null) : Promise.resolve(null)
     ]);
 
@@ -4778,17 +4892,21 @@ export async function createExpressApp(options?: {
       ticketMessages: scopedMessages,
       unreadSummary,
       contractors: safeContractors,
-      coverageAreas: coverageAreasList,
-      templates: templatesList,
+      coverageAreas: allowOperationalData ? coverageAreasList : [],
+      templates: allowOperationalData ? templatesList : [],
       globalConfig: (gcSupaRes?.success && gcSupaRes.data?.value) ? gcSupaRes.data.value : db.globalConfig,
       rolePermissions: rolePermBundle?.permissions,
-      sheetsConfig: (!isCriticalMode && user?.role === 'super_admin') ? ((scSupaRes?.success && scSupaRes.data?.value) ? scSupaRes.data.value : db.sheetsConfig) : undefined,
+      sheetsConfig: (allowOperationalData && !isCriticalMode && user?.role === 'super_admin') ? ((scSupaRes?.success && scSupaRes.data?.value) ? scSupaRes.data.value : db.sheetsConfig) : undefined,
       realtimeTransport: isServerlessRuntime() ? 'delta_polling' : 'sse',
       sseSupported: !isServerlessRuntime(),
       operationalDate: todayWIB,
       operationalDateWIB: todayWIB,
       timezone: 'Asia/Jakarta',
-      serverTime: getNow().toISOString()
+      serverTime: getNow().toISOString(),
+      staffAccessMode: leaveAccess?.accessMode || 'NORMAL',
+      activeLeave: leaveAccess?.activeLeave || null,
+      leaveAccessVerificationFailed,
+      leaveAccessError
     });
   });
 
@@ -5008,6 +5126,8 @@ export async function createExpressApp(options?: {
       }
 
       const { user, tokens, sessionId } = loginRes.data;
+      const leaveAccess = await resolveRequestLeaveAccess(req, { id: user.id, role: user.role });
+      const skipOperationalOnLogin = Boolean(leaveAccess.isRestricted || leaveAccess.verificationFailed);
 
       let trackingSession: any = null;
       let trackingLocation: any = null;
@@ -5016,7 +5136,7 @@ export async function createExpressApp(options?: {
         message?: string;
         diagnostic?: Record<string, any>;
       } | null = null;
-      if (user.role === 'installer') {
+      if (user.role === 'installer' && !skipOperationalOnLogin) {
         const priorCookieToken = (req as any).cookies?.mora_access_token;
         let priorSessionIdToReuse: string | null = null;
         if (priorCookieToken && typeof priorCookieToken === 'string') {
@@ -5154,7 +5274,7 @@ export async function createExpressApp(options?: {
         }
       }
 
-      if (!user.mustChangePassword) {
+      if (!user.mustChangePassword && !skipOperationalOnLogin) {
         void recordStaffPresenceHeartbeat({
           ctx: {
             isSupabaseMode: isSupabaseMode(),
@@ -5186,6 +5306,16 @@ export async function createExpressApp(options?: {
         ...(trackingLocation ? { trackingLocation } : {}),
         ...(trackingSyncError ? { trackingSyncError } : {}),
         user,
+        accessMode: leaveAccess.accessMode,
+        activeLeave: leaveAccess.activeLeave,
+        leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+        leaveAccessError: leaveAccess.verificationFailed
+          ? {
+              code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+              message: leaveAccess.errorMessage || 'Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.',
+              schemaMissing: Boolean(leaveAccess.schemaMissing)
+            }
+          : null,
         sessionVersion: user.sessionVersion || 1,
         requestId
       });
@@ -5268,6 +5398,7 @@ export async function createExpressApp(options?: {
       }
 
       const { tokens, user } = refreshRes.data;
+      const leaveAccess = await resolveRequestLeaveAccess(req, { id: user.id, role: user.role });
 
       res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
       res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
@@ -5278,6 +5409,16 @@ export async function createExpressApp(options?: {
         cookieAuth: true,
         ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
         user,
+        accessMode: leaveAccess.accessMode,
+        activeLeave: leaveAccess.activeLeave,
+        leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+        leaveAccessError: leaveAccess.verificationFailed
+          ? {
+              code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+              message: leaveAccess.errorMessage || 'Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.',
+              schemaMissing: Boolean(leaveAccess.schemaMissing)
+            }
+          : null,
         requestId
       });
     } catch (unexpectedErr: any) {
@@ -6205,11 +6346,22 @@ export async function createExpressApp(options?: {
     });
   });
 
-  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
     const safeUser = sanitizeServerUserForClient(req.user!);
+    const leaveAccess = await resolveRequestLeaveAccess(req);
     res.json({
       success: true,
       user: safeUser,
+      accessMode: leaveAccess.accessMode,
+      activeLeave: leaveAccess.activeLeave,
+      leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+      leaveAccessError: leaveAccess.verificationFailed
+        ? {
+            code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+            message: leaveAccess.errorMessage || 'Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.',
+            schemaMissing: Boolean(leaveAccess.schemaMissing)
+          }
+        : null,
       session: req.session ? {
         sessionId: req.session.sessionId,
         loginAt: req.session.loginAt,
@@ -23364,33 +23516,47 @@ export async function createExpressApp(options?: {
 
     ACTIVE_SSE_CONNECTION_IDS.add(connectionId);
 
+    const initialLeaveAccess = req.leaveAccessEval || (
+      isRoleSubjectToLeaveAccessRestriction(user.role)
+        ? { accessMode: 'NORMAL' as const, isRestricted: false, verificationFailed: false, activeLeave: null }
+        : { accessMode: 'NORMAL' as const, isRestricted: false, verificationFailed: false, activeLeave: null }
+    );
+    let lastBroadcastAccessMode = initialLeaveAccess.isRestricted
+      ? 'LEAVE_RESTRICTED'
+      : initialLeaveAccess.verificationFailed
+      ? 'UNAVAILABLE'
+      : 'NORMAL';
+
     // Update live presence registry & notify authorized listeners when transitioning offline -> online
-    const existingPresence = PRESENCE_REGISTRY.get(user.id);
-    const nextCount = (existingPresence?.connectionCount || 0) + 1;
-    const presenceEntry: UserPresenceRecord = {
-      userId: user.id,
-      userName: user.name,
-      role: user.role,
-      contractor: user.contractor,
-      contractorId: user.contractorId,
-      area: user.area,
-      status: 'online',
-      lastSeen: connectedAtIso,
-      connectedAt: existingPresence?.connectedAt || connectedAtIso,
-      connectionCount: nextCount
-    };
-    PRESENCE_REGISTRY.set(user.id, presenceEntry);
-    if (!existingPresence || existingPresence.status !== 'online') {
-      broadcastSupabaseChange('presence', 'PRESENCE_UPDATE', {
-        userId: presenceEntry.userId,
-        userName: presenceEntry.userName,
-        role: presenceEntry.role,
-        contractor: presenceEntry.contractor,
-        contractorId: presenceEntry.contractorId,
-        area: presenceEntry.area,
+    // Skip presence online broadcast when dispatch/installer is LEAVE_RESTRICTED or verification failed
+    if (lastBroadcastAccessMode === 'NORMAL') {
+      const existingPresence = PRESENCE_REGISTRY.get(user.id);
+      const nextCount = (existingPresence?.connectionCount || 0) + 1;
+      const presenceEntry: UserPresenceRecord = {
+        userId: user.id,
+        userName: user.name,
+        role: user.role,
+        contractor: user.contractor,
+        contractorId: user.contractorId,
+        area: user.area,
         status: 'online',
-        lastSeen: connectedAtIso
-      });
+        lastSeen: connectedAtIso,
+        connectedAt: existingPresence?.connectedAt || connectedAtIso,
+        connectionCount: nextCount
+      };
+      PRESENCE_REGISTRY.set(user.id, presenceEntry);
+      if (!existingPresence || existingPresence.status !== 'online') {
+        broadcastSupabaseChange('presence', 'PRESENCE_UPDATE', {
+          userId: presenceEntry.userId,
+          userName: presenceEntry.userName,
+          role: presenceEntry.role,
+          contractor: presenceEntry.contractor,
+          contractorId: presenceEntry.contractorId,
+          area: presenceEntry.area,
+          status: 'online',
+          lastSeen: connectedAtIso
+        });
+      }
     }
 
     // Send initial connection greeting with CONNECTED status & SSE frame id
@@ -23401,6 +23567,8 @@ export async function createExpressApp(options?: {
         status: 'CONNECTED',
         userId: user.id,
         role: user.role,
+        accessMode: initialLeaveAccess.accessMode,
+        activeLeave: initialLeaveAccess.activeLeave,
         lastEventId: req.headers['last-event-id'] || null,
         bridgeStatus: supabaseRealtimeBridgeState.status,
         timestamp: connectedAtIso
@@ -23429,6 +23597,41 @@ export async function createExpressApp(options?: {
       // Synchronous fast-path & async Supabase scope resolution for ticket_messages / livechat_ephemeral
       const processAsync = async () => {
         try {
+          const isOperationalEvent =
+            event.table === 'work_orders' ||
+            event.table === 'ticket_messages' ||
+            event.table === 'livechat_ephemeral' ||
+            event.table === 'presence' ||
+            event.table === 'installer_tracking';
+
+          // Dynamic per-event leave restriction gate for dispatch/installer (prevents mid-session SSE bypass)
+          if (isOperationalEvent && isRoleSubjectToLeaveAccessRestriction(user.role)) {
+            const liveAccess = await evaluateStaffLeaveAccessMode(
+              buildLeaveAccessCtx(),
+              { id: user.id, role: user.role },
+              { now: getNow() }
+            );
+            const liveKey = liveAccess.isRestricted
+              ? 'LEAVE_RESTRICTED'
+              : liveAccess.verificationFailed
+              ? 'UNAVAILABLE'
+              : 'NORMAL';
+            if (liveKey !== lastBroadcastAccessMode) {
+              lastBroadcastAccessMode = liveKey;
+              writeSseEvent(nextSseEventId(), {
+                table: 'staff_access',
+                eventType: 'ACCESS_MODE_CHANGED',
+                accessMode: liveAccess.accessMode,
+                activeLeave: liveAccess.activeLeave,
+                verificationFailed: liveAccess.verificationFailed,
+                timestamp: new Date().toISOString()
+              });
+            }
+            if (liveAccess.isRestricted || liveAccess.verificationFailed) {
+              return;
+            }
+          }
+
           if (event.table === 'work_orders' && event.record) {
             const liveTodayWIB = getJakartaDateStringServer(getNow());
             if (!checkOperationalTicketAccess(event.record, user, liveTodayWIB)) {
@@ -27478,6 +27681,52 @@ export async function createExpressApp(options?: {
       const user = req.user!;
       const todayWIB = getJakartaDateStringServer(getNow());
       const serverless = isServerlessRuntime();
+      const leaveAccess = await resolveRequestLeaveAccess(req);
+
+      if (leaveAccess.isRestricted || leaveAccess.verificationFailed) {
+        const [rolePermBundle, staffNotifDelta] = await Promise.all([
+          getEffectiveRolePermissions().catch(() => null),
+          getStaffNotificationsDelta(
+            {
+              isSupabaseMode: isSupabaseMode(),
+              isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+              localNotifications: (db.staffNotifications ||= [])
+            },
+            user.id,
+            sinceIso
+          ).catch(() => ({ notifications: [], unreadCount: 0, schemaMissing: false }))
+        ]);
+        const latestGlobalConfigVer = Array.isArray(db.globalConfigVersions) && db.globalConfigVersions.length > 0
+          ? db.globalConfigVersions[0]?.versionNumber || null
+          : null;
+        return res.json({
+          success: true,
+          since: sinceIso,
+          realtimeTransport: serverless ? 'delta_polling' : 'sse',
+          sseSupported: !serverless,
+          recommendedPollMs: 10000,
+          tickets: [],
+          ticketMessages: [],
+          deletedIds: [],
+          staffAccessMode: leaveAccess.accessMode,
+          activeLeave: leaveAccess.activeLeave,
+          leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+          leaveAccessError: leaveAccess.verificationFailed
+            ? {
+                code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+                message: leaveAccess.errorMessage || 'Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.',
+                schemaMissing: Boolean(leaveAccess.schemaMissing)
+              }
+            : null,
+          staffNotifications: staffNotifDelta.notifications,
+          staffNotificationUnreadCount: staffNotifDelta.unreadCount,
+          rolePermissionsVersion: rolePermBundle?.version || 1,
+          rolePermissions: rolePermBundle?.permissions,
+          globalConfigVersion: latestGlobalConfigVer,
+          operationalDateWIB: todayWIB,
+          serverTime: getNow().toISOString()
+        });
+      }
 
       let changedRaw: any[] = [];
       let deletedIds: string[] = [];
@@ -27624,6 +27873,10 @@ export async function createExpressApp(options?: {
         ...(user.role === 'installer' ? { scopedActiveIds: activeScopedIds } : {}),
         staffNotifications: staffNotifDelta.notifications,
         staffNotificationUnreadCount: staffNotifDelta.unreadCount,
+        staffAccessMode: 'NORMAL',
+        activeLeave: null,
+        leaveAccessVerificationFailed: false,
+        leaveAccessError: null,
         rolePermissionsVersion: rolePermBundle?.version || 1,
         rolePermissions: rolePermBundle?.permissions,
         globalConfigVersion: latestGlobalConfigVer,
@@ -28915,6 +29168,46 @@ export async function createExpressApp(options?: {
         });
       }
 
+      const leaveAccess = await resolveRequestLeaveAccess(req);
+      const isLeaveRestrictedRole = isRoleSubjectToLeaveAccessRestriction(user.role);
+
+      // Fail-closed for dispatch/installer if schedule DB cannot be verified
+      if (isLeaveRestrictedRole && leaveAccess.verificationFailed) {
+        return res.status(503).json(buildLeaveStatusUnavailablePayload(leaveAccess));
+      }
+
+      // Approved leave for dispatch/installer: exempt check-in & signal LEAVE_RESTRICTED mode
+      if (isLeaveRestrictedRole && leaveAccess.isRestricted && leaveAccess.activeLeave) {
+        const activeLeave = leaveAccess.activeLeave;
+        const periodLabel =
+          activeLeave.startDate !== activeLeave.endDate
+            ? `${activeLeave.startDate} s.d. ${activeLeave.endDate}`
+            : activeLeave.scheduleDate;
+        return res.json({
+          success: true,
+          attendanceDateWIB: todayWIB,
+          requireAttendance: false,
+          hasCheckedInToday: eligible ? Boolean(attResult.attendance) : true,
+          exemptFromCheckIn: true,
+          exemptionReason: `Status ${activeLeave.leaveType} disetujui (${periodLabel}). Absensi tidak diperlukan dan akses operasional sementara dibatasi.`,
+          accessMode: 'LEAVE_RESTRICTED',
+          activeLeave,
+          leaveStatus: leaveInfo.schedule || {
+            id: activeLeave.id,
+            leaveType: activeLeave.leaveType,
+            scheduleDate: activeLeave.scheduleDate,
+            notes: activeLeave.notes
+          },
+          nationalHoliday: leaveInfo.nationalHoliday || null,
+          attendance: attResult.attendance
+            ? {
+                ...attResult.attendance,
+                selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(attResult.attendance.selfiePath)}`
+              }
+            : null
+        });
+      }
+
       if (leaveInfo.schemaMissing || rolePolRes.code === 'SCHEMA_NOT_INITIALIZED') {
         console.warn('[Attendance][/api/attendance/today][Fail-Open] Tabel Migrasi 026 (staff_work_schedules/role_policies) belum tersedia; gate absensi tetap normal tanpa pengecualian cuti.', {
           userId: user.id,
@@ -28941,6 +29234,8 @@ export async function createExpressApp(options?: {
         hasCheckedInToday: eligible ? Boolean(att) : true,
         exemptFromCheckIn,
         exemptionReason,
+        accessMode: 'NORMAL',
+        activeLeave: null,
         leaveStatus: leaveInfo.schedule || null,
         nationalHoliday: leaveInfo.nationalHoliday || null,
         attendance: att
@@ -29008,7 +29303,30 @@ export async function createExpressApp(options?: {
         mimeType,
         fileName,
         clientAttemptId: clientAttemptId ?? attemptId ?? requestAttemptId,
-        now: getNow()
+        now: getNow(),
+        leaveAccessGuard: async () => {
+          if (!isRoleSubjectToLeaveAccessRestriction(user.role)) {
+            return { allowed: true };
+          }
+          const evalRes = await resolveRequestLeaveAccess(req);
+          if (evalRes.isRestricted) {
+            return {
+              allowed: false,
+              statusCode: 403,
+              code: STAFF_LEAVE_ACCESS_RESTRICTED_CODE,
+              error: buildLeaveRestrictedErrorPayload(evalRes).error
+            };
+          }
+          if (evalRes.verificationFailed) {
+            return {
+              allowed: false,
+              statusCode: 503,
+              code: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+              error: buildLeaveStatusUnavailablePayload(evalRes).error
+            };
+          }
+          return { allowed: true };
+        }
       });
 
       const durationMs = Date.now() - startedAtMs;
@@ -29478,10 +29796,21 @@ export async function createExpressApp(options?: {
   app.post('/api/staff-leave/cuti-preview', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const user = req.user!;
     const { leaveType, startDate, endDate, targetUserId } = req.body || {};
+    const leaveAccess = req.leaveAccessEval;
     const requestedTargetId =
       targetUserId !== undefined && targetUserId !== null && String(targetUserId).trim() !== ''
         ? String(targetUserId).trim()
         : user.id;
+    if (
+      (leaveAccess?.isRestricted || leaveAccess?.verificationFailed) &&
+      requestedTargetId !== user.id
+    ) {
+      return res.status(403).json(
+        leaveAccess.isRestricted
+          ? buildLeaveRestrictedErrorPayload(leaveAccess)
+          : buildLeaveStatusUnavailablePayload(leaveAccess)
+      );
+    }
     const result = await previewCutiDeductionForUser(getLeaveCtx(), toLeaveActor(user), {
       userId: requestedTargetId,
       leaveType,
@@ -29716,11 +30045,15 @@ export async function createExpressApp(options?: {
   });
 
   app.get('/api/leave/roster', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const leaveAccess = req.leaveAccessEval;
+    const forceSelfOnly =
+      req.query.selfOnly === 'true' ||
+      Boolean(leaveAccess?.isRestricted || leaveAccess?.verificationFailed);
     const result = await getLeaveRosterMatrix(getLeaveCtx(), toLeaveActor(req.user!), {
       month: typeof req.query.month === 'string' ? req.query.month.trim() : undefined,
       contractor: typeof req.query.contractor === 'string' ? req.query.contractor.trim() : undefined,
       area: typeof req.query.area === 'string' ? req.query.area.trim() : undefined,
-      selfOnly: req.query.selfOnly === 'true'
+      selfOnly: forceSelfOnly
     });
     return sendLeaveServiceResult(res, result);
   });

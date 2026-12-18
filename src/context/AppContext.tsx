@@ -40,7 +40,12 @@ import {
   RescheduleImportParsedRowInput,
   RescheduleImportPreviewResponse
 } from '../types/index.ts';
-import type { StaffNotification } from '../types/staffLeave.ts';
+import type {
+  ActiveLeaveAccessInfo,
+  StaffAccessMode,
+  StaffLeaveAccessVerificationError,
+  StaffNotification
+} from '../types/staffLeave.ts';
 import {
   dismissStaffNotification as dismissStaffNotificationApi,
   getStaffNotifications as getStaffNotificationsApi,
@@ -918,6 +923,15 @@ interface AppContextType {
   markStaffNotificationReadInApp: (id: string) => Promise<void>;
   markAllStaffNotificationsReadInApp: () => Promise<void>;
   dismissStaffNotificationInApp: (id: string) => Promise<void>;
+  staffAccessMode: StaffAccessMode;
+  activeLeaveInfo: ActiveLeaveAccessInfo | null;
+  leaveAccessVerificationError: StaffLeaveAccessVerificationError | null;
+  applyLeaveAccessState: (payload: {
+    accessMode?: StaffAccessMode | string | null;
+    activeLeave?: ActiveLeaveAccessInfo | null;
+    verificationFailed?: boolean;
+    error?: StaffLeaveAccessVerificationError | null;
+  }) => void;
 }
 
 const STORAGE_KEYS = {
@@ -1284,6 +1298,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [canonicalFields, setCanonicalFields] = useState<CanonicalFieldConfig[]>(() => MASTER_CANONICAL_FIELDS);
   const [staffNotifications, setStaffNotifications] = useState<StaffNotification[]>([]);
+  const [staffAccessMode, setStaffAccessMode] = useState<StaffAccessMode>('NORMAL');
+  const [activeLeaveInfo, setActiveLeaveInfo] = useState<ActiveLeaveAccessInfo | null>(null);
+  const [leaveAccessVerificationError, setLeaveAccessVerificationError] =
+    useState<StaffLeaveAccessVerificationError | null>(null);
+  const staffAccessModeRef = useRef<StaffAccessMode>('NORMAL');
+  staffAccessModeRef.current = staffAccessMode;
+  const leaveAccessVerificationErrorRef = useRef<StaffLeaveAccessVerificationError | null>(null);
+  leaveAccessVerificationErrorRef.current = leaveAccessVerificationError;
+
+  const applyLeaveAccessState = (payload: {
+    accessMode?: StaffAccessMode | string | null;
+    activeLeave?: ActiveLeaveAccessInfo | null;
+    verificationFailed?: boolean;
+    error?: StaffLeaveAccessVerificationError | null;
+    roleOverride?: UserRole | string | null;
+  }) => {
+    const effectiveRole = String(payload.roleOverride || currentUserRef.current?.role || '')
+      .trim()
+      .toLowerCase();
+    const isSubjectRole = effectiveRole === 'dispatch' || effectiveRole === 'installer';
+
+    if (!isSubjectRole) {
+      staffAccessModeRef.current = 'NORMAL';
+      leaveAccessVerificationErrorRef.current = null;
+      setStaffAccessMode('NORMAL');
+      setActiveLeaveInfo(null);
+      setLeaveAccessVerificationError(null);
+      return;
+    }
+
+    if (payload.verificationFailed) {
+      const errObj: StaffLeaveAccessVerificationError = payload.error || {
+        code: 'STAFF_LEAVE_STATUS_UNAVAILABLE',
+        message:
+          'Sistem sementara tidak dapat memverifikasi status jadwal izin/libur Anda. Akses operasional ditahan sampai layanan pulih.'
+      };
+      staffAccessModeRef.current = 'NORMAL';
+      leaveAccessVerificationErrorRef.current = errObj;
+      setStaffAccessMode('NORMAL');
+      setActiveLeaveInfo(null);
+      setLeaveAccessVerificationError(errObj);
+      setTickets([]);
+      setTicketMessages([]);
+      setServerUnreadByTicket(null);
+      installerGpsTracker.stopTracking();
+      setInstallerAutoGpsStage(null);
+      setInstallerGpsFailure(null);
+      return;
+    }
+
+    const nextMode: StaffAccessMode =
+      payload.accessMode === 'LEAVE_RESTRICTED' ? 'LEAVE_RESTRICTED' : 'NORMAL';
+    staffAccessModeRef.current = nextMode;
+    leaveAccessVerificationErrorRef.current = null;
+    setStaffAccessMode(nextMode);
+    setActiveLeaveInfo(nextMode === 'LEAVE_RESTRICTED' ? payload.activeLeave || null : null);
+    setLeaveAccessVerificationError(null);
+
+    if (nextMode === 'LEAVE_RESTRICTED') {
+      setTickets([]);
+      setTicketMessages([]);
+      setServerUnreadByTicket(null);
+      setKpiSummary(null);
+      installerGpsTracker.stopTracking();
+      setInstallerAutoGpsStage(null);
+      setInstallerGpsFailure(null);
+    }
+  };
 
   const mergeStaffNotificationsList = (
     prev: StaffNotification[],
@@ -1739,6 +1821,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let unsubCoverageAreas: (() => void) | null = null;
     let unsubOperationalDate: (() => void) | null = null;
     let unsubProgressReports: (() => void) | null = null;
+    let unsubStaffAccess: (() => void) | null = null;
     let isCancelled = false;
 
     const handleOnline = () => {
@@ -2258,6 +2341,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             domainCoordinator.schedule(['work_orders', 'kpi']);
           }
         });
+
+        unsubStaffAccess = supabaseDb.subscribeToChanges({
+          table: 'staff_access',
+          onPayload: (payload) => {
+            if (isCancelled || !payload) return;
+            const prevMode = staffAccessModeRef.current;
+            const nextMode: StaffAccessMode =
+              payload.accessMode === 'LEAVE_RESTRICTED' ? 'LEAVE_RESTRICTED' : 'NORMAL';
+            applyLeaveAccessState({
+              accessMode: nextMode,
+              activeLeave: payload.activeLeave || null,
+              verificationFailed: false,
+              error: null
+            });
+            if (prevMode === 'LEAVE_RESTRICTED' && nextMode === 'NORMAL') {
+              void loadCentralData({ silent: true });
+            }
+          }
+        });
       } catch (sseErr) {
         console.warn('[Realtime SSE] Notice attaching Supabase SSE:', sseErr);
       }
@@ -2341,6 +2443,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubCoverageAreas?.();
       unsubOperationalDate?.();
       unsubProgressReports?.();
+      unsubStaffAccess?.();
     };
   }, [isLoggedIn, currentUser?.id]);
 
@@ -2360,8 +2463,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     wasInstallerTrackingRef.current = true;
-    if (currentUser.mustChangePassword || !installerAttendanceCleared) {
+    if (
+      currentUser.mustChangePassword ||
+      !installerAttendanceCleared ||
+      staffAccessMode === 'LEAVE_RESTRICTED' ||
+      Boolean(leaveAccessVerificationError)
+    ) {
       setInstallerAutoGpsStage(null);
+      if (staffAccessMode === 'LEAVE_RESTRICTED' || Boolean(leaveAccessVerificationError)) {
+        installerGpsTracker.stopTracking();
+        setInstallerGpsFailure(null);
+      }
       return;
     }
 
@@ -2486,7 +2598,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubRevokeWatch();
       window.removeEventListener('morajaws:auth-changed', handleAuthChanged);
     };
-  }, [isLoggedIn, currentUser?.id, currentUser?.role, currentUser?.mustChangePassword, installerAttendanceCleared]);
+  }, [
+    isLoggedIn,
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.mustChangePassword,
+    installerAttendanceCleared,
+    staffAccessMode,
+    leaveAccessVerificationError
+  ]);
 
   // Explicit Supabase PostgreSQL data refresh via Express proxy
   const refreshDatabaseData = async (options?: { userInitiated?: boolean; silent?: boolean }) => {
@@ -2573,6 +2693,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setServerUnreadByTicket(null);
     setUnreadSummaryError(null);
     setStaffNotifications([]);
+    staffAccessModeRef.current = 'NORMAL';
+    leaveAccessVerificationErrorRef.current = null;
+    setStaffAccessMode('NORMAL');
+    setActiveLeaveInfo(null);
+    setLeaveAccessVerificationError(null);
     setAuditLogs([]);
     setTicketActivities([]);
     setWaLogs([]);
@@ -2709,8 +2834,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const passwordChangeRequired = Boolean(data.passwordChangeRequired || verifiedUser.mustChangePassword);
+    const isLeaveSubject = resolvedRole === 'dispatch' || resolvedRole === 'installer';
+    const leaveVerificationFailed = Boolean(isLeaveSubject && data.leaveAccessVerificationFailed);
+    const resolvedAccessMode: StaffAccessMode =
+      isLeaveSubject && !leaveVerificationFailed && data.staffAccessMode === 'LEAVE_RESTRICTED'
+        ? 'LEAVE_RESTRICTED'
+        : 'NORMAL';
 
-    if (Array.isArray(data.tickets)) {
+    applyLeaveAccessState({
+      accessMode: resolvedAccessMode,
+      activeLeave: data.activeLeave || null,
+      verificationFailed: leaveVerificationFailed,
+      error: data.leaveAccessError || null,
+      roleOverride: resolvedRole
+    });
+
+    const blockOperationalHydration =
+      isLeaveSubject && (resolvedAccessMode === 'LEAVE_RESTRICTED' || leaveVerificationFailed);
+
+    if (blockOperationalHydration) {
+      setTickets([]);
+      setTicketMessages([]);
+      setServerUnreadByTicket(null);
+      setUnreadSummaryError(null);
+    } else if (Array.isArray(data.tickets)) {
       const liveTodayWIB = getJakartaDateString(0);
       const hydratedTickets =
         resolvedRole === 'installer'
@@ -2735,27 +2882,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    if (Array.isArray(data.ticketMessages) && (!data.isCriticalMode || data.ticketMessages.length > 0)) {
-      const hydratedMessages: TicketMessage[] = mergeTicketMessagesSafe([], data.ticketMessages);
-      if (!hasHydratedChatMessagesRef.current) {
-        hydratedMessages.forEach(m => {
-          if (m?.id) knownChatMessageIdsRef.current.add(m.id);
-        });
+    if (!blockOperationalHydration) {
+      if (Array.isArray(data.ticketMessages) && (!data.isCriticalMode || data.ticketMessages.length > 0)) {
+        const hydratedMessages: TicketMessage[] = mergeTicketMessagesSafe([], data.ticketMessages);
+        if (!hasHydratedChatMessagesRef.current) {
+          hydratedMessages.forEach(m => {
+            if (m?.id) knownChatMessageIdsRef.current.add(m.id);
+          });
+          hasHydratedChatMessagesRef.current = true;
+        }
+        setTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
+        if (resolvedUserId) {
+          triggerDeliveryReceiptsForMessages(hydratedMessages, resolvedUserId);
+        }
+      } else if (!hasHydratedChatMessagesRef.current && options.isPhase2Full) {
         hasHydratedChatMessagesRef.current = true;
       }
-      setTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
-      if (resolvedUserId) {
-        triggerDeliveryReceiptsForMessages(hydratedMessages, resolvedUserId);
-      }
-    } else if (!hasHydratedChatMessagesRef.current && options.isPhase2Full) {
-      hasHydratedChatMessagesRef.current = true;
-    }
 
-    if (data.unreadSummary?.unreadByTicket && typeof data.unreadSummary.unreadByTicket === 'object') {
-      setServerUnreadByTicket(data.unreadSummary.unreadByTicket);
-      setUnreadSummaryError(null);
-    } else if (resolvedUserId && resolvedActive && !passwordChangeRequired && (options.isPhase2Full || serverUnreadByTicketRef.current === null)) {
-      void refreshLiveChatUnreadSummary();
+      if (data.unreadSummary?.unreadByTicket && typeof data.unreadSummary.unreadByTicket === 'object') {
+        setServerUnreadByTicket(data.unreadSummary.unreadByTicket);
+        setUnreadSummaryError(null);
+      } else if (resolvedUserId && resolvedActive && !passwordChangeRequired && (options.isPhase2Full || serverUnreadByTicketRef.current === null)) {
+        void refreshLiveChatUnreadSummary();
+      }
     }
 
     if (Array.isArray(data.contractors) && data.contractors.length > 0) {
@@ -2915,17 +3064,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (deltaOpId) removeBackgroundOperation(deltaOpId);
             return;
           }
+          if (res.status === 403 && parsedDelta.data?.code === 'STAFF_LEAVE_ACCESS_RESTRICTED') {
+            applyLeaveAccessState({
+              accessMode: 'LEAVE_RESTRICTED',
+              activeLeave: parsedDelta.data?.activeLeave || null,
+              verificationFailed: false,
+              error: null
+            });
+            if (deltaOpId) removeBackgroundOperation(deltaOpId);
+            return;
+          }
+          if (res.status === 503 && parsedDelta.data?.code === 'STAFF_LEAVE_STATUS_UNAVAILABLE') {
+            applyLeaveAccessState({
+              verificationFailed: true,
+              error: {
+                code: parsedDelta.data?.code || 'STAFF_LEAVE_STATUS_UNAVAILABLE',
+                message: parsedDelta.data?.error || 'Status jadwal izin/libur tidak dapat diverifikasi.',
+                schemaMissing: Boolean(parsedDelta.data?.schemaMissing)
+              }
+            });
+            if (deltaOpId) removeBackgroundOperation(deltaOpId);
+            return;
+          }
           throw new Error(parsedDelta.error || `Delta sync HTTP ${res.status}`);
         }
         const data = parsedDelta.data;
         if (!data?.success) throw new Error(parsedDelta.error || data?.error || 'Delta sync gagal');
 
+        const activeRole = currentUserRef.current?.role;
+        const isDeltaLeaveSubject = activeRole === 'dispatch' || activeRole === 'installer';
+        const prevLeaveMode = staffAccessModeRef.current;
+        const deltaLeaveFailed = Boolean(isDeltaLeaveSubject && data.leaveAccessVerificationFailed);
+        const deltaLeaveMode: StaffAccessMode =
+          isDeltaLeaveSubject && !deltaLeaveFailed && data.staffAccessMode === 'LEAVE_RESTRICTED'
+            ? 'LEAVE_RESTRICTED'
+            : 'NORMAL';
+
+        if (isDeltaLeaveSubject && (data.staffAccessMode || deltaLeaveFailed)) {
+          applyLeaveAccessState({
+            accessMode: deltaLeaveMode,
+            activeLeave: data.activeLeave || null,
+            verificationFailed: deltaLeaveFailed,
+            error: data.leaveAccessError || null
+          });
+        }
+
+        const isDeltaLeaveBlocked =
+          isDeltaLeaveSubject && (deltaLeaveMode === 'LEAVE_RESTRICTED' || deltaLeaveFailed);
+
+        if (deltaLeaveMode === 'NORMAL' && !deltaLeaveFailed && prevLeaveMode === 'LEAVE_RESTRICTED') {
+          void loadCentralData({ silent: true });
+        }
+
         if (deltaOpId) {
           updateDataLoadingOperationProgress(deltaOpId, {
             stage: 'Memproses data',
-            loadedCount:
-              (Array.isArray(data.tickets) ? data.tickets.length : 0) +
-              (Array.isArray(data.ticketMessages) ? data.ticketMessages.length : 0),
+            loadedCount: isDeltaLeaveBlocked
+              ? 0
+              : (Array.isArray(data.tickets) ? data.tickets.length : 0) +
+                (Array.isArray(data.ticketMessages) ? data.ticketMessages.length : 0),
             totalCount: null
           });
         }
@@ -2938,23 +3135,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
 
-        const activeRole = currentUserRef.current?.role;
         const liveTodayWIB = getJakartaDateString(0);
-        const rawUpdatedTickets: Ticket[] = Array.isArray(data.tickets) ? data.tickets : [];
+        const rawUpdatedTickets: Ticket[] =
+          !isDeltaLeaveBlocked && Array.isArray(data.tickets) ? data.tickets : [];
         const updatedTickets: Ticket[] =
           activeRole === 'installer'
             ? rawUpdatedTickets.filter(t => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
             : rawUpdatedTickets;
-        const deletedIds: string[] = Array.isArray(data.deletedIds) ? data.deletedIds : [];
-        const scopedActiveIds: string[] | null = Array.isArray(data.scopedActiveIds) ? data.scopedActiveIds : null;
+        const deletedIds: string[] =
+          !isDeltaLeaveBlocked && Array.isArray(data.deletedIds) ? data.deletedIds : [];
+        const scopedActiveIds: string[] | null =
+          !isDeltaLeaveBlocked && Array.isArray(data.scopedActiveIds) ? data.scopedActiveIds : null;
         const scopedActiveIdSet = scopedActiveIds ? new Set(scopedActiveIds.map(String)) : null;
-        const deltaMessages: TicketMessage[] = Array.isArray(data.ticketMessages) ? data.ticketMessages : [];
+        const deltaMessages: TicketMessage[] =
+          !isDeltaLeaveBlocked && Array.isArray(data.ticketMessages) ? data.ticketMessages : [];
 
         if (
-          updatedTickets.length > 0 ||
-          deletedIds.length > 0 ||
-          (scopedActiveIdSet !== null && activeRole === 'installer') ||
-          options?.force
+          !isDeltaLeaveBlocked &&
+          (updatedTickets.length > 0 ||
+            deletedIds.length > 0 ||
+            (scopedActiveIdSet !== null && activeRole === 'installer') ||
+            options?.force)
         ) {
           let prunedTicketIds: string[] = [];
           setTickets(prev => {
@@ -3412,7 +3613,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        if (passwordChangeRequired) {
+        const critLeaveSubject = resolvedRole === 'dispatch' || resolvedRole === 'installer';
+        const critLeaveBlocked =
+          critLeaveSubject &&
+          (critData?.staffAccessMode === 'LEAVE_RESTRICTED' || Boolean(critData?.leaveAccessVerificationFailed));
+
+        if (passwordChangeRequired || critLeaveBlocked) {
           if (hasActiveAuthSession()) {
             initialSyncDoneRef.current = true;
           }
@@ -5064,8 +5270,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
       const resolvedSessionId = data.sessionId ? String(data.sessionId) : null;
 
+      const loginRole = authedUser.role;
+      const isLoginLeaveSubject = loginRole === 'dispatch' || loginRole === 'installer';
+      const loginLeaveVerificationFailed = Boolean(isLoginLeaveSubject && data.leaveAccessVerificationFailed);
+      const loginAccessMode: StaffAccessMode =
+        isLoginLeaveSubject && !loginLeaveVerificationFailed && data.accessMode === 'LEAVE_RESTRICTED'
+          ? 'LEAVE_RESTRICTED'
+          : 'NORMAL';
+      const bypassInstallerGpsStep =
+        loginAccessMode === 'LEAVE_RESTRICTED' || loginLeaveVerificationFailed;
+
       // Two-step Installer login flow: pause before GPS pairing and portal entry until user confirms
-      if (authedUser.role === 'installer' && !authedUser.mustChangePassword && options?.deferInstallerPortalEntry) {
+      // Skip GPS confirmation when installer is LEAVE_RESTRICTED or verification failed.
+      if (
+        authedUser.role === 'installer' &&
+        !authedUser.mustChangePassword &&
+        !bypassInstallerGpsStep &&
+        options?.deferInstallerPortalEntry
+      ) {
         return {
           success: true,
           user: authedUser,
@@ -5081,7 +5303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      if (authedUser.role === 'installer' && !authedUser.mustChangePassword) {
+      if (authedUser.role === 'installer' && !authedUser.mustChangePassword && !bypassInstallerGpsStep) {
         options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
       }
 
@@ -5095,6 +5317,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearLoginNavigationState();
       setCurrentUser(authedUser);
       currentUserRef.current = authedUser;
+      applyLeaveAccessState({
+        accessMode: loginAccessMode,
+        activeLeave: data.activeLeave || null,
+        verificationFailed: loginLeaveVerificationFailed,
+        error: data.leaveAccessError || null,
+        roleOverride: authedUser.role
+      });
       setIsLoggedIn(true);
       isLoggedInRef.current = true;
 
@@ -5203,7 +5432,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      if (options?.syncWorkOrders) {
+      const critBlockedForLeave =
+        critParsed.data?.staffAccessMode === 'LEAVE_RESTRICTED' ||
+        Boolean(critParsed.data?.leaveAccessVerificationFailed);
+
+      if (options?.syncWorkOrders && !critBlockedForLeave) {
         const woRes = await fetch('/api/work-orders/progressive?phase=full&page=1&limit=250', {
           method: 'GET',
           credentials: 'include',
@@ -12452,6 +12685,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markStaffNotificationReadInApp,
         markAllStaffNotificationsReadInApp,
         dismissStaffNotificationInApp,
+        staffAccessMode,
+        activeLeaveInfo,
+        leaveAccessVerificationError,
+        applyLeaveAccessState,
         databaseStatus,
         databaseLoading,
         isDatabaseReady,

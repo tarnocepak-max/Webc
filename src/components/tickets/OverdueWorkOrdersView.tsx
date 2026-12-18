@@ -314,6 +314,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [importIsParsing, setImportIsParsing] = useState(false);
   const [importIsExecuting, setImportIsExecuting] = useState(false);
+  const [isExportingImportResult, setIsExportingImportResult] = useState(false);
   const [importJobState, setImportJobState] = useState<RescheduleJobState | null>(null);
   const [importNeedsResume, setImportNeedsResume] = useState(false);
   const [importResultFilter, setImportResultFilter] = useState<'all' | 'succeeded' | 'failed' | 'skipped'>('all');
@@ -1274,59 +1275,69 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   };
 
   const handleExportImportResultExcel = async () => {
-    if (!importJobState) return;
-    let exportItems = importJobState.results;
-    if (importJobState.itemsTruncated || exportItems.length < importJobState.totalItems) {
-      const collected: RescheduleJobState['results'] = [];
-      let offset = 0;
-      const limit = 500;
-      for (let page = 0; page < 40; page++) {
-        const pageRes = await supabaseDb.fetchRescheduleJobItems(importJobState.jobId, {
-          filter: 'all',
-          limit,
-          offset
-        });
-        if (!pageRes.success || !pageRes.data) break;
-        collected.push(...pageRes.data.items);
-        if (!pageRes.data.hasMore || pageRes.data.items.length === 0) break;
-        offset += pageRes.data.items.length;
+    if (!importJobState || isExportingImportResult) return;
+    setIsExportingImportResult(true);
+    try {
+      let exportItems = importJobState.results;
+      if (importJobState.itemsTruncated || exportItems.length < importJobState.totalItems) {
+        const collected: RescheduleJobState['results'] = [];
+        let offset = 0;
+        const limit = 500;
+        for (let page = 0; page < 40; page++) {
+          const pageRes = await supabaseDb.fetchRescheduleJobItems(importJobState.jobId, {
+            filter: 'all',
+            limit,
+            offset
+          });
+          if (!pageRes.success || !pageRes.data) break;
+          collected.push(...pageRes.data.items);
+          if (!pageRes.data.hasMore || pageRes.data.items.length === 0) break;
+          offset += pageRes.data.items.length;
+        }
+        if (collected.length > 0) {
+          exportItems = collected;
+        }
       }
-      if (collected.length > 0) {
-        exportItems = collected;
+      const executedRows = exportItems.map(r => ({
+        'Baris File': r.rowNumber ?? '-',
+        'WO Number': r.woNumber || r.ticketId,
+        Pelanggan: r.customerName || '-',
+        'Appointment Date Lama': r.oldAppointmentDate || '-',
+        'Appointment Date Baru': r.newAppointmentDate || '-',
+        'Status Pemrosesan':
+          r.status === 'succeeded'
+            ? 'Berhasil'
+            : r.status === 'ineligible'
+            ? 'Dilewati (Tidak Memenuhi Syarat)'
+            : 'Gagal',
+        'WO Baru (-RS)': r.newWoNumber || '-',
+        Keterangan: r.error || (r.status === 'succeeded' ? 'Berhasil membuat WO baru hasil reschedule' : '-')
+      }));
+      const skippedRows = (importJobState.importMeta?.skippedRows || []).map(sr => ({
+        'Baris File': sr.rowNumber,
+        'WO Number': sr.woNumber,
+        Pelanggan: sr.customerName || '-',
+        'Appointment Date Lama': sr.oldAppointmentDate || '-',
+        'Appointment Date Baru': sr.newAppointmentDate || sr.rawNewAppointmentDate || '-',
+        'Status Pemrosesan': `Dilewati (${sr.validationStatus})`,
+        'WO Baru (-RS)': '-',
+        Keterangan: sr.reason
+      }));
+      const combined = [...executedRows, ...skippedRows];
+      if (combined.length === 0) {
+        toast.warning('Tidak ada data laporan hasil import untuk diekspor.', 'Export Kosong');
+        return;
       }
+      const ws = XLSX.utils.json_to_sheet(combined);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Hasil Import Reschedule');
+      XLSX.writeFile(wb, `MoraJaws_Hasil_Import_Reschedule_${todayWIB}.xlsx`);
+      toast.success(`${combined.length} baris laporan hasil import diekspor ke Excel.`, 'Export Berhasil');
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal mengekspor laporan hasil import.', 'Export Gagal');
+    } finally {
+      setIsExportingImportResult(false);
     }
-    const executedRows = exportItems.map(r => ({
-      'Baris File': r.rowNumber ?? '-',
-      'WO Number': r.woNumber || r.ticketId,
-      Pelanggan: r.customerName || '-',
-      'Appointment Date Lama': r.oldAppointmentDate || '-',
-      'Appointment Date Baru': r.newAppointmentDate || '-',
-      'Status Pemrosesan':
-        r.status === 'succeeded'
-          ? 'Berhasil'
-          : r.status === 'ineligible'
-          ? 'Dilewati (Tidak Memenuhi Syarat)'
-          : 'Gagal',
-      'WO Baru (-RS)': r.newWoNumber || '-',
-      Keterangan: r.error || (r.status === 'succeeded' ? 'Berhasil membuat WO baru hasil reschedule' : '-')
-    }));
-    const skippedRows = (importJobState.importMeta?.skippedRows || []).map(sr => ({
-      'Baris File': sr.rowNumber,
-      'WO Number': sr.woNumber,
-      Pelanggan: sr.customerName || '-',
-      'Appointment Date Lama': sr.oldAppointmentDate || '-',
-      'Appointment Date Baru': sr.newAppointmentDate || sr.rawNewAppointmentDate || '-',
-      'Status Pemrosesan': `Dilewati (${sr.validationStatus})`,
-      'WO Baru (-RS)': '-',
-      Keterangan: sr.reason
-    }));
-    const combined = [...executedRows, ...skippedRows];
-    if (combined.length === 0) return;
-    const ws = XLSX.utils.json_to_sheet(combined);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Hasil Import Reschedule');
-    XLSX.writeFile(wb, `MoraJaws_Hasil_Import_Reschedule_${todayWIB}.xlsx`);
-    toast.success(`${combined.length} baris laporan hasil import diekspor ke Excel.`, 'Export Berhasil');
   };
 
   const renderRowActionMenu = (ticket: Ticket, canReassign: boolean) => {
@@ -3077,12 +3088,15 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   )}
                   <button
                     type="button"
+                    disabled={isExportingImportResult}
                     onClick={handleExportImportResultExcel}
                     data-testid="overdue-import-export-result-btn"
-                    className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className={`btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      isExportingImportResult ? 'mj-btn-loading' : ''
+                    }`}
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Export Laporan Hasil (.xlsx)</span>
+                    <span>{isExportingImportResult ? 'Mengekspor...' : 'Export Laporan Hasil (.xlsx)'}</span>
                   </button>
                   <button
                     type="button"

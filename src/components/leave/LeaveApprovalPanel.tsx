@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -67,6 +67,26 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
   const [rejectReason, setRejectReason] = useState('');
   const [rejectValidationErr, setRejectValidationErr] = useState<string | null>(null);
   const [cancelConfirmTarget, setCancelConfirmTarget] = useState<StaffLeaveRequest | null>(null);
+
+  useEffect(() => {
+    if (!detailTarget && !rejectTarget && !cancelConfirmTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (cancelConfirmTarget) {
+        if (busyRequestId !== cancelConfirmTarget.id) setCancelConfirmTarget(null);
+        return;
+      }
+      if (rejectTarget) {
+        if (busyRequestId !== rejectTarget.id) setRejectTarget(null);
+        return;
+      }
+      if (detailTarget && busyRequestId !== detailTarget.id) {
+        setDetailTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailTarget, rejectTarget, cancelConfirmTarget, busyRequestId]);
 
   const countsByStatus = useMemo(() => {
     const counts: Record<LeaveRequestStatus | 'ALL', number> = {
@@ -358,8 +378,9 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
               </div>
               <button
                 type="button"
+                disabled={busyRequestId === detailTarget.id}
                 onClick={() => setDetailTarget(null)}
-                className="btn-3d-icon min-h-[38px] min-w-[38px] rounded-xl cursor-pointer flex items-center justify-center"
+                className="btn-3d-icon min-h-[40px] min-w-[40px] rounded-xl cursor-pointer flex items-center justify-center disabled:opacity-50"
                 aria-label="Tutup detail pengajuan"
               >
                 <X className="w-4 h-4" />
@@ -494,14 +515,14 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
       {/* REJECT REASON MODAL */}
       {rejectTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="reject-modal-title"
         >
           <form
             onSubmit={handleRejectSubmit}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -514,8 +535,9 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
               </div>
               <button
                 type="button"
+                disabled={busyRequestId === rejectTarget.id}
                 onClick={() => setRejectTarget(null)}
-                className="btn-3d-icon min-h-[36px] min-w-[36px] rounded-xl cursor-pointer flex items-center justify-center"
+                className="btn-3d-icon min-h-[40px] min-w-[40px] rounded-xl cursor-pointer flex items-center justify-center disabled:opacity-50"
                 aria-label="Tutup dialog penolakan"
               >
                 <X className="w-4 h-4" />
@@ -568,12 +590,12 @@ export const LeaveApprovalPanel: React.FC<LeaveApprovalPanelProps> = ({
       {/* CANCEL CONFIRMATION MODAL */}
       {cancelConfirmTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-confirm-title"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
             <h3 id="cancel-confirm-title" className="text-base font-bold text-slate-900 dark:text-white">
               Batalkan {cancelConfirmTarget.status === 'APPROVED' ? 'Jadwal Disetujui' : 'Pengajuan'}?
             </h3>

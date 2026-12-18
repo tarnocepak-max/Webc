@@ -210,9 +210,29 @@ test('Global layout, modal, nav, and role UI components enforce responsive/anti-
   const mapsSrc = readWorkspaceFile('src/components/maps/MonitoringMapsView.tsx');
   assert.ok(mapsSrc.includes('w-full sm:w-auto max-w-full min-w-0'));
 
-  const leaveSrc = readWorkspaceFile('src/components/leave/StaffLeaveScheduleView.tsx');
-  assert.ok(leaveSrc.includes('max-h-[92dvh]'));
-  assert.ok(leaveSrc.includes('min-w-[40px] min-h-[40px]'));
+  const leaveRosterSrc = readWorkspaceFile('src/components/leave/LeaveRosterTab.tsx');
+  const leaveApprovalSrc = readWorkspaceFile('src/components/leave/LeaveApprovalPanel.tsx');
+  const leaveCalendarSrc = readWorkspaceFile('src/components/leave/ScheduleCalendarPanel.tsx');
+  const leaveSettingsModalSrc = readWorkspaceFile('src/components/leave/StaffLeaveSettingsModal.tsx');
+  const leaveAutoPreviewSrc = readWorkspaceFile('src/components/leave/AutoSchedulePreviewModal.tsx');
+  assert.ok(leaveRosterSrc.includes('max-h-[92dvh]'), 'LeaveRosterTab modal must cap height to 92dvh');
+  assert.ok(leaveApprovalSrc.includes('max-h-[92dvh]'), 'LeaveApprovalPanel modal must cap height to 92dvh');
+  assert.ok(
+    leaveSettingsModalSrc.includes('max-h-[92dvh]') || leaveSettingsModalSrc.includes('max-h-[92vh]'),
+    'StaffLeaveSettingsModal must cap viewport height'
+  );
+  assert.ok(
+    leaveAutoPreviewSrc.includes('max-h-[92dvh]') || leaveAutoPreviewSrc.includes('max-h-[92vh]'),
+    'AutoSchedulePreviewModal must cap viewport height'
+  );
+  assert.ok(
+    leaveRosterSrc.includes('min-h-[40px] min-w-[40px]') || leaveRosterSrc.includes('min-w-[40px] min-h-[40px]'),
+    'LeaveRosterTab icon buttons must preserve 40px touch targets'
+  );
+  assert.ok(
+    leaveCalendarSrc.includes('min-h-[40px] min-w-[40px]') || leaveCalendarSrc.includes('min-w-[40px] min-h-[40px]'),
+    'ScheduleCalendarPanel nav buttons must preserve 40px touch targets'
+  );
 
   const dbSrc = readWorkspaceFile('src/components/database/DatabaseManagementView.tsx');
   assert.ok(dbSrc.includes('xl:grid-cols-7'));

@@ -45,9 +45,18 @@ test('Architecture invariants: non-blocking login, Attendance-before-GPS sequenc
 
   // 2. Attendance gate is NOT blocked by GPS connection; background GPS waits for installerAttendanceCleared
   assert.equal(appSrc.includes('if (isInstaller && !isInstallerGpsConnected)'), false);
-  assert.match(appSrc, /setInstallerAttendanceCleared\(isAttendanceCleared\)/);
-  assert.match(appSrc, /isInstaller && isAttendanceCleared && !currentUser\?\.mustChangePassword/);
-  assert.match(appCtxSrc, /if \(currentUser\.mustChangePassword \|\| !installerAttendanceCleared\)/);
+  assert.match(
+    appSrc,
+    /setInstallerAttendanceCleared\(isAttendanceCleared && !isLeaveRestricted && !isLeaveVerificationFailed\)/
+  );
+  assert.match(
+    appSrc,
+    /isInstaller && isAttendanceCleared && !currentUser\?\.mustChangePassword && !isLeaveRestricted && !isLeaveVerificationFailed/
+  );
+  assert.match(
+    appCtxSrc,
+    /if\s*\(\s*currentUser\.mustChangePassword\s*\|\|\s*!installerAttendanceCleared\s*\|\|\s*staffAccessMode === 'LEAVE_RESTRICTED'\s*\|\|\s*Boolean\(leaveAccessVerificationError\)\s*\)\s*\{\s*setInstallerAutoGpsStage\(null\);\s*if\s*\(\s*staffAccessMode === 'LEAVE_RESTRICTED'\s*\|\|\s*Boolean\(leaveAccessVerificationError\)\s*\)\s*\{\s*installerGpsTracker\.stopTracking\(\);/
+  );
 
   // 3. Single-flight guard prevents duplicate background GPS initialization for same (userId, sessionId)
   assert.match(appCtxSrc, /const attemptKey = `\$\{currentUser\.id\}:\$\{sessionIdFromStorage \|\| 'default'\}`;/);

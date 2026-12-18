@@ -108,6 +108,31 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
   const [bulkDate, setBulkDate] = useState<string>(todayDate);
   const [bulkSaving, setBulkSaving] = useState<boolean>(false);
 
+  // Keyboard Escape handler: closes only the topmost active dialog when not submitting
+  useEffect(() => {
+    if (!editingCell && !editingGroupStaff && !showResetModal && !mobileDetailStaff) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (editingCell) {
+        if (!savingCell) setEditingCell(null);
+        return;
+      }
+      if (editingGroupStaff) {
+        if (!savingGroup) setEditingGroupStaff(null);
+        return;
+      }
+      if (showResetModal) {
+        if (!resettingRoster) setShowResetModal(false);
+        return;
+      }
+      if (mobileDetailStaff) {
+        setMobileDetailStaff(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingCell, savingCell, editingGroupStaff, savingGroup, showResetModal, resettingRoster, mobileDetailStaff]);
+
   const loadRoster = useCallback(async () => {
     setLoading(true);
     setSchemaMissing(false);
@@ -1391,11 +1416,16 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
       {/* MODAL: UBAH SEL TABEL JADWAL */}
       {editingCell && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="roster-edit-cell-title"
+        >
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 id="roster-edit-cell-title" className="text-base font-bold text-slate-900 dark:text-white">
                   Ubah Jadwal Sel — {editingCell.staff.name}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5 tabular-nums">
@@ -1405,8 +1435,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               </div>
               <button
                 type="button"
+                disabled={savingCell}
                 onClick={() => setEditingCell(null)}
-                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
+                className="btn-3d-icon min-h-[40px] min-w-[40px] rounded-xl cursor-pointer flex items-center justify-center disabled:opacity-50"
                 aria-label="Tutup modal"
               >
                 <X className="w-4 h-4" />
@@ -1495,11 +1526,16 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
       {/* MODAL: TETAPKAN GRUP JADWAL (G1-G4) */}
       {editingGroupStaff && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="roster-group-modal-title"
+        >
+          <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 id="roster-group-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
                   Tetapkan Grup Libur
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-[#CEC0E8] mt-0.5">
@@ -1509,8 +1545,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               </div>
               <button
                 type="button"
+                disabled={savingGroup}
                 onClick={() => setEditingGroupStaff(null)}
-                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
+                className="btn-3d-icon min-h-[40px] min-w-[40px] rounded-xl cursor-pointer flex items-center justify-center disabled:opacity-50"
                 aria-label="Tutup modal grup"
               >
                 <X className="w-4 h-4" />
@@ -1571,11 +1608,16 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
 
       {/* MODAL KONFIRMASI: RESET JADWAL STAFF */}
       {showResetModal && roster && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
+        <div
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="roster-reset-modal-title"
+        >
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#1E1238] border border-slate-200 dark:border-white/15 p-5 space-y-4 shadow-2xl text-xs">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <h3 id="roster-reset-modal-title" className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <RotateCcw className="w-4 h-4 text-rose-600 dark:text-rose-300" />
                   <span>Reset Jadwal Staff?</span>
                 </h3>
@@ -1585,8 +1627,9 @@ export const LeaveRosterTab: React.FC<LeaveRosterTabProps> = ({
               </div>
               <button
                 type="button"
+                disabled={resettingRoster}
                 onClick={() => setShowResetModal(false)}
-                className="btn-3d-icon p-1.5 rounded-lg cursor-pointer"
+                className="btn-3d-icon min-h-[40px] min-w-[40px] rounded-xl cursor-pointer flex items-center justify-center disabled:opacity-50"
                 aria-label="Tutup modal reset jadwal"
               >
                 <X className="w-4 h-4" />

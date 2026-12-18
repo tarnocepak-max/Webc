@@ -466,13 +466,17 @@ test('UI Audit #2 & #3: Leader Assign WO removes Ganti Password & Smart Dispatch
   assert.match(quotaModalsSrc, /if\s*\(!canManageQuota\s*\|\|\s*isSaving\)\s*return/);
 });
 
-test('UI Audit #4: Overdue WO removes all checkboxes & selection toolbar and standardizes actions into Kebab Menu (⋮)', () => {
+test('UI Audit #4: Overdue WO gates Bulk Reschedule selection by permission & eligibility while preserving Kebab Menu (⋮)', () => {
   const overdueSrc = readWorkspaceFile('src/components/tickets/OverdueWorkOrdersView.tsx');
 
-  assert.doesNotMatch(overdueSrc, /type="checkbox"/);
-  assert.doesNotMatch(overdueSrc, /TableSelectionToolbar/);
-  assert.doesNotMatch(overdueSrc, /selectedTicketIds/);
-  assert.doesNotMatch(overdueSrc, /Pilih Semua di Halaman/);
+  // Official Bulk Reschedule selection must remain strictly permission-, mode-, and eligibility-gated
+  assert.match(overdueSrc, /const showSelectionControls = canRoleRescheduleOverdue && viewMode === 'overdue';/);
+  assert.match(overdueSrc, /disabled=\{!elig\.eligible\}/);
+  assert.match(overdueSrc, /\{showSelectionControls && selectedIds\.length > 0 && \(\s*<TableSelectionToolbar/);
+  assert.match(overdueSrc, /evaluateOverdueRescheduleEligibility/);
+  assert.match(overdueSrc, /reconcileSelectedIds/);
+  // Table row must not attach row-level click handler that conflicts with bulk selection checkbox
+  assert.equal(/<tr[^>]*onClick=/.test(overdueSrc), false, 'Overdue WO rows must isolate checkbox from row click');
 
   // Standardized Kebab Menu with Reschedule (Buat WO Baru) preserved
   assert.match(overdueSrc, /ActionDropdownMenu/);

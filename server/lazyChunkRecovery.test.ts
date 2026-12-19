@@ -115,6 +115,131 @@ test('registerVitePreloadErrorHandler reloads exactly once via sessionStorage gu
   cleanup();
 });
 
+type EnvSnapshot = Record<string, string>;
+
+function snapshotProcessEnv(): EnvSnapshot {
+  const snapshot: EnvSnapshot = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) {
+      snapshot[key] = value;
+    }
+  }
+  return snapshot;
+}
+
+function restoreProcessEnv(snapshot: EnvSnapshot): void {
+  for (const key of Object.keys(process.env)) {
+    if (!Object.prototype.hasOwnProperty.call(snapshot, key)) {
+      delete process.env[key];
+    }
+  }
+  for (const [key, value] of Object.entries(snapshot)) {
+    process.env[key] = value;
+  }
+}
+
+async function safeCloseHttpServer(server: http.Server | null): Promise<void> {
+  if (!server || !server.listening) return;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(), 2000);
+    if (typeof (timer as { unref?: () => void }).unref === 'function') {
+      timer.unref();
+    }
+    try {
+      server.closeAllConnections?.();
+    } catch {
+      // Ignore connection teardown errors during cleanup
+    }
+    server.close(err => {
+      clearTimeout(timer);
+      if (err) {
+        reject(err);
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+async function runWithProductionEnvAndServer(options: {
+  createApp: () => Promise<any>;
+  createServer?: (app: any) => http.Server;
+  listenServer?: (server: http.Server) => Promise<void>;
+  closeServer?: (server: http.Server) => Promise<void>;
+  mutateEnv?: () => void;
+  run: (server: http.Server) => Promise<void>;
+}): Promise<void> {
+  const envSnapshot = snapshotProcessEnv();
+  let server: http.Server | null = null;
+  let primaryError: unknown = null;
+  let hasPrimaryError = false;
+
+  try {
+    process.env.NODE_ENV = 'production';
+    options.mutateEnv?.();
+
+    const app = await options.createApp();
+    server = options.createServer ? options.createServer(app) : http.createServer(app);
+
+    if (options.listenServer) {
+      await options.listenServer(server);
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const target = server!;
+        const onError = (err: Error) => {
+          reject(err);
+        };
+        target.once('error', onError);
+        target.listen(0, '127.0.0.1', () => {
+          target.removeListener('error', onError);
+          resolve();
+        });
+      });
+    }
+
+    await options.run(server);
+  } catch (err) {
+    hasPrimaryError = true;
+    primaryError = err;
+  } finally {
+    const cleanupErrors: unknown[] = [];
+
+    if (server) {
+      try {
+        if (options.closeServer) {
+          await options.closeServer(server);
+        } else {
+          await safeCloseHttpServer(server);
+        }
+      } catch (closeErr) {
+        cleanupErrors.push(closeErr);
+      }
+    }
+
+    try {
+      restoreProcessEnv(envSnapshot);
+    } catch (envErr) {
+      cleanupErrors.push(envErr);
+    }
+
+    if (hasPrimaryError) {
+      if (cleanupErrors.length > 0) {
+        // Never mask the primary error with secondary cleanup failures
+        for (const err of cleanupErrors) {
+          console.error('[lazyChunkRecovery.test cleanup warning]:', err);
+        }
+      }
+    } else if (cleanupErrors.length > 0) {
+      hasPrimaryError = true;
+      primaryError = cleanupErrors[0];
+    }
+  }
+
+  if (hasPrimaryError) {
+    throw primaryError;
+  }
+}
+
 test('Production dist/assets contains MonitoringMapsView chunk and Express production static serving enforces cache headers + 404 on missing JS chunks', async () => {
   const rootDir = process.cwd();
   const distAssetsDir = path.join(rootDir, 'dist', 'assets');
@@ -124,42 +249,123 @@ test('Production dist/assets contains MonitoringMapsView chunk and Express produ
   const mapsChunk = files.find(f => f.startsWith('MonitoringMapsView-') && f.endsWith('.js'));
   assert.ok(mapsChunk, `Expected MonitoringMapsView-*.js in dist/assets, found: ${files.join(', ')}`);
 
-  const prevNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'production';
-  const { createExpressApp } = await import('../server.ts');
-  const app = await createExpressApp({ skipVite: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  await runWithProductionEnvAndServer({
+    createApp: async () => {
+      const { createExpressApp } = await import('../server.ts');
+      return createExpressApp({ skipVite: true });
+    },
+    run: async server => {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+      // 1. Existing hashed MonitoringMapsView chunk -> 200 JS + immutable cache
+      const validChunkRes = await fetch(`${baseUrl}/assets/${mapsChunk}`);
+      assert.equal(validChunkRes.status, 200);
+      assert.match(validChunkRes.headers.get('content-type') || '', /javascript/);
+      assert.match(validChunkRes.headers.get('cache-control') || '', /immutable/);
+
+      // 2. Stale / missing chunk (MonitoringMapsView-B6b4CiTn.js) -> 404 NOT SPA HTML fallback
+      const missingChunkRes = await fetch(`${baseUrl}/assets/MonitoringMapsView-B6b4CiTn.js`);
+      assert.equal(missingChunkRes.status, 404);
+      const missingBody = await missingChunkRes.text();
+      assert.equal(missingBody.includes('<!doctype html>'), false);
+
+      // 3. Root / & index.html -> 200 text/html with no-store/no-cache
+      const htmlRes = await fetch(`${baseUrl}/`);
+      assert.equal(htmlRes.status, 200);
+      assert.match(htmlRes.headers.get('content-type') || '', /text\/html/);
+      assert.match(htmlRes.headers.get('cache-control') || '', /no-store/);
+      assert.match(htmlRes.headers.get('cache-control') || '', /no-cache/);
+    }
+  });
+});
+
+test('Environment & server cleanup restores NODE_ENV and extra env vars on createExpressApp failure, listen failure, assertion error, and non-masking close failure', async () => {
+  const originalSnapshot = snapshotProcessEnv();
+  const sentinelKey = '__MORAJAWS_TEST_ENV_SENTINEL__';
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalSentinel = process.env[sentinelKey];
 
   try {
-    const addr = server.address() as { port: number };
-    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    // 1. createExpressApp throws
+    delete process.env.NODE_ENV;
+    delete process.env[sentinelKey];
+    await assert.rejects(
+      () =>
+        runWithProductionEnvAndServer({
+          mutateEnv: () => {
+            process.env[sentinelKey] = 'mutated-during-create';
+          },
+          createApp: async () => {
+            throw new Error('simulated createExpressApp failure');
+          },
+          run: async () => {}
+        }),
+      /simulated createExpressApp failure/
+    );
+    assert.equal(process.env.NODE_ENV, undefined);
+    assert.equal(process.env[sentinelKey], undefined);
 
-    // 1. Existing hashed MonitoringMapsView chunk -> 200 JS + immutable cache
-    const validChunkRes = await fetch(`${baseUrl}/assets/${mapsChunk}`);
-    assert.equal(validChunkRes.status, 200);
-    assert.match(validChunkRes.headers.get('content-type') || '', /javascript/);
-    assert.match(validChunkRes.headers.get('cache-control') || '', /immutable/);
+    // 2. server.listen fails (server instance still passed to closeServer and env restored)
+    process.env.NODE_ENV = 'development';
+    process.env[sentinelKey] = 'initial-value';
+    let closeCalledOnListenFail = false;
+    await assert.rejects(
+      () =>
+        runWithProductionEnvAndServer({
+          mutateEnv: () => {
+            process.env[sentinelKey] = 'mutated-during-listen';
+          },
+          createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
+          listenServer: async () => {
+            throw new Error('simulated listen failure');
+          },
+          closeServer: async () => {
+            closeCalledOnListenFail = true;
+          },
+          run: async () => {}
+        }),
+      /simulated listen failure/
+    );
+    assert.equal(closeCalledOnListenFail, true);
+    assert.equal(process.env.NODE_ENV, 'development');
+    assert.equal(process.env[sentinelKey], 'initial-value');
 
-    // 2. Stale / missing chunk (MonitoringMapsView-B6b4CiTn.js) -> 404 NOT SPA HTML fallback
-    const missingChunkRes = await fetch(`${baseUrl}/assets/MonitoringMapsView-B6b4CiTn.js`);
-    assert.equal(missingChunkRes.status, 404);
-    const missingBody = await missingChunkRes.text();
-    assert.equal(missingBody.includes('<!doctype html>'), false);
-
-    // 3. Root / & index.html -> 200 text/html with no-store/no-cache
-    const htmlRes = await fetch(`${baseUrl}/`);
-    assert.equal(htmlRes.status, 200);
-    assert.match(htmlRes.headers.get('content-type') || '', /text\/html/);
-    assert.match(htmlRes.headers.get('cache-control') || '', /no-store/);
-    assert.match(htmlRes.headers.get('cache-control') || '', /no-cache/);
+    // 3. Assertion fails AND closeServer throws -> primary error MUST NOT be masked, env still restored
+    let closeCalledOnAssertionFail = false;
+    await assert.rejects(
+      () =>
+        runWithProductionEnvAndServer({
+          mutateEnv: () => {
+            process.env[sentinelKey] = 'mutated-during-assertion';
+          },
+          createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
+          closeServer: async server => {
+            closeCalledOnAssertionFail = true;
+            await safeCloseHttpServer(server);
+            throw new Error('secondary close error should not mask primary');
+          },
+          run: async () => {
+            throw new Error('primary assertion failure');
+          }
+        }),
+      /primary assertion failure/
+    );
+    assert.equal(closeCalledOnAssertionFail, true);
+    assert.equal(process.env.NODE_ENV, 'development');
+    assert.equal(process.env[sentinelKey], 'initial-value');
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevNodeEnv === undefined) {
+    if (originalNodeEnv === undefined) {
       delete process.env.NODE_ENV;
     } else {
-      process.env.NODE_ENV = prevNodeEnv;
+      process.env.NODE_ENV = originalNodeEnv;
     }
+    if (originalSentinel === undefined) {
+      delete process.env[sentinelKey];
+    } else {
+      process.env[sentinelKey] = originalSentinel;
+    }
+    restoreProcessEnv(originalSnapshot);
   }
 });
 

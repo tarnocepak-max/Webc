@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
+import { resetSupabaseBackendClientForTesting } from '../server/supabaseClient.ts';
 import {
   parseImportAppointmentDateStrict,
   parseOverdueExportWorksheetRows
@@ -182,6 +183,8 @@ interface HardeningDbSnapshot {
   bulkOpStore: any;
   hasRolePermissions: boolean;
   rolePermissions: any;
+  hasSessions: boolean;
+  sessionsField: any;
   sessions: any[];
 }
 
@@ -201,6 +204,8 @@ function snapshotDbState(db: any, serverSessions: any[]): HardeningDbSnapshot {
     bulkOpStore: cloneSnapshot(db.bulkOpStore),
     hasRolePermissions,
     rolePermissions: hasRolePermissions ? cloneSnapshot(db.appSettings.role_permissions) : undefined,
+    hasSessions: Object.prototype.hasOwnProperty.call(db, 'sessions'),
+    sessionsField: cloneSnapshot(db.sessions),
     sessions: cloneSnapshot(serverSessions || [])
   };
 }
@@ -241,6 +246,11 @@ function restoreDbState(
   } else {
     delete db.bulkOpStore;
   }
+  if (snapshot.hasSessions) {
+    db.sessions = snapshot.sessionsField;
+  } else {
+    delete db.sessions;
+  }
   if (db.appSettings) {
     if (snapshot.hasRolePermissions) {
       db.appSettings.role_permissions = snapshot.rolePermissions;
@@ -254,16 +264,40 @@ function restoreDbState(
 }
 
 const ISOLATED_ENV_KEYS = [
+  'ALLOW_LOCAL_JSON_MODE',
   'ALLOW_LOCAL_JSON_DB',
   'LOCAL_JSON_DB_PATH',
   'NODE_ENV',
   'SUPABASE_URL',
   'VITE_SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SECRET_KEY',
   'SUPABASE_ANON_KEY',
   'VITE_SUPABASE_ANON_KEY',
-  'DATABASE_URL'
+  'DATABASE_URL',
+  'VERCEL',
+  'VERCEL_ENV',
+  'AWS_LAMBDA_FUNCTION_NAME',
+  'VERCEL_REGION'
 ];
+
+function applyIsolatedLocalEnv(tempDbFile: string) {
+  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+  process.env.ALLOW_LOCAL_JSON_DB = 'true';
+  process.env.NODE_ENV = 'test';
+  process.env.LOCAL_JSON_DB_PATH = tempDbFile;
+  delete process.env.SUPABASE_URL;
+  delete process.env.VITE_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_SECRET_KEY;
+  delete process.env.SUPABASE_ANON_KEY;
+  delete process.env.VITE_SUPABASE_ANON_KEY;
+  delete process.env.DATABASE_URL;
+  delete process.env.VERCEL;
+  delete process.env.VERCEL_ENV;
+  delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+  delete process.env.VERCEL_REGION;
+}
 
 function hashFileIfExists(filePath: string): string | null {
   if (!fs.existsSync(filePath)) return null;
@@ -274,9 +308,8 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
   const envSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
   const dataFile = path.resolve('data/morajaws_database.json');
   const operationalHashBefore = hashFileIfExists(dataFile);
-  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-hardening-e2e-'));
-  const tempDbFile = path.join(tempDbDir, 'test_db.json');
 
+  let tempDbDir: string | null = null;
   let server: http.Server | null = null;
   let dbRef: any = null;
   let sessionsRef: any[] | null = null;
@@ -284,15 +317,11 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
   let dbSnapshot: HardeningDbSnapshot | null = null;
 
   try {
-    process.env.ALLOW_LOCAL_JSON_DB = 'true';
-    process.env.NODE_ENV = 'test';
-    process.env.LOCAL_JSON_DB_PATH = tempDbFile;
-    delete process.env.SUPABASE_URL;
-    delete process.env.VITE_SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    delete process.env.SUPABASE_ANON_KEY;
-    delete process.env.VITE_SUPABASE_ANON_KEY;
-    delete process.env.DATABASE_URL;
+    tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-hardening-e2e-'));
+    const tempDbFile = path.join(tempDbDir, 'test_db.json');
+
+    applyIsolatedLocalEnv(tempDbFile);
+    resetSupabaseBackendClientForTesting();
 
     const {
       createExpressApp,
@@ -900,15 +929,21 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
       assert.ok(overdueViewSrc.includes(marker), `OverdueWorkOrdersView.tsx missing marker: ${marker}`);
     }
   } finally {
-    if (server) {
-      server.closeAllConnections?.();
-      await new Promise<void>(resolve => server!.close(() => resolve()));
+    try {
+      if (server) {
+        server.closeAllConnections?.();
+        await new Promise<void>(resolve => server!.close(() => resolve()));
+      }
+    } finally {
+      if (dbRef && sessionsRef && dbSnapshot && invalidateCacheRef) {
+        restoreDbState(dbRef, sessionsRef, dbSnapshot, invalidateCacheRef);
+      }
+      resetSupabaseBackendClientForTesting();
+      restoreEnvSnapshot(envSnapshot);
+      if (tempDbDir) {
+        fs.rmSync(tempDbDir, { recursive: true, force: true });
+      }
     }
-    if (dbRef && sessionsRef && dbSnapshot && invalidateCacheRef) {
-      restoreDbState(dbRef, sessionsRef, dbSnapshot, invalidateCacheRef);
-    }
-    restoreEnvSnapshot(envSnapshot);
-    fs.rmSync(tempDbDir, { recursive: true, force: true });
     assert.equal(
       hashFileIfExists(dataFile),
       operationalHashBefore,
@@ -921,71 +956,79 @@ test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak 
   const envSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
   const dataFile = path.resolve('data/morajaws_database.json');
   const operationalHashBefore = hashFileIfExists(dataFile);
-  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-hardening-iso-'));
-  const tempDbFile = path.join(tempDbDir, 'test_db.json');
 
-  const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = await import('../server.ts');
+  let tempDbDir: string | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((k?: string) => void) | null = null;
+  let preTestSnapshot: HardeningDbSnapshot | null = null;
 
-  const preTestSnapshot = snapshotDbState(db, SERVER_SESSIONS);
-  const staleJobId = 'job_stale_prior_run_idem_12';
+  try {
+    tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-hardening-iso-'));
+    const tempDbFile = path.join(tempDbDir, 'test_db.json');
 
-  // Seed a stale job in db.bulkOpStore simulating state left behind by an earlier test
-  (db as any).bulkOpStore = {
-    jobs: {
-      [staleJobId]: {
-        id: staleJobId,
-        jobType: 'bulk_reschedule',
-        status: 'completed',
-        idempotencyKey: 'idem-job-12',
-        createdById: 'u-disp-iso',
-        createdByName: 'Dispatch Iso',
-        createdByRole: 'dispatch',
-        chunkSize: 4,
-        totalItems: 1,
-        processedItems: 1,
-        succeededItems: 1,
-        failedItems: 0,
-        skippedItems: 0,
-        totalBatches: 1,
-        completedBatches: 1,
-        retryCount: 0,
-        params: { appointmentDate: '2026-11-28', reason: 'Stale job' },
-        summary: {},
-        createdAt: '2026-11-26T17:00:00.000Z',
-        updatedAt: '2026-11-26T17:00:00.000Z'
-      }
-    },
-    batches: {},
-    items: {}
-  };
-  const sentinelSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+    applyIsolatedLocalEnv(tempDbFile);
+    resetSupabaseBackendClientForTesting();
 
-  const runIsolatedCycle = async (label: string) => {
-    let server: http.Server | null = null;
-    const cycleSnapshot = snapshotDbState(db, SERVER_SESSIONS);
-    try {
-      process.env.ALLOW_LOCAL_JSON_DB = 'true';
-      process.env.NODE_ENV = 'test';
-      process.env.LOCAL_JSON_DB_PATH = tempDbFile;
-      delete process.env.SUPABASE_URL;
-      delete process.env.VITE_SUPABASE_URL;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-      delete process.env.SUPABASE_ANON_KEY;
-      delete process.env.VITE_SUPABASE_ANON_KEY;
-      delete process.env.DATABASE_URL;
+    const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = await import('../server.ts');
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
 
-      const testNow = new Date('2026-11-26T18:00:00.000Z');
-      const app = await createExpressApp({
-        skipVite: true,
-        apiOnly: true,
-        nowProvider: () => testNow
-      });
-      server = http.createServer(app);
-      await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
-      const address = server.address() as { port: number };
-      const baseUrl = `http://127.0.0.1:${address.port}`;
+    preTestSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+    const staleJobId = 'job_stale_prior_run_idem_12';
 
-      resetDbStateForTest(db, SERVER_SESSIONS, invalidateGlobalConfigCache);
+    // Seed a stale job in db.bulkOpStore simulating state left behind by an earlier test
+    (db as any).bulkOpStore = {
+      jobs: {
+        [staleJobId]: {
+          id: staleJobId,
+          jobType: 'bulk_reschedule',
+          status: 'completed',
+          idempotencyKey: 'idem-job-12',
+          createdById: 'u-disp-iso',
+          createdByName: 'Dispatch Iso',
+          createdByRole: 'dispatch',
+          chunkSize: 4,
+          totalItems: 1,
+          processedItems: 1,
+          succeededItems: 1,
+          failedItems: 0,
+          skippedItems: 0,
+          totalBatches: 1,
+          completedBatches: 1,
+          retryCount: 0,
+          params: { appointmentDate: '2026-11-28', reason: 'Stale job' },
+          summary: {},
+          createdAt: '2026-11-26T17:00:00.000Z',
+          updatedAt: '2026-11-26T17:00:00.000Z'
+        }
+      },
+      batches: {},
+      items: {}
+    };
+    const sentinelSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+
+    const runIsolatedCycle = async (label: string) => {
+      const cycleEnvSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
+      let server: http.Server | null = null;
+      const cycleSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+      try {
+        applyIsolatedLocalEnv(tempDbFile);
+        resetSupabaseBackendClientForTesting();
+
+        const testNow = new Date('2026-11-26T18:00:00.000Z');
+        const app = await createExpressApp({
+          skipVite: true,
+          apiOnly: true,
+          nowProvider: () => testNow
+        });
+        server = http.createServer(app);
+        await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+        const address = server.address() as { port: number };
+        const baseUrl = `http://127.0.0.1:${address.port}`;
+
+        resetDbStateForTest(db, SERVER_SESSIONS, invalidateGlobalConfigCache);
 
       const dispUser: any = {
         id: 'u-disp-iso',
@@ -1076,15 +1119,19 @@ test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak 
 
       return firstBody.job.jobId as string;
     } finally {
-      if (server) {
-        server.closeAllConnections?.();
-        await new Promise<void>(resolve => server!.close(() => resolve()));
+      try {
+        if (server) {
+          server.closeAllConnections?.();
+          await new Promise<void>(resolve => server!.close(() => resolve()));
+        }
+      } finally {
+        restoreDbState(db, SERVER_SESSIONS, cycleSnapshot, invalidateGlobalConfigCache);
+        resetSupabaseBackendClientForTesting();
+        restoreEnvSnapshot(cycleEnvSnapshot);
       }
-      restoreDbState(db, SERVER_SESSIONS, cycleSnapshot, invalidateGlobalConfigCache);
     }
   };
 
-  try {
     const jobA = await runIsolatedCycle('A');
     // Pre-existing sentinel snapshot in db.bulkOpStore MUST be intact after cycle A finishes
     assert.deepEqual((db as any).bulkOpStore, sentinelSnapshot.bulkOpStore);
@@ -1093,9 +1140,14 @@ test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak 
     assert.notEqual(jobA, jobB);
     assert.deepEqual((db as any).bulkOpStore, sentinelSnapshot.bulkOpStore);
   } finally {
-    restoreDbState(db, SERVER_SESSIONS, preTestSnapshot, invalidateGlobalConfigCache);
+    if (dbRef && sessionsRef && preTestSnapshot && invalidateCacheRef) {
+      restoreDbState(dbRef, sessionsRef, preTestSnapshot, invalidateCacheRef);
+    }
+    resetSupabaseBackendClientForTesting();
     restoreEnvSnapshot(envSnapshot);
-    fs.rmSync(tempDbDir, { recursive: true, force: true });
+    if (tempDbDir) {
+      fs.rmSync(tempDbDir, { recursive: true, force: true });
+    }
     assert.equal(
       hashFileIfExists(dataFile),
       operationalHashBefore,

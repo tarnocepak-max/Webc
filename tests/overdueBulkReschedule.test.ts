@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { resetSupabaseBackendClientForTesting } from '../server/supabaseClient.ts';
 import type { Ticket, User } from '../src/types/index.ts';
 import {
   computePageSelectionState,
@@ -178,15 +179,21 @@ test('Bulk Overdue Selection & Validation pure helpers behave accurately', () =>
 
 test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial failure rollback, RBAC, scope, and idempotency', async () => {
   const envKeys = [
+    'ALLOW_LOCAL_JSON_MODE',
     'ALLOW_LOCAL_JSON_DB',
     'LOCAL_JSON_DB_PATH',
     'NODE_ENV',
     'SUPABASE_URL',
     'VITE_SUPABASE_URL',
     'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_SECRET_KEY',
     'SUPABASE_ANON_KEY',
     'VITE_SUPABASE_ANON_KEY',
-    'DATABASE_URL'
+    'DATABASE_URL',
+    'VERCEL',
+    'VERCEL_ENV',
+    'AWS_LAMBDA_FUNCTION_NAME',
+    'VERCEL_REGION'
   ];
   const envSnapshot: Record<string, string | undefined> = {};
   for (const k of envKeys) envSnapshot[k] = process.env[k];
@@ -195,64 +202,102 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
   const hashFile = (p: string) =>
     fs.existsSync(p) ? crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') : null;
   const operationalHashBefore = hashFile(dataFile);
-  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-bulk-resched-'));
-  const tempDbFile = path.join(tempDbDir, 'test_db.json');
-
-  process.env.ALLOW_LOCAL_JSON_DB = 'true';
-  process.env.NODE_ENV = 'test';
-  process.env.LOCAL_JSON_DB_PATH = tempDbFile;
-  delete process.env.SUPABASE_URL;
-  delete process.env.VITE_SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.VITE_SUPABASE_ANON_KEY;
-  delete process.env.DATABASE_URL;
-
-  const {
-    createExpressApp,
-    db,
-    SERVER_SESSIONS,
-    invalidateGlobalConfigCache,
-    backendRealtimeBus
-  } = await import('../server.ts');
-
   const clone = <T,>(v: T): T => (v === undefined ? (undefined as T) : JSON.parse(JSON.stringify(v)));
-  const hasRolePermissions = Boolean(
-    db.appSettings && Object.prototype.hasOwnProperty.call(db.appSettings, 'role_permissions')
-  );
-  const snapshot = {
-    tickets: clone(db.tickets || []),
-    users: clone(db.users || []),
-    auditLogs: clone(db.auditLogs || []),
-    ticketMessages: clone(db.ticketMessages || []),
-    assignmentHistory: clone(db.assignmentHistory || []),
-    hasRescheduleJobs: Object.prototype.hasOwnProperty.call(db, 'rescheduleJobs'),
-    rescheduleJobs: clone((db as any).rescheduleJobs),
-    hasBulkOpStore: Object.prototype.hasOwnProperty.call(db, 'bulkOpStore'),
-    bulkOpStore: clone((db as any).bulkOpStore),
-    hasRolePermissions,
-    rolePermissions: hasRolePermissions ? clone(db.appSettings.role_permissions) : undefined,
-    sessions: clone(SERVER_SESSIONS || [])
-  };
 
-  // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB
-  const currentTestNow = new Date('2026-11-26T18:00:00.000Z');
+  let tempDbDir: string | null = null;
   let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((k?: string) => void) | null = null;
+  let realtimeBusRef: any = null;
+  let snapshot: {
+    tickets: any[];
+    users: any[];
+    auditLogs: any[];
+    ticketMessages: any[];
+    assignmentHistory: any[];
+    hasRescheduleJobs: boolean;
+    rescheduleJobs: any;
+    hasBulkOpStore: boolean;
+    bulkOpStore: any;
+    hasRolePermissions: boolean;
+    rolePermissions: any;
+    hasSessions: boolean;
+    sessionsField: any;
+    sessions: any[];
+  } | null = null;
+
   const realtimeEvents: Array<{ table: string; eventType: string; record: any }> = [];
   const onRealtimeChange = (ev: any) => {
     realtimeEvents.push({ table: ev.table, eventType: ev.eventType, record: ev.record });
   };
 
   try {
-  const app = await createExpressApp({
-    skipVite: true,
-    apiOnly: true,
-    nowProvider: () => currentTestNow
-  });
-  server = http.createServer(app);
-  await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+    tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-bulk-resched-'));
+    const tempDbFile = path.join(tempDbDir, 'test_db.json');
+
+    process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+    process.env.ALLOW_LOCAL_JSON_DB = 'true';
+    process.env.NODE_ENV = 'test';
+    process.env.LOCAL_JSON_DB_PATH = tempDbFile;
+    delete process.env.SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_SECRET_KEY;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.VITE_SUPABASE_ANON_KEY;
+    delete process.env.DATABASE_URL;
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.VERCEL_REGION;
+
+    resetSupabaseBackendClientForTesting();
+
+    const {
+      createExpressApp,
+      db,
+      SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      backendRealtimeBus
+    } = await import('../server.ts');
+
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    realtimeBusRef = backendRealtimeBus;
+
+    const hasRolePermissions = Boolean(
+      db.appSettings && Object.prototype.hasOwnProperty.call(db.appSettings, 'role_permissions')
+    );
+    snapshot = {
+      tickets: clone(db.tickets || []),
+      users: clone(db.users || []),
+      auditLogs: clone(db.auditLogs || []),
+      ticketMessages: clone(db.ticketMessages || []),
+      assignmentHistory: clone(db.assignmentHistory || []),
+      hasRescheduleJobs: Object.prototype.hasOwnProperty.call(db, 'rescheduleJobs'),
+      rescheduleJobs: clone((db as any).rescheduleJobs),
+      hasBulkOpStore: Object.prototype.hasOwnProperty.call(db, 'bulkOpStore'),
+      bulkOpStore: clone((db as any).bulkOpStore),
+      hasRolePermissions,
+      rolePermissions: hasRolePermissions ? clone(db.appSettings.role_permissions) : undefined,
+      hasSessions: Object.prototype.hasOwnProperty.call(db, 'sessions'),
+      sessionsField: clone(db.sessions),
+      sessions: clone(SERVER_SESSIONS || [])
+    };
+
+    // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB
+    const currentTestNow = new Date('2026-11-26T18:00:00.000Z');
+    const app = await createExpressApp({
+      skipVite: true,
+      apiOnly: true,
+      nowProvider: () => currentTestNow
+    });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
 
   db.tickets = [];
   db.users = [];
@@ -660,7 +705,8 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
       assert.equal((byId.get(woBulkRollback.id) as any).status, 'failed');
       assert.equal((byId.get(woBulkRollback.id) as any).code, 'RESCHEDULE_TRANSACTION_FAILED');
     } finally {
-      process.env.NODE_ENV = prevNodeEnv;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
     }
 
     // 7. All Fail Batch -> zero new WOs created
@@ -766,32 +812,46 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
     assert.ok(supabaseDbSrc.includes('bulkRescheduleWorkOrderAppointments'));
     assert.ok(supabaseDbSrc.includes('/api/work-orders/bulk-reschedule-appointment'));
   } finally {
-    backendRealtimeBus.off('change', onRealtimeChange);
-    if (server) {
-      server.closeAllConnections?.();
-      await new Promise<void>(resolve => server!.close(() => resolve()));
+    try {
+      if (realtimeBusRef) {
+        realtimeBusRef.off('change', onRealtimeChange);
+      }
+      if (server) {
+        server.closeAllConnections?.();
+        await new Promise<void>(resolve => server!.close(() => resolve()));
+      }
+    } finally {
+      if (dbRef && snapshot) {
+        dbRef.tickets = snapshot.tickets;
+        dbRef.users = snapshot.users;
+        dbRef.auditLogs = snapshot.auditLogs;
+        dbRef.ticketMessages = snapshot.ticketMessages;
+        dbRef.assignmentHistory = snapshot.assignmentHistory;
+        if (snapshot.hasRescheduleJobs) dbRef.rescheduleJobs = snapshot.rescheduleJobs;
+        else delete dbRef.rescheduleJobs;
+        if (snapshot.hasBulkOpStore) dbRef.bulkOpStore = snapshot.bulkOpStore;
+        else delete dbRef.bulkOpStore;
+        if (snapshot.hasSessions) dbRef.sessions = snapshot.sessionsField;
+        else delete dbRef.sessions;
+        if (dbRef.appSettings) {
+          if (snapshot.hasRolePermissions) dbRef.appSettings.role_permissions = snapshot.rolePermissions;
+          else delete dbRef.appSettings.role_permissions;
+        }
+      }
+      if (sessionsRef && snapshot) {
+        sessionsRef.length = 0;
+        sessionsRef.push(...snapshot.sessions);
+      }
+      invalidateCacheRef?.('role_permissions');
+      resetSupabaseBackendClientForTesting();
+      for (const [k, v] of Object.entries(envSnapshot)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      if (tempDbDir) {
+        fs.rmSync(tempDbDir, { recursive: true, force: true });
+      }
     }
-    db.tickets = snapshot.tickets;
-    db.users = snapshot.users;
-    db.auditLogs = snapshot.auditLogs;
-    db.ticketMessages = snapshot.ticketMessages;
-    db.assignmentHistory = snapshot.assignmentHistory;
-    if (snapshot.hasRescheduleJobs) (db as any).rescheduleJobs = snapshot.rescheduleJobs;
-    else delete (db as any).rescheduleJobs;
-    if (snapshot.hasBulkOpStore) (db as any).bulkOpStore = snapshot.bulkOpStore;
-    else delete (db as any).bulkOpStore;
-    if (db.appSettings) {
-      if (snapshot.hasRolePermissions) db.appSettings.role_permissions = snapshot.rolePermissions;
-      else delete db.appSettings.role_permissions;
-    }
-    SERVER_SESSIONS.length = 0;
-    SERVER_SESSIONS.push(...snapshot.sessions);
-    invalidateGlobalConfigCache('role_permissions');
-    for (const [k, v] of Object.entries(envSnapshot)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-    fs.rmSync(tempDbDir, { recursive: true, force: true });
     assert.equal(
       hashFile(dataFile),
       operationalHashBefore,

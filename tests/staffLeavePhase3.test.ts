@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createExpressApp, SERVER_SESSIONS, db, saveDatabaseToDisk } from '../server.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { hashPasswordWithBcrypt } from '../server/customAuthService.ts';
 import {
   DEFAULT_STAFF_LEAVE_ROLE_POLICIES,
@@ -465,189 +467,258 @@ test('validateSelfProfileUpdatePayload rejects forbidden fields and accepts vali
 });
 
 test('End-to-end HTTP endpoints: /api/profile, /api/attendance/today gate, leave workflow, notifications + /api/sync/delta, and 409 WO block + superadmin override', async () => {
-  resetSupabaseBackendClientForTesting();
-
-  const snapshot = {
-    users: [...db.users],
-    tickets: [...db.tickets],
-    assignmentHistory: [...db.assignmentHistory],
-    auditLogs: [...db.auditLogs],
-    staffAttendance: [...(db.staffAttendance || [])],
-    staffPresence: [...(db.staffPresence || [])],
-    staffLeavePolicies: [...(db.staffLeavePolicies || [])],
-    staffLeaveQuotas: [...(db.staffLeaveQuotas || [])],
-    staffLeaveScheduleRules: [...(db.staffLeaveScheduleRules || [])],
-    staffNationalHolidays: [...(db.staffNationalHolidays || [])],
-    staffLeaveRequests: [...(db.staffLeaveRequests || [])],
-    staffWorkSchedules: [...(db.staffWorkSchedules || [])],
-    staffNotifications: [...(db.staffNotifications || [])],
-    sessionsCount: SERVER_SESSIONS.length
-  };
-
-  const saPassHash = await hashPasswordWithBcrypt('SuperStrong!123');
-  const instPassHash = await hashPasswordWithBcrypt('InstallerStrong!123');
-  const testTodayWib = '2026-12-08';
-
-  const testUsers: any[] = [
-    {
-      id: 'u-sa-test',
-      name: 'Super Admin Uji',
-      username: 'sa_uji',
-      email: 'sauji@morajaws.net',
-      role: 'super_admin',
-      active: true,
-      passwordHash: saPassHash,
-      sessionVersion: 1,
-      createdAt: '2026-01-01T00:00:00Z'
-    },
-    {
-      id: 'u-leader-test',
-      name: 'Leader Uji',
-      username: 'leader_uji',
-      email: 'leaderuji@morajaws.net',
-      role: 'leader',
-      contractorId: 'ctr-test',
-      contractor: 'PT Uji Fiber',
-      area: 'Jakarta Selatan',
-      active: true,
-      passwordHash: saPassHash,
-      sessionVersion: 1,
-      createdAt: '2026-01-01T00:00:00Z'
-    },
-    {
-      id: 'u-inst-leave',
-      name: 'Teknisi Libur Uji',
-      username: 'inst_libur',
-      email: 'instlibur@morajaws.net',
-      role: 'installer',
-      contractorId: 'ctr-test',
-      contractor: 'PT Uji Fiber',
-      area: 'Jakarta Selatan',
-      active: true,
-      passwordHash: instPassHash,
-      sessionVersion: 1,
-      createdAt: '2026-01-01T00:00:00Z'
-    },
-    {
-      id: 'u-inst-active',
-      name: 'Teknisi Aktif Uji',
-      username: 'inst_aktif',
-      email: 'instaktif@morajaws.net',
-      role: 'installer',
-      contractorId: 'ctr-test',
-      contractor: 'PT Uji Fiber',
-      area: 'Jakarta Selatan',
-      active: true,
-      passwordHash: instPassHash,
-      sessionVersion: 1,
-      createdAt: '2026-01-01T00:00:00Z'
-    }
+  const envKeys = [
+    'ALLOW_LOCAL_JSON_MODE',
+    'ALLOW_LOCAL_JSON_DB',
+    'LOCAL_JSON_DB_PATH',
+    'NODE_ENV',
+    'SUPABASE_URL',
+    'VITE_SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'SUPABASE_ANON_KEY',
+    'VITE_SUPABASE_ANON_KEY',
+    'DATABASE_URL',
+    'VERCEL',
+    'VERCEL_ENV',
+    'AWS_LAMBDA_FUNCTION_NAME',
+    'VERCEL_REGION'
   ];
+  const envSnapshot: Record<string, string | undefined> = {};
+  for (const k of envKeys) envSnapshot[k] = process.env[k];
 
-  const testTickets: any[] = [
-    {
-      id: 'wo-test-1',
-      woNumber: 'WO2026TEST001',
-      ticketNumber: 'TCK-TEST-001',
-      date: testTodayWib,
-      appointmentDate: testTodayWib,
-      customerName: 'Pelanggan Satu',
-      area: 'Jakarta Selatan',
-      contractorId: 'ctr-test',
-      contractorName: 'PT Uji Fiber',
-      contactorName: 'PT Uji Fiber',
-      statusWOAgent: 'Pending',
-      statusWOInstaller: 'Unassigned',
-      isDeleted: false,
-      isArchived: false,
-      createdAt: `${testTodayWib}T01:00:00Z`,
-      updatedAt: `${testTodayWib}T01:00:00Z`
-    },
-    {
-      id: 'wo-test-2',
-      woNumber: 'WO2026TEST002',
-      ticketNumber: 'TCK-TEST-002',
-      date: testTodayWib,
-      appointmentDate: testTodayWib,
-      customerName: 'Pelanggan Dua',
-      area: 'Jakarta Selatan',
-      contractorId: 'ctr-test',
-      contractorName: 'PT Uji Fiber',
-      contactorName: 'PT Uji Fiber',
-      installerId: 'u-inst-active',
-      installerUid: 'u-inst-active',
-      installerName: 'Teknisi Aktif Uji',
-      statusWOAgent: 'Assigned',
-      statusWOInstaller: 'Assigned',
-      isDeleted: false,
-      isArchived: false,
-      createdAt: `${testTodayWib}T01:00:00Z`,
-      updatedAt: `${testTodayWib}T01:00:00Z`
-    }
-  ];
+  const cloneSnapshot = <T,>(value: T): T =>
+    value === undefined ? (undefined as T) : JSON.parse(JSON.stringify(value));
+  const hashFileIfExists = (filePath: string): string | null =>
+    fs.existsSync(filePath)
+      ? crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex')
+      : null;
 
-  db.users = testUsers;
-  db.tickets = testTickets;
-  db.assignmentHistory = [];
-  db.staffAttendance = [];
-  db.staffPresence = [];
-  db.staffLeavePolicies = [];
-  db.staffLeaveQuotas = [];
-  db.staffLeaveScheduleRules = [];
-  db.staffNationalHolidays = [];
-  db.staffLeaveRequests = [];
-  db.staffWorkSchedules = [];
-  db.staffNotifications = [];
+  const dataFile = path.resolve('data/morajaws_database.json');
+  const operationalHashBefore = hashFileIfExists(dataFile);
 
-  const app = await createExpressApp({
-    skipVite: true,
-    apiOnly: true,
-    nowProvider: () => new Date(`${testTodayWib}T03:00:00Z`)
-  });
-  // createExpressApp in local mode loads disk db on start; re-inject clean test fixtures after mount
-  db.users = testUsers;
-  db.tickets = testTickets;
-  db.assignmentHistory = [];
-  db.staffAttendance = [];
-  db.staffLeavePolicies = [];
-  db.staffLeaveQuotas = [];
-  db.staffLeaveScheduleRules = [];
-  db.staffNationalHolidays = [];
-  db.staffLeaveRequests = [];
-  db.staffWorkSchedules = [];
-  db.staffNotifications = [];
-
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  const addSession = (u: any) => {
-    const token = `tok_test_${u.id}_${crypto.randomBytes(6).toString('hex')}`;
-    SERVER_SESSIONS.push({
-      sessionId: `sess_${u.id}_${crypto.randomBytes(4).toString('hex')}`,
-      token,
-      userId: u.id,
-      username: u.username,
-      name: u.name,
-      role: u.role,
-      contractor: u.contractor,
-      contractorId: u.contractorId,
-      area: u.area,
-      sessionVersion: 1,
-      loginAt: new Date().toISOString(),
-      lastActivityAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-      status: 'active'
-    });
-    return token;
-  };
-
-  const saToken = addSession(testUsers[0]);
-  const leaderToken = addSession(testUsers[1]);
-  let instToken = addSession(testUsers[2]);
+  let tempDbDir: string | null = null;
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let snapshot: {
+    users: any[];
+    tickets: any[];
+    assignmentHistory: any[];
+    auditLogs: any[];
+    staffAttendance: any[];
+    staffPresence: any[];
+    staffLeavePolicies: any[];
+    staffLeaveQuotas: any[];
+    staffLeaveScheduleRules: any[];
+    staffNationalHolidays: any[];
+    staffLeaveRequests: any[];
+    staffWorkSchedules: any[];
+    staffNotifications: any[];
+    operationalDateOverride: any;
+    hasSessions: boolean;
+    sessionsField: any;
+    sessions: any[];
+  } | null = null;
 
   try {
+    tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-staff-leave-p3-'));
+    const tempDbFile = path.join(tempDbDir, 'test_db.json');
+
+    process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+    process.env.NODE_ENV = 'test';
+    process.env.LOCAL_JSON_DB_PATH = tempDbFile;
+    delete process.env.SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_SECRET_KEY;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.VITE_SUPABASE_ANON_KEY;
+    delete process.env.DATABASE_URL;
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.VERCEL_REGION;
+
+    resetSupabaseBackendClientForTesting();
+
+    const { createExpressApp, SERVER_SESSIONS, db } = await import('../server.ts');
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+
+    snapshot = {
+      users: cloneSnapshot(db.users || []),
+      tickets: cloneSnapshot(db.tickets || []),
+      assignmentHistory: cloneSnapshot(db.assignmentHistory || []),
+      auditLogs: cloneSnapshot(db.auditLogs || []),
+      staffAttendance: cloneSnapshot(db.staffAttendance || []),
+      staffPresence: cloneSnapshot(db.staffPresence || []),
+      staffLeavePolicies: cloneSnapshot(db.staffLeavePolicies || []),
+      staffLeaveQuotas: cloneSnapshot(db.staffLeaveQuotas || []),
+      staffLeaveScheduleRules: cloneSnapshot(db.staffLeaveScheduleRules || []),
+      staffNationalHolidays: cloneSnapshot(db.staffNationalHolidays || []),
+      staffLeaveRequests: cloneSnapshot(db.staffLeaveRequests || []),
+      staffWorkSchedules: cloneSnapshot(db.staffWorkSchedules || []),
+      staffNotifications: cloneSnapshot(db.staffNotifications || []),
+      operationalDateOverride: cloneSnapshot(db.operationalDateOverride),
+      hasSessions: Object.prototype.hasOwnProperty.call(db, 'sessions'),
+      sessionsField: cloneSnapshot(db.sessions),
+      sessions: cloneSnapshot(SERVER_SESSIONS || [])
+    };
+
+    const saPassHash = await hashPasswordWithBcrypt('SuperStrong!123');
+    const instPassHash = await hashPasswordWithBcrypt('InstallerStrong!123');
+    const testTodayWib = '2026-12-08';
+
+    const testUsers: any[] = [
+      {
+        id: 'u-sa-test',
+        name: 'Super Admin Uji',
+        username: 'sa_uji',
+        email: 'sauji@morajaws.net',
+        role: 'super_admin',
+        active: true,
+        passwordHash: saPassHash,
+        sessionVersion: 1,
+        createdAt: '2026-01-01T00:00:00Z'
+      },
+      {
+        id: 'u-leader-test',
+        name: 'Leader Uji',
+        username: 'leader_uji',
+        email: 'leaderuji@morajaws.net',
+        role: 'leader',
+        contractorId: 'ctr-test',
+        contractor: 'PT Uji Fiber',
+        area: 'Jakarta Selatan',
+        active: true,
+        passwordHash: saPassHash,
+        sessionVersion: 1,
+        createdAt: '2026-01-01T00:00:00Z'
+      },
+      {
+        id: 'u-inst-leave',
+        name: 'Teknisi Libur Uji',
+        username: 'inst_libur',
+        email: 'instlibur@morajaws.net',
+        role: 'installer',
+        contractorId: 'ctr-test',
+        contractor: 'PT Uji Fiber',
+        area: 'Jakarta Selatan',
+        active: true,
+        passwordHash: instPassHash,
+        sessionVersion: 1,
+        createdAt: '2026-01-01T00:00:00Z'
+      },
+      {
+        id: 'u-inst-active',
+        name: 'Teknisi Aktif Uji',
+        username: 'inst_aktif',
+        email: 'instaktif@morajaws.net',
+        role: 'installer',
+        contractorId: 'ctr-test',
+        contractor: 'PT Uji Fiber',
+        area: 'Jakarta Selatan',
+        active: true,
+        passwordHash: instPassHash,
+        sessionVersion: 1,
+        createdAt: '2026-01-01T00:00:00Z'
+      }
+    ];
+
+    const testTickets: any[] = [
+      {
+        id: 'wo-test-1',
+        woNumber: 'WO2026TEST001',
+        ticketNumber: 'TCK-TEST-001',
+        date: testTodayWib,
+        appointmentDate: testTodayWib,
+        customerName: 'Pelanggan Satu',
+        area: 'Jakarta Selatan',
+        contractorId: 'ctr-test',
+        contractorName: 'PT Uji Fiber',
+        contactorName: 'PT Uji Fiber',
+        statusWOAgent: 'Pending',
+        statusWOInstaller: 'Unassigned',
+        isDeleted: false,
+        isArchived: false,
+        createdAt: `${testTodayWib}T01:00:00Z`,
+        updatedAt: `${testTodayWib}T01:00:00Z`
+      },
+      {
+        id: 'wo-test-2',
+        woNumber: 'WO2026TEST002',
+        ticketNumber: 'TCK-TEST-002',
+        date: testTodayWib,
+        appointmentDate: testTodayWib,
+        customerName: 'Pelanggan Dua',
+        area: 'Jakarta Selatan',
+        contractorId: 'ctr-test',
+        contractorName: 'PT Uji Fiber',
+        contactorName: 'PT Uji Fiber',
+        installerId: 'u-inst-active',
+        installerUid: 'u-inst-active',
+        installerName: 'Teknisi Aktif Uji',
+        statusWOAgent: 'Assigned',
+        statusWOInstaller: 'Assigned',
+        isDeleted: false,
+        isArchived: false,
+        createdAt: `${testTodayWib}T01:00:00Z`,
+        updatedAt: `${testTodayWib}T01:00:00Z`
+      }
+    ];
+
+    const app = await createExpressApp({
+      skipVite: true,
+      apiOnly: true,
+      nowProvider: () => new Date(`${testTodayWib}T03:00:00Z`)
+    });
+    // createExpressApp in local mode loads disk db on start; inject clean test fixtures into isolated db after mount
+    db.users = testUsers;
+    db.tickets = testTickets;
+    db.assignmentHistory = [];
+    db.auditLogs = [];
+    db.staffAttendance = [];
+    db.staffPresence = [];
+    db.staffLeavePolicies = [];
+    db.staffLeaveQuotas = [];
+    db.staffLeaveScheduleRules = [];
+    db.staffNationalHolidays = [];
+    db.staffLeaveRequests = [];
+    db.staffWorkSchedules = [];
+    db.staffNotifications = [];
+    SERVER_SESSIONS.length = 0;
+
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const addSession = (u: any) => {
+      const token = `tok_test_${u.id}_${crypto.randomBytes(6).toString('hex')}`;
+      SERVER_SESSIONS.push({
+        sessionId: `sess_${u.id}_${crypto.randomBytes(4).toString('hex')}`,
+        token,
+        userId: u.id,
+        username: u.username,
+        name: u.name,
+        role: u.role,
+        contractor: u.contractor,
+        contractorId: u.contractorId,
+        area: u.area,
+        sessionVersion: 1,
+        loginAt: new Date().toISOString(),
+        lastActivityAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        status: 'active'
+      });
+      return token;
+    };
+
+    const saToken = addSession(testUsers[0]);
+    const leaderToken = addSession(testUsers[1]);
+    let instToken = addSession(testUsers[2]);
+
     // 1. Profile GET & PUT (privilege escalation blocked, normal update OK, username rotation requires valid password)
     const getProf = await fetch(`${baseUrl}/api/profile`, {
       headers: { Authorization: `Bearer ${instToken}` }
@@ -882,23 +953,48 @@ test('End-to-end HTTP endpoints: /api/profile, /api/attendance/today gate, leave
     const bulkJson = (await saBulkOverride.json()) as any;
     assert.equal(bulkJson.count, 1);
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    db.users = snapshot.users;
-    db.tickets = snapshot.tickets;
-    db.assignmentHistory = snapshot.assignmentHistory;
-    db.auditLogs = snapshot.auditLogs;
-    db.staffAttendance = snapshot.staffAttendance;
-    db.staffPresence = snapshot.staffPresence;
-    db.staffLeavePolicies = snapshot.staffLeavePolicies;
-    db.staffLeaveQuotas = snapshot.staffLeaveQuotas;
-    db.staffLeaveScheduleRules = snapshot.staffLeaveScheduleRules;
-    db.staffNationalHolidays = snapshot.staffNationalHolidays;
-    db.staffLeaveRequests = snapshot.staffLeaveRequests;
-    db.staffWorkSchedules = snapshot.staffWorkSchedules;
-    db.staffNotifications = snapshot.staffNotifications;
-    SERVER_SESSIONS.length = snapshot.sessionsCount;
-    saveDatabaseToDisk();
-    resetSupabaseBackendClientForTesting();
+    try {
+      if (server) {
+        server.closeAllConnections?.();
+        await new Promise<void>(resolve => server!.close(() => resolve()));
+      }
+    } finally {
+      if (dbRef && snapshot) {
+        dbRef.users = snapshot.users;
+        dbRef.tickets = snapshot.tickets;
+        dbRef.assignmentHistory = snapshot.assignmentHistory;
+        dbRef.auditLogs = snapshot.auditLogs;
+        dbRef.staffAttendance = snapshot.staffAttendance;
+        dbRef.staffPresence = snapshot.staffPresence;
+        dbRef.staffLeavePolicies = snapshot.staffLeavePolicies;
+        dbRef.staffLeaveQuotas = snapshot.staffLeaveQuotas;
+        dbRef.staffLeaveScheduleRules = snapshot.staffLeaveScheduleRules;
+        dbRef.staffNationalHolidays = snapshot.staffNationalHolidays;
+        dbRef.staffLeaveRequests = snapshot.staffLeaveRequests;
+        dbRef.staffWorkSchedules = snapshot.staffWorkSchedules;
+        dbRef.staffNotifications = snapshot.staffNotifications;
+        dbRef.operationalDateOverride = snapshot.operationalDateOverride;
+        if (snapshot.hasSessions) dbRef.sessions = snapshot.sessionsField;
+        else delete dbRef.sessions;
+      }
+      if (sessionsRef && snapshot) {
+        sessionsRef.length = 0;
+        sessionsRef.push(...snapshot.sessions);
+      }
+      resetSupabaseBackendClientForTesting();
+      for (const [k, v] of Object.entries(envSnapshot)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      if (tempDbDir) {
+        fs.rmSync(tempDbDir, { recursive: true, force: true });
+      }
+    }
+    assert.equal(
+      hashFileIfExists(dataFile),
+      operationalHashBefore,
+      'Operational data/morajaws_database.json MUST remain untouched by staffLeavePhase3 test'
+    );
   }
 });
 

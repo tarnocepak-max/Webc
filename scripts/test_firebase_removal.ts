@@ -16,10 +16,10 @@
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
-import { createExpressApp, db, ServerUser } from '../server.ts';
-import { hashPasswordWithBcrypt } from '../server/customAuthService.ts';
+import type { ServerUser } from '../server.ts';
 import { getStorageProvider, classifyFileSource, MORAJAWS_STORAGE_BUCKET } from '../server/supabaseStorage.ts';
 import { classifyFileSource as feClassifyFileSource } from '../src/services/storageCompatibility.ts';
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 
 interface TestResult {
   id: number;
@@ -149,19 +149,24 @@ async function runTests() {
     `Backend provider=${storageCfg.STORAGE_PROVIDER}, bucket=${storageCfg.BUCKET}, legacy=${feLegacyCheck.source}, supa=${supaUrlCheck.source}`
   );
 
-  // Snapshot data/morajaws_database.json before starting Express in local test mode
-  const dbFilePath = path.join(root, 'data/morajaws_database.json');
-  const dbSnapshot = fs.existsSync(dbFilePath) ? fs.readFileSync(dbFilePath, 'utf8') : null;
-
-  const prevLocalMode = process.env.ALLOW_LOCAL_JSON_MODE;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-
-  const app = await createExpressApp({ skipVite: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-  const port = (server.address() as any).port;
+  // Isolate strictly in temporary JSON DB before dynamic server import
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-firebase-removal-' });
+  let server: http.Server | null = null;
+  let serverMod: typeof import('../server.ts') | null = null;
+  let capturedState = false;
 
   try {
+    serverMod = await import('../server.ts');
+    const authMod = await import('../server/customAuthService.ts');
+    const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
+    const { hashPasswordWithBcrypt } = authMod;
+    iso.captureDb(db, SERVER_SESSIONS);
+    capturedState = true;
+
+    const app = await createExpressApp({ skipVite: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', () => resolve()));
+    const port = (server.address() as any).port;
     // Seed temporary test user
     const runTag = Date.now().toString(36);
     const saUser: ServerUser = {
@@ -275,15 +280,13 @@ async function runTests() {
       `Archive exists=${archiveExists}, migration 009 protects all 3 IDs=${migrationGuardsAll}`
     );
   } finally {
-    server.close();
-    if (prevLocalMode === undefined) {
-      delete process.env.ALLOW_LOCAL_JSON_MODE;
-    } else {
-      process.env.ALLOW_LOCAL_JSON_MODE = prevLocalMode;
-    }
-    if (dbSnapshot !== null) {
-      fs.writeFileSync(dbFilePath, dbSnapshot, 'utf8');
-    }
+    await iso.cleanup({
+      server,
+      db: capturedState ? serverMod?.db : null,
+      serverSessions: capturedState ? serverMod?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverMod?.invalidateGlobalConfigCache,
+      label: 'test_firebase_removal'
+    });
   }
 
   console.log('\n======================================================================');

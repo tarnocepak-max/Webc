@@ -1,19 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
-
-// Isolate strictly from production Supabase
-delete process.env.SUPABASE_URL;
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-delete process.env.SUPABASE_SECRET_KEY;
-delete process.env.VITE_SUPABASE_URL;
-process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-process.env.NODE_ENV = 'test';
-
-const DB_FILE_PATH = path.join(process.cwd(), 'data', 'morajaws_database.json');
-const hadExistingDbFile = fs.existsSync(DB_FILE_PATH);
-const originalDbBackup = hadExistingDbFile ? fs.readFileSync(DB_FILE_PATH, 'utf-8') : null;
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 
 async function jsonReq(
   baseUrl: string,
@@ -56,12 +43,17 @@ async function runVerification() {
     }
   };
 
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-progressive-sync-' });
   let server: http.Server | null = null;
+  let serverMod: typeof import('../server.ts') | null = null;
+  let capturedState = false;
   try {
-    const serverMod = await import('../server.ts');
+    serverMod = await import('../server.ts');
     const authMod = await import('../server/customAuthService.ts');
-    const { createExpressApp } = serverMod;
+    const { createExpressApp, SERVER_SESSIONS } = serverMod;
     const { hashPasswordWithBcrypt } = authMod;
+    iso.captureDb(serverMod.db, SERVER_SESSIONS);
+    capturedState = true;
 
     const app = await createExpressApp({ skipVite: true });
     const db = serverMod.db;
@@ -546,14 +538,13 @@ async function runVerification() {
 
     console.log(`\n🎉 ALL ${results.length}/${results.length} AUTOMATED VERIFICATION CHECKS PASSED.`);
   } finally {
-    if (server) {
-      await new Promise<void>((resolve) => server!.close(() => resolve()));
-    }
-    if (hadExistingDbFile && originalDbBackup !== null) {
-      fs.writeFileSync(DB_FILE_PATH, originalDbBackup, 'utf-8');
-    } else if (!hadExistingDbFile && fs.existsSync(DB_FILE_PATH)) {
-      fs.unlinkSync(DB_FILE_PATH);
-    }
+    await iso.cleanup({
+      server,
+      db: capturedState ? serverMod?.db : null,
+      serverSessions: capturedState ? serverMod?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverMod?.invalidateGlobalConfigCache,
+      label: 'verify_progressive_sync_and_reset'
+    });
   }
 }
 

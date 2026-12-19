@@ -26,24 +26,24 @@ import tls from 'tls';
 import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 
-// Isolate test execution cleanly in memory/local mode without mutating Supabase
-delete process.env.SUPABASE_URL;
-delete process.env.VITE_SUPABASE_URL;
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-delete process.env.SUPABASE_ANON_KEY;
-delete process.env.VITE_SUPABASE_ANON_KEY;
-delete process.env.RESEND_API_KEY;
-delete process.env.RESEND_WEBHOOK_SECRET;
-delete process.env.SMTP_HOST;
-delete process.env.SMTP_PORT;
-delete process.env.SMTP_SECURE;
-delete process.env.SMTP_USER;
-delete process.env.SMTP_PASS;
-delete process.env.EMAIL_FROM;
-delete process.env.EMAIL_REPLY_TO;
-delete process.env.SMTP_TEST_ALLOW_SELF_SIGNED;
-process.env.NODE_ENV = 'development';
-process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+// Isolate test execution cleanly with setupIsolatedLocalDb (no operational DB mutation)
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
+const SMTP_ENV_KEYS = [
+  'RESEND_API_KEY',
+  'RESEND_WEBHOOK_SECRET',
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_SECURE',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'EMAIL_FROM',
+  'EMAIL_REPLY_TO',
+  'SMTP_TEST_ALLOW_SELF_SIGNED'
+] as const;
+const iso = setupIsolatedLocalDb({ prefix: 'morajaws-email-verify-', extraEnvKeys: SMTP_ENV_KEYS });
+for (const key of SMTP_ENV_KEYS) {
+  delete process.env[key];
+}
 
 import {
   EmailTemplateKey,
@@ -95,9 +95,9 @@ const REQUIRED_TEMPLATE_KEYS: EmailTemplateKey[] = [
 ];
 
 async function run() {
-  const dbPath = path.resolve(process.cwd(), 'data', 'morajaws_database.json');
-  const hadDbFile = fs.existsSync(dbPath);
-  const originalDbBytes = hadDbFile ? fs.readFileSync(dbPath) : null;
+  let serverModule: typeof import('../server.ts') | null = null;
+  let capturedState = false;
+  let activeServer: http.Server | null = null;
 
   try {
     // -----------------------------------------------------------------------
@@ -641,8 +641,10 @@ async function run() {
     // 3. Express HTTP RBAC & Routes Integration Test
     // -----------------------------------------------------------------------
     resetEmailServiceCachesForTesting();
-    const serverModule = await import('../server.ts');
+    serverModule = await import('../server.ts');
     const { createExpressApp, SERVER_SESSIONS, db: serverDb } = serverModule;
+    iso.captureDb(serverDb, SERVER_SESSIONS);
+    capturedState = true;
 
     const app = await createExpressApp({ skipVite: true });
     for (const uid of ['u-1', 'u-dispatch-1', 'u-leader-1', 'u-installer-1']) {
@@ -650,6 +652,7 @@ async function run() {
       if (found) found.mustChangePassword = false;
     }
     const server = http.createServer(app);
+    activeServer = server;
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
     const port = (server.address() as { port: number }).port;
     const BASE_URL = `http://127.0.0.1:${port}`;
@@ -1249,11 +1252,17 @@ async function run() {
       }
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
+      activeServer = null;
     }
   } finally {
-    if (hadDbFile && originalDbBytes) {
-      fs.writeFileSync(dbPath, originalDbBytes);
-    }
+    await iso.cleanup({
+      server: activeServer,
+      db: capturedState ? serverModule?.db : null,
+      serverSessions: capturedState ? serverModule?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverModule?.invalidateGlobalConfigCache,
+      afterRestore: () => resetEmailServiceCachesForTesting(),
+      label: 'verify_email_notification_system'
+    });
   }
 
   const failed = results.filter(r => !r.passed);

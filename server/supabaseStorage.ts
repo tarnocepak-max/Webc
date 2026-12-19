@@ -22,6 +22,15 @@ export const STORAGE_FOLDERS = {
   TEST_SANDBOX: 'test-sandbox'
 } as const;
 
+function getLocalUploadsRoot(): string {
+  const overridePath =
+    process.env.NODE_ENV === 'test' && process.env.LOCAL_JSON_DB_PATH
+      ? path.resolve(process.env.LOCAL_JSON_DB_PATH)
+      : '';
+  const baseDir = overridePath ? path.dirname(overridePath) : path.resolve(process.cwd(), 'data');
+  return path.resolve(baseDir, 'uploads');
+}
+
 export type StorageCategory = keyof typeof STORAGE_FOLDERS;
 
 export type FileSourceType =
@@ -485,7 +494,7 @@ export async function downloadBufferFromSupabaseStorage(params: {
 
   try {
     const cleanRel = params.storagePath.replace(/^\/+/, '').replace(/\.\./g, '');
-    const localBase = path.resolve(process.cwd(), 'data', 'uploads');
+    const localBase = getLocalUploadsRoot();
     const localFile = path.resolve(localBase, cleanRel);
     if (localFile.startsWith(localBase + path.sep) && fs.existsSync(localFile)) {
       const buffer = fs.readFileSync(localFile);
@@ -1082,7 +1091,7 @@ export async function uploadFile(params: {
   if (!uploadResult.success) {
     if (!isProdOrServerless && cleanWo && (fileCategory === 'chat_attachment' || fileCategory === 'wo_document' || fileCategory === 'image_report')) {
       try {
-        const localBase = path.resolve(process.cwd(), 'data', 'uploads');
+        const localBase = getLocalUploadsRoot();
         const targetFile = path.resolve(localBase, fullPath);
         if (!targetFile.startsWith(localBase + path.sep)) {
           return { success: false, error: 'Path penyimpanan file tidak valid.' };
@@ -1270,7 +1279,7 @@ export async function uploadWoPhotoEvidence(params: {
 
   // Persistent backend file fallback ONLY when Supabase client/bucket is unconfigured in local dev runtime
   try {
-    const localBase = path.resolve(process.cwd(), 'data', 'uploads');
+    const localBase = getLocalUploadsRoot();
     const targetFile = path.resolve(localBase, fullPath);
     if (!targetFile.startsWith(localBase + path.sep)) {
       return { success: false, storageProvider: 'local_disk', error: 'Path penyimpanan tidak valid.' };
@@ -1380,7 +1389,7 @@ export async function deleteWoPhotoEvidenceObject(params: {
   }
 
   try {
-    const localBase = path.resolve(process.cwd(), 'data', 'uploads');
+    const localBase = getLocalUploadsRoot();
     const targetFile = path.resolve(localBase, cleanPath);
     if (targetFile.startsWith(localBase + path.sep) && fs.existsSync(targetFile)) {
       fs.unlinkSync(targetFile);

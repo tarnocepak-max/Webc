@@ -25,23 +25,12 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
-
-import {
-  createExpressApp,
-  db,
-  isLocalJsonModeAllowed,
-  ServerUser
-} from '../server.ts';
-
-import {
-  hashPasswordWithBcrypt,
-  verifyUserPasswordEx,
-  validatePasswordStrength,
-  loginWithCustomAuth
-} from '../server/customAuthService.ts';
-
+import type { ServerUser } from '../server.ts';
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 import { ROLE_PERMISSIONS, hasPermission } from '../src/services/authService.ts';
 import { UserRole } from '../src/types/index.ts';
+
+
 
 interface TestItem {
   id: number;
@@ -120,8 +109,21 @@ async function runTestSuite() {
   console.log('   MORAJAWS — CUSTOM AUTHENTICATION & SUPABASE POSTGRESQL TEST SUITE   ');
   console.log('======================================================================\n');
 
-  // Seed test users in db.users for offline/in-memory testing
-  const superAdminPasswordHash = await hashPasswordWithBcrypt('AdminPassword123!');
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-custom-auth-' });
+  let server: http.Server | null = null;
+  let serverMod: typeof import('../server.ts') | null = null;
+  let capturedState = false;
+
+  try {
+    serverMod = await import('../server.ts');
+    const authMod = await import('../server/customAuthService.ts');
+    const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
+    const { hashPasswordWithBcrypt } = authMod;
+    iso.captureDb(db, SERVER_SESSIONS);
+    capturedState = true;
+
+    // Seed test users in isolated temp DB for offline/in-memory testing
+    const superAdminPasswordHash = await hashPasswordWithBcrypt('AdminPassword123!');
   const dispatchPasswordHash = await hashPasswordWithBcrypt('DispatchPass123!');
   const leaderPasswordHash = await hashPasswordWithBcrypt('LeaderPass123!');
   const installerPasswordHash = await hashPasswordWithBcrypt('InstallerPass123!');
@@ -249,13 +251,10 @@ async function runTestSuite() {
     createdAt: new Date().toISOString()
   };
 
-  const dbFilePath = path.resolve(process.cwd(), 'data/morajaws_database.json');
-  const dbSnapshot = fs.existsSync(dbFilePath) ? fs.readFileSync(dbFilePath, 'utf8') : null;
-
   // Create Express app & listen on dynamic port
   const app = await createExpressApp({ skipVite: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  server = http.createServer(app);
+  await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', () => resolve()));
   const port = (server.address() as any).port;
   console.log(`Test Express server listening on http://127.0.0.1:${port}\n`);
 
@@ -278,8 +277,6 @@ async function runTestSuite() {
       db.users.push(u);
     }
   }
-
-  try {
     // -------------------------------------------------------------
     // TEST 1: Login menggunakan username
     // -------------------------------------------------------------
@@ -747,10 +744,13 @@ async function runTestSuite() {
     );
 
   } finally {
-    server.close();
-    if (dbSnapshot !== null) {
-      fs.writeFileSync(dbFilePath, dbSnapshot, 'utf8');
-    }
+    await iso.cleanup({
+      server,
+      db: capturedState ? serverMod?.db : null,
+      serverSessions: capturedState ? serverMod?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverMod?.invalidateGlobalConfigCache,
+      label: 'test_custom_authentication'
+    });
   }
 
   console.log('\n======================================================================');

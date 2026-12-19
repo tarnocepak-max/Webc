@@ -9,16 +9,11 @@
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
-import crypto from 'crypto';
-
-// Force isolated local test mode BEFORE importing server.ts
-delete process.env.SUPABASE_URL;
-delete process.env.VITE_SUPABASE_URL;
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-delete process.env.SUPABASE_ANON_KEY;
-delete process.env.VITE_SUPABASE_ANON_KEY;
-process.env.NODE_ENV = 'development';
-process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+import {
+  OPERATIONAL_DB_FILE,
+  computeFileSha256,
+  setupIsolatedLocalDb
+} from '../tests/helpers/isolatedLocalDb.ts';
 
 interface CheckResult {
   flow: string;
@@ -39,25 +34,27 @@ function formatUnreadBadge(count: number): string | null {
 }
 
 async function run() {
-  const dbPath = path.resolve(process.cwd(), 'data', 'morajaws_database.json');
-  const hadDbFile = fs.existsSync(dbPath);
-  const originalDbBytes = hadDbFile ? fs.readFileSync(dbPath) : null;
-  const originalSha = originalDbBytes
-    ? crypto.createHash('sha256').update(originalDbBytes).digest('hex')
-    : '';
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-appflow-verify-' });
+  const originalSha = iso.operationalHashBefore;
+  let server: http.Server | null = null;
+  let serverModule: typeof import('../server.ts') | null = null;
+  let capturedState = false;
 
-  const serverModule = await import('../server.ts');
-  const { createExpressApp, SERVER_SESSIONS } = serverModule;
+  try {
+    serverModule = await import('../server.ts');
+    const { createExpressApp, db, SERVER_SESSIONS } = serverModule;
+    iso.captureDb(db, SERVER_SESSIONS);
+    capturedState = true;
 
-  const app = await createExpressApp({ skipVite: true });
-  const server = http.createServer(app);
+    const app = await createExpressApp({ skipVite: true });
+    server = http.createServer(app);
 
-  await new Promise<void>(resolve => {
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
+    await new Promise<void>(resolve => {
+      server!.listen(0, '127.0.0.1', () => resolve());
+    });
 
-  const addr = server.address() as { port: number };
-  const BASE_URL = `http://127.0.0.1:${addr.port}`;
+    const addr = server.address() as { port: number };
+    const BASE_URL = `http://127.0.0.1:${addr.port}`;
 
   // Register deterministic in-memory test sessions for all 5 roles
   const nowIso = new Date().toISOString();
@@ -186,7 +183,6 @@ async function run() {
     return { status: res.status, json };
   }
 
-  try {
     console.log('================================================================');
     console.log('MORAJAWS APP FLOW 1 - 6 AUTOMATED VERIFICATION SUITE');
     console.log('================================================================\n');
@@ -547,16 +543,14 @@ async function run() {
       !appSrc.includes('<SystemSettings') && appSrc.includes('<SetupHubView initialTab="app_config"')
     );
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    // Byte-for-byte restore data/morajaws_database.json
-    if (hadDbFile && originalDbBytes) {
-      fs.writeFileSync(dbPath, originalDbBytes);
-    } else if (!hadDbFile && fs.existsSync(dbPath)) {
-      fs.unlinkSync(dbPath);
-    }
-    const postSha = fs.existsSync(dbPath)
-      ? crypto.createHash('sha256').update(fs.readFileSync(dbPath)).digest('hex')
-      : '';
+    await iso.cleanup({
+      server,
+      db: capturedState ? serverModule?.db : null,
+      serverSessions: capturedState ? serverModule?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverModule?.invalidateGlobalConfigCache,
+      label: 'verify_appflow_updates'
+    });
+    const postSha = computeFileSha256(OPERATIONAL_DB_FILE);
     assertCheck('Integrity', 'data/morajaws_database.json untouched byte-for-byte after verification', originalSha === postSha);
   }
 

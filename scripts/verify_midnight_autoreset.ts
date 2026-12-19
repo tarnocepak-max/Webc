@@ -10,18 +10,12 @@
  * 6. Byte-for-byte integrity of data/morajaws_database.json
  */
 
-import fs from 'fs';
-import path from 'path';
 import http from 'http';
-import crypto from 'crypto';
-
-delete process.env.SUPABASE_URL;
-delete process.env.VITE_SUPABASE_URL;
-delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-delete process.env.SUPABASE_ANON_KEY;
-delete process.env.VITE_SUPABASE_ANON_KEY;
-process.env.NODE_ENV = 'development';
-process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+import {
+  OPERATIONAL_DB_FILE,
+  computeFileSha256,
+  setupIsolatedLocalDb
+} from '../tests/helpers/isolatedLocalDb.ts';
 
 import { getJakartaDateString, getTicketAppointmentDate } from '../src/services/appointmentDateParser.ts';
 
@@ -39,33 +33,35 @@ function assertCheck(category: string, name: string, passed: boolean, detail?: s
 }
 
 async function run() {
-  const dbPath = path.resolve(process.cwd(), 'data', 'morajaws_database.json');
-  const hadDbFile = fs.existsSync(dbPath);
-  const originalDbBytes = hadDbFile ? fs.readFileSync(dbPath) : null;
-  const originalSha = originalDbBytes
-    ? crypto.createHash('sha256').update(originalDbBytes).digest('hex')
-    : '';
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-midnight-autoreset-' });
+  const originalSha = iso.operationalHashBefore;
+  let server: http.Server | null = null;
+  let serverModule: typeof import('../server.ts') | null = null;
+  let capturedState = false;
 
   // Controlled UTC clock for testing exact WIB midnight rollover:
   // 2026-11-16T16:59:59.000Z === 2026-11-16 23:59:59 WIB (Asia/Jakarta)
   // 2026-11-16T17:00:00.000Z === 2026-11-17 00:00:00 WIB (Asia/Jakarta)
   let fakeNow = new Date('2026-11-16T16:59:59.000Z');
 
-  const serverModule = await import('../server.ts');
-  const { createExpressApp, SERVER_SESSIONS, getJakartaDateStringServer } = serverModule;
+  try {
+    serverModule = await import('../server.ts');
+    const { createExpressApp, db, SERVER_SESSIONS, getJakartaDateStringServer } = serverModule;
+    iso.captureDb(db, SERVER_SESSIONS);
+    capturedState = true;
 
-  const app = await createExpressApp({
-    skipVite: true,
-    nowProvider: () => fakeNow
-  });
-  const server = http.createServer(app);
+    const app = await createExpressApp({
+      skipVite: true,
+      nowProvider: () => fakeNow
+    });
+    server = http.createServer(app);
 
-  await new Promise<void>(resolve => {
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
+    await new Promise<void>(resolve => {
+      server!.listen(0, '127.0.0.1', () => resolve());
+    });
 
-  const addr = server.address() as { port: number };
-  const BASE_URL = `http://127.0.0.1:${addr.port}`;
+    const addr = server.address() as { port: number };
+    const BASE_URL = `http://127.0.0.1:${addr.port}`;
 
   const nowIso = new Date().toISOString();
   const futureIso = new Date(Date.now() + 3600 * 1000).toISOString();
@@ -175,7 +171,6 @@ async function run() {
     return { status: res.status, json };
   }
 
-  try {
     console.log('================================================================');
     console.log('MORAJAWS 00:00 WIB AUTO-RESET VERIFICATION SUITE');
     console.log('================================================================\n');
@@ -411,15 +406,14 @@ async function run() {
       searchRes.status === 200 && Boolean(found16) && found16._crossDateMeta?.dateTag === 'previous'
     );
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (hadDbFile && originalDbBytes) {
-      fs.writeFileSync(dbPath, originalDbBytes);
-    } else if (!hadDbFile && fs.existsSync(dbPath)) {
-      fs.unlinkSync(dbPath);
-    }
-    const postSha = fs.existsSync(dbPath)
-      ? crypto.createHash('sha256').update(fs.readFileSync(dbPath)).digest('hex')
-      : '';
+    await iso.cleanup({
+      server,
+      db: capturedState ? serverModule?.db : null,
+      serverSessions: capturedState ? serverModule?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverModule?.invalidateGlobalConfigCache,
+      label: 'verify_midnight_autoreset'
+    });
+    const postSha = computeFileSha256(OPERATIONAL_DB_FILE);
     assertCheck('Integrity', 'data/morajaws_database.json untouched byte-for-byte', originalSha === postSha);
   }
 

@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createExpressApp, db, getJakartaDateStringServer } from '../../server.ts';
 import { evaluatePhotoEvidenceCompleteness } from './photoEvidenceValidation.ts';
+import {
+  OPERATIONAL_DB_FILE,
+  computeFileSha256,
+  setupIsolatedLocalDb
+} from '../../tests/helpers/isolatedLocalDb.ts';
 
 // Minimal valid 1x1 PNG buffer (68 bytes)
 const VALID_PNG_BASE64 =
@@ -60,29 +64,44 @@ async function loginAndActivate(baseUrl: string, identifier: string): Promise<st
 }
 
 test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 persistence, optional separation, failure rejection, and idempotency', async () => {
-  const dbPath = path.resolve(process.cwd(), 'data', 'morajaws_database.json');
-  const hadDbFile = fs.existsSync(dbPath);
-  const originalDbContent = hadDbFile ? fs.readFileSync(dbPath) : null;
-  const uploadsDir = path.resolve(process.cwd(), 'data', 'uploads', 'technical-reports');
-  const hadUploadsDir = fs.existsSync(uploadsDir);
+  const operationalUploadsDir = path.resolve(process.cwd(), 'data', 'uploads', 'technical-reports');
+  const hadOperationalUploadsDir = fs.existsSync(operationalUploadsDir);
 
-  process.env.LOCAL_DEVELOPMENT = 'true';
-  const app = await createExpressApp({ skipVite: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  // 1. Setup isolated temporary DB BEFORE dynamically importing server.ts or calling createExpressApp()
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-photo-evidence-' });
+  const expectedTempUploadsDir = path.join(iso.tempDir, 'uploads', 'technical-reports');
+  const operationalHashBefore = iso.operationalHashBefore;
+  assert.equal(process.env.LOCAL_JSON_DB_PATH, iso.tempDbFile, 'LOCAL_JSON_DB_PATH must point to isolated temp DB file');
+  assert.notEqual(
+    path.resolve(iso.tempDbFile),
+    path.resolve(OPERATIONAL_DB_FILE),
+    'Isolated temp DB path must not equal operational DB path'
+  );
 
-  const tSeedOrig = db.tickets.find((t: any) => t.id === 't-seed-1');
-  const origDate = tSeedOrig?.date;
-  const origAppointmentDate = tSeedOrig?.appointmentDate;
-  if (tSeedOrig) {
-    const todayWib = getJakartaDateStringServer();
-    tSeedOrig.date = todayWib;
-    tSeedOrig.appointmentDate = todayWib;
-  }
+  let server: http.Server | null = null;
+  let serverMod: typeof import('../../server.ts') | null = null;
+  let capturedState = false;
 
   try {
+    serverMod = await import('../../server.ts');
+    const { createExpressApp, db, SERVER_SESSIONS, getJakartaDateStringServer, invalidateGlobalConfigCache } = serverMod;
+
+    // 2. Snapshot full global db, sessions, and related state BEFORE createExpressApp() and any mutation
+    iso.captureDb(db, SERVER_SESSIONS);
+    capturedState = true;
+
+    const app = await createExpressApp({ skipVite: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const tSeedOrig = db.tickets.find((t: any) => t.id === 't-seed-1');
+    if (tSeedOrig) {
+      const todayWib = getJakartaDateStringServer();
+      tSeedOrig.date = todayWib;
+      tSeedOrig.appointmentDate = todayWib;
+    }
     // 0. Login as leadermjs and ensure t-seed-1 is formally assigned by ID to u-installer-1
     const leaderCookie = await loginAndActivate(baseUrl, 'leadermjs');
 
@@ -422,20 +441,47 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
     assert.equal(coSuccess2.body?.success, true);
     assert.equal(coSuccess2.body?.deduplicated, true);
     assert.equal(coSuccess2.body?.ticket?.progressReports?.length, reportCountAfterFirst);
+
+    // Verify technical report uploads were routed strictly into the isolated temp directory
+    assert.equal(
+      fs.existsSync(expectedTempUploadsDir),
+      true,
+      'Expected technical-reports uploads to be stored under isolated temp directory'
+    );
+    if (!hadOperationalUploadsDir) {
+      assert.equal(
+        fs.existsSync(operationalUploadsDir),
+        false,
+        'Operational data/uploads/technical-reports directory MUST NOT be created during tests'
+      );
+    }
+    void invalidateGlobalConfigCache;
   } finally {
-    if (tSeedOrig) {
-      tSeedOrig.date = origDate;
-      tSeedOrig.appointmentDate = origAppointmentDate;
+    await iso.cleanup({
+      server,
+      db: capturedState ? serverMod?.db : null,
+      serverSessions: capturedState ? serverMod?.SERVER_SESSIONS : null,
+      invalidateGlobalConfigCache: serverMod?.invalidateGlobalConfigCache,
+      label: 'photoEvidenceCheckoutApi'
+    });
+
+    assert.equal(
+      fs.existsSync(iso.tempDir),
+      false,
+      'Isolated temp directory (including uploaded technical report files) MUST be removed on cleanup'
+    );
+    if (!hadOperationalUploadsDir) {
+      assert.equal(
+        fs.existsSync(operationalUploadsDir),
+        false,
+        'Operational data/uploads/technical-reports directory MUST remain absent after cleanup'
+      );
     }
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    // Restore original database.json state cleanly
-    if (hadDbFile && originalDbContent) {
-      fs.writeFileSync(dbPath, originalDbContent);
-    } else if (fs.existsSync(dbPath)) {
-      fs.unlinkSync(dbPath);
-    }
-    if (!hadUploadsDir && fs.existsSync(uploadsDir)) {
-      fs.rmSync(uploadsDir, { recursive: true, force: true });
-    }
+    const operationalHashAfter = computeFileSha256(OPERATIONAL_DB_FILE);
+    assert.equal(
+      operationalHashAfter,
+      operationalHashBefore,
+      'Operational data/morajaws_database.json SHA-256 MUST remain identical before and after photoEvidenceCheckoutApi test'
+    );
   }
 });

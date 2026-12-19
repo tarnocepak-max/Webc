@@ -179,23 +179,33 @@ export function setupIsolatedLocalDb(options?: {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const tempDbFile = path.join(tempDir, 'test_db.json');
 
-  process.env.NODE_ENV = 'test';
-  process.env.LOCAL_JSON_DB_PATH = tempDbFile;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-  process.env.ALLOW_LOCAL_JSON_DB = 'true';
-  delete process.env.SUPABASE_URL;
-  delete process.env.VITE_SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_SECRET_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.VITE_SUPABASE_ANON_KEY;
-  delete process.env.DATABASE_URL;
-  delete process.env.VERCEL;
-  delete process.env.VERCEL_ENV;
-  delete process.env.AWS_LAMBDA_FUNCTION_NAME;
-  delete process.env.VERCEL_REGION;
+  try {
+    process.env.NODE_ENV = 'test';
+    process.env.LOCAL_JSON_DB_PATH = tempDbFile;
+    process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+    process.env.ALLOW_LOCAL_JSON_DB = 'true';
+    delete process.env.SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_SECRET_KEY;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.VITE_SUPABASE_ANON_KEY;
+    delete process.env.DATABASE_URL;
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.VERCEL_REGION;
 
-  resetSupabaseBackendClientForTesting();
+    resetSupabaseBackendClientForTesting();
+  } catch (err) {
+    try {
+      restoreEnvSnapshot(envSnapshot);
+    } catch {}
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {}
+    throw err;
+  }
 
   let capturedDb: Record<string, any> | null = null;
   let capturedSessions: any[] | null = null;

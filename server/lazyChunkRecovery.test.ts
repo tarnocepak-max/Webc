@@ -74,45 +74,49 @@ test('registerVitePreloadErrorHandler reloads exactly once via sessionStorage gu
     nowFn: () => 1_700_000_000_000
   });
 
-  const dispatchPreloadError = () => {
-    let prevented = false;
-    const ev = {
-      payload: new Error(
-        'Failed to fetch dynamically imported module: https://mora-jawskies-git-main-jkwest.vercel.app/assets/MonitoringMapsView-B6b4CiTn.js'
-      ),
-      preventDefault() {
-        prevented = true;
+  try {
+    const dispatchPreloadError = () => {
+      let prevented = false;
+      const ev = {
+        payload: new Error(
+          'Failed to fetch dynamically imported module: https://mora-jawskies-git-main-jkwest.vercel.app/assets/MonitoringMapsView-B6b4CiTn.js'
+        ),
+        preventDefault() {
+          prevented = true;
+        }
+      } as unknown as Event;
+      for (const fn of listeners.get('vite:preloadError') || []) {
+        fn(ev);
       }
-    } as unknown as Event;
-    for (const fn of listeners.get('vite:preloadError') || []) {
-      fn(ev);
-    }
-    return prevented;
-  };
+      return prevented;
+    };
 
-  // First failure: triggers single reload + calls preventDefault + marks sessionStorage
-  const firstPrevented = dispatchPreloadError();
-  assert.equal(firstPrevented, true);
-  assert.equal(reloadCount, 1);
-  assert.equal(canAttemptChunkReload(sessionMock), false);
-  assert.ok(sessionMock.getItem(CHUNK_RELOAD_GUARD_KEY)?.includes('MonitoringMapsView-B6b4CiTn.js'));
+    // First failure: triggers single reload + calls preventDefault + marks sessionStorage
+    const firstPrevented = dispatchPreloadError();
+    assert.equal(firstPrevented, true);
+    assert.equal(reloadCount, 1);
+    assert.equal(canAttemptChunkReload(sessionMock), false);
+    assert.ok(sessionMock.getItem(CHUNK_RELOAD_GUARD_KEY)?.includes('MonitoringMapsView-B6b4CiTn.js'));
 
-  // Custom Auth storage remains completely intact
-  assert.equal(localAuthMock.getItem('morajaws_logged_in'), 'true');
-  assert.ok(localAuthMock.getItem('morajaws_auth_session')?.includes('keep-me'));
+    // Custom Auth storage remains completely intact
+    assert.equal(localAuthMock.getItem('morajaws_logged_in'), 'true');
+    assert.ok(localAuthMock.getItem('morajaws_auth_session')?.includes('keep-me'));
 
-  // Second failure after reload: MUST NOT reload again (no reload loop) and MUST NOT suppress error
-  const secondPrevented = dispatchPreloadError();
-  assert.equal(secondPrevented, false);
-  assert.equal(reloadCount, 1);
+    // Second failure after reload: MUST NOT reload again (no reload loop) and MUST NOT suppress error
+    const secondPrevented = dispatchPreloadError();
+    assert.equal(secondPrevented, false);
+    assert.equal(reloadCount, 1);
 
-  // Manual user clear resets guard
-  clearChunkReloadGuard(sessionMock);
-  assert.equal(canAttemptChunkReload(sessionMock), true);
+    // Manual user clear resets guard
+    clearChunkReloadGuard(sessionMock);
+    assert.equal(canAttemptChunkReload(sessionMock), true);
 
-  markChunkReloadAttempted('MonitoringMapsView-B6b4CiTn.js', sessionMock, 1_700_000_005_000);
-  assert.equal(canAttemptChunkReload(sessionMock, 1_700_000_010_000), false);
-  cleanup();
+    markChunkReloadAttempted('MonitoringMapsView-B6b4CiTn.js', sessionMock, 1_700_000_005_000);
+    assert.equal(canAttemptChunkReload(sessionMock, 1_700_000_010_000), false);
+  } finally {
+    cleanup();
+  }
+  assert.equal((listeners.get('vite:preloadError') || []).length, 0);
 });
 
 type EnvSnapshot = Record<string, string>;
@@ -141,7 +145,18 @@ function restoreProcessEnv(snapshot: EnvSnapshot): void {
 async function safeCloseHttpServer(server: http.Server | null): Promise<void> {
   if (!server || !server.listening) return;
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => resolve(), 2000);
+    let settled = false;
+    const finish = (err?: Error | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) {
+        reject(err);
+      } else {
+        resolve();
+      }
+    };
+    const timer = setTimeout(() => finish(null), 2000);
     if (typeof (timer as { unref?: () => void }).unref === 'function') {
       timer.unref();
     }
@@ -150,14 +165,11 @@ async function safeCloseHttpServer(server: http.Server | null): Promise<void> {
     } catch {
       // Ignore connection teardown errors during cleanup
     }
-    server.close(err => {
-      clearTimeout(timer);
-      if (err) {
-        reject(err);
-      } else {
-        resolve();
-      }
-    });
+    try {
+      server.close(err => finish(err));
+    } catch (syncErr) {
+      finish(syncErr instanceof Error ? syncErr : new Error(String(syncErr)));
+    }
   });
 }
 
@@ -187,13 +199,22 @@ async function runWithProductionEnvAndServer(options: {
       await new Promise<void>((resolve, reject) => {
         const target = server!;
         const onError = (err: Error) => {
+          target.removeListener('listening', onListening);
           reject(err);
         };
-        target.once('error', onError);
-        target.listen(0, '127.0.0.1', () => {
+        const onListening = () => {
           target.removeListener('error', onError);
           resolve();
-        });
+        };
+        target.once('error', onError);
+        target.once('listening', onListening);
+        try {
+          target.listen(0, '127.0.0.1');
+        } catch (syncErr) {
+          target.removeListener('error', onError);
+          target.removeListener('listening', onListening);
+          reject(syncErr);
+        }
       });
     }
 
@@ -204,7 +225,7 @@ async function runWithProductionEnvAndServer(options: {
   } finally {
     const cleanupErrors: unknown[] = [];
 
-    if (server) {
+    if (server !== null) {
       try {
         if (options.closeServer) {
           await options.closeServer(server);
@@ -232,6 +253,9 @@ async function runWithProductionEnvAndServer(options: {
     } else if (cleanupErrors.length > 0) {
       hasPrimaryError = true;
       primaryError = cleanupErrors[0];
+      for (const extraErr of cleanupErrors.slice(1)) {
+        console.error('[lazyChunkRecovery.test additional cleanup error]:', extraErr);
+      }
     }
   }
 
@@ -287,9 +311,10 @@ test('Environment & server cleanup restores NODE_ENV and extra env vars on creat
   const originalSentinel = process.env[sentinelKey];
 
   try {
-    // 1. createExpressApp throws
+    // 1. createExpressApp throws (closeServer MUST NOT be called, env MUST be restored)
     delete process.env.NODE_ENV;
     delete process.env[sentinelKey];
+    let closeCalledOnCreateAppFail = false;
     await assert.rejects(
       () =>
         runWithProductionEnvAndServer({
@@ -299,17 +324,68 @@ test('Environment & server cleanup restores NODE_ENV and extra env vars on creat
           createApp: async () => {
             throw new Error('simulated createExpressApp failure');
           },
+          closeServer: async () => {
+            closeCalledOnCreateAppFail = true;
+          },
           run: async () => {}
         }),
       /simulated createExpressApp failure/
     );
+    assert.equal(closeCalledOnCreateAppFail, false);
     assert.equal(process.env.NODE_ENV, undefined);
     assert.equal(process.env[sentinelKey], undefined);
 
-    // 2. server.listen fails (server instance still passed to closeServer and env restored)
+    // 2. createServer throws (closeServer MUST NOT be called, env MUST be restored)
+    let closeCalledOnCreateServerFail = false;
+    await assert.rejects(
+      () =>
+        runWithProductionEnvAndServer({
+          mutateEnv: () => {
+            process.env[sentinelKey] = 'mutated-during-create-server';
+          },
+          createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
+          createServer: () => {
+            throw new Error('simulated createServer failure');
+          },
+          closeServer: async () => {
+            closeCalledOnCreateServerFail = true;
+          },
+          run: async () => {}
+        }),
+      /simulated createServer failure/
+    );
+    assert.equal(closeCalledOnCreateServerFail, false);
+    assert.equal(process.env.NODE_ENV, undefined);
+    assert.equal(process.env[sentinelKey], undefined);
+
+    // 3. Successful listen leaves zero leaked 'error' or 'listening' listeners beyond Node baseline
+    let observedServer: http.Server | null = null;
+    let baselineErrorCount = 0;
+    let baselineListeningCount = 0;
+    await runWithProductionEnvAndServer({
+      createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
+      createServer: app => {
+        const s = http.createServer(app);
+        baselineErrorCount = s.listenerCount('error');
+        baselineListeningCount = s.listenerCount('listening');
+        return s;
+      },
+      run: async server => {
+        observedServer = server;
+        assert.equal(server.listenerCount('error'), baselineErrorCount);
+        assert.equal(server.listenerCount('listening'), baselineListeningCount);
+      }
+    });
+    assert.ok(observedServer !== null);
+    assert.equal((observedServer as http.Server).listening, false);
+
+    // 4. Default server.listen fails synchronously -> zero leaked listeners, server passed to closeServer, env restored
     process.env.NODE_ENV = 'development';
     process.env[sentinelKey] = 'initial-value';
     let closeCalledOnListenFail = false;
+    let failingListenServer: http.Server | null = null;
+    let syncBaselineError = 0;
+    let syncBaselineListening = 0;
     await assert.rejects(
       () =>
         runWithProductionEnvAndServer({
@@ -317,22 +393,70 @@ test('Environment & server cleanup restores NODE_ENV and extra env vars on creat
             process.env[sentinelKey] = 'mutated-during-listen';
           },
           createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
-          listenServer: async () => {
-            throw new Error('simulated listen failure');
+          createServer: app => {
+            const s = http.createServer(app);
+            syncBaselineError = s.listenerCount('error');
+            syncBaselineListening = s.listenerCount('listening');
+            s.listen = (() => {
+              throw new Error('simulated sync listen failure');
+            }) as any;
+            failingListenServer = s;
+            return s;
           },
           closeServer: async () => {
             closeCalledOnListenFail = true;
           },
           run: async () => {}
         }),
-      /simulated listen failure/
+      /simulated sync listen failure/
     );
     assert.equal(closeCalledOnListenFail, true);
+    assert.equal(failingListenServer!.listenerCount('error'), syncBaselineError);
+    assert.equal(failingListenServer!.listenerCount('listening'), syncBaselineListening);
+    assert.equal(failingListenServer!.listening, false);
     assert.equal(process.env.NODE_ENV, 'development');
     assert.equal(process.env[sentinelKey], 'initial-value');
 
-    // 3. Assertion fails AND closeServer throws -> primary error MUST NOT be masked, env still restored
+    // 5. Default server.listen fails asynchronously via 'error' event -> zero leaked listeners, server cleaned up, env restored
+    let asyncListenServer: http.Server | null = null;
+    let closeCalledOnAsyncListenFail = false;
+    let asyncBaselineError = 0;
+    let asyncBaselineListening = 0;
+    await assert.rejects(
+      () =>
+        runWithProductionEnvAndServer({
+          mutateEnv: () => {
+            process.env[sentinelKey] = 'mutated-during-async-listen';
+          },
+          createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
+          createServer: app => {
+            const s = http.createServer(app);
+            asyncBaselineError = s.listenerCount('error');
+            asyncBaselineListening = s.listenerCount('listening');
+            s.listen = (() => {
+              queueMicrotask(() => s.emit('error', new Error('simulated async EADDRINUSE')));
+              return s;
+            }) as any;
+            asyncListenServer = s;
+            return s;
+          },
+          closeServer: async () => {
+            closeCalledOnAsyncListenFail = true;
+          },
+          run: async () => {}
+        }),
+      /simulated async EADDRINUSE/
+    );
+    assert.equal(closeCalledOnAsyncListenFail, true);
+    assert.equal(asyncListenServer!.listenerCount('error'), asyncBaselineError);
+    assert.equal(asyncListenServer!.listenerCount('listening'), asyncBaselineListening);
+    assert.equal(asyncListenServer!.listening, false);
+    assert.equal(process.env.NODE_ENV, 'development');
+    assert.equal(process.env[sentinelKey], 'initial-value');
+
+    // 6. Assertion fails AND closeServer throws -> primary error MUST NOT be masked, server closed, env restored
     let closeCalledOnAssertionFail = false;
+    let assertionFailServer: http.Server | null = null;
     await assert.rejects(
       () =>
         runWithProductionEnvAndServer({
@@ -341,6 +465,7 @@ test('Environment & server cleanup restores NODE_ENV and extra env vars on creat
           },
           createApp: async () => (_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'),
           closeServer: async server => {
+            assertionFailServer = server;
             closeCalledOnAssertionFail = true;
             await safeCloseHttpServer(server);
             throw new Error('secondary close error should not mask primary');
@@ -352,6 +477,7 @@ test('Environment & server cleanup restores NODE_ENV and extra env vars on creat
       /primary assertion failure/
     );
     assert.equal(closeCalledOnAssertionFail, true);
+    assert.equal(assertionFailServer!.listening, false);
     assert.equal(process.env.NODE_ENV, 'development');
     assert.equal(process.env[sentinelKey], 'initial-value');
   } finally {

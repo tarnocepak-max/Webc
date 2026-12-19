@@ -3,8 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import type { ServerUser } from '../server.ts';
-import { setupIsolatedLocalDb, closeHttpServer } from '../tests/helpers/isolatedLocalDb.ts';
+import {
+  setupIsolatedLocalDb,
+  closeHttpServer,
+  type IsolatedLocalDbContext
+} from '../tests/helpers/isolatedLocalDb.ts';
 
 const BACKUP_FILE_NAME = 'morajaws_production_firestore_backup.json';
 const PRIMARY_BACKUP_FILE = path.resolve(process.cwd(), 'data', BACKUP_FILE_NAME);
@@ -35,7 +40,7 @@ interface FileIntegritySnapshot {
   sha256: string | null;
 }
 
-interface IsolatedBackupFixtures {
+export interface IsolatedBackupFixtures {
   tempDir: string;
   validFixturePath: string;
   validFixtureSize: number;
@@ -44,6 +49,34 @@ interface IsolatedBackupFixtures {
   wrongSizeFixturePath: string;
   wrongChecksumFixturePath: string;
   cleanup: () => void;
+}
+
+export interface BackupFixtureFsDeps {
+  mkdtempSync?: (prefix: string) => string;
+  writeFileSync?: (
+    filePath: string,
+    data: Buffer | string,
+    encoding?: BufferEncoding
+  ) => void;
+  rmSync?: (targetPath: string, options?: fs.RmOptions) => void;
+  existsSync?: (targetPath: string) => boolean;
+}
+
+export interface BackupTestLifecycleOptions<TApp = any> {
+  createFixtures: () => IsolatedBackupFixtures;
+  setupIsolatedDb: () => IsolatedLocalDbContext;
+  createApp: (context: { fixtures: IsolatedBackupFixtures; iso: IsolatedLocalDbContext }) => Promise<TApp>;
+  createServer?: (app: TApp) => http.Server;
+  listenServer?: (server: http.Server) => Promise<void>;
+  closeServer?: (server: http.Server) => Promise<void>;
+  postFlightCheck?: () => void | Promise<void>;
+  existsSync?: (targetPath: string) => boolean;
+  label?: string;
+  run: (context: {
+    fixtures: IsolatedBackupFixtures;
+    iso: IsolatedLocalDbContext;
+    server: http.Server;
+  }) => Promise<void>;
 }
 
 function captureFileIntegrity(filePath: string): FileIntegritySnapshot {
@@ -87,53 +120,185 @@ function assertIntegrityUnchanged(
   }
 }
 
-function createIsolatedBackupFixtures(): IsolatedBackupFixtures {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-backup-fixture-'));
-  const validPayload = JSON.stringify(
-    {
-      fixture: 'morajaws_backup_download_isolated_test',
-      version: 1,
-      collections: {
-        users: [{ id: 'fixture-user-1', role: 'super_admin' }],
-        tickets: []
+export function createIsolatedBackupFixtures(deps?: BackupFixtureFsDeps): IsolatedBackupFixtures {
+  const mkdtempSync = deps?.mkdtempSync ?? (prefix => fs.mkdtempSync(prefix));
+  const writeFileSync =
+    deps?.writeFileSync ??
+    ((filePath, data, encoding) => {
+      if (encoding) {
+        fs.writeFileSync(filePath, data, encoding);
+      } else {
+        fs.writeFileSync(filePath, data);
       }
-    },
-    null,
-    2
-  );
-  const validBuffer = Buffer.from(validPayload, 'utf8');
-  const validFixturePath = path.join(tempDir, 'valid_backup_fixture.json');
-  fs.writeFileSync(validFixturePath, validBuffer);
+    });
+  const rmSync = deps?.rmSync ?? ((targetPath, options) => fs.rmSync(targetPath, options));
 
-  const validFixtureSha256 = crypto.createHash('sha256').update(validBuffer).digest('hex');
-  const validFixtureSize = validBuffer.length;
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), 'morajaws-backup-fixture-'));
 
-  // Missing file path inside tempDir (intentionally never created)
-  const missingFixturePath = path.join(tempDir, 'missing_backup_fixture.json');
+  try {
+    const validPayload = JSON.stringify(
+      {
+        fixture: 'morajaws_backup_download_isolated_test',
+        version: 1,
+        collections: {
+          users: [{ id: 'fixture-user-1', role: 'super_admin' }],
+          tickets: []
+        }
+      },
+      null,
+      2
+    );
+    const validBuffer = Buffer.from(validPayload, 'utf8');
+    const validFixturePath = path.join(tempDir, 'valid_backup_fixture.json');
+    writeFileSync(validFixturePath, validBuffer);
 
-  // Wrong-size corrupt fixture inside tempDir
-  const wrongSizeFixturePath = path.join(tempDir, 'corrupt_size_fixture.json');
-  fs.writeFileSync(wrongSizeFixturePath, '{"corrupted":true,"tampered":"invalid_size_fixture"}', 'utf8');
+    const validFixtureSha256 = crypto.createHash('sha256').update(validBuffer).digest('hex');
+    const validFixtureSize = validBuffer.length;
 
-  // Same-size wrong-checksum corrupt fixture inside tempDir
-  const wrongChecksumBuffer = Buffer.from(validBuffer);
-  const lastByteIdx = wrongChecksumBuffer.length - 1;
-  wrongChecksumBuffer[lastByteIdx] = wrongChecksumBuffer[lastByteIdx] === 0x7d ? 0x20 : 0x7d;
-  const wrongChecksumFixturePath = path.join(tempDir, 'corrupt_checksum_fixture.json');
-  fs.writeFileSync(wrongChecksumFixturePath, wrongChecksumBuffer);
+    // Missing file path inside tempDir (intentionally never created)
+    const missingFixturePath = path.join(tempDir, 'missing_backup_fixture.json');
 
-  return {
-    tempDir,
-    validFixturePath,
-    validFixtureSize,
-    validFixtureSha256,
-    missingFixturePath,
-    wrongSizeFixturePath,
-    wrongChecksumFixturePath,
-    cleanup() {
-      fs.rmSync(tempDir, { recursive: true, force: true });
+    // Wrong-size corrupt fixture inside tempDir
+    const wrongSizeFixturePath = path.join(tempDir, 'corrupt_size_fixture.json');
+    writeFileSync(wrongSizeFixturePath, '{"corrupted":true,"tampered":"invalid_size_fixture"}', 'utf8');
+
+    // Same-size wrong-checksum corrupt fixture inside tempDir
+    const wrongChecksumBuffer = Buffer.from(validBuffer);
+    const lastByteIdx = wrongChecksumBuffer.length - 1;
+    wrongChecksumBuffer[lastByteIdx] = wrongChecksumBuffer[lastByteIdx] === 0x7d ? 0x20 : 0x7d;
+    const wrongChecksumFixturePath = path.join(tempDir, 'corrupt_checksum_fixture.json');
+    writeFileSync(wrongChecksumFixturePath, wrongChecksumBuffer);
+
+    return {
+      tempDir,
+      validFixturePath,
+      validFixtureSize,
+      validFixtureSha256,
+      missingFixturePath,
+      wrongSizeFixturePath,
+      wrongChecksumFixturePath,
+      cleanup() {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    };
+  } catch (primaryErr) {
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+    } catch (cleanupErr) {
+      console.error('[CLEANUP WARNING - fixture setup error preserved]:', cleanupErr);
     }
-  };
+    throw primaryErr;
+  }
+}
+
+export async function listenHttpServer(server: http.Server): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => {
+      server.removeListener('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.removeListener('error', onError);
+      resolve();
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    try {
+      server.listen(0, '127.0.0.1');
+    } catch (syncErr) {
+      server.removeListener('error', onError);
+      server.removeListener('listening', onListening);
+      reject(syncErr);
+    }
+  });
+}
+
+export async function runWithBackupTestLifecycle<TApp = any>(
+  options: BackupTestLifecycleOptions<TApp>
+): Promise<void> {
+  const existsSync = options.existsSync ?? (targetPath => fs.existsSync(targetPath));
+  const label = options.label ?? 'test_backup_download_endpoint';
+
+  let fixtures: IsolatedBackupFixtures | null = null;
+  let iso: IsolatedLocalDbContext | null = null;
+  let server: http.Server | null = null;
+  let primaryError: unknown = null;
+  let hasPrimaryError = false;
+
+  try {
+    fixtures = options.createFixtures();
+    iso = options.setupIsolatedDb();
+    const app = await options.createApp({ fixtures, iso });
+    server = options.createServer ? options.createServer(app) : http.createServer(app as any);
+
+    if (options.listenServer) {
+      await options.listenServer(server);
+    } else {
+      await listenHttpServer(server);
+    }
+
+    await options.run({ fixtures, iso, server });
+  } catch (err) {
+    hasPrimaryError = true;
+    primaryError = err;
+  } finally {
+    const cleanupErrors: unknown[] = [];
+
+    if (server !== null) {
+      try {
+        if (options.closeServer) {
+          await options.closeServer(server);
+        } else {
+          await closeHttpServer(server);
+        }
+      } catch (err) {
+        cleanupErrors.push(err);
+      }
+    }
+
+    if (iso !== null) {
+      try {
+        await iso.cleanup({ server: null, label });
+      } catch (err) {
+        cleanupErrors.push(err);
+      }
+    }
+
+    if (fixtures !== null) {
+      try {
+        fixtures.cleanup();
+        if (existsSync(fixtures.tempDir)) {
+          cleanupErrors.push(new Error(`Temp fixture directory still exists: ${fixtures.tempDir}`));
+        }
+      } catch (err) {
+        cleanupErrors.push(err);
+      }
+    }
+
+    if (options.postFlightCheck) {
+      try {
+        await options.postFlightCheck();
+      } catch (err) {
+        cleanupErrors.push(err);
+      }
+    }
+
+    if (hasPrimaryError) {
+      for (const cErr of cleanupErrors) {
+        console.error('[CLEANUP WARNING - primary error preserved]:', cErr);
+      }
+    } else if (cleanupErrors.length > 0) {
+      hasPrimaryError = true;
+      primaryError = cleanupErrors[0];
+      for (const extraErr of cleanupErrors.slice(1)) {
+        console.error('[ADDITIONAL CLEANUP ERROR]:', extraErr);
+      }
+    }
+  }
+
+  if (hasPrimaryError) {
+    throw primaryError;
+  }
 }
 
 function resolveExistingProductionBackupPath(): string | null {
@@ -192,126 +357,134 @@ async function runTestSuite(): Promise<number> {
   console.log(`[PRE-FLIGHT] Primary Backup:  ${formatSnapshot(prePrimaryBackupSnap)}`);
   console.log(`[PRE-FLIGHT] Fallback Backup: ${formatSnapshot(preFallbackBackupSnap)}\n`);
 
-  const fixtures = createIsolatedBackupFixtures();
-  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-backup-endpoint-' });
-  let server: http.Server | null = null;
-  let primaryError: unknown = null;
-  let hasPrimaryError = false;
+  let superAdminUsername = '';
+  const superAdminPassword = 'BackupAdminPassword123!';
+  let leaderUsername = '';
+  const leaderPassword = 'BackupLeaderPassword123!';
 
-  try {
-    // -------------------------------------------------------------------------
-    // Isolated Backup Fixture Artifact Checks (purely in os.tmpdir())
-    // -------------------------------------------------------------------------
-    const validSnap = captureFileIntegrity(fixtures.validFixturePath);
-    const validFixtureOk =
-      validSnap.exists &&
-      validSnap.size === fixtures.validFixtureSize &&
-      validSnap.sha256 === fixtures.validFixtureSha256;
-    record({
-      id: 'FIXTURE-1',
-      category: 'fixture_artifact',
-      name: 'Isolated valid backup fixture created in os.tmpdir() with verified size & SHA-256',
-      status: validFixtureOk ? 'PASS' : 'FAIL',
-      expected: `${fixtures.validFixtureSize} bytes, sha256=${fixtures.validFixtureSha256}`,
-      actual: formatSnapshot(validSnap)
-    });
-
-    const missingExists = fs.existsSync(fixtures.missingFixturePath);
-    record({
-      id: 'FIXTURE-2',
-      category: 'fixture_artifact',
-      name: 'Isolated missing fixture path in os.tmpdir() does not exist (no production rename)',
-      status: !missingExists ? 'PASS' : 'FAIL',
-      expected: 'exists=false',
-      actual: `exists=${missingExists}`
-    });
-
-    const wrongSizeSnap = captureFileIntegrity(fixtures.wrongSizeFixturePath);
-    const wrongSizeOk = wrongSizeSnap.exists && wrongSizeSnap.size !== fixtures.validFixtureSize;
-    record({
-      id: 'FIXTURE-3',
-      category: 'fixture_artifact',
-      name: 'Isolated corrupt-size fixture created in os.tmpdir() (no production overwrite)',
-      status: wrongSizeOk ? 'PASS' : 'FAIL',
-      expected: `exists=true, size != ${fixtures.validFixtureSize}`,
-      actual: `exists=${wrongSizeSnap.exists}, size=${wrongSizeSnap.size}`
-    });
-
-    const wrongChecksumSnap = captureFileIntegrity(fixtures.wrongChecksumFixturePath);
-    const wrongChecksumOk =
-      wrongChecksumSnap.exists &&
-      wrongChecksumSnap.size === fixtures.validFixtureSize &&
-      wrongChecksumSnap.sha256 !== fixtures.validFixtureSha256;
-    record({
-      id: 'FIXTURE-4',
-      category: 'fixture_artifact',
-      name: 'Isolated corrupt-checksum fixture created in os.tmpdir() (same size, mismatched SHA-256)',
-      status: wrongChecksumOk ? 'PASS' : 'FAIL',
-      expected: `size=${fixtures.validFixtureSize}, sha256 != ${fixtures.validFixtureSha256}`,
-      actual: `size=${wrongChecksumSnap.size}, sha256=${wrongChecksumSnap.sha256}`
-    });
-
-    // -------------------------------------------------------------------------
-    // Isolated Express Server + Temp DB (never touches port 3000 or Supabase)
-    // -------------------------------------------------------------------------
-    const serverMod = await import('../server.ts');
-    const authMod = await import('../server/customAuthService.ts');
-    const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
-    iso.captureDb(db, SERVER_SESSIONS);
-
-    const runTag = Date.now().toString(36);
-    const superAdminUsername = `sa_backup_${runTag}`;
-    const superAdminPassword = 'BackupAdminPassword123!';
-    const leaderUsername = `leader_backup_${runTag}`;
-    const leaderPassword = 'BackupLeaderPassword123!';
-
-    const [saHash, leaderHash] = await Promise.all([
-      authMod.hashPasswordWithBcrypt(superAdminPassword),
-      authMod.hashPasswordWithBcrypt(leaderPassword)
-    ]);
-
-    const saUser: ServerUser = {
-      id: `usr-sa-backup-${runTag}`,
-      name: 'Backup Test Super Admin',
-      username: superAdminUsername,
-      email: `${superAdminUsername}@morajaws.test`,
-      role: 'super_admin',
-      active: true,
-      passwordHash: saHash,
-      sessionVersion: 1,
-      mustChangePassword: false,
-      createdAt: new Date().toISOString()
-    };
-
-    const leaderUser: ServerUser = {
-      id: `usr-leader-backup-${runTag}`,
-      name: 'Backup Test Leader',
-      username: leaderUsername,
-      email: `${leaderUsername}@morajaws.test`,
-      role: 'leader',
-      active: true,
-      passwordHash: leaderHash,
-      sessionVersion: 1,
-      mustChangePassword: false,
-      createdAt: new Date().toISOString()
-    };
-
-    db.users = [saUser, leaderUser];
-    db.tickets = [];
-    db.sessions = SERVER_SESSIONS;
-
-    const app = await createExpressApp({ skipVite: true });
-    server = http.createServer(app);
-    await new Promise<void>((resolve, reject) => {
-      server!.once('error', reject);
-      server!.listen(0, '127.0.0.1', () => {
-        server!.removeListener('error', reject);
-        resolve();
+  await runWithBackupTestLifecycle({
+    label: 'test_backup_download_endpoint',
+    createFixtures: () => createIsolatedBackupFixtures(),
+    setupIsolatedDb: () => setupIsolatedLocalDb({ prefix: 'morajaws-backup-endpoint-' }),
+    createApp: async ({ fixtures, iso }) => {
+      // -----------------------------------------------------------------------
+      // Isolated Backup Fixture Artifact Checks (purely in os.tmpdir())
+      // -----------------------------------------------------------------------
+      const validSnap = captureFileIntegrity(fixtures.validFixturePath);
+      const validFixtureOk =
+        validSnap.exists &&
+        validSnap.size === fixtures.validFixtureSize &&
+        validSnap.sha256 === fixtures.validFixtureSha256;
+      record({
+        id: 'FIXTURE-1',
+        category: 'fixture_artifact',
+        name: 'Isolated valid backup fixture created in os.tmpdir() with verified size & SHA-256',
+        status: validFixtureOk ? 'PASS' : 'FAIL',
+        expected: `${fixtures.validFixtureSize} bytes, sha256=${fixtures.validFixtureSha256}`,
+        actual: formatSnapshot(validSnap)
       });
-    });
 
-    const address = server.address() as { port: number };
-    const baseUrl = `http://127.0.0.1:${address.port}`;
+      const missingExists = fs.existsSync(fixtures.missingFixturePath);
+      record({
+        id: 'FIXTURE-2',
+        category: 'fixture_artifact',
+        name: 'Isolated missing fixture path in os.tmpdir() does not exist (no production rename)',
+        status: !missingExists ? 'PASS' : 'FAIL',
+        expected: 'exists=false',
+        actual: `exists=${missingExists}`
+      });
+
+      const wrongSizeSnap = captureFileIntegrity(fixtures.wrongSizeFixturePath);
+      const wrongSizeOk = wrongSizeSnap.exists && wrongSizeSnap.size !== fixtures.validFixtureSize;
+      record({
+        id: 'FIXTURE-3',
+        category: 'fixture_artifact',
+        name: 'Isolated corrupt-size fixture created in os.tmpdir() (no production overwrite)',
+        status: wrongSizeOk ? 'PASS' : 'FAIL',
+        expected: `exists=true, size != ${fixtures.validFixtureSize}`,
+        actual: `exists=${wrongSizeSnap.exists}, size=${wrongSizeSnap.size}`
+      });
+
+      const wrongChecksumSnap = captureFileIntegrity(fixtures.wrongChecksumFixturePath);
+      const wrongChecksumOk =
+        wrongChecksumSnap.exists &&
+        wrongChecksumSnap.size === fixtures.validFixtureSize &&
+        wrongChecksumSnap.sha256 !== fixtures.validFixtureSha256;
+      record({
+        id: 'FIXTURE-4',
+        category: 'fixture_artifact',
+        name: 'Isolated corrupt-checksum fixture created in os.tmpdir() (same size, mismatched SHA-256)',
+        status: wrongChecksumOk ? 'PASS' : 'FAIL',
+        expected: `size=${fixtures.validFixtureSize}, sha256 != ${fixtures.validFixtureSha256}`,
+        actual: `size=${wrongChecksumSnap.size}, sha256=${wrongChecksumSnap.sha256}`
+      });
+
+      // -----------------------------------------------------------------------
+      // Isolated Express Server + Temp DB (never touches port 3000 or Supabase)
+      // -----------------------------------------------------------------------
+      const serverMod = await import('../server.ts');
+      const authMod = await import('../server/customAuthService.ts');
+      const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
+      iso.captureDb(db, SERVER_SESSIONS);
+
+      const runTag = Date.now().toString(36);
+      superAdminUsername = `sa_backup_${runTag}`;
+      leaderUsername = `leader_backup_${runTag}`;
+
+      const [saHash, leaderHash] = await Promise.all([
+        authMod.hashPasswordWithBcrypt(superAdminPassword),
+        authMod.hashPasswordWithBcrypt(leaderPassword)
+      ]);
+
+      const saUser: ServerUser = {
+        id: `usr-sa-backup-${runTag}`,
+        name: 'Backup Test Super Admin',
+        username: superAdminUsername,
+        email: `${superAdminUsername}@morajaws.test`,
+        role: 'super_admin',
+        active: true,
+        passwordHash: saHash,
+        sessionVersion: 1,
+        mustChangePassword: false,
+        createdAt: new Date().toISOString()
+      };
+
+      const leaderUser: ServerUser = {
+        id: `usr-leader-backup-${runTag}`,
+        name: 'Backup Test Leader',
+        username: leaderUsername,
+        email: `${leaderUsername}@morajaws.test`,
+        role: 'leader',
+        active: true,
+        passwordHash: leaderHash,
+        sessionVersion: 1,
+        mustChangePassword: false,
+        createdAt: new Date().toISOString()
+      };
+
+      db.users = [saUser, leaderUser];
+      db.tickets = [];
+      db.sessions = SERVER_SESSIONS;
+
+      return createExpressApp({ skipVite: true });
+    },
+    postFlightCheck: () => {
+      // Post-flight read-only integrity checks
+      const postDbSnap = captureFileIntegrity(OPERATIONAL_DB_FILE);
+      const postPrimaryBackupSnap = captureFileIntegrity(PRIMARY_BACKUP_FILE);
+      const postFallbackBackupSnap = captureFileIntegrity(FALLBACK_BACKUP_FILE);
+
+      console.log(`[POST-FLIGHT] Operational DB:  ${formatSnapshot(postDbSnap)}`);
+      console.log(`[POST-FLIGHT] Primary Backup:  ${formatSnapshot(postPrimaryBackupSnap)}`);
+      console.log(`[POST-FLIGHT] Fallback Backup: ${formatSnapshot(postFallbackBackupSnap)}\n`);
+
+      assertIntegrityUnchanged('data/morajaws_database.json', preDbSnap, postDbSnap);
+      assertIntegrityUnchanged(`data/${BACKUP_FILE_NAME}`, prePrimaryBackupSnap, postPrimaryBackupSnap);
+      assertIntegrityUnchanged(BACKUP_FILE_NAME, preFallbackBackupSnap, postFallbackBackupSnap);
+    },
+    run: async ({ server }) => {
+      const address = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${address.port}`;
 
     // TEST 1: Akses tanpa autentikasi -> HTTP 401 (UNAUTHENTICATED)
     const res1 = await fetch(`${baseUrl}/api/admin/backup/download`);
@@ -486,66 +659,8 @@ async function runTestSuite(): Promise<number> {
       details:
         'Fixture korup (ukuran & checksum) telah diisolasi di os.tmpdir(), namun server.ts tidak menyediakan konfigurasi path backup khusus test sehingga endpoint tidak dapat diarahkan tanpa mengubah production source.'
     });
-  } catch (err) {
-    hasPrimaryError = true;
-    primaryError = err;
-  } finally {
-    const cleanupErrors: unknown[] = [];
-
-    try {
-      await closeHttpServer(server);
-    } catch (err) {
-      cleanupErrors.push(err);
     }
-
-    try {
-      await iso.cleanup({ server: null, label: 'test_backup_download_endpoint' });
-    } catch (err) {
-      cleanupErrors.push(err);
-    }
-
-    try {
-      fixtures.cleanup();
-      if (fs.existsSync(fixtures.tempDir)) {
-        cleanupErrors.push(new Error(`Temp fixture directory still exists: ${fixtures.tempDir}`));
-      }
-    } catch (err) {
-      cleanupErrors.push(err);
-    }
-
-    // Post-flight read-only integrity checks
-    try {
-      const postDbSnap = captureFileIntegrity(OPERATIONAL_DB_FILE);
-      const postPrimaryBackupSnap = captureFileIntegrity(PRIMARY_BACKUP_FILE);
-      const postFallbackBackupSnap = captureFileIntegrity(FALLBACK_BACKUP_FILE);
-
-      console.log(`[POST-FLIGHT] Operational DB:  ${formatSnapshot(postDbSnap)}`);
-      console.log(`[POST-FLIGHT] Primary Backup:  ${formatSnapshot(postPrimaryBackupSnap)}`);
-      console.log(`[POST-FLIGHT] Fallback Backup: ${formatSnapshot(postFallbackBackupSnap)}\n`);
-
-      assertIntegrityUnchanged('data/morajaws_database.json', preDbSnap, postDbSnap);
-      assertIntegrityUnchanged(`data/${BACKUP_FILE_NAME}`, prePrimaryBackupSnap, postPrimaryBackupSnap);
-      assertIntegrityUnchanged(BACKUP_FILE_NAME, preFallbackBackupSnap, postFallbackBackupSnap);
-    } catch (err) {
-      cleanupErrors.push(err);
-    }
-
-    if (hasPrimaryError) {
-      for (const cErr of cleanupErrors) {
-        console.error('[CLEANUP WARNING - primary error preserved]:', cErr);
-      }
-    } else if (cleanupErrors.length > 0) {
-      hasPrimaryError = true;
-      primaryError = cleanupErrors[0];
-      for (const extraErr of cleanupErrors.slice(1)) {
-        console.error('[ADDITIONAL CLEANUP ERROR]:', extraErr);
-      }
-    }
-  }
-
-  if (hasPrimaryError) {
-    throw primaryError;
-  }
+  });
 
   // Deduplication check: ensure no duplicate test IDs
   const seenIds = new Set<string>();
@@ -577,11 +692,17 @@ async function runTestSuite(): Promise<number> {
   return countByStatus('FAIL') > 0 ? 1 : 0;
 }
 
-runTestSuite()
-  .then(code => {
-    process.exitCode = code;
-  })
-  .catch(err => {
-    console.error('Fatal test error:', err);
-    process.exitCode = 1;
-  });
+const isDirectRun =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectRun) {
+  runTestSuite()
+    .then(code => {
+      process.exitCode = code;
+    })
+    .catch(err => {
+      console.error('Fatal test error:', err);
+      process.exitCode = 1;
+    });
+}

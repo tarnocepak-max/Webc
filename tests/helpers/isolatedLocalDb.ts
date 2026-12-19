@@ -143,6 +143,80 @@ export async function closeHttpServer(server: http.Server | null | undefined): P
   });
 }
 
+export type IsolatedDbCleanupStep =
+  | 'restoreEnv'
+  | 'removeTempDir'
+  | 'resetSupabaseClient'
+  | 'closeServer'
+  | 'restoreDb'
+  | 'beforeRestore'
+  | 'afterRestore';
+
+export interface IsolatedDbCleanupFailure {
+  step: IsolatedDbCleanupStep;
+  error: unknown;
+}
+
+export interface IsolatedLocalDbSetupDeps {
+  mkdtempSync?: (prefix: string) => string;
+  rmSync?: (targetPath: string, options?: fs.RmOptions) => void;
+  existsSync?: (targetPath: string) => boolean;
+  resetSupabaseClient?: () => void;
+  restoreEnv?: (snapshot: EnvSnapshot) => void;
+  initTempDb?: (tempDbFile: string, tempDir: string) => void;
+  onCleanupError?: (failure: IsolatedDbCleanupFailure, primaryError: unknown) => void;
+}
+
+function defaultReportCleanupError(
+  failure: IsolatedDbCleanupFailure,
+  primaryError: unknown
+): void {
+  console.error(
+    `[isolatedLocalDb][CLEANUP ERROR during ${failure.step} - primary error preserved]:`,
+    failure.error,
+    { primaryError }
+  );
+}
+
+function reportCleanupFailures(
+  failures: readonly IsolatedDbCleanupFailure[],
+  primaryError: unknown,
+  onCleanupError: (failure: IsolatedDbCleanupFailure, primaryError: unknown) => void
+): void {
+  for (const failure of failures) {
+    try {
+      onCleanupError(failure, primaryError);
+    } catch (reporterErr) {
+      console.error(
+        `[isolatedLocalDb][CLEANUP REPORTER ERROR during ${failure.step}]:`,
+        reporterErr,
+        { originalCleanupError: failure.error, primaryError }
+      );
+    }
+  }
+}
+
+function attachCleanupErrors(
+  primaryError: unknown,
+  failures: readonly IsolatedDbCleanupFailure[]
+): void {
+  if (failures.length === 0) return;
+  if (
+    typeof primaryError === 'object' &&
+    primaryError !== null &&
+    Object.isExtensible(primaryError)
+  ) {
+    const target = primaryError as { cleanupErrors?: IsolatedDbCleanupFailure[] };
+    const existing = Array.isArray(target.cleanupErrors) ? target.cleanupErrors : [];
+    Object.defineProperty(target, 'cleanupErrors', {
+      value: [...existing, ...failures],
+      enumerable: true,
+      configurable: true,
+      writable: true
+    });
+  }
+}
+
 export interface IsolatedLocalDbContext {
   tempDir: string;
   tempDbFile: string;
@@ -171,15 +245,25 @@ export function setupIsolatedLocalDb(options?: {
   prefix?: string;
   extraEnvKeys?: readonly string[];
   operationalDbFile?: string;
+  deps?: IsolatedLocalDbSetupDeps;
 }): IsolatedLocalDbContext {
   const prefix = options?.prefix || 'morajaws-test-db-';
   const operationalDbFile = options?.operationalDbFile || OPERATIONAL_DB_FILE;
+  const deps = options?.deps;
+  const mkdtempSync = deps?.mkdtempSync ?? (targetPrefix => fs.mkdtempSync(targetPrefix));
+  const rmSync = deps?.rmSync ?? ((targetPath, rmOptions) => fs.rmSync(targetPath, rmOptions));
+  const existsSync = deps?.existsSync ?? (targetPath => fs.existsSync(targetPath));
+  const resetSupabaseClient = deps?.resetSupabaseClient ?? resetSupabaseBackendClientForTesting;
+  const restoreEnv = deps?.restoreEnv ?? restoreEnvSnapshot;
+  const onCleanupError = deps?.onCleanupError ?? defaultReportCleanupError;
+
   const envSnapshot = captureEnvSnapshot(options?.extraEnvKeys || []);
   const operationalHashBefore = computeFileSha256(operationalDbFile);
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const tempDbFile = path.join(tempDir, 'test_db.json');
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  let tempDbFile = '';
 
   try {
+    tempDbFile = path.join(tempDir, 'test_db.json');
     process.env.NODE_ENV = 'test';
     process.env.LOCAL_JSON_DB_PATH = tempDbFile;
     process.env.ALLOW_LOCAL_JSON_MODE = 'true';
@@ -196,14 +280,37 @@ export function setupIsolatedLocalDb(options?: {
     delete process.env.AWS_LAMBDA_FUNCTION_NAME;
     delete process.env.VERCEL_REGION;
 
-    resetSupabaseBackendClientForTesting();
+    if (deps?.initTempDb) {
+      deps.initTempDb(tempDbFile, tempDir);
+    }
+
+    resetSupabaseClient();
   } catch (err) {
+    const cleanupFailures: IsolatedDbCleanupFailure[] = [];
+
     try {
-      restoreEnvSnapshot(envSnapshot);
-    } catch {}
+      restoreEnv(envSnapshot);
+    } catch (cleanupErr) {
+      cleanupFailures.push({ step: 'restoreEnv', error: cleanupErr });
+    }
+
     try {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    } catch {}
+      rmSync(tempDir, { recursive: true, force: true });
+      if (existsSync(tempDir)) {
+        cleanupFailures.push({
+          step: 'removeTempDir',
+          error: new Error(`Temporary directory still exists after rollback: ${tempDir}`)
+        });
+      }
+    } catch (cleanupErr) {
+      cleanupFailures.push({ step: 'removeTempDir', error: cleanupErr });
+    }
+
+    if (cleanupFailures.length > 0) {
+      reportCleanupFailures(cleanupFailures, err, onCleanupError);
+      attachCleanupErrors(err, cleanupFailures);
+    }
+
     throw err;
   }
 
@@ -229,35 +336,78 @@ export function setupIsolatedLocalDb(options?: {
     async cleanup(cleanupOpts) {
       const targetDb = cleanupOpts?.db ?? capturedDb;
       const targetSessions = cleanupOpts?.serverSessions ?? capturedSessions;
+      const cleanupFailures: IsolatedDbCleanupFailure[] = [];
+      const recordFailure = (step: IsolatedDbCleanupStep, error: unknown) => {
+        cleanupFailures.push({ step, error });
+      };
 
       try {
         if (cleanupOpts?.beforeRestore) {
           await cleanupOpts.beforeRestore();
         }
-      } finally {
-        try {
-          await closeHttpServer(cleanupOpts?.server);
-        } finally {
-          try {
-            if (targetDb && targetSessions && dbSnapshot) {
-              restoreDbAndSessions(
-                targetDb,
-                targetSessions,
-                dbSnapshot,
-                cleanupOpts?.invalidateGlobalConfigCache
-              );
-            }
-            if (cleanupOpts?.afterRestore) {
-              await cleanupOpts.afterRestore();
-            }
-          } finally {
-            resetSupabaseBackendClientForTesting();
-            restoreEnvSnapshot(envSnapshot);
-            try {
-              fs.rmSync(tempDir, { recursive: true, force: true });
-            } catch {}
-          }
+      } catch (err) {
+        recordFailure('beforeRestore', err);
+      }
+
+      try {
+        await closeHttpServer(cleanupOpts?.server);
+      } catch (err) {
+        recordFailure('closeServer', err);
+      }
+
+      try {
+        if (targetDb && targetSessions && dbSnapshot) {
+          restoreDbAndSessions(
+            targetDb,
+            targetSessions,
+            dbSnapshot,
+            cleanupOpts?.invalidateGlobalConfigCache
+          );
         }
+      } catch (err) {
+        recordFailure('restoreDb', err);
+      }
+
+      try {
+        if (cleanupOpts?.afterRestore) {
+          await cleanupOpts.afterRestore();
+        }
+      } catch (err) {
+        recordFailure('afterRestore', err);
+      }
+
+      try {
+        resetSupabaseClient();
+      } catch (err) {
+        recordFailure('resetSupabaseClient', err);
+      }
+
+      try {
+        restoreEnv(envSnapshot);
+      } catch (err) {
+        recordFailure('restoreEnv', err);
+      }
+
+      try {
+        rmSync(tempDir, { recursive: true, force: true });
+        if (existsSync(tempDir)) {
+          recordFailure(
+            'removeTempDir',
+            new Error(`Temporary directory still exists after cleanup: ${tempDir}`)
+          );
+        }
+      } catch (err) {
+        recordFailure('removeTempDir', err);
+      }
+
+      if (cleanupFailures.length > 0) {
+        const primaryFailure = cleanupFailures[0];
+        const secondaryFailures = cleanupFailures.slice(1);
+        if (secondaryFailures.length > 0) {
+          reportCleanupFailures(secondaryFailures, primaryFailure.error, onCleanupError);
+          attachCleanupErrors(primaryFailure.error, secondaryFailures);
+        }
+        throw primaryFailure.error;
       }
 
       if (!cleanupOpts?.skipOperationalHashCheck) {

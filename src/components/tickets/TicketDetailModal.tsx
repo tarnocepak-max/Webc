@@ -48,8 +48,13 @@ import { GeoLocationMiniMap } from '../maps/GeoLocationMiniMap';
 import { WorkOrderLocationsCard } from '../maps/WorkOrderLocationsCard';
 import { QuickCopyWoPanel } from './QuickCopyWoPanel';
 import { LeaveOverrideConfirmModal } from './LeaveOverrideConfirmModal';
-import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
-import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
+import {
+  canCloseLeaveOverrideModal,
+  executeLeaveOverrideSubmission,
+  extractInstallerLeaveConflict,
+  type LeaveOverrideModalState,
+  type LeaveOverrideRetryResult
+} from '../../utils/staffLeaveHelpers';
 import {
   X,
   MessageSquare,
@@ -147,13 +152,8 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const [isRejecting, setIsRejecting] = useState(false);
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [isAssigningInstaller, setIsAssigningInstaller] = useState(false);
-  const [leaveConflictModal, setLeaveConflictModal] = useState<{
-    isOpen: boolean;
-    conflict: InstallerLeaveConflictDetails | null;
-    errorMessage: string;
-    isSubmitting: boolean;
-    retryAction: (overrideReason: string) => Promise<void>;
-  } | null>(null);
+  const leaveOverrideInFlightRef = useRef(false);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<LeaveOverrideModalState | null>(null);
   const [confirmRemarksAction, setConfirmRemarksAction] = useState<'APPROVED' | 'REVISION_REQUESTED' | null>(null);
   const [confirmRemarksError, setConfirmRemarksError] = useState<string | null>(null);
 
@@ -1511,7 +1511,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                 const runInlineAssign = async (overrideOpts?: {
                                   leaveOverride?: boolean;
                                   leaveOverrideReason?: string;
-                                }) => {
+                                }): Promise<LeaveOverrideRetryResult> => {
                                   setIsAssigningInstaller(true);
                                   try {
                                     const res = await assignTicketPersonnel(
@@ -1522,29 +1522,42 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                       undefined,
                                       overrideOpts
                                     );
-                                    if (!res.success) {
-                                      const leaveConflict = extractInstallerLeaveConflict(res, {
-                                        installerId: targetInst.id,
-                                        installerName: targetInst.name,
-                                        scheduleDate: ticket.appointmentDate || '',
-                                        workOrderId: ticket.id,
-                                        woNumber: ticket.woNumber
-                                      });
-                                      if (leaveConflict.isConflict && !overrideOpts?.leaveOverride) {
-                                        setLeaveConflictModal({
-                                          isOpen: true,
-                                          conflict: leaveConflict.conflict,
-                                          errorMessage: leaveConflict.errorMessage,
-                                          isSubmitting: false,
-                                          retryAction: async overrideReason => {
-                                            await runInlineAssign({
-                                              leaveOverride: true,
-                                              leaveOverrideReason: overrideReason
-                                            });
-                                          }
-                                        });
-                                      }
+                                    if (res.success) {
+                                      return { success: true };
                                     }
+                                    const leaveConflict = extractInstallerLeaveConflict(res, {
+                                      installerId: targetInst.id,
+                                      installerName: targetInst.name,
+                                      scheduleDate: ticket.appointmentDate || '',
+                                      workOrderId: ticket.id,
+                                      woNumber: ticket.woNumber
+                                    });
+                                    if (leaveConflict.isConflict && !overrideOpts?.leaveOverride) {
+                                      setLeaveConflictModal({
+                                        isOpen: true,
+                                        conflict: leaveConflict.conflict,
+                                        errorMessage: leaveConflict.errorMessage,
+                                        isSubmitting: false,
+                                        retryAction: async overrideReason => {
+                                          return await runInlineAssign({
+                                            leaveOverride: true,
+                                            leaveOverrideReason: overrideReason
+                                          });
+                                        }
+                                      });
+                                    }
+                                    return {
+                                      success: false,
+                                      error:
+                                        res.error ||
+                                        (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+                                        'Gagal menugaskan teknisi ke Work Order ini.'
+                                    };
+                                  } catch (err: any) {
+                                    return {
+                                      success: false,
+                                      error: err?.message || 'Gagal menugaskan teknisi ke Work Order ini.'
+                                    };
                                   } finally {
                                     setIsAssigningInstaller(false);
                                   }
@@ -2090,18 +2103,17 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
         userRole={currentUser.role}
         submitting={Boolean(leaveConflictModal?.isSubmitting)}
         onClose={() => {
-          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+          if (canCloseLeaveOverrideModal(leaveConflictModal, leaveOverrideInFlightRef.current)) {
+            setLeaveConflictModal(null);
+          }
         }}
         onConfirmOverride={async overrideReason => {
-          if (!leaveConflictModal) return;
-          const retry = leaveConflictModal.retryAction;
-          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
-          try {
-            setLeaveConflictModal(null);
-            await retry(overrideReason);
-          } catch {
-            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
-          }
+          await executeLeaveOverrideSubmission({
+            getState: () => leaveConflictModal,
+            setState: setLeaveConflictModal,
+            inFlightRef: leaveOverrideInFlightRef,
+            overrideReason
+          });
         }}
       />
     </div>

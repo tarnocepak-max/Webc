@@ -77,8 +77,13 @@ import { AnimatedCount } from '../common/AnimatedCount';
 import { DashboardCommandHub, formatWibHourMinute } from '../dashboard/DashboardCommandHub';
 import { TotalWoDonutIndicator } from '../dashboard/TotalWoDonutIndicator';
 import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal';
-import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
-import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
+import {
+  canCloseLeaveOverrideModal,
+  executeLeaveOverrideSubmission,
+  extractInstallerLeaveConflict,
+  type LeaveOverrideModalState,
+  type LeaveOverrideRetryResult
+} from '../../utils/staffLeaveHelpers';
 
 export interface StitchLeaderCommandHubProps {
   onNavigate: (tab: string) => void;
@@ -413,13 +418,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const [modalInstallerName, setModalInstallerName] = useState<string>('');
   const [modalSlotTime, setModalSlotTime] = useState<string>('');
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
-  const [leaveConflictModal, setLeaveConflictModal] = useState<{
-    isOpen: boolean;
-    conflict: InstallerLeaveConflictDetails | null;
-    errorMessage: string;
-    isSubmitting: boolean;
-    retryAction: (overrideReason: string) => Promise<void>;
-  } | null>(null);
+  const leaveOverrideInFlightRef = useRef(false);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<LeaveOverrideModalState | null>(null);
 
   // Load technician capacity limits (Superadmin reads quota-config; Leader reads read-only technician-capacity)
   useEffect(() => {
@@ -1081,18 +1081,30 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     setAssignModalOpen(true);
   };
 
-  const executeManualAssign = async (overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }) => {
-    if (isSubmittingAssign) return;
+  const executeManualAssign = async (overrideOpts?: {
+    leaveOverride?: boolean;
+    leaveOverrideReason?: string;
+  }): Promise<LeaveOverrideRetryResult> => {
+    if (isSubmittingAssign) {
+      return {
+        success: false,
+        error: 'Permintaan penugasan sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
     if (currentUser.role !== 'leader' && currentUser.role !== 'super_admin') {
-      toast.error('Hanya akun Leader atau Superadmin yang dapat melakukan disposisi penugasan teknisi.', 'Akses Ditolak');
-      return;
+      const errMsg = 'Hanya akun Leader atau Superadmin yang dapat melakukan disposisi penugasan teknisi.';
+      toast.error(errMsg, 'Akses Ditolak');
+      return { success: false, error: errMsg };
     }
     if (!modalTicketId || !modalInstallerName) {
-      toast.error('Pilih Work Order dan Teknisi tujuan terlebih dahulu.', 'Validasi Gagal');
-      return;
+      const errMsg = 'Pilih Work Order dan Teknisi tujuan terlebih dahulu.';
+      toast.error(errMsg, 'Validasi Gagal');
+      return { success: false, error: errMsg };
     }
     const targetTicket = todayTickets.find(t => t.id === modalTicketId);
-    if (!targetTicket) return;
+    if (!targetTicket) {
+      return { success: false, error: 'Work Order tidak ditemukan atau sudah tidak tersedia.' };
+    }
 
     const techSummary = technicianSummaries.find(
       s =>
@@ -1100,18 +1112,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         s.installer.id === modalInstallerName
     );
     if (!techSummary || !techSummary.installer?.id) {
-      toast.error(
-        `Akun teknisi "${modalInstallerName}" tidak ditemukan atau tidak memiliki ID akun aktif.`,
-        'Teknisi Tidak Valid'
-      );
-      return;
+      const errMsg = `Akun teknisi "${modalInstallerName}" tidak ditemukan atau tidak memiliki ID akun aktif.`;
+      toast.error(errMsg, 'Teknisi Tidak Valid');
+      return { success: false, error: errMsg };
     }
     if (!isLeaderQuotaUnavailable && quotaConfig.enforceStrictLimit && techSummary.isFull && !overrideOpts?.leaveOverride) {
-      toast.error(
-        `Kuota harian ${techSummary.installer.name} penuh (${techSummary.assignedCount}/${techSummary.maxLimit} WO).`,
-        'Batas Kuota Tercapai'
-      );
-      return;
+      const errMsg = `Kuota harian ${techSummary.installer.name} penuh (${techSummary.assignedCount}/${techSummary.maxLimit} WO).`;
+      toast.error(errMsg, 'Batas Kuota Tercapai');
+      return { success: false, error: errMsg };
     }
 
     setIsSubmittingAssign(true);
@@ -1137,7 +1145,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             );
       if (res.success) {
         setAssignModalOpen(false);
-        return;
+        return { success: true };
       }
       const leaveConflict = extractInstallerLeaveConflict(res, {
         installerId: techSummary.installer.id,
@@ -1153,13 +1161,25 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           errorMessage: leaveConflict.errorMessage,
           isSubmitting: false,
           retryAction: async overrideReason => {
-            await executeManualAssign({
+            return await executeManualAssign({
               leaveOverride: true,
               leaveOverrideReason: overrideReason
             });
           }
         });
       }
+      return {
+        success: false,
+        error:
+          res.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          'Gagal menyimpan disposisi penugasan teknisi.'
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Gagal menyimpan disposisi penugasan teknisi.'
+      };
     } finally {
       setIsSubmittingAssign(false);
     }
@@ -3053,18 +3073,17 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         userRole={currentUser.role}
         submitting={Boolean(leaveConflictModal?.isSubmitting)}
         onClose={() => {
-          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+          if (canCloseLeaveOverrideModal(leaveConflictModal, leaveOverrideInFlightRef.current)) {
+            setLeaveConflictModal(null);
+          }
         }}
         onConfirmOverride={async overrideReason => {
-          if (!leaveConflictModal) return;
-          const retry = leaveConflictModal.retryAction;
-          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
-          try {
-            setLeaveConflictModal(null);
-            await retry(overrideReason);
-          } catch {
-            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
-          }
+          await executeLeaveOverrideSubmission({
+            getState: () => leaveConflictModal,
+            setState: setLeaveConflictModal,
+            inFlightRef: leaveOverrideInFlightRef,
+            overrideReason
+          });
         }}
       />
     </div>

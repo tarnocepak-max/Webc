@@ -125,7 +125,13 @@ import {
 import { supabaseDb } from '../../services/supabaseDb';
 import { LeaveOverrideConfirmModal } from '../tickets/LeaveOverrideConfirmModal';
 import type { InstallerLeaveConflictDetails } from '../../types/staffLeave';
-import { extractInstallerLeaveConflict } from '../../utils/staffLeaveHelpers';
+import {
+  canCloseLeaveOverrideModal,
+  executeLeaveOverrideSubmission,
+  extractInstallerLeaveConflict,
+  type LeaveOverrideModalState,
+  type LeaveOverrideRetryResult
+} from '../../utils/staffLeaveHelpers';
 
 export type LeaderPortalTab = 'wo_assignment' | 'reassign_wo';
 
@@ -622,13 +628,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   });
 
   // Konflik Cuti / Libur Teknisi (HTTP 409 INSTALLER_ON_LEAVE) + Override Superadmin
-  const [leaveConflictModal, setLeaveConflictModal] = useState<{
-    isOpen: boolean;
-    conflict: InstallerLeaveConflictDetails | null;
-    errorMessage: string;
-    isSubmitting: boolean;
-    retryAction: (overrideReason: string) => Promise<void>;
-  } | null>(null);
+  const leaveOverrideInFlightRef = useRef(false);
+  const [leaveConflictModal, setLeaveConflictModal] = useState<LeaveOverrideModalState | null>(null);
 
   useEffect(() => {
     const protectedId =
@@ -671,12 +672,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       prepareWhatsAppNotice: boolean;
     },
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
-  ) => {
+  ): Promise<LeaveOverrideRetryResult> => {
     if (!canAssignOrReassign) {
-      toast.error('Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan reassign teknisi.', 'Akses Ditolak');
-      return;
+      const errMsg = 'Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan reassign teknisi.';
+      toast.error(errMsg, 'Akses Ditolak');
+      return { success: false, error: errMsg };
     }
-    if (assignInFlightRef.current || reassignModalState.isSubmitting) return;
+    if (assignInFlightRef.current || reassignModalState.isSubmitting) {
+      return {
+        success: false,
+        error: 'Permintaan pengalihan teknisi sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
 
     assignInFlightRef.current = true;
     setReassignModalState(prev => ({ ...prev, isSubmitting: true }));
@@ -706,19 +713,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await executeTwoStepReassign(payload, {
+              return await executeTwoStepReassign(payload, {
                 leaveOverride: true,
                 leaveOverrideReason: overrideReason
               });
             }
           });
-          return;
+          return { success: false, error: leaveConflict.errorMessage };
         }
-        triggerNotice(
-          'error',
-          result.error || `Gagal mengalihkan WO ${payload.ticket.woNumber} ke teknisi ${payload.targetInstallerName}.`
-        );
-        return;
+        const errMsg =
+          result.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          `Gagal mengalihkan WO ${payload.ticket.woNumber} ke teknisi ${payload.targetInstallerName}.`;
+        triggerNotice('error', errMsg);
+        return { success: false, error: errMsg };
       }
 
       const persistedTicket: Ticket = result.workOrder || {
@@ -752,6 +760,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         }
       }
       await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]).catch(() => {});
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || `Gagal mengalihkan WO ${payload.ticket.woNumber} ke teknisi ${payload.targetInstallerName}.`
+      };
     } finally {
       assignInFlightRef.current = false;
       setReassignModalState(prev => ({ ...prev, isSubmitting: false }));
@@ -1539,12 +1553,21 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     bypassWarning = false,
     installerId?: string,
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
-  ) => {
+  ): Promise<LeaveOverrideRetryResult> => {
     if (!canAssignOrReassign) {
-      toast.error('Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan assign teknisi.', 'Akses Ditolak');
-      return;
+      const errMsg = 'Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan assign teknisi.';
+      toast.error(errMsg, 'Akses Ditolak');
+      return { success: false, error: errMsg };
     }
-    if ((!installerName && !installerId) || assignInFlightRef.current || isSubmittingAssign) return;
+    if (!installerName && !installerId) {
+      return { success: false, error: 'Pilih teknisi terlebih dahulu.' };
+    }
+    if (assignInFlightRef.current || isSubmittingAssign) {
+      return {
+        success: false,
+        error: 'Permintaan penugasan sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const installerUser =
@@ -1556,7 +1579,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       const errMsg = `Akun teknisi "${installerName || installerId}" tidak ditemukan atau tidak aktif di cakupan Anda.`;
       triggerNotice('error', errMsg);
       toast.error(errMsg, 'Teknisi Tidak Valid');
-      return;
+      return { success: false, error: errMsg };
     }
 
     const targetDate = ticket.appointmentDate || scheduleDate;
@@ -1568,9 +1591,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         const quotaErrMsg = `Batas Kuota Tercapai: Teknisi ${installerUser.name} sudah memiliki ${currentCount} WO pada tanggal ${targetDate} (Batas Kuota: ${maxLimit} WO).`;
         triggerNotice('error', quotaErrMsg);
         toast.error(quotaErrMsg, 'Batas Kuota Tercapai');
-        return;
+        return { success: false, error: quotaErrMsg };
       } else {
-        toast.warning(`Teknisi ${installerUser.name} melampaui kuota harian (${currentCount}/${maxLimit} WO).`, 'Peringatan Kuota');
+        const quotaWarnMsg = `Teknisi ${installerUser.name} melampaui kuota harian (${currentCount}/${maxLimit} WO).`;
+        toast.warning(quotaWarnMsg, 'Peringatan Kuota');
         setQuotaWarningModal({
           ticket,
           installerName: installerUser.name,
@@ -1579,7 +1603,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           maxLimit,
           slotTime
         });
-        return;
+        return { success: false, error: quotaWarnMsg };
       }
     }
 
@@ -1604,16 +1628,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await handleAssignTicket(ticket, installerName, slotTime, true, installerId, {
+              return await handleAssignTicket(ticket, installerName, slotTime, true, installerId, {
                 leaveOverride: true,
                 leaveOverrideReason: overrideReason
               });
             }
           });
-          return;
+          return { success: false, error: leaveConflict.errorMessage };
         }
-        triggerNotice('error', res.error || `Gagal menugaskan WO ${ticket.woNumber} ke ${installerUser.name}.`);
-        return;
+        const errMsg =
+          res.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          `Gagal menugaskan WO ${ticket.woNumber} ke ${installerUser.name}.`;
+        triggerNotice('error', errMsg);
+        return { success: false, error: errMsg };
       }
 
       const persistedTicket = res.workOrders?.[0] || ticket;
@@ -1635,6 +1663,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           targetPhone: installerUser.phone || ''
         });
       }
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || `Gagal menugaskan WO ${ticket.woNumber} ke ${installerUser.name}.`
+      };
     } finally {
       assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
@@ -1645,12 +1679,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const executeBulkAssignModal = async (
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string },
     overrideTicketIds?: string[]
-  ) => {
+  ): Promise<LeaveOverrideRetryResult> => {
     if (!canAssignOrReassign) {
-      toast.error('Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan bulk assign teknisi.', 'Akses Ditolak');
-      return;
+      const errMsg = 'Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan bulk assign teknisi.';
+      toast.error(errMsg, 'Akses Ditolak');
+      return { success: false, error: errMsg };
     }
-    if (assignInFlightRef.current || isSubmittingAssign) return;
+    if (assignInFlightRef.current || isSubmittingAssign) {
+      return {
+        success: false,
+        error: 'Permintaan penugasan sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const summaryForModal = technicianSummaries.find(
@@ -1686,7 +1726,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         toast.error(errMsg, 'Validasi Gagal');
         triggerNotice('error', errMsg);
       }
-      return;
+      return { success: false, error: errMsg };
     }
 
     const targetInst = validation.installer;
@@ -1733,23 +1773,25 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await executeBulkAssignModal(
+              return await executeBulkAssignModal(
                 { leaveOverride: true, leaveOverrideReason: overrideReason },
                 retryIds
               );
             }
           });
-          return;
+          return { success: false, error: leaveConflict.errorMessage };
         }
         if ((res.count || 0) > 0) {
-          triggerNotice(
-            'warning',
-            `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim()
-          );
-        } else {
-          triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
+          const partialMsg = `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim();
+          triggerNotice('warning', partialMsg);
+          return { success: false, error: res.error || partialMsg };
         }
-        return;
+        const errMsg =
+          res.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          'Penugasan massal gagal disimpan ke server.';
+        triggerNotice('error', errMsg);
+        return { success: false, error: errMsg };
       }
 
       if (res.workOrders && res.workOrders.length > 0) {
@@ -1777,6 +1819,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           });
         }
       }
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Penugasan massal gagal disimpan ke server.'
+      };
     } finally {
       assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
@@ -1791,14 +1839,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const executeBulkQuickAssign = async (
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string },
     overrideTicketIds?: string[]
-  ) => {
+  ): Promise<LeaveOverrideRetryResult> => {
     if (!canAssignOrReassign) {
       const errMsg = 'Akses Ditolak: Hanya Leader atau Superadmin yang berwenang menugaskan WO.';
       toast.error(errMsg, 'Akses Ditolak');
       triggerNotice('error', errMsg);
-      return;
+      return { success: false, error: errMsg };
     }
-    if (assignInFlightRef.current || isSubmittingAssign) return;
+    if (assignInFlightRef.current || isSubmittingAssign) {
+      return {
+        success: false,
+        error: 'Permintaan penugasan sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const tech = technicianSummaries.find(
@@ -1835,7 +1888,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         toast.error(errMsg, 'Penugasan Ditolak');
         triggerNotice('error', errMsg);
       }
-      return;
+      return { success: false, error: errMsg };
     }
 
     const targetInst = validation.installer;
@@ -1885,23 +1938,25 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await executeBulkQuickAssign(
+              return await executeBulkQuickAssign(
                 { leaveOverride: true, leaveOverrideReason: overrideReason },
                 retryIds
               );
             }
           });
-          return;
+          return { success: false, error: leaveConflict.errorMessage };
         }
         if ((res.count || 0) > 0) {
-          triggerNotice(
-            'warning',
-            `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim()
-          );
-        } else {
-          triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
+          const partialMsg = `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim();
+          triggerNotice('warning', partialMsg);
+          return { success: false, error: res.error || partialMsg };
         }
-        return;
+        const errMsg =
+          res.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          'Penugasan massal gagal disimpan ke server.';
+        triggerNotice('error', errMsg);
+        return { success: false, error: errMsg };
       }
       if (res.workOrders && res.workOrders.length > 0) {
         const updatedMap = new Map(res.workOrders.map(w => [w.id, w]));
@@ -1914,6 +1969,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       setBulkQuickInstallerId('');
       void reloadAssignmentFeed();
       triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${targetInst.name}.`);
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Penugasan massal gagal disimpan ke server.'
+      };
     } finally {
       assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
@@ -1929,8 +1990,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     installer: User,
     ticketIds: string[],
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
-  ) => {
-    if (!canAssignOrReassign || assignInFlightRef.current || isSubmittingAssign) return;
+  ): Promise<LeaveOverrideRetryResult> => {
+    if (!canAssignOrReassign) {
+      return {
+        success: false,
+        error: 'Hanya akun dengan peran Leader atau Superadmin yang berwenang melakukan assign teknisi.'
+      };
+    }
+    if (assignInFlightRef.current || isSubmittingAssign) {
+      return {
+        success: false,
+        error: 'Permintaan penugasan sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
     assignInFlightRef.current = true;
     setIsSubmittingAssign(true);
     try {
@@ -1963,16 +2035,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await executeDirectBulkAssign(installer, retryIds, {
+              return await executeDirectBulkAssign(installer, retryIds, {
                 leaveOverride: true,
                 leaveOverrideReason: overrideReason
               });
             }
           });
-          return;
+          return { success: false, error: leaveConflict.errorMessage };
         }
-        triggerNotice('error', res.error || `Gagal menugaskan WO ke ${installer.name}.`);
-        return;
+        const errMsg =
+          res.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          `Gagal menugaskan WO ke ${installer.name}.`;
+        triggerNotice('error', errMsg);
+        return { success: false, error: errMsg };
       }
       if (res.workOrders && res.workOrders.length > 0) {
         const updatedMap = new Map(res.workOrders.map(w => [w.id, w]));
@@ -1982,6 +2058,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
       setSelectedTicketIds([]);
       triggerNotice('success', `${res.count} WO terpilih berhasil ditugaskan langsung ke ${installer.name}.`);
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || `Gagal menugaskan WO ke ${installer.name}.`
+      };
     } finally {
       assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
@@ -2012,8 +2094,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       reason: string;
     },
     overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
-  ) => {
-    if (!canAssignOrReassign || bulkReassignInFlightRef.current || isSubmittingBulkReassign) return;
+  ): Promise<LeaveOverrideRetryResult> => {
+    if (!canAssignOrReassign) {
+      return {
+        success: false,
+        error: 'Hanya akun dengan peran Leader atau Superadmin yang berwenang menjalankan Bulk Reassign.'
+      };
+    }
+    if (bulkReassignInFlightRef.current || isSubmittingBulkReassign) {
+      return {
+        success: false,
+        error: 'Permintaan Bulk Reassign sedang diproses. Mohon tunggu sebentar.'
+      };
+    }
     bulkReassignInFlightRef.current = true;
     setIsSubmittingBulkReassign(true);
     try {
@@ -2049,13 +2142,13 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             errorMessage: leaveConflict.errorMessage,
             isSubmitting: false,
             retryAction: async overrideReason => {
-              await executeBulkReassign(
+              return await executeBulkReassign(
                 { ...payload, ticketIds: retryIds },
                 { leaveOverride: true, leaveOverrideReason: overrideReason }
               );
             }
           });
-          return;
+          return { success: false, error: leaveConflict.errorMessage };
         }
         if (res.partialSuccess || ((res.count || 0) > 0 && (res.failed?.length || 0) > 0)) {
           const failedSummary = (res.failed || [])
@@ -2067,10 +2160,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             `Sebagian Bulk Reassign selesai: ${res.count || 0} berhasil, ${res.failedCount || res.failed?.length || 0} gagal.${failedSummary ? ` (${failedSummary})` : ''}`;
           triggerNotice('warning', partialMsg);
           toast.warning(partialMsg, 'Bulk Reassign Selesai Sebagian');
-          return;
+          return { success: false, error: res.error || partialMsg };
         }
-        toast.error(res.error || 'Gagal menjalankan Bulk Reassign.', 'Bulk Reassign Gagal');
-        return;
+        const errMsg =
+          res.error ||
+          (leaveConflict.isConflict ? leaveConflict.errorMessage : undefined) ||
+          'Gagal menjalankan Bulk Reassign.';
+        toast.error(errMsg, 'Bulk Reassign Gagal');
+        return { success: false, error: errMsg };
       }
 
       setIsBulkReassignModalOpen(false);
@@ -2078,6 +2175,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
       triggerNotice('success', res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`);
       toast.success(res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`, 'Bulk Reassign Sukses');
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Gagal menjalankan Bulk Reassign.'
+      };
     } finally {
       bulkReassignInFlightRef.current = false;
       setIsSubmittingBulkReassign(false);
@@ -4001,14 +4104,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           const runUploadAssign = async (
             items: typeof assignments,
             overrideOpts?: { leaveOverride?: boolean; leaveOverrideReason?: string }
-          ) => {
-            if (assignInFlightRef.current || isSubmittingAssign) return;
+          ): Promise<LeaveOverrideRetryResult> => {
+            if (assignInFlightRef.current || isSubmittingAssign) {
+              return {
+                success: false,
+                error: 'Permintaan penugasan sedang diproses. Mohon tunggu sebentar.'
+              };
+            }
             assignInFlightRef.current = true;
             setIsSubmittingAssign(true);
             try {
-              await withFloatingLoading('leader_upload_assign', 'Menyimpan penugasan dari unggahan...', async () => {
+              return await withFloatingLoading('leader_upload_assign', 'Menyimpan penugasan dari unggahan...', async () => {
                 let okCount = 0;
                 let failCount = 0;
+                let lastFailureError = '';
                 const conflictedItems: typeof assignments = [];
                 let firstConflict: { conflict: InstallerLeaveConflictDetails | null; errorMessage: string } | null = null;
                 const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -4040,6 +4149,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                       if (!firstConflict) firstConflict = { conflict: lc.conflict, errorMessage: lc.errorMessage };
                     } else {
                       failCount += 1;
+                      if (!lastFailureError) {
+                        lastFailureError = r.error || (lc.isConflict ? lc.errorMessage : '') || '';
+                      }
                     }
                   }
                 }
@@ -4050,7 +4162,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     errorMessage: firstConflict.errorMessage,
                     isSubmitting: false,
                     retryAction: async overrideReason => {
-                      await runUploadAssign(conflictedItems, {
+                      return await runUploadAssign(conflictedItems, {
                         leaveOverride: true,
                         leaveOverrideReason: overrideReason
                       });
@@ -4059,14 +4171,24 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   if (okCount > 0) {
                     triggerNotice('warning', `${okCount} WO berhasil disimpan; ${conflictedItems.length} WO tertahan karena teknisi libur/cuti.`);
                   }
-                  return;
+                  return { success: false, error: firstConflict.errorMessage };
                 }
                 if (failCount === 0 && okCount > 0) {
                   triggerNotice('success', `Berhasil menyimpan penugasan untuk ${okCount} Work Order.`);
-                } else if (failCount > 0) {
-                  triggerNotice('error', `${okCount} WO berhasil disimpan, ${failCount} gagal disimpan ke server.`);
+                  return { success: true };
                 }
+                if (failCount > 0) {
+                  const summaryErr = `${okCount} WO berhasil disimpan, ${failCount} gagal disimpan ke server.`;
+                  triggerNotice('error', summaryErr);
+                  return { success: false, error: lastFailureError || summaryErr };
+                }
+                return { success: true };
               });
+            } catch (err: any) {
+              return {
+                success: false,
+                error: err?.message || 'Gagal menyimpan penugasan dari unggahan.'
+              };
             } finally {
               assignInFlightRef.current = false;
               setIsSubmittingAssign(false);
@@ -4150,18 +4272,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         userRole={currentUser.role}
         submitting={Boolean(leaveConflictModal?.isSubmitting)}
         onClose={() => {
-          if (!leaveConflictModal?.isSubmitting) setLeaveConflictModal(null);
+          if (canCloseLeaveOverrideModal(leaveConflictModal, leaveOverrideInFlightRef.current)) {
+            setLeaveConflictModal(null);
+          }
         }}
         onConfirmOverride={async overrideReason => {
-          if (!leaveConflictModal) return;
-          const retry = leaveConflictModal.retryAction;
-          setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: true } : prev));
-          try {
-            setLeaveConflictModal(null);
-            await retry(overrideReason);
-          } catch {
-            setLeaveConflictModal(prev => (prev ? { ...prev, isSubmitting: false } : prev));
-          }
+          await executeLeaveOverrideSubmission({
+            getState: () => leaveConflictModal,
+            setState: setLeaveConflictModal,
+            inFlightRef: leaveOverrideInFlightRef,
+            overrideReason
+          });
         }}
       />
 

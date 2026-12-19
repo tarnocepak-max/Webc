@@ -149,49 +149,167 @@ test('parseOverdueExportWorksheetRows supports exported 13-column XLSX round-tri
   assert.equal(parsed2.rows[0].reason, 'Permintaan pelanggan');
 });
 
-test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkpoints, 504 reconciliation, retry-failed, RBAC, mixed validation)', async () => {
-  process.env.ALLOW_LOCAL_JSON_DB = 'true';
-  delete process.env.SUPABASE_URL;
-  delete process.env.VITE_SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.VITE_SUPABASE_ANON_KEY;
-  delete process.env.DATABASE_URL;
+function cloneSnapshot<T>(value: T): T {
+  if (value === undefined) return undefined as T;
+  return JSON.parse(JSON.stringify(value));
+}
 
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+function captureEnvSnapshot(keys: string[]): Record<string, string | undefined> {
+  const snap: Record<string, string | undefined> = {};
+  for (const k of keys) {
+    snap[k] = process.env[k];
+  }
+  return snap;
+}
 
-  const {
-    createExpressApp,
-    db,
-    SERVER_SESSIONS,
-    invalidateGlobalConfigCache
-  } = await import('../server.ts');
+function restoreEnvSnapshot(snap: Record<string, string | undefined>) {
+  for (const [k, v] of Object.entries(snap)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+}
 
-  // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB
-  const currentTestNow = new Date('2026-11-26T18:00:00.000Z');
-  const app = await createExpressApp({
-    skipVite: true,
-    apiOnly: true,
-    nowProvider: () => currentTestNow
-  });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+interface HardeningDbSnapshot {
+  tickets: any[];
+  users: any[];
+  auditLogs: any[];
+  ticketMessages: any[];
+  assignmentHistory: any[];
+  hasRescheduleJobs: boolean;
+  rescheduleJobs: any;
+  hasBulkOpStore: boolean;
+  bulkOpStore: any;
+  hasRolePermissions: boolean;
+  rolePermissions: any;
+  sessions: any[];
+}
 
+function snapshotDbState(db: any, serverSessions: any[]): HardeningDbSnapshot {
+  const hasRolePermissions = Boolean(
+    db.appSettings && Object.prototype.hasOwnProperty.call(db.appSettings, 'role_permissions')
+  );
+  return {
+    tickets: cloneSnapshot(db.tickets || []),
+    users: cloneSnapshot(db.users || []),
+    auditLogs: cloneSnapshot(db.auditLogs || []),
+    ticketMessages: cloneSnapshot(db.ticketMessages || []),
+    assignmentHistory: cloneSnapshot(db.assignmentHistory || []),
+    hasRescheduleJobs: Object.prototype.hasOwnProperty.call(db, 'rescheduleJobs'),
+    rescheduleJobs: cloneSnapshot(db.rescheduleJobs),
+    hasBulkOpStore: Object.prototype.hasOwnProperty.call(db, 'bulkOpStore'),
+    bulkOpStore: cloneSnapshot(db.bulkOpStore),
+    hasRolePermissions,
+    rolePermissions: hasRolePermissions ? cloneSnapshot(db.appSettings.role_permissions) : undefined,
+    sessions: cloneSnapshot(serverSessions || [])
+  };
+}
+
+function resetDbStateForTest(db: any, serverSessions: any[], invalidateGlobalConfigCache: (k?: string) => void) {
   db.tickets = [];
   db.users = [];
   db.auditLogs = [];
   db.ticketMessages = [];
   db.assignmentHistory = [];
-  (db as any).rescheduleJobs = [];
-  SERVER_SESSIONS.length = 0;
+  db.rescheduleJobs = [];
+  db.bulkOpStore = { jobs: {}, batches: {}, items: {} };
+  serverSessions.length = 0;
   if (db.appSettings) {
     delete db.appSettings.role_permissions;
   }
   invalidateGlobalConfigCache('role_permissions');
+}
+
+function restoreDbState(
+  db: any,
+  serverSessions: any[],
+  snapshot: HardeningDbSnapshot,
+  invalidateGlobalConfigCache: (k?: string) => void
+) {
+  db.tickets = snapshot.tickets;
+  db.users = snapshot.users;
+  db.auditLogs = snapshot.auditLogs;
+  db.ticketMessages = snapshot.ticketMessages;
+  db.assignmentHistory = snapshot.assignmentHistory;
+  if (snapshot.hasRescheduleJobs) {
+    db.rescheduleJobs = snapshot.rescheduleJobs;
+  } else {
+    delete db.rescheduleJobs;
+  }
+  if (snapshot.hasBulkOpStore) {
+    db.bulkOpStore = snapshot.bulkOpStore;
+  } else {
+    delete db.bulkOpStore;
+  }
+  if (db.appSettings) {
+    if (snapshot.hasRolePermissions) {
+      db.appSettings.role_permissions = snapshot.rolePermissions;
+    } else {
+      delete db.appSettings.role_permissions;
+    }
+  }
+  serverSessions.length = 0;
+  serverSessions.push(...snapshot.sessions);
+  invalidateGlobalConfigCache('role_permissions');
+}
+
+const ISOLATED_ENV_KEYS = [
+  'ALLOW_LOCAL_JSON_DB',
+  'NODE_ENV',
+  'SUPABASE_URL',
+  'VITE_SUPABASE_URL',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_ANON_KEY',
+  'VITE_SUPABASE_ANON_KEY',
+  'DATABASE_URL'
+];
+
+test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkpoints, 504 reconciliation, retry-failed, RBAC, mixed validation)', async () => {
+  const envSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
+  const dataFile = path.resolve('data/morajaws_database.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((k?: string) => void) | null = null;
+  let dbSnapshot: HardeningDbSnapshot | null = null;
+
+  try {
+    process.env.ALLOW_LOCAL_JSON_DB = 'true';
+    process.env.NODE_ENV = 'test';
+    delete process.env.SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.VITE_SUPABASE_ANON_KEY;
+    delete process.env.DATABASE_URL;
+
+    const {
+      createExpressApp,
+      db,
+      SERVER_SESSIONS,
+      invalidateGlobalConfigCache
+    } = await import('../server.ts');
+
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    dbSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+
+    // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB
+    const currentTestNow = new Date('2026-11-26T18:00:00.000Z');
+    const app = await createExpressApp({
+      skipVite: true,
+      apiOnly: true,
+      nowProvider: () => currentTestNow
+    });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    resetDbStateForTest(db, SERVER_SESSIONS, invalidateGlobalConfigCache);
 
   const mkUser = (
     id: string,
@@ -303,10 +421,6 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
       }
     });
 
-  const prevNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'test';
-
-  try {
     // =========================================================================
     // PART A: CHUNKED BULK RESCHEDULE HARDENING
     // =========================================================================
@@ -777,10 +891,198 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
       assert.ok(overdueViewSrc.includes(marker), `OverdueWorkOrdersView.tsx missing marker: ${marker}`);
     }
   } finally {
-    process.env.NODE_ENV = prevNodeEnv;
-    server.closeAllConnections?.();
-    server.close();
-    delete process.env.ALLOW_LOCAL_JSON_DB;
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise<void>(resolve => server!.close(() => resolve()));
+    }
+    if (dbRef && sessionsRef && dbSnapshot && invalidateCacheRef) {
+      restoreDbState(dbRef, sessionsRef, dbSnapshot, invalidateCacheRef);
+    }
+    restoreEnvSnapshot(envSnapshot);
+    if (hadDataFile && originalDataBytes) {
+      fs.writeFileSync(dataFile, originalDataBytes);
+    } else if (!hadDataFile && fs.existsSync(dataFile)) {
+      fs.unlinkSync(dataFile);
+    }
+  }
+});
+
+test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak across runs, same-test duplicate reuses job, and state restores cleanly', async () => {
+  const envSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
+  const dataFile = path.resolve('data/morajaws_database.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+
+  const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = await import('../server.ts');
+
+  const preTestSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+  const staleJobId = 'job_stale_prior_run_idem_12';
+
+  // Seed a stale job in db.bulkOpStore simulating state left behind by an earlier test
+  (db as any).bulkOpStore = {
+    jobs: {
+      [staleJobId]: {
+        id: staleJobId,
+        jobType: 'bulk_reschedule',
+        status: 'completed',
+        idempotencyKey: 'idem-job-12',
+        createdById: 'u-disp-iso',
+        createdByName: 'Dispatch Iso',
+        createdByRole: 'dispatch',
+        chunkSize: 4,
+        totalItems: 1,
+        processedItems: 1,
+        succeededItems: 1,
+        failedItems: 0,
+        skippedItems: 0,
+        totalBatches: 1,
+        completedBatches: 1,
+        retryCount: 0,
+        params: { appointmentDate: '2026-11-28', reason: 'Stale job' },
+        summary: {},
+        createdAt: '2026-11-26T17:00:00.000Z',
+        updatedAt: '2026-11-26T17:00:00.000Z'
+      }
+    },
+    batches: {},
+    items: {}
+  };
+  const sentinelSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+
+  const runIsolatedCycle = async (label: string) => {
+    let server: http.Server | null = null;
+    const cycleSnapshot = snapshotDbState(db, SERVER_SESSIONS);
+    try {
+      process.env.ALLOW_LOCAL_JSON_DB = 'true';
+      process.env.NODE_ENV = 'test';
+      delete process.env.SUPABASE_URL;
+      delete process.env.VITE_SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      delete process.env.SUPABASE_ANON_KEY;
+      delete process.env.VITE_SUPABASE_ANON_KEY;
+      delete process.env.DATABASE_URL;
+
+      const testNow = new Date('2026-11-26T18:00:00.000Z');
+      const app = await createExpressApp({
+        skipVite: true,
+        apiOnly: true,
+        nowProvider: () => testNow
+      });
+      server = http.createServer(app);
+      await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+      const address = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+
+      resetDbStateForTest(db, SERVER_SESSIONS, invalidateGlobalConfigCache);
+
+      const dispUser: any = {
+        id: 'u-disp-iso',
+        username: 'u-disp-iso',
+        email: 'u-disp-iso@test.local',
+        name: 'Dispatch Iso',
+        role: 'dispatch',
+        active: true,
+        accountStatus: 'active',
+        isArchived: false,
+        isDeleted: false,
+        mustChangePassword: false,
+        sessionVersion: 1,
+        createdAt: testNow.toISOString()
+      };
+      db.users.push(dispUser);
+      db.tickets.push({
+        id: `wo-iso-${label}`,
+        woNumber: `WO-ISO-${label}`,
+        idCustomer: `CUST-ISO-${label}`,
+        customerId: `CUST-ISO-${label}`,
+        customerName: 'Pelanggan Iso',
+        customerPhone: '081200000001',
+        address: 'Jl. Iso',
+        contactorName: 'PT Mitra A',
+        contractorName: 'PT Mitra A',
+        contractorId: 'c-mitra-a',
+        area: 'Jakarta Selatan',
+        appointmentDate: '2026-11-24',
+        slotTime: '09:00 - 11:00 WIB',
+        statusWOAgent: 'Pending',
+        statusWOInstaller: 'Assigned',
+        statusWhatsApp: 'ready',
+        isArchived: false,
+        isDeleted: false,
+        createdAt: '2026-11-20T05:00:00.000Z',
+        updatedAt: '2026-11-25T10:00:00.000Z'
+      });
+
+      const token = `tok-iso-${crypto.randomBytes(6).toString('hex')}`;
+      const realNowIso = new Date().toISOString();
+      SERVER_SESSIONS.push({
+        sessionId: `sess-iso-${Date.now()}`,
+        token,
+        userId: dispUser.id,
+        username: dispUser.username,
+        userName: dispUser.name,
+        name: dispUser.name,
+        role: dispUser.role,
+        sessionVersion: 1,
+        status: 'active',
+        loginAt: realNowIso,
+        createdAt: realNowIso,
+        lastActivityAt: realNowIso,
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString()
+      } as any);
+
+      const postStart = async () =>
+        fetch(`${baseUrl}/api/work-orders/reschedule-jobs/start`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            ticketIds: [`wo-iso-${label}`],
+            appointmentDate: '2026-11-28',
+            reason: `Isolation check ${label}`,
+            chunkSize: 4,
+            idempotencyKey: 'idem-job-12'
+          })
+        });
+
+      const firstRes = await postStart();
+      assert.equal(firstRes.status, 200);
+      const firstBody = await firstRes.json();
+      assert.equal(firstBody.success, true);
+      assert.equal(firstBody.reused, false, `Run ${label}: stale idempotency key must NOT leak`);
+      assert.notEqual(firstBody.job.jobId, staleJobId);
+
+      // Duplicate key within the same isolated test MUST still reuse the job
+      const dupRes = await postStart();
+      assert.equal(dupRes.status, 200);
+      const dupBody = await dupRes.json();
+      assert.equal(dupBody.success, true);
+      assert.equal(dupBody.reused, true, `Run ${label}: duplicate key within same test must return reused=true`);
+      assert.equal(dupBody.job.jobId, firstBody.job.jobId);
+
+      return firstBody.job.jobId as string;
+    } finally {
+      if (server) {
+        server.closeAllConnections?.();
+        await new Promise<void>(resolve => server!.close(() => resolve()));
+      }
+      restoreDbState(db, SERVER_SESSIONS, cycleSnapshot, invalidateGlobalConfigCache);
+    }
+  };
+
+  try {
+    const jobA = await runIsolatedCycle('A');
+    // Pre-existing sentinel snapshot in db.bulkOpStore MUST be intact after cycle A finishes
+    assert.deepEqual((db as any).bulkOpStore, sentinelSnapshot.bulkOpStore);
+
+    const jobB = await runIsolatedCycle('B');
+    assert.notEqual(jobA, jobB);
+    assert.deepEqual((db as any).bulkOpStore, sentinelSnapshot.bulkOpStore);
+  } finally {
+    restoreDbState(db, SERVER_SESSIONS, preTestSnapshot, invalidateGlobalConfigCache);
+    restoreEnvSnapshot(envSnapshot);
     if (hadDataFile && originalDataBytes) {
       fs.writeFileSync(dataFile, originalDataBytes);
     } else if (!hadDataFile && fs.existsSync(dataFile)) {

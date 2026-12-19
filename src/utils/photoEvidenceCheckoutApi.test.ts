@@ -69,20 +69,23 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
 
   // 1. Setup isolated temporary DB BEFORE dynamically importing server.ts or calling createExpressApp()
   const iso = setupIsolatedLocalDb({ prefix: 'morajaws-photo-evidence-' });
-  const expectedTempUploadsDir = path.join(iso.tempDir, 'uploads', 'technical-reports');
-  const operationalHashBefore = iso.operationalHashBefore;
-  assert.equal(process.env.LOCAL_JSON_DB_PATH, iso.tempDbFile, 'LOCAL_JSON_DB_PATH must point to isolated temp DB file');
-  assert.notEqual(
-    path.resolve(iso.tempDbFile),
-    path.resolve(OPERATIONAL_DB_FILE),
-    'Isolated temp DB path must not equal operational DB path'
-  );
-
   let server: http.Server | null = null;
   let serverMod: typeof import('../../server.ts') | null = null;
   let capturedState = false;
+  let primaryError: unknown;
+  let hasPrimaryError = false;
+  let operationalHashBefore: string | null = null;
 
   try {
+    const expectedTempUploadsDir = path.join(iso.tempDir, 'uploads', 'technical-reports');
+    operationalHashBefore = iso.operationalHashBefore;
+    assert.equal(process.env.LOCAL_JSON_DB_PATH, iso.tempDbFile, 'LOCAL_JSON_DB_PATH must point to isolated temp DB file');
+    assert.notEqual(
+      path.resolve(iso.tempDbFile),
+      path.resolve(OPERATIONAL_DB_FILE),
+      'Isolated temp DB path must not equal operational DB path'
+    );
+
     serverMod = await import('../../server.ts');
     const { createExpressApp, db, SERVER_SESSIONS, getJakartaDateStringServer, invalidateGlobalConfigCache } = serverMod;
 
@@ -456,32 +459,122 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
       );
     }
     void invalidateGlobalConfigCache;
+  } catch (err) {
+    primaryError = err;
+    hasPrimaryError = true;
   } finally {
-    await iso.cleanup({
-      server,
-      db: capturedState ? serverMod?.db : null,
-      serverSessions: capturedState ? serverMod?.SERVER_SESSIONS : null,
-      invalidateGlobalConfigCache: serverMod?.invalidateGlobalConfigCache,
-      label: 'photoEvidenceCheckoutApi'
-    });
+    let cleanupError: unknown;
+    let hasCleanupError = false;
+    try {
+      await iso.cleanup({
+        server,
+        db: capturedState ? serverMod?.db : null,
+        serverSessions: capturedState ? serverMod?.SERVER_SESSIONS : null,
+        invalidateGlobalConfigCache: serverMod?.invalidateGlobalConfigCache,
+        label: 'photoEvidenceCheckoutApi'
+      });
 
-    assert.equal(
-      fs.existsSync(iso.tempDir),
-      false,
-      'Isolated temp directory (including uploaded technical report files) MUST be removed on cleanup'
-    );
-    if (!hadOperationalUploadsDir) {
       assert.equal(
-        fs.existsSync(operationalUploadsDir),
+        fs.existsSync(iso.tempDir),
         false,
-        'Operational data/uploads/technical-reports directory MUST remain absent after cleanup'
+        'Isolated temp directory (including uploaded technical report files) MUST be removed on cleanup'
       );
+      if (!hadOperationalUploadsDir) {
+        assert.equal(
+          fs.existsSync(operationalUploadsDir),
+          false,
+          'Operational data/uploads/technical-reports directory MUST remain absent after cleanup'
+        );
+      }
+      const operationalHashAfter = computeFileSha256(OPERATIONAL_DB_FILE);
+      assert.equal(
+        operationalHashAfter,
+        operationalHashBefore,
+        'Operational data/morajaws_database.json SHA-256 MUST remain identical before and after photoEvidenceCheckoutApi test'
+      );
+    } catch (err) {
+      cleanupError = err;
+      hasCleanupError = true;
     }
-    const operationalHashAfter = computeFileSha256(OPERATIONAL_DB_FILE);
-    assert.equal(
-      operationalHashAfter,
-      operationalHashBefore,
-      'Operational data/morajaws_database.json SHA-256 MUST remain identical before and after photoEvidenceCheckoutApi test'
-    );
+
+    if (hasPrimaryError && hasCleanupError) {
+      console.error('[photoEvidenceCheckoutApi] Secondary cleanup error (primary error preserved):', cleanupError);
+    } else if (!hasPrimaryError && hasCleanupError) {
+      throw cleanupError;
+    }
   }
+
+  if (hasPrimaryError) {
+    throw primaryError;
+  }
+});
+
+test('Regression: isolated DB cleanup executes on early assertion failure and preserves primary error even if cleanup throws', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevLocalDbPath = process.env.LOCAL_JSON_DB_PATH;
+  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+
+  let tempDirCaptured = '';
+  let primaryError: unknown;
+  let hasPrimaryError = false;
+  let secondaryCleanupTriggered = false;
+  const expectedPrimary = new assert.AssertionError({
+    message: 'Simulated early setup assertion failure',
+    actual: 'bad',
+    expected: 'good'
+  });
+
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-cleanup-regression-' });
+  const fakeDb: Record<string, any> = { marker: 'original', tickets: [] };
+  const fakeSessions: any[] = [{ sessionId: 'orig-sess' }];
+
+  try {
+    tempDirCaptured = iso.tempDir;
+    assert.equal(fs.existsSync(tempDirCaptured), true);
+    iso.captureDb(fakeDb, fakeSessions);
+    fakeDb.marker = 'mutated';
+    fakeDb.extraTempKey = true;
+    fakeSessions.push({ sessionId: 'leaked-sess' });
+    process.env.LOCAL_JSON_DB_PATH = path.join(tempDirCaptured, 'mutated.json');
+
+    // Simulate assertion failure immediately after setup
+    throw expectedPrimary;
+  } catch (err) {
+    primaryError = err;
+    hasPrimaryError = true;
+  } finally {
+    let cleanupError: unknown;
+    let hasCleanupError = false;
+    try {
+      await iso.cleanup({
+        db: fakeDb,
+        serverSessions: fakeSessions,
+        beforeRestore: () => {
+          secondaryCleanupTriggered = true;
+          throw new Error('Simulated secondary cleanup error');
+        },
+        label: 'cleanup-regression-test'
+      });
+    } catch (err) {
+      cleanupError = err;
+      hasCleanupError = true;
+    }
+
+    if (hasPrimaryError && hasCleanupError) {
+      assert.match(String((cleanupError as Error)?.message || cleanupError), /Simulated secondary cleanup error/);
+    } else if (!hasPrimaryError && hasCleanupError) {
+      throw cleanupError;
+    }
+  }
+
+  assert.equal(hasPrimaryError, true);
+  assert.strictEqual(primaryError, expectedPrimary, 'Primary assertion error must not be masked by secondary cleanup failure');
+  assert.equal(secondaryCleanupTriggered, true, 'Cleanup hook must have executed');
+  assert.equal(fs.existsSync(tempDirCaptured), false, 'Temp DB directory must be deleted even when early assertion and cleanup hook throw');
+  assert.equal(fakeDb.marker, 'original', 'In-memory DB snapshot must be restored');
+  assert.equal('extraTempKey' in fakeDb, false, 'Added DB keys must be removed on restore');
+  assert.deepEqual(fakeSessions, [{ sessionId: 'orig-sess' }], 'Session array must be restored in place');
+  assert.equal(process.env.NODE_ENV, prevNodeEnv, 'NODE_ENV must be restored');
+  assert.equal(process.env.LOCAL_JSON_DB_PATH, prevLocalDbPath, 'LOCAL_JSON_DB_PATH must be restored');
+  assert.equal(process.env.ALLOW_LOCAL_JSON_MODE, prevAllowLocal, 'ALLOW_LOCAL_JSON_MODE must be restored');
 });

@@ -1078,19 +1078,22 @@ async function run() {
           `status=${assignARes.status}, mails=${receivedMails.length}, logs=${logsAfterA.length}`
         );
 
-        // Scenario C (before reassign): Re-assigning same Installer A sends 0 emails
+        // Scenario C (before reassign): Re-assigning same Installer A is rejected with 409 WO_ALREADY_ASSIGNED and sends 0 emails
         const countBeforeSame = receivedMails.length;
         const assignSameRes = await fetch(`${BASE_URL}/api/tickets/assign`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${ldTok}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ ticketId: 'wo-staging-001', installerId: 'u-installer-1' })
         });
+        const assignSameJson = await assignSameRes.json().catch(() => null);
         await new Promise(r => setTimeout(r, 150));
         assertCheck(
           'ScenarioC_DuplicateGuard',
-          'Re-assigning identical Installer A produces 0 duplicate emails',
-          assignSameRes.status === 200 && receivedMails.length === countBeforeSame,
-          `mailsBefore=${countBeforeSame}, mailsAfter=${receivedMails.length}`
+          'Re-assigning identical Installer A returns 409 WO_ALREADY_ASSIGNED guard and produces 0 duplicate emails',
+          assignSameRes.status === 409 &&
+            assignSameJson?.code === 'WO_ALREADY_ASSIGNED' &&
+            receivedMails.length === countBeforeSame,
+          `http=${assignSameRes.status}, code=${assignSameJson?.code}, mailsBefore=${countBeforeSame}, mailsAfter=${receivedMails.length}`
         );
 
         // Scenario B: Reassign Installer A -> Installer B (using newInstallerId only)

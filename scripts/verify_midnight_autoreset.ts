@@ -54,6 +54,10 @@ async function run() {
       skipVite: true,
       nowProvider: () => fakeNow
     });
+    for (const uid of ['u-1', 'u-mgmt', 'u-dispatch-1', 'u-leader-1', 'u-installer-1', 'u-itsupport-1']) {
+      const u = (db.users || []).find((x: any) => x.id === uid);
+      if (u) u.mustChangePassword = false;
+    }
     server = http.createServer(app);
 
     await new Promise<void>(resolve => {

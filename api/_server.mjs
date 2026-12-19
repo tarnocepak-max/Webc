@@ -4108,6 +4108,10 @@ var VALID_HOLIDAY_TYPES = /* @__PURE__ */ new Set(["national_holiday", "joint_le
 var DEFAULT_ANNUAL_CUTI_QUOTA = 12;
 var MAX_LEAVE_SPAN_DAYS = 90;
 var SUPABASE_IN_CHUNK_SIZE = 200;
+var LEAVE_ACCESS_RESTRICTED_ROLES = /* @__PURE__ */ new Set(["dispatch", "installer"]);
+var LEAVE_ACCESS_RESTRICTED_TYPES = /* @__PURE__ */ new Set(["LIBUR", "CUTI", "SAKIT", "IZIN"]);
+var STAFF_LEAVE_ACCESS_RESTRICTED_CODE = "STAFF_LEAVE_ACCESS_RESTRICTED";
+var STAFF_LEAVE_STATUS_UNAVAILABLE_CODE = "STAFF_LEAVE_STATUS_UNAVAILABLE";
 var asyncKeyLocks = /* @__PURE__ */ new Map();
 async function withAsyncLock(lockKey, fn) {
   const prev = asyncKeyLocks.get(lockKey) || Promise.resolve();
@@ -5812,19 +5816,40 @@ async function getUserActiveLeaveForDate(ctx, userId, dateWIB, userRole) {
   }
   if (ctx.isSupabaseMode) {
     const client = getSupabaseBackendClient();
-    if (!client) return { schedule: null, nationalHoliday: null };
+    if (!client) {
+      return {
+        dbUnavailable: true,
+        queryError: "Koneksi database Supabase tidak tersedia.",
+        schedule: null,
+        nationalHoliday: null
+      };
+    }
     const [schedRes, holRes] = await Promise.all([
-      client.from("staff_work_schedules").select("*").eq("user_id", userId).eq("schedule_date", dateWIB).eq("status", "APPROVED").maybeSingle(),
-      client.from("staff_national_holidays").select("*").eq("holiday_date", dateWIB).eq("is_active", true).maybeSingle()
+      client.from("staff_work_schedules").select("*").eq("user_id", userId).eq("schedule_date", dateWIB).eq("status", "APPROVED").order("approved_at", { ascending: false }).limit(5),
+      client.from("staff_national_holidays").select("*").eq("holiday_date", dateWIB).eq("is_active", true).limit(3)
     ]);
-    if (schedRes.error && isLeaveSchemaMissingError(schedRes.error)) {
-      console.warn("[StaffLeave][Fail-Open] Tabel staff_work_schedules (Migrasi 026) belum tersedia; pengecekan libur/cuti dilewati.", {
+    if (schedRes.error) {
+      if (isLeaveSchemaMissingError(schedRes.error)) {
+        console.warn("[StaffLeave][Fail-Open] Tabel staff_work_schedules (Migrasi 026) belum tersedia; pengecekan libur/cuti dilewati.", {
+          userId,
+          dateWIB,
+          code: schedRes.error.code,
+          message: schedRes.error.message
+        });
+        return { schemaMissing: true, schedule: null, nationalHoliday: null };
+      }
+      console.error("[StaffLeave] Gagal memeriksa staff_work_schedules aktif:", {
         userId,
         dateWIB,
         code: schedRes.error.code,
         message: schedRes.error.message
       });
-      return { schemaMissing: true, schedule: null, nationalHoliday: null };
+      return {
+        dbUnavailable: true,
+        queryError: schedRes.error.message || "Gagal memeriksa jadwal cuti/libur staf.",
+        schedule: null,
+        nationalHoliday: null
+      };
     }
     if (holRes.error && isLeaveSchemaMissingError(holRes.error)) {
       console.warn("[StaffLeave][Fail-Open] Tabel staff_national_holidays (Migrasi 026) belum tersedia; libur nasional dilewati.", {
@@ -5834,26 +5859,377 @@ async function getUserActiveLeaveForDate(ctx, userId, dateWIB, userRole) {
         message: holRes.error.message
       });
     }
-    const schedule = !schedRes.error && schedRes.data ? mapWorkScheduleRow(schedRes.data) : null;
+    const schedRows = Array.isArray(schedRes.data) ? schedRes.data : [];
+    const primarySchedRow = schedRows.find((r) => r && r.status === "APPROVED") || null;
+    const schedule = primarySchedRow ? mapWorkScheduleRow(primarySchedRow) : null;
     let nationalHoliday = null;
-    if (!holRes.error && holRes.data) {
-      const mapped = mapHolidayRow(holRes.data);
+    const holRows = !holRes.error && Array.isArray(holRes.data) ? holRes.data : [];
+    for (const hr of holRows) {
+      const mapped = mapHolidayRow(hr);
       if (!userRole || isNationalHolidayApplicableToRole(mapped, userRole)) {
         nationalHoliday = mapped;
+        break;
       }
     }
     return { schedule, nationalHoliday };
   }
   if (ctx.isLocalJsonModeAllowed) {
     ensureLocalLeaveContainers(ctx);
-    const schedule = ctx.localWorkSchedules.find(
-      (s) => s.userId === userId && s.scheduleDate === dateWIB && s.status === "APPROVED"
-    ) || null;
+    const matching = ctx.localWorkSchedules.filter((s) => s.userId === userId && s.scheduleDate === dateWIB && s.status === "APPROVED").sort((a, b) => String(b.approvedAt || "").localeCompare(String(a.approvedAt || "")));
+    const schedule = matching[0] || null;
     const rawHoliday = ctx.localHolidays.find((h) => h.isActive && h.holidayDate === dateWIB) || null;
     const nationalHoliday = rawHoliday && (!userRole || isNationalHolidayApplicableToRole(rawHoliday, userRole)) ? rawHoliday : null;
     return { schedule, nationalHoliday };
   }
-  return { schedule: null, nationalHoliday: null };
+  return {
+    dbUnavailable: true,
+    queryError: "Sumber data jadwal staf tidak dikonfigurasi.",
+    schedule: null,
+    nationalHoliday: null
+  };
+}
+function isRoleSubjectToLeaveAccessRestriction(role) {
+  return LEAVE_ACCESS_RESTRICTED_ROLES.has(normStr(role));
+}
+function addDaysToWibDate(dateStr, deltaDays) {
+  const d = /* @__PURE__ */ new Date(`${dateStr}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+function resolveContiguousLeaveSpan(params) {
+  const { anchorDate, primarySchedule, nearbySchedules, parentRequest } = params;
+  const activeDates = /* @__PURE__ */ new Set();
+  activeDates.add(anchorDate);
+  for (const s of nearbySchedules) {
+    if (s && s.status === "APPROVED" && LEAVE_ACCESS_RESTRICTED_TYPES.has(String(s.leaveType || "").toUpperCase()) && isValidWibDate(s.scheduleDate)) {
+      activeDates.add(s.scheduleDate);
+    }
+  }
+  let startDate = anchorDate;
+  let endDate = anchorDate;
+  while (activeDates.has(addDaysToWibDate(startDate, -1))) {
+    startDate = addDaysToWibDate(startDate, -1);
+  }
+  while (activeDates.has(addDaysToWibDate(endDate, 1))) {
+    endDate = addDaysToWibDate(endDate, 1);
+  }
+  if (parentRequest && String(parentRequest.status || "").toUpperCase() === "APPROVED" && isValidWibDate(parentRequest.startDate) && isValidWibDate(parentRequest.endDate) && parentRequest.startDate <= anchorDate && parentRequest.endDate >= anchorDate) {
+    if (parentRequest.startDate < startDate) {
+      startDate = parentRequest.startDate;
+    }
+    if (parentRequest.endDate > endDate) {
+      endDate = parentRequest.endDate;
+    }
+  }
+  while (activeDates.has(addDaysToWibDate(startDate, -1))) {
+    startDate = addDaysToWibDate(startDate, -1);
+  }
+  while (activeDates.has(addDaysToWibDate(endDate, 1))) {
+    endDate = addDaysToWibDate(endDate, 1);
+  }
+  const totalActiveDays = Math.max(1, enumerateWibDates(startDate, endDate).length);
+  return {
+    id: primarySchedule.id,
+    requestId: primarySchedule.requestId || null,
+    leaveType: String(primarySchedule.leaveType).toUpperCase(),
+    status: "APPROVED",
+    scheduleDate: primarySchedule.scheduleDate,
+    startDate,
+    endDate,
+    totalActiveDays,
+    source: primarySchedule.source,
+    notes: primarySchedule.notes || null,
+    approvedAt: primarySchedule.approvedAt || null,
+    dateWIB: anchorDate
+  };
+}
+async function evaluateStaffLeaveAccessMode(ctx, user, options) {
+  const dateWIB = options?.dateWIB && isValidWibDate(options.dateWIB) ? options.dateWIB : getJakartaDateWib(options?.now || /* @__PURE__ */ new Date());
+  const roleNorm = normStr(user?.role);
+  if (!isRoleSubjectToLeaveAccessRestriction(roleNorm)) {
+    return {
+      accessMode: "NORMAL",
+      isRestricted: false,
+      roleApplies: false,
+      dateWIB,
+      verificationFailed: false,
+      activeLeave: null
+    };
+  }
+  const userId = String(user?.id || "").trim();
+  if (!userId) {
+    return {
+      accessMode: "NORMAL",
+      isRestricted: false,
+      roleApplies: true,
+      dateWIB,
+      verificationFailed: true,
+      errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+      errorMessage: "Identitas pengguna tidak valid saat memverifikasi status jadwal.",
+      activeLeave: null
+    };
+  }
+  if (ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        accessMode: "NORMAL",
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: true,
+        errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        errorMessage: "Layanan database tidak tersedia untuk memverifikasi status jadwal izin/libur. Akses operasional sementara ditangguhkan.",
+        activeLeave: null
+      };
+    }
+    let todayRes;
+    try {
+      todayRes = await client.from("staff_work_schedules").select("*").eq("user_id", userId).eq("schedule_date", dateWIB).eq("status", "APPROVED").order("approved_at", { ascending: false }).limit(10);
+    } catch (err) {
+      console.error("[StaffLeaveAccess] Exception querying staff_work_schedules:", {
+        userId,
+        role: roleNorm,
+        dateWIB,
+        error: err?.message || String(err)
+      });
+      return {
+        accessMode: "NORMAL",
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: true,
+        errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        errorMessage: "Gangguan koneksi saat memverifikasi status jadwal izin/libur. Akses operasional sementara ditangguhkan sampai layanan pulih.",
+        activeLeave: null
+      };
+    }
+    if (todayRes.error) {
+      const schemaMissing = isLeaveSchemaMissingError(todayRes.error);
+      console.error("[StaffLeaveAccess] Failed verifying staff leave schedule (fail-closed):", {
+        userId,
+        role: roleNorm,
+        dateWIB,
+        schemaMissing,
+        code: todayRes.error.code,
+        message: todayRes.error.message
+      });
+      return {
+        accessMode: "NORMAL",
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: true,
+        schemaMissing,
+        errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        errorMessage: schemaMissing ? "Skema jadwal izin/libur belum tersedia di database. Akses operasional sementara ditangguhkan sampai status dapat diverifikasi." : "Layanan verifikasi status jadwal izin/libur sedang mengalami gangguan. Akses operasional sementara ditangguhkan sampai status dapat dipastikan.",
+        activeLeave: null
+      };
+    }
+    const activeRows = (Array.isArray(todayRes.data) ? todayRes.data : []).map(mapWorkScheduleRow).filter(
+      (s) => s.status === "APPROVED" && s.scheduleDate === dateWIB && LEAVE_ACCESS_RESTRICTED_TYPES.has(String(s.leaveType || "").toUpperCase())
+    );
+    if (activeRows.length === 0) {
+      return {
+        accessMode: "NORMAL",
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: false,
+        activeLeave: null
+      };
+    }
+    const primarySchedule = activeRows[0];
+    const windowFrom = addDaysToWibDate(dateWIB, -MAX_LEAVE_SPAN_DAYS);
+    const windowTo = addDaysToWibDate(dateWIB, MAX_LEAVE_SPAN_DAYS);
+    let nearbySchedules = activeRows;
+    let parentRequest = null;
+    try {
+      const [rangeRes, reqRes] = await Promise.all([
+        client.from("staff_work_schedules").select("*").eq("user_id", userId).eq("status", "APPROVED").gte("schedule_date", windowFrom).lte("schedule_date", windowTo),
+        primarySchedule.requestId ? client.from("staff_leave_requests").select("id, start_date, end_date, status, leave_type").eq("id", primarySchedule.requestId).limit(1) : Promise.resolve({ data: null, error: null })
+      ]);
+      if (!rangeRes.error && Array.isArray(rangeRes.data) && rangeRes.data.length > 0) {
+        nearbySchedules = rangeRes.data.map(mapWorkScheduleRow);
+      }
+      if (!reqRes.error && Array.isArray(reqRes.data) && reqRes.data[0]) {
+        const rr = reqRes.data[0];
+        parentRequest = {
+          startDate: String(rr.start_date || ""),
+          endDate: String(rr.end_date || ""),
+          status: rr.status,
+          leaveType: rr.leave_type
+        };
+      }
+    } catch {
+    }
+    const activeLeave = resolveContiguousLeaveSpan({
+      anchorDate: dateWIB,
+      primarySchedule,
+      nearbySchedules,
+      parentRequest
+    });
+    return {
+      accessMode: "LEAVE_RESTRICTED",
+      isRestricted: true,
+      roleApplies: true,
+      dateWIB,
+      verificationFailed: false,
+      activeLeave
+    };
+  }
+  if (ctx.isLocalJsonModeAllowed) {
+    ensureLocalLeaveContainers(ctx);
+    const activeRows = ctx.localWorkSchedules.filter(
+      (s) => s.userId === userId && s.scheduleDate === dateWIB && s.status === "APPROVED" && LEAVE_ACCESS_RESTRICTED_TYPES.has(String(s.leaveType || "").toUpperCase())
+    ).sort((a, b) => String(b.approvedAt || "").localeCompare(String(a.approvedAt || "")));
+    if (activeRows.length === 0) {
+      return {
+        accessMode: "NORMAL",
+        isRestricted: false,
+        roleApplies: true,
+        dateWIB,
+        verificationFailed: false,
+        activeLeave: null
+      };
+    }
+    const primarySchedule = activeRows[0];
+    const windowFrom = addDaysToWibDate(dateWIB, -MAX_LEAVE_SPAN_DAYS);
+    const windowTo = addDaysToWibDate(dateWIB, MAX_LEAVE_SPAN_DAYS);
+    const nearbySchedules = ctx.localWorkSchedules.filter(
+      (s) => s.userId === userId && s.status === "APPROVED" && s.scheduleDate >= windowFrom && s.scheduleDate <= windowTo
+    );
+    const foundParent = primarySchedule.requestId ? (ctx.localLeaveRequests || []).find((r) => r.id === primarySchedule.requestId) : null;
+    const activeLeave = resolveContiguousLeaveSpan({
+      anchorDate: dateWIB,
+      primarySchedule,
+      nearbySchedules,
+      parentRequest: foundParent ? {
+        startDate: foundParent.startDate,
+        endDate: foundParent.endDate,
+        status: foundParent.status,
+        leaveType: foundParent.leaveType
+      } : null
+    });
+    return {
+      accessMode: "LEAVE_RESTRICTED",
+      isRestricted: true,
+      roleApplies: true,
+      dateWIB,
+      verificationFailed: false,
+      activeLeave
+    };
+  }
+  return {
+    accessMode: "NORMAL",
+    isRestricted: false,
+    roleApplies: true,
+    dateWIB,
+    verificationFailed: true,
+    errorCode: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+    errorMessage: "Sumber data jadwal staf tidak tersedia. Akses operasional sementara ditangguhkan.",
+    activeLeave: null
+  };
+}
+function buildLeaveRestrictedErrorPayload(evaluation) {
+  const leave = evaluation.activeLeave;
+  const leaveLabel = leave?.leaveType || "IZIN";
+  const periodLabel = leave && leave.startDate !== leave.endDate ? `${leave.startDate} s.d. ${leave.endDate}` : leave?.scheduleDate || evaluation.dateWIB;
+  return {
+    success: false,
+    code: STAFF_LEAVE_ACCESS_RESTRICTED_CODE,
+    accessMode: "LEAVE_RESTRICTED",
+    activeLeave: leave,
+    error: `Akses operasional sementara dibatasi karena akun Anda sedang menjalani jadwal ${leaveLabel} yang telah disetujui (${periodLabel}).`
+  };
+}
+function buildLeaveStatusUnavailablePayload(evaluation) {
+  return {
+    success: false,
+    code: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+    accessMode: "NORMAL",
+    verificationFailed: true,
+    schemaMissing: Boolean(evaluation.schemaMissing),
+    error: evaluation.errorMessage || "Layanan verifikasi status jadwal izin/libur sedang mengalami gangguan. Akses operasional sementara ditangguhkan."
+  };
+}
+var LEAVE_RESTRICTED_ALWAYS_ALLOWED_PATHS = /* @__PURE__ */ new Set([
+  "/api/health",
+  "/api/supabase/status",
+  "/api/bootstrap",
+  "/api/auth/session",
+  "/api/auth/me",
+  "/api/auth/login",
+  "/api/auth/supabase-login",
+  "/api/auth/logout",
+  "/api/auth/supabase-logout",
+  "/api/auth/refresh",
+  "/api/auth/supabase-refresh",
+  "/api/auth/change-password",
+  "/api/auth/reset-password-token",
+  "/api/auth/resolve-identity",
+  "/api/roles/permissions",
+  "/api/config/global",
+  "/api/global-config/bootstrap",
+  "/api/supabase/preferences"
+]);
+var LEAVE_RESTRICTED_ALLOWED_GET_EXACT = /* @__PURE__ */ new Set([
+  "/api/attendance/today",
+  "/api/sync/delta",
+  "/api/supabase/realtime/stream",
+  "/api/staff-profile",
+  "/api/profile",
+  "/api/staff-profile/summary",
+  "/api/staff-leave/my-summary",
+  "/api/staff-leave/policies",
+  "/api/staff-leave/holidays",
+  "/api/staff-leave/rules",
+  "/api/staff-leave/quotas",
+  "/api/staff-leave/requests",
+  "/api/staff-leave/schedules",
+  "/api/leave/roster",
+  "/api/staff-notifications",
+  "/api/notifications"
+]);
+var LEAVE_RESTRICTED_ALLOWED_WRITE_EXACT = /* @__PURE__ */ new Set([
+  "/api/staff-profile",
+  "/api/profile",
+  "/api/staff-leave/cuti-preview",
+  "/api/staff-leave/requests",
+  "/api/staff-notifications/read-all",
+  "/api/notifications/read-all"
+]);
+var LEAVE_RESTRICTED_ALLOWED_POST_PATTERNS = [
+  /^\/api\/staff-leave\/requests\/[^/]+\/cancel$/,
+  /^\/api\/staff-notifications\/[^/]+\/(read|dismiss)$/,
+  /^\/api\/notifications\/[^/]+\/(read|dismiss)$/
+];
+var LEAVE_RESTRICTED_ALLOWED_GET_PATTERNS = [
+  /^\/api\/global-config\/[^/]+$/
+];
+function isApiPathAllowedDuringLeaveRestriction(method, rawPath) {
+  const cleanMethod = String(method || "GET").trim().toUpperCase();
+  const cleanPath = String(rawPath || "").split("?")[0].replace(/\/+$/, "") || "/";
+  if (LEAVE_RESTRICTED_ALWAYS_ALLOWED_PATHS.has(cleanPath)) {
+    return true;
+  }
+  if (cleanMethod === "GET" || cleanMethod === "HEAD") {
+    if (LEAVE_RESTRICTED_ALLOWED_GET_EXACT.has(cleanPath)) {
+      return true;
+    }
+    return LEAVE_RESTRICTED_ALLOWED_GET_PATTERNS.some((re) => re.test(cleanPath));
+  }
+  if (cleanMethod === "PUT" || cleanMethod === "PATCH") {
+    return cleanPath === "/api/staff-profile" || cleanPath === "/api/profile";
+  }
+  if (cleanMethod === "POST") {
+    if (LEAVE_RESTRICTED_ALLOWED_WRITE_EXACT.has(cleanPath)) {
+      return true;
+    }
+    return LEAVE_RESTRICTED_ALLOWED_POST_PATTERNS.some((re) => re.test(cleanPath));
+  }
+  return false;
 }
 async function getLeaveSchedulesMapForRange(ctx, userIds, dateFrom, dateTo) {
   if (!isValidWibDate(dateFrom) || !isValidWibDate(dateTo) || userIds.length === 0) {
@@ -25143,6 +25519,11 @@ var STORAGE_FOLDERS = {
   USER_PROFILES: "user-profiles",
   TEST_SANDBOX: "test-sandbox"
 };
+function getLocalUploadsRoot() {
+  const overridePath = process.env.NODE_ENV === "test" && process.env.LOCAL_JSON_DB_PATH ? path2.resolve(process.env.LOCAL_JSON_DB_PATH) : "";
+  const baseDir = overridePath ? path2.dirname(overridePath) : path2.resolve(process.cwd(), "data");
+  return path2.resolve(baseDir, "uploads");
+}
 var STORAGE_VALIDATION_RULES = {
   IMAGE_REPORT: {
     allowedMimes: ["image/jpeg", "image/png", "image/webp"],
@@ -25419,7 +25800,7 @@ async function downloadBufferFromSupabaseStorage(params) {
   }
   try {
     const cleanRel = params.storagePath.replace(/^\/+/, "").replace(/\.\./g, "");
-    const localBase = path2.resolve(process.cwd(), "data", "uploads");
+    const localBase = getLocalUploadsRoot();
     const localFile = path2.resolve(localBase, cleanRel);
     if (localFile.startsWith(localBase + path2.sep) && fs2.existsSync(localFile)) {
       const buffer = fs2.readFileSync(localFile);
@@ -25776,7 +26157,7 @@ async function uploadFile(params) {
   if (!uploadResult.success) {
     if (!isProdOrServerless && cleanWo && (fileCategory === "chat_attachment" || fileCategory === "wo_document" || fileCategory === "image_report")) {
       try {
-        const localBase = path2.resolve(process.cwd(), "data", "uploads");
+        const localBase = getLocalUploadsRoot();
         const targetFile = path2.resolve(localBase, fullPath);
         if (!targetFile.startsWith(localBase + path2.sep)) {
           return { success: false, error: "Path penyimpanan file tidak valid." };
@@ -25927,7 +26308,7 @@ async function uploadWoPhotoEvidence(params) {
     };
   }
   try {
-    const localBase = path2.resolve(process.cwd(), "data", "uploads");
+    const localBase = getLocalUploadsRoot();
     const targetFile = path2.resolve(localBase, fullPath);
     if (!targetFile.startsWith(localBase + path2.sep)) {
       return { success: false, storageProvider: "local_disk", error: "Path penyimpanan tidak valid." };
@@ -26003,7 +26384,7 @@ async function deleteWoPhotoEvidenceObject(params) {
     }
   }
   try {
-    const localBase = path2.resolve(process.cwd(), "data", "uploads");
+    const localBase = getLocalUploadsRoot();
     const targetFile = path2.resolve(localBase, cleanPath);
     if (targetFile.startsWith(localBase + path2.sep) && fs2.existsSync(targetFile)) {
       fs2.unlinkSync(targetFile);
@@ -26587,7 +26968,9 @@ function buildStaffMonitoringSnapshot(params) {
   };
 }
 function getLocalUploadsAttendanceRoot() {
-  return path3.resolve(process.cwd(), "data", "uploads", ATTENDANCE_STORAGE_BUCKET);
+  const overridePath = process.env.NODE_ENV === "test" && process.env.LOCAL_JSON_DB_PATH ? path3.resolve(process.env.LOCAL_JSON_DB_PATH) : "";
+  const baseDir = overridePath ? path3.dirname(overridePath) : path3.resolve(process.cwd(), "data");
+  return path3.resolve(baseDir, "uploads", ATTENDANCE_STORAGE_BUCKET);
 }
 async function removeOrphanSelfieFile(ctx, storagePath) {
   if (!storagePath) return;
@@ -26678,6 +27061,17 @@ async function submitStaffAttendanceCheckIn(params) {
       code: "ATTENDANCE_ROLE_FORBIDDEN",
       error: "Role pengguna tidak termasuk dalam cakupan absensi staf."
     };
+  }
+  if (params.leaveAccessGuard) {
+    const guard = await params.leaveAccessGuard();
+    if (!guard.allowed) {
+      return {
+        success: false,
+        statusCode: guard.statusCode || 403,
+        code: guard.code || "STAFF_LEAVE_ACCESS_RESTRICTED",
+        error: guard.error || "Absensi tidak diperbolehkan selama periode izin/libur yang telah disetujui."
+      };
+    }
   }
   if (params.clientAttemptId !== void 0 && params.clientAttemptId !== null) {
     const attemptSanitized = sanitizeClientProvidedAttendanceId(params.clientAttemptId);
@@ -41235,6 +41629,19 @@ async function offloadDataUriToStorageIfNeeded(params) {
 }
 var DATA_DIR = path4.join(__dirname, "data");
 var DB_FILE = path4.join(DATA_DIR, "morajaws_database.json");
+function resolveLocalDbPaths() {
+  const overridePath = process.env.NODE_ENV === "test" && process.env.LOCAL_JSON_DB_PATH ? path4.resolve(process.env.LOCAL_JSON_DB_PATH) : "";
+  if (overridePath) {
+    return {
+      dataDir: path4.dirname(overridePath),
+      dbFile: overridePath
+    };
+  }
+  return {
+    dataDir: DATA_DIR,
+    dbFile: DB_FILE
+  };
+}
 var INITIAL_SEED_USERS = [
   {
     id: "u-ray",
@@ -41717,12 +42124,13 @@ var db = {
 };
 function loadDatabaseFromDisk() {
   if (!isLocalJsonModeAllowed()) return;
+  const { dataDir, dbFile } = resolveLocalDbPaths();
   try {
-    if (!fs4.existsSync(DATA_DIR)) {
-      fs4.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs4.existsSync(dataDir)) {
+      fs4.mkdirSync(dataDir, { recursive: true });
     }
-    if (fs4.existsSync(DB_FILE)) {
-      const raw = fs4.readFileSync(DB_FILE, "utf-8");
+    if (fs4.existsSync(dbFile)) {
+      const raw = fs4.readFileSync(dbFile, "utf-8");
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
         Object.assign(db, parsed, {
@@ -41771,14 +42179,15 @@ function saveDatabaseToDisk() {
   if (!isLocalJsonModeAllowed()) {
     return;
   }
+  const { dataDir, dbFile } = resolveLocalDbPaths();
   try {
-    if (!fs4.existsSync(DATA_DIR)) {
-      fs4.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs4.existsSync(dataDir)) {
+      fs4.mkdirSync(dataDir, { recursive: true });
     }
     db.sessions = SERVER_SESSIONS;
-    const tempFile = DB_FILE + ".tmp";
+    const tempFile = dbFile + ".tmp";
     fs4.writeFileSync(tempFile, JSON.stringify(db, null, 2), "utf-8");
-    fs4.renameSync(tempFile, DB_FILE);
+    fs4.renameSync(tempFile, dbFile);
   } catch (err) {
     console.error("[Database] Error saving database to disk:", err);
   }
@@ -43722,6 +44131,58 @@ async function createExpressApp(options) {
       error: "Keamanan Akun: Anda wajib mengganti kata sandi Anda terlebih dahulu sebelum mengakses fitur dan data MoraJaws."
     });
   });
+  const buildLeaveAccessCtx = () => ({
+    isSupabaseMode: isSupabaseMode(),
+    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+    localUsers: db.users,
+    localPolicies: db.staffLeavePolicies ||= [],
+    localQuotas: db.staffLeaveQuotas ||= [],
+    localScheduleRules: db.staffLeaveScheduleRules ||= [],
+    localHolidays: db.staffNationalHolidays ||= [],
+    localLeaveRequests: db.staffLeaveRequests ||= [],
+    localWorkSchedules: db.staffWorkSchedules ||= [],
+    localNotifications: db.staffNotifications ||= [],
+    saveLocalDb: saveDatabaseToDisk
+  });
+  const resolveRequestLeaveAccess = async (req, userOverride) => {
+    if (!userOverride && req.leaveAccessEval) {
+      return req.leaveAccessEval;
+    }
+    const targetUser = userOverride || req.user;
+    const evaluation = await evaluateStaffLeaveAccessMode(
+      buildLeaveAccessCtx(),
+      targetUser,
+      { now: getNow() }
+    );
+    if (!userOverride) {
+      req.leaveAccessEval = evaluation;
+    }
+    return evaluation;
+  };
+  app.use("/api", async (req, res, next) => {
+    const user = req.user;
+    if (!user || user.mustChangePassword) {
+      return next();
+    }
+    if (!isRoleSubjectToLeaveAccessRestriction(user.role)) {
+      return next();
+    }
+    const cleanPath = String(req.originalUrl || req.path || "").split("?")[0].replace(/\/+$/, "") || "/";
+    if (MUST_CHANGE_PASSWORD_EXEMPT_PATHS.has(cleanPath)) {
+      return next();
+    }
+    const leaveAccess = await resolveRequestLeaveAccess(req);
+    if (!leaveAccess.isRestricted && !leaveAccess.verificationFailed) {
+      return next();
+    }
+    if (isApiPathAllowedDuringLeaveRestriction(req.method, cleanPath)) {
+      return next();
+    }
+    if (leaveAccess.isRestricted) {
+      return res.status(403).json(buildLeaveRestrictedErrorPayload(leaveAccess));
+    }
+    return res.status(503).json(buildLeaveStatusUnavailablePayload(leaveAccess));
+  });
   app.get("/api/health", async (_req, res) => {
     const supabaseHealth = await checkSupabaseConnection();
     const isProd = process.env.NODE_ENV === "production";
@@ -43869,7 +44330,7 @@ async function createExpressApp(options) {
       checkedAt: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  app.get("/api/auth/session", (req, res) => {
+  app.get("/api/auth/session", async (req, res) => {
     if (!req.user) {
       return res.json({
         authenticated: false,
@@ -43878,10 +44339,19 @@ async function createExpressApp(options) {
       });
     }
     const safeUser = sanitizeServerUserForClient(req.user);
+    const leaveAccess = await resolveRequestLeaveAccess(req);
     res.json({
       authenticated: true,
       user: safeUser,
-      session: req.session || null
+      session: req.session || null,
+      accessMode: leaveAccess.accessMode,
+      activeLeave: leaveAccess.activeLeave,
+      leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+      leaveAccessError: leaveAccess.verificationFailed ? {
+        code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        message: leaveAccess.errorMessage || "Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.",
+        schemaMissing: Boolean(leaveAccess.schemaMissing)
+      } : null
     });
   });
   app.post("/api/auth/firebase-login", (_req, res) => {
@@ -43897,9 +44367,19 @@ async function createExpressApp(options) {
     const isCriticalMode = modeParam === "critical";
     const isSecondaryMode = modeParam === "secondary";
     const passwordChangeRequired = Boolean(user?.mustChangePassword);
-    const installerGpsAccess = user?.role === "installer" && !passwordChangeRequired ? await checkInstallerSessionGpsAccess(user, req.session) : { allowed: true, hasTrackingSession: false, gpsVerified: true };
-    const gpsVerificationRequired = Boolean(user?.role === "installer" && !passwordChangeRequired && !installerGpsAccess.allowed);
-    const allowOperationalData = Boolean(user && !passwordChangeRequired);
+    const leaveAccess = user ? await resolveRequestLeaveAccess(req) : null;
+    const isLeaveRestricted = Boolean(leaveAccess?.isRestricted);
+    const leaveAccessVerificationFailed = Boolean(leaveAccess?.verificationFailed);
+    const leaveAccessError = leaveAccess?.verificationFailed ? {
+      code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+      message: leaveAccess.errorMessage || "Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.",
+      schemaMissing: Boolean(leaveAccess.schemaMissing)
+    } : null;
+    const allowOperationalData = Boolean(
+      user && !passwordChangeRequired && !isLeaveRestricted && !leaveAccessVerificationFailed
+    );
+    const installerGpsAccess = user?.role === "installer" && allowOperationalData ? await checkInstallerSessionGpsAccess(user, req.session) : { allowed: true, hasTrackingSession: false, gpsVerified: true };
+    const gpsVerificationRequired = Boolean(user?.role === "installer" && allowOperationalData && !installerGpsAccess.allowed);
     const buildSafeBootstrapUser = (u) => u ? {
       id: u.id,
       name: u.name,
@@ -43951,7 +44431,11 @@ async function createExpressApp(options) {
           operationalDate: todayWIB2,
           operationalDateWIB: todayWIB2,
           timezone: "Asia/Jakarta",
-          serverTime: getNow().toISOString()
+          serverTime: getNow().toISOString(),
+          staffAccessMode: leaveAccess?.accessMode || "NORMAL",
+          activeLeave: leaveAccess?.activeLeave || null,
+          leaveAccessVerificationFailed,
+          leaveAccessError
         });
       }
       const activeTodayTickets2 = user?.role === "installer" ? scopedTickets2.filter((t) => isTicketVisibleToInstallerToday(t, todayWIB2)) : filterActiveTicketsForDate(scopedTickets2, todayWIB2);
@@ -43975,18 +44459,22 @@ async function createExpressApp(options) {
         overdueSummary: classificationSummary2.overdueBreakdown,
         ticketMessages: scopedMessages2,
         unreadSummary: unreadSummary2,
-        contractors: db.contractors,
-        coverageAreas: db.coverageAreas,
-        templates: isCriticalMode ? [] : (db.templates || []).map(postgresRowToWaTemplate),
+        contractors: allowOperationalData ? db.contractors : [],
+        coverageAreas: allowOperationalData ? db.coverageAreas : [],
+        templates: allowOperationalData && !isCriticalMode ? (db.templates || []).map(postgresRowToWaTemplate) : [],
         globalConfig: db.appSettings?.global_config || db.globalConfig,
         rolePermissions: rolePermBundle2?.permissions,
-        sheetsConfig: !isCriticalMode && user?.role === "super_admin" ? db.appSettings?.google_sheets_config || db.sheetsConfig : void 0,
+        sheetsConfig: allowOperationalData && !isCriticalMode && user?.role === "super_admin" ? db.appSettings?.google_sheets_config || db.sheetsConfig : void 0,
         realtimeTransport: isServerlessRuntime() ? "delta_polling" : "sse",
         sseSupported: !isServerlessRuntime(),
         operationalDate: todayWIB2,
         operationalDateWIB: todayWIB2,
         timezone: "Asia/Jakarta",
-        serverTime: getNow().toISOString()
+        serverTime: getNow().toISOString(),
+        staffAccessMode: leaveAccess?.accessMode || "NORMAL",
+        activeLeave: leaveAccess?.activeLeave || null,
+        leaveAccessVerificationFailed,
+        leaveAccessError
       });
     }
     let baseTickets = [];
@@ -43996,9 +44484,9 @@ async function createExpressApp(options) {
     try {
       const [sbResult, sbContr, sbAreas, sbTemplates] = await Promise.all([
         allowOperationalData ? getWorkOrdersFromSupabase({ lightweight: isCriticalMode }) : Promise.resolve({ success: true, data: [] }),
-        isSecondaryMode ? Promise.resolve({ success: true, data: [] }) : getContractorsFromSupabase(),
-        isSecondaryMode ? Promise.resolve({ success: true, data: [] }) : getCoverageAreasFromSupabase(),
-        isCriticalMode ? Promise.resolve({ success: true, data: [] }) : getWaTemplatesFromSupabase()
+        isSecondaryMode || !allowOperationalData ? Promise.resolve({ success: true, data: [] }) : getContractorsFromSupabase(),
+        isSecondaryMode || !allowOperationalData ? Promise.resolve({ success: true, data: [] }) : getCoverageAreasFromSupabase(),
+        isCriticalMode || !allowOperationalData ? Promise.resolve({ success: true, data: [] }) : getWaTemplatesFromSupabase()
       ]);
       if (!sbResult.success) {
         if (!isLocalJsonModeAllowed()) {
@@ -44087,12 +44575,16 @@ async function createExpressApp(options) {
         operationalDate: todayWIB,
         operationalDateWIB: todayWIB,
         timezone: "Asia/Jakarta",
-        serverTime: getNow().toISOString()
+        serverTime: getNow().toISOString(),
+        staffAccessMode: leaveAccess?.accessMode || "NORMAL",
+        activeLeave: leaveAccess?.activeLeave || null,
+        leaveAccessVerificationFailed,
+        leaveAccessError
       });
     }
     const activeTodayTickets = user?.role === "installer" ? scopedTickets.filter((t) => isTicketVisibleToInstallerToday(t, todayWIB)) : filterActiveTicketsForDate(scopedTickets, todayWIB);
     const classificationSummary = summarizeWorkOrderClassificationsServer(scopedTickets, todayWIB);
-    const safeContractors = (contractorsList || []).map((c) => {
+    const safeContractors = allowOperationalData ? (contractorsList || []).map((c) => {
       const rawAreas = c?.coverageAreas ?? c?.coverage_areas ?? [];
       const coverageAreas = Array.isArray(rawAreas) ? rawAreas : [];
       return {
@@ -44103,10 +44595,10 @@ async function createExpressApp(options) {
         coverageAreas,
         coverage_areas: coverageAreas
       };
-    });
+    }) : [];
     const [gcSupaRes, scSupaRes, rolePermBundle] = await Promise.all([
       getVersionedAppSettingFromSupabase("global_config").catch(() => null),
-      !isCriticalMode && user?.role === "super_admin" ? getVersionedAppSettingFromSupabase("google_sheets_config").catch(() => null) : Promise.resolve(null),
+      allowOperationalData && !isCriticalMode && user?.role === "super_admin" ? getVersionedAppSettingFromSupabase("google_sheets_config").catch(() => null) : Promise.resolve(null),
       user ? getEffectiveRolePermissions().catch(() => null) : Promise.resolve(null)
     ]);
     const finalTickets = isCriticalMode ? scopedTickets.map(stripHeavyFieldsForCriticalPhase) : scopedTickets;
@@ -44128,17 +44620,21 @@ async function createExpressApp(options) {
       ticketMessages: scopedMessages,
       unreadSummary,
       contractors: safeContractors,
-      coverageAreas: coverageAreasList,
-      templates: templatesList,
+      coverageAreas: allowOperationalData ? coverageAreasList : [],
+      templates: allowOperationalData ? templatesList : [],
       globalConfig: gcSupaRes?.success && gcSupaRes.data?.value ? gcSupaRes.data.value : db.globalConfig,
       rolePermissions: rolePermBundle?.permissions,
-      sheetsConfig: !isCriticalMode && user?.role === "super_admin" ? scSupaRes?.success && scSupaRes.data?.value ? scSupaRes.data.value : db.sheetsConfig : void 0,
+      sheetsConfig: allowOperationalData && !isCriticalMode && user?.role === "super_admin" ? scSupaRes?.success && scSupaRes.data?.value ? scSupaRes.data.value : db.sheetsConfig : void 0,
       realtimeTransport: isServerlessRuntime() ? "delta_polling" : "sse",
       sseSupported: !isServerlessRuntime(),
       operationalDate: todayWIB,
       operationalDateWIB: todayWIB,
       timezone: "Asia/Jakarta",
-      serverTime: getNow().toISOString()
+      serverTime: getNow().toISOString(),
+      staffAccessMode: leaveAccess?.accessMode || "NORMAL",
+      activeLeave: leaveAccess?.activeLeave || null,
+      leaveAccessVerificationFailed,
+      leaveAccessError
     });
   });
   app.post("/api/auth/resolve-identity", async (req, res) => {
@@ -44325,10 +44821,12 @@ async function createExpressApp(options) {
         });
       }
       const { user, tokens, sessionId } = loginRes.data;
+      const leaveAccess = await resolveRequestLeaveAccess(req, { id: user.id, role: user.role });
+      const skipOperationalOnLogin = Boolean(leaveAccess.isRestricted || leaveAccess.verificationFailed);
       let trackingSession = null;
       let trackingLocation = null;
       let trackingSyncError = null;
-      if (user.role === "installer") {
+      if (user.role === "installer" && !skipOperationalOnLogin) {
         const priorCookieToken = req.cookies?.mora_access_token;
         let priorSessionIdToReuse = null;
         if (priorCookieToken && typeof priorCookieToken === "string") {
@@ -44443,7 +44941,7 @@ async function createExpressApp(options) {
           }
         }
       }
-      if (!user.mustChangePassword) {
+      if (!user.mustChangePassword && !skipOperationalOnLogin) {
         void recordStaffPresenceHeartbeat({
           ctx: {
             isSupabaseMode: isSupabaseMode(),
@@ -44473,6 +44971,14 @@ async function createExpressApp(options) {
         ...trackingLocation ? { trackingLocation } : {},
         ...trackingSyncError ? { trackingSyncError } : {},
         user,
+        accessMode: leaveAccess.accessMode,
+        activeLeave: leaveAccess.activeLeave,
+        leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+        leaveAccessError: leaveAccess.verificationFailed ? {
+          code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+          message: leaveAccess.errorMessage || "Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.",
+          schemaMissing: Boolean(leaveAccess.schemaMissing)
+        } : null,
         sessionVersion: user.sessionVersion || 1,
         requestId
       });
@@ -44543,6 +45049,7 @@ async function createExpressApp(options) {
         });
       }
       const { tokens, user } = refreshRes.data;
+      const leaveAccess = await resolveRequestLeaveAccess(req, { id: user.id, role: user.role });
       res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
       res.cookie("mora_refresh_token", tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1e3, "/api/auth"));
       const cookieOnly = isCookieOnlyAuthMode();
@@ -44551,6 +45058,14 @@ async function createExpressApp(options) {
         cookieAuth: true,
         ...cookieOnly ? {} : { tokens, token: tokens.accessToken },
         user,
+        accessMode: leaveAccess.accessMode,
+        activeLeave: leaveAccess.activeLeave,
+        leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+        leaveAccessError: leaveAccess.verificationFailed ? {
+          code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+          message: leaveAccess.errorMessage || "Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.",
+          schemaMissing: Boolean(leaveAccess.schemaMissing)
+        } : null,
         requestId
       });
     } catch (unexpectedErr) {
@@ -45342,11 +45857,20 @@ async function createExpressApp(options) {
       message: "Seluruh sesi aktif pengguna berhasil dibatalkan."
     });
   });
-  app.get("/api/auth/me", requireAuth, (req, res) => {
+  app.get("/api/auth/me", requireAuth, async (req, res) => {
     const safeUser = sanitizeServerUserForClient(req.user);
+    const leaveAccess = await resolveRequestLeaveAccess(req);
     res.json({
       success: true,
       user: safeUser,
+      accessMode: leaveAccess.accessMode,
+      activeLeave: leaveAccess.activeLeave,
+      leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+      leaveAccessError: leaveAccess.verificationFailed ? {
+        code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+        message: leaveAccess.errorMessage || "Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.",
+        schemaMissing: Boolean(leaveAccess.schemaMissing)
+      } : null,
       session: req.session ? {
         sessionId: req.session.sessionId,
         loginAt: req.session.loginAt,
@@ -60342,32 +60866,36 @@ data: ${JSON.stringify({
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders();
     ACTIVE_SSE_CONNECTION_IDS.add(connectionId);
-    const existingPresence = PRESENCE_REGISTRY.get(user.id);
-    const nextCount = (existingPresence?.connectionCount || 0) + 1;
-    const presenceEntry = {
-      userId: user.id,
-      userName: user.name,
-      role: user.role,
-      contractor: user.contractor,
-      contractorId: user.contractorId,
-      area: user.area,
-      status: "online",
-      lastSeen: connectedAtIso,
-      connectedAt: existingPresence?.connectedAt || connectedAtIso,
-      connectionCount: nextCount
-    };
-    PRESENCE_REGISTRY.set(user.id, presenceEntry);
-    if (!existingPresence || existingPresence.status !== "online") {
-      broadcastSupabaseChange("presence", "PRESENCE_UPDATE", {
-        userId: presenceEntry.userId,
-        userName: presenceEntry.userName,
-        role: presenceEntry.role,
-        contractor: presenceEntry.contractor,
-        contractorId: presenceEntry.contractorId,
-        area: presenceEntry.area,
+    const initialLeaveAccess = req.leaveAccessEval || (isRoleSubjectToLeaveAccessRestriction(user.role) ? { accessMode: "NORMAL", isRestricted: false, verificationFailed: false, activeLeave: null } : { accessMode: "NORMAL", isRestricted: false, verificationFailed: false, activeLeave: null });
+    let lastBroadcastAccessMode = initialLeaveAccess.isRestricted ? "LEAVE_RESTRICTED" : initialLeaveAccess.verificationFailed ? "UNAVAILABLE" : "NORMAL";
+    if (lastBroadcastAccessMode === "NORMAL") {
+      const existingPresence = PRESENCE_REGISTRY.get(user.id);
+      const nextCount = (existingPresence?.connectionCount || 0) + 1;
+      const presenceEntry = {
+        userId: user.id,
+        userName: user.name,
+        role: user.role,
+        contractor: user.contractor,
+        contractorId: user.contractorId,
+        area: user.area,
         status: "online",
-        lastSeen: connectedAtIso
-      });
+        lastSeen: connectedAtIso,
+        connectedAt: existingPresence?.connectedAt || connectedAtIso,
+        connectionCount: nextCount
+      };
+      PRESENCE_REGISTRY.set(user.id, presenceEntry);
+      if (!existingPresence || existingPresence.status !== "online") {
+        broadcastSupabaseChange("presence", "PRESENCE_UPDATE", {
+          userId: presenceEntry.userId,
+          userName: presenceEntry.userName,
+          role: presenceEntry.role,
+          contractor: presenceEntry.contractor,
+          contractorId: presenceEntry.contractorId,
+          area: presenceEntry.area,
+          status: "online",
+          lastSeen: connectedAtIso
+        });
+      }
     }
     const greetingId = nextSseEventId();
     res.write(
@@ -60377,6 +60905,8 @@ data: ${JSON.stringify({
         status: "CONNECTED",
         userId: user.id,
         role: user.role,
+        accessMode: initialLeaveAccess.accessMode,
+        activeLeave: initialLeaveAccess.activeLeave,
         lastEventId: req.headers["last-event-id"] || null,
         bridgeStatus: supabaseRealtimeBridgeState.status,
         timestamp: connectedAtIso
@@ -60399,6 +60929,29 @@ data: ${JSON.stringify(safePayload)}
       const evtId = event.eventId || nextSseEventId();
       const processAsync = async () => {
         try {
+          const isOperationalEvent = event.table === "work_orders" || event.table === "ticket_messages" || event.table === "livechat_ephemeral" || event.table === "presence" || event.table === "installer_tracking";
+          if (isOperationalEvent && isRoleSubjectToLeaveAccessRestriction(user.role)) {
+            const liveAccess = await evaluateStaffLeaveAccessMode(
+              buildLeaveAccessCtx(),
+              { id: user.id, role: user.role },
+              { now: getNow() }
+            );
+            const liveKey = liveAccess.isRestricted ? "LEAVE_RESTRICTED" : liveAccess.verificationFailed ? "UNAVAILABLE" : "NORMAL";
+            if (liveKey !== lastBroadcastAccessMode) {
+              lastBroadcastAccessMode = liveKey;
+              writeSseEvent(nextSseEventId(), {
+                table: "staff_access",
+                eventType: "ACCESS_MODE_CHANGED",
+                accessMode: liveAccess.accessMode,
+                activeLeave: liveAccess.activeLeave,
+                verificationFailed: liveAccess.verificationFailed,
+                timestamp: (/* @__PURE__ */ new Date()).toISOString()
+              });
+            }
+            if (liveAccess.isRestricted || liveAccess.verificationFailed) {
+              return;
+            }
+          }
           if (event.table === "work_orders" && event.record) {
             const liveTodayWIB = getJakartaDateStringServer2(getNow());
             if (!checkOperationalTicketAccess(event.record, user, liveTodayWIB)) {
@@ -64012,6 +64565,47 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       const user = req.user;
       const todayWIB = getJakartaDateStringServer2(getNow());
       const serverless = isServerlessRuntime();
+      const leaveAccess = await resolveRequestLeaveAccess(req);
+      if (leaveAccess.isRestricted || leaveAccess.verificationFailed) {
+        const [rolePermBundle2, staffNotifDelta2] = await Promise.all([
+          getEffectiveRolePermissions().catch(() => null),
+          getStaffNotificationsDelta(
+            {
+              isSupabaseMode: isSupabaseMode(),
+              isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+              localNotifications: db.staffNotifications ||= []
+            },
+            user.id,
+            sinceIso
+          ).catch(() => ({ notifications: [], unreadCount: 0, schemaMissing: false }))
+        ]);
+        const latestGlobalConfigVer2 = Array.isArray(db.globalConfigVersions) && db.globalConfigVersions.length > 0 ? db.globalConfigVersions[0]?.versionNumber || null : null;
+        return res.json({
+          success: true,
+          since: sinceIso,
+          realtimeTransport: serverless ? "delta_polling" : "sse",
+          sseSupported: !serverless,
+          recommendedPollMs: 1e4,
+          tickets: [],
+          ticketMessages: [],
+          deletedIds: [],
+          staffAccessMode: leaveAccess.accessMode,
+          activeLeave: leaveAccess.activeLeave,
+          leaveAccessVerificationFailed: leaveAccess.verificationFailed,
+          leaveAccessError: leaveAccess.verificationFailed ? {
+            code: leaveAccess.errorCode || STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+            message: leaveAccess.errorMessage || "Layanan verifikasi jadwal izin/libur sedang mengalami gangguan.",
+            schemaMissing: Boolean(leaveAccess.schemaMissing)
+          } : null,
+          staffNotifications: staffNotifDelta2.notifications,
+          staffNotificationUnreadCount: staffNotifDelta2.unreadCount,
+          rolePermissionsVersion: rolePermBundle2?.version || 1,
+          rolePermissions: rolePermBundle2?.permissions,
+          globalConfigVersion: latestGlobalConfigVer2,
+          operationalDateWIB: todayWIB,
+          serverTime: getNow().toISOString()
+        });
+      }
       let changedRaw = [];
       let deletedIds = [];
       let scopedHeads = [];
@@ -64135,6 +64729,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         ...user.role === "installer" ? { scopedActiveIds: activeScopedIds } : {},
         staffNotifications: staffNotifDelta.notifications,
         staffNotificationUnreadCount: staffNotifDelta.unreadCount,
+        staffAccessMode: "NORMAL",
+        activeLeave: null,
+        leaveAccessVerificationFailed: false,
+        leaveAccessError: null,
         rolePermissionsVersion: rolePermBundle?.version || 1,
         rolePermissions: rolePermBundle?.permissions,
         globalConfigVersion: latestGlobalConfigVer,
@@ -65255,6 +65853,36 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           error: attErr.error || "Gagal memeriksa status absensi harian."
         });
       }
+      const leaveAccess = await resolveRequestLeaveAccess(req);
+      const isLeaveRestrictedRole = isRoleSubjectToLeaveAccessRestriction(user.role);
+      if (isLeaveRestrictedRole && leaveAccess.verificationFailed) {
+        return res.status(503).json(buildLeaveStatusUnavailablePayload(leaveAccess));
+      }
+      if (isLeaveRestrictedRole && leaveAccess.isRestricted && leaveAccess.activeLeave) {
+        const activeLeave = leaveAccess.activeLeave;
+        const periodLabel = activeLeave.startDate !== activeLeave.endDate ? `${activeLeave.startDate} s.d. ${activeLeave.endDate}` : activeLeave.scheduleDate;
+        return res.json({
+          success: true,
+          attendanceDateWIB: todayWIB,
+          requireAttendance: false,
+          hasCheckedInToday: eligible ? Boolean(attResult.attendance) : true,
+          exemptFromCheckIn: true,
+          exemptionReason: `Status ${activeLeave.leaveType} disetujui (${periodLabel}). Absensi tidak diperlukan dan akses operasional sementara dibatasi.`,
+          accessMode: "LEAVE_RESTRICTED",
+          activeLeave,
+          leaveStatus: leaveInfo.schedule || {
+            id: activeLeave.id,
+            leaveType: activeLeave.leaveType,
+            scheduleDate: activeLeave.scheduleDate,
+            notes: activeLeave.notes
+          },
+          nationalHoliday: leaveInfo.nationalHoliday || null,
+          attendance: attResult.attendance ? {
+            ...attResult.attendance,
+            selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(attResult.attendance.selfiePath)}`
+          } : null
+        });
+      }
       if (leaveInfo.schemaMissing || rolePolRes.code === "SCHEMA_NOT_INITIALIZED") {
         console.warn("[Attendance][/api/attendance/today][Fail-Open] Tabel Migrasi 026 (staff_work_schedules/role_policies) belum tersedia; gate absensi tetap normal tanpa pengecualian cuti.", {
           userId: user.id,
@@ -65276,6 +65904,8 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         hasCheckedInToday: eligible ? Boolean(att) : true,
         exemptFromCheckIn,
         exemptionReason,
+        accessMode: "NORMAL",
+        activeLeave: null,
         leaveStatus: leaveInfo.schedule || null,
         nationalHoliday: leaveInfo.nationalHoliday || null,
         attendance: att ? {
@@ -65336,7 +65966,30 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         mimeType,
         fileName,
         clientAttemptId: clientAttemptId ?? attemptId ?? requestAttemptId,
-        now: getNow()
+        now: getNow(),
+        leaveAccessGuard: async () => {
+          if (!isRoleSubjectToLeaveAccessRestriction(user.role)) {
+            return { allowed: true };
+          }
+          const evalRes = await resolveRequestLeaveAccess(req);
+          if (evalRes.isRestricted) {
+            return {
+              allowed: false,
+              statusCode: 403,
+              code: STAFF_LEAVE_ACCESS_RESTRICTED_CODE,
+              error: buildLeaveRestrictedErrorPayload(evalRes).error
+            };
+          }
+          if (evalRes.verificationFailed) {
+            return {
+              allowed: false,
+              statusCode: 503,
+              code: STAFF_LEAVE_STATUS_UNAVAILABLE_CODE,
+              error: buildLeaveStatusUnavailablePayload(evalRes).error
+            };
+          }
+          return { allowed: true };
+        }
       });
       const durationMs = Date.now() - startedAtMs;
       if (durationMs > 3e3) {
@@ -65744,7 +66397,13 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
   app.post("/api/staff-leave/cuti-preview", requireAuth, async (req, res) => {
     const user = req.user;
     const { leaveType, startDate, endDate, targetUserId } = req.body || {};
+    const leaveAccess = req.leaveAccessEval;
     const requestedTargetId = targetUserId !== void 0 && targetUserId !== null && String(targetUserId).trim() !== "" ? String(targetUserId).trim() : user.id;
+    if ((leaveAccess?.isRestricted || leaveAccess?.verificationFailed) && requestedTargetId !== user.id) {
+      return res.status(403).json(
+        leaveAccess.isRestricted ? buildLeaveRestrictedErrorPayload(leaveAccess) : buildLeaveStatusUnavailablePayload(leaveAccess)
+      );
+    }
     const result = await previewCutiDeductionForUser(getLeaveCtx(), toLeaveActor(user), {
       userId: requestedTargetId,
       leaveType,
@@ -65956,11 +66615,13 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     return sendLeaveServiceResult(res, result);
   });
   app.get("/api/leave/roster", requireAuth, async (req, res) => {
+    const leaveAccess = req.leaveAccessEval;
+    const forceSelfOnly = req.query.selfOnly === "true" || Boolean(leaveAccess?.isRestricted || leaveAccess?.verificationFailed);
     const result = await getLeaveRosterMatrix(getLeaveCtx(), toLeaveActor(req.user), {
       month: typeof req.query.month === "string" ? req.query.month.trim() : void 0,
       contractor: typeof req.query.contractor === "string" ? req.query.contractor.trim() : void 0,
       area: typeof req.query.area === "string" ? req.query.area.trim() : void 0,
-      selfOnly: req.query.selfOnly === "true"
+      selfOnly: forceSelfOnly
     });
     return sendLeaveServiceResult(res, result);
   });

@@ -127,19 +127,82 @@ export function restoreDbAndSessions(
   }
 }
 
-export async function closeHttpServer(server: http.Server | null | undefined): Promise<void> {
+export interface CloseHttpServerOptions {
+  timeoutMs?: number;
+}
+
+const DEFAULT_CLOSE_SERVER_TIMEOUT_MS = 2000;
+
+export async function closeHttpServer(
+  server: http.Server | null | undefined,
+  options?: CloseHttpServerOptions
+): Promise<void> {
   if (!server) return;
   if (!server.listening) return;
-  await new Promise<void>(resolve => {
-    const timer = setTimeout(() => resolve(), 2000);
-    if (typeof (timer as any).unref === 'function') (timer as any).unref();
-    try {
-      server.closeAllConnections?.();
-    } catch {}
-    server.close(() => {
+
+  const rawTimeout = options?.timeoutMs;
+  const timeoutMs =
+    typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
+      ? rawTimeout
+      : DEFAULT_CLOSE_SERVER_TIMEOUT_MS;
+
+  await new Promise<void>((resolve, reject) => {
+    const closeErrors: unknown[] = [];
+    let settled = false;
+
+    const onError = (err: Error) => {
+      if (settled) return;
+      closeErrors.push(err);
+    };
+
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolve();
-    });
+      server.removeListener('error', onError);
+
+      if (err !== undefined && err !== null) {
+        closeErrors.push(err);
+      }
+
+      if (closeErrors.length === 0) {
+        resolve();
+      } else if (closeErrors.length === 1) {
+        reject(closeErrors[0]);
+      } else {
+        reject(
+          new AggregateError(
+            closeErrors,
+            `HTTP server cleanup failed with ${closeErrors.length} errors`
+          )
+        );
+      }
+    };
+
+    const timer = setTimeout(() => {
+      finish(new Error(`Timed out closing HTTP server after ${timeoutMs}ms`));
+    }, timeoutMs);
+    if (typeof (timer as { unref?: () => void }).unref === 'function') {
+      timer.unref();
+    }
+
+    server.on('error', onError);
+
+    if (typeof server.closeAllConnections === 'function') {
+      try {
+        server.closeAllConnections();
+      } catch (closeAllErr) {
+        closeErrors.push(closeAllErr);
+      }
+    }
+
+    try {
+      server.close(closeErr => {
+        finish(closeErr);
+      });
+    } catch (syncCloseErr) {
+      finish(syncCloseErr);
+    }
   });
 }
 
@@ -150,7 +213,8 @@ export type IsolatedDbCleanupStep =
   | 'closeServer'
   | 'restoreDb'
   | 'beforeRestore'
-  | 'afterRestore';
+  | 'afterRestore'
+  | 'attachCleanupErrors';
 
 export interface IsolatedDbCleanupFailure {
   step: IsolatedDbCleanupStep;
@@ -178,6 +242,22 @@ function defaultReportCleanupError(
   );
 }
 
+function writeReporterFallback(
+  step: IsolatedDbCleanupStep,
+  reporterErr: unknown,
+  originalCleanupError: unknown,
+  primaryError: unknown
+): void {
+  const message = `[isolatedLocalDb][CLEANUP REPORTER ERROR during ${step}]:`;
+  try {
+    console.error(message, reporterErr, { originalCleanupError, primaryError });
+  } catch (consoleErr) {
+    process.stderr.write(
+      `${message} ${String(reporterErr)} | originalCleanupError=${String(originalCleanupError)} | primaryError=${String(primaryError)} | consoleError=${String(consoleErr)}\n`
+    );
+  }
+}
+
 function reportCleanupFailures(
   failures: readonly IsolatedDbCleanupFailure[],
   primaryError: unknown,
@@ -187,33 +267,83 @@ function reportCleanupFailures(
     try {
       onCleanupError(failure, primaryError);
     } catch (reporterErr) {
-      console.error(
-        `[isolatedLocalDb][CLEANUP REPORTER ERROR during ${failure.step}]:`,
-        reporterErr,
-        { originalCleanupError: failure.error, primaryError }
-      );
+      writeReporterFallback(failure.step, reporterErr, failure.error, primaryError);
     }
   }
 }
 
 function attachCleanupErrors(
   primaryError: unknown,
-  failures: readonly IsolatedDbCleanupFailure[]
+  failures: readonly IsolatedDbCleanupFailure[],
+  onCleanupError: (failure: IsolatedDbCleanupFailure, primaryError: unknown) => void
 ): void {
   if (failures.length === 0) return;
-  if (
-    typeof primaryError === 'object' &&
-    primaryError !== null &&
-    Object.isExtensible(primaryError)
-  ) {
-    const target = primaryError as { cleanupErrors?: IsolatedDbCleanupFailure[] };
-    const existing = Array.isArray(target.cleanupErrors) ? target.cleanupErrors : [];
-    Object.defineProperty(target, 'cleanupErrors', {
-      value: [...existing, ...failures],
-      enumerable: true,
-      configurable: true,
-      writable: true
-    });
+
+  const reportAttachFailure = (reason: unknown) => {
+    reportCleanupFailures(
+      [{ step: 'attachCleanupErrors', error: reason }],
+      primaryError,
+      onCleanupError
+    );
+  };
+
+  if (typeof primaryError !== 'object' || primaryError === null) {
+    reportAttachFailure(
+      new TypeError(
+        `Cannot attach cleanupErrors to non-object primary error (${primaryError === null ? 'null' : typeof primaryError})`
+      )
+    );
+    return;
+  }
+
+  try {
+    const target = primaryError as { cleanupErrors?: unknown };
+    const descriptor = Object.getOwnPropertyDescriptor(target, 'cleanupErrors');
+
+    if (!descriptor) {
+      if (!Object.isExtensible(primaryError)) {
+        reportAttachFailure(
+          new TypeError('Cannot attach cleanupErrors to non-extensible primary error')
+        );
+        return;
+      }
+      Object.defineProperty(target, 'cleanupErrors', {
+        value: [...failures],
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+      return;
+    }
+
+    const isDataDescriptor = 'value' in descriptor;
+    const existing = isDataDescriptor && Array.isArray(descriptor.value) ? descriptor.value : [];
+    const merged = [...existing, ...failures];
+
+    if (descriptor.configurable) {
+      Object.defineProperty(target, 'cleanupErrors', {
+        value: merged,
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+      return;
+    }
+
+    if (isDataDescriptor && descriptor.writable) {
+      Object.defineProperty(target, 'cleanupErrors', {
+        value: merged
+      });
+      return;
+    }
+
+    reportAttachFailure(
+      new TypeError(
+        'Cannot modify existing non-configurable/non-writable cleanupErrors property on primary error'
+      )
+    );
+  } catch (attachErr) {
+    reportAttachFailure(attachErr);
   }
 }
 
@@ -308,7 +438,7 @@ export function setupIsolatedLocalDb(options?: {
 
     if (cleanupFailures.length > 0) {
       reportCleanupFailures(cleanupFailures, err, onCleanupError);
-      attachCleanupErrors(err, cleanupFailures);
+      attachCleanupErrors(err, cleanupFailures, onCleanupError);
     }
 
     throw err;
@@ -405,7 +535,7 @@ export function setupIsolatedLocalDb(options?: {
         const secondaryFailures = cleanupFailures.slice(1);
         if (secondaryFailures.length > 0) {
           reportCleanupFailures(secondaryFailures, primaryFailure.error, onCleanupError);
-          attachCleanupErrors(primaryFailure.error, secondaryFailures);
+          attachCleanupErrors(primaryFailure.error, secondaryFailures, onCleanupError);
         }
         throw primaryFailure.error;
       }

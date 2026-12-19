@@ -1202,6 +1202,23 @@ export interface ServerSyncHistoryEntry {
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'morajaws_database.json');
 
+function resolveLocalDbPaths(): { dataDir: string; dbFile: string } {
+  const overridePath =
+    process.env.NODE_ENV === 'test' && process.env.LOCAL_JSON_DB_PATH
+      ? path.resolve(process.env.LOCAL_JSON_DB_PATH)
+      : '';
+  if (overridePath) {
+    return {
+      dataDir: path.dirname(overridePath),
+      dbFile: overridePath
+    };
+  }
+  return {
+    dataDir: DATA_DIR,
+    dbFile: DB_FILE
+  };
+}
+
 interface DatabaseSchema {
   users: ServerUser[];
   tickets: any[];
@@ -1739,12 +1756,13 @@ export let db: DatabaseSchema = {
 // Load database from disk or create if not existing (strictly skipped in production or Supabase mode)
 function loadDatabaseFromDisk() {
   if (!isLocalJsonModeAllowed()) return;
+  const { dataDir, dbFile } = resolveLocalDbPaths();
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
     }
-    if (fs.existsSync(DB_FILE)) {
-      const raw = fs.readFileSync(DB_FILE, 'utf-8');
+    if (fs.existsSync(dbFile)) {
+      const raw = fs.readFileSync(dbFile, 'utf-8');
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         Object.assign(db, parsed, {
@@ -1799,14 +1817,15 @@ export function saveDatabaseToDisk() {
     // In production or when Supabase is authoritative, mutations MUST NOT be persisted to local JSON.
     return;
   }
+  const { dataDir, dbFile } = resolveLocalDbPaths();
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
     }
     db.sessions = SERVER_SESSIONS;
-    const tempFile = DB_FILE + '.tmp';
+    const tempFile = dbFile + '.tmp';
     fs.writeFileSync(tempFile, JSON.stringify(db, null, 2), 'utf-8');
-    fs.renameSync(tempFile, DB_FILE);
+    fs.renameSync(tempFile, dbFile);
   } catch (err) {
     console.error('[Database] Error saving database to disk:', err);
   }

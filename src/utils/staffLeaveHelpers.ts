@@ -640,7 +640,9 @@ export function getStaffRoleBadgeMeta(role?: string | null): StaffRoleBadgeMeta 
   }
 }
 
-export type LeaveOverrideRetryResult = { success: boolean; error?: string } | void;
+export type LeaveOverrideRetryResult =
+  | { success: true }
+  | { success: false; error: string };
 
 export interface LeaveOverrideModalState {
   isOpen: boolean;
@@ -663,8 +665,9 @@ export function canCloseLeaveOverrideModal(
  * Executes a LeaveOverrideConfirmModal retry safely without prematurely closing the modal:
  * 1. Guards against concurrent/double submissions via both ref flag and modal submitting state.
  * 2. Keeps the modal open with `isSubmitting: true` until the retry finishes.
- * 3. Closes the modal (`null`) ONLY when retry completes without failure.
- * 4. Keeps the modal open and displays the actual error when retry returns `{ success: false }` or throws.
+ * 3. Closes the modal (`null`) ONLY when retry explicitly resolves `{ success: true }`.
+ * 4. Keeps the modal open and displays the actual error when retry returns `{ success: false }`,
+ *    resolves an invalid/void value, or throws/rejects.
  */
 export async function executeLeaveOverrideSubmission(params: {
   getState: () => LeaveOverrideModalState | null;
@@ -689,16 +692,22 @@ export async function executeLeaveOverrideSubmission(params: {
 
   try {
     const result = await retry(overrideReason);
-    if (result && result.success === false) {
-      const nextError =
-        (typeof result.error === 'string' && result.error.trim()) ||
-        current.errorMessage ||
-        'Gagal memproses override penugasan teknisi. Silakan periksa alasan atau coba lagi.';
-      setState(prev => (prev ? { ...prev, isSubmitting: false, errorMessage: nextError } : prev));
-      return { closed: false, error: nextError };
+    if (result?.success === true) {
+      setState(null);
+      return { closed: true };
     }
-    setState(null);
-    return { closed: true };
+    const explicitError =
+      result && result.success === false && typeof result.error === 'string' && result.error.trim()
+        ? result.error.trim()
+        : '';
+    const nextError =
+      explicitError ||
+      (result == null
+        ? 'Respons override tidak valid (hasil kosong). Modal tetap terbuka untuk mencegah penutupan keliru.'
+        : current.errorMessage ||
+          'Gagal memproses override penugasan teknisi. Silakan periksa alasan atau coba lagi.');
+    setState(prev => (prev ? { ...prev, isSubmitting: false, errorMessage: nextError } : prev));
+    return { closed: false, error: nextError };
   } catch (err: any) {
     const nextError =
       (typeof err?.message === 'string' && err.message.trim()) ||

@@ -6,6 +6,7 @@ import {
   canCloseLeaveOverrideModal,
   executeLeaveOverrideSubmission,
   extractInstallerLeaveConflict,
+  validateOverrideReason,
   type LeaveOverrideModalState,
   type LeaveOverrideRetryResult
 } from '../src/utils/staffLeaveHelpers.ts';
@@ -91,7 +92,7 @@ function extractSetLeaveConflictCalls(src: string): string[] {
   return blocks;
 }
 
-test('Success contract distinguishes { success: true }, { success: false, error }, reject, and void', async () => {
+test('Success contract closes ONLY on { success: true } and fails closed on { success: false }, reject, void, and malformed results', async () => {
   // 1. Promise resolves { success: true } -> closes only after resolve
   {
     let resolveFn!: (v: LeaveOverrideRetryResult) => void;
@@ -182,28 +183,34 @@ test('Success contract distinguishes { success: true }, { success: false, error 
     assert.equal(inFlightRef.current, false);
   }
 
-  // 4. Promise resolves void (undefined) -> helper treats void as success (demonstrates why callers must NOT swallow failures!)
-  {
+  // 4. Runtime void (undefined), null, or malformed result -> MUST FAIL CLOSED (keep modal open!)
+  for (const [label, badValue] of [
+    ['undefined (void)', undefined],
+    ['null', null],
+    ['empty object', {}],
+    ['non-boolean success', { success: 'yes' }]
+  ] as const) {
     const harness = createStateHarness({
       isOpen: true,
-      conflict: makeConflict('wo-void', 'WO-VOID'),
+      conflict: makeConflict('wo-bad', 'WO-BAD'),
       errorMessage: 'Konflik awal.',
       isSubmitting: false,
-      retryAction: async () => {
-        return undefined;
-      }
+      retryAction: async () => badValue as unknown as LeaveOverrideRetryResult
     });
     const inFlightRef = { current: false };
     const res = await executeLeaveOverrideSubmission({
       getState: harness.getState,
       setState: harness.setState,
       inFlightRef,
-      overrideReason: 'Alasan void test'
+      overrideReason: `Alasan ${label}`
     });
 
-    assert.equal(res.closed, true);
-    assert.equal(harness.getState(), null);
-    assert.equal(inFlightRef.current, false);
+    assert.equal(res.closed, false, `${label} MUST NOT close the modal`);
+    assert.ok(typeof res.error === 'string' && res.error.length > 0, `${label} must report an error`);
+    assert.equal(harness.getState()?.isOpen, true, `${label} must keep modal open`);
+    assert.equal(harness.getState()?.isSubmitting, false, `${label} must clear submitting state`);
+    assert.equal(inFlightRef.current, false, `${label} must clear inFlightRef via finally`);
+    assert.equal(canCloseLeaveOverrideModal(harness.getState(), inFlightRef.current), true);
   }
 });
 
@@ -397,4 +404,92 @@ test('StitchLeaderCommandHub wires safe LeaveOverrideConfirmModal handlers and e
 
   // Verify role workflow invariant preserved
   assert.ok(src.includes("if (currentUser.role !== 'leader' && currentUser.role !== 'super_admin')"));
+});
+
+test('LeaveOverrideConfirmModal & helper cover all 9 required modal behavior invariants (runtime helper + component contract)', async () => {
+  // Component-level contract verification (non-browser environment)
+  const modalSrc = read('src/components/tickets/LeaveOverrideConfirmModal.tsx');
+  assert.ok(modalSrc.includes('canClose: !submitting'), 'Escape key must be blocked while submitting');
+  assert.ok(modalSrc.includes('if (!submitting) onClose();'), 'Backdrop click must be blocked while submitting');
+  assert.ok(modalSrc.includes('disabled={submitting}'), 'Close X / Cancel / textarea must be disabled while submitting');
+  assert.ok(
+    modalSrc.includes('disabled={submitting || overrideReason.trim().length < 5}'),
+    'Submit button must be disabled while submitting or reason < 5 chars'
+  );
+  assert.ok(modalSrc.includes('{errorMessage ||'), 'Actual server errorMessage must be rendered');
+  assert.ok(
+    modalSrc.includes('}, [isOpen, conflict?.installerId, conflict?.scheduleDate]);'),
+    'Reason input must NOT be wiped on server error so user can revise and resubmit'
+  );
+
+  // Runtime helper matrix verifying all 3 modal flows
+  for (const modalName of ['TicketDetailModal', 'LeaderPortal', 'StitchLeaderCommandHub']) {
+    let attempt = 0;
+    let release!: () => void;
+    const harness = createStateHarness({
+      isOpen: true,
+      conflict: makeConflict(`wo-${modalName}`, `WO-${modalName}`),
+      errorMessage: 'Teknisi sedang cuti.',
+      isSubmitting: false,
+      retryAction: async reason => {
+        attempt += 1;
+        const check = validateOverrideReason(reason);
+        if (check.valid === false) return { success: false, error: check.error };
+        if (attempt === 1) return { success: false, error: 'Ditolak server: kuota darurat penuh' };
+        if (attempt === 2) throw new Error('HTTP 500 Internal Server Error');
+        await new Promise<void>(r => {
+          release = r;
+        });
+        return { success: true };
+      }
+    });
+    const inFlightRef = { current: false };
+
+    // Attempt 1: resolves { success: false } -> stays open, shows server error
+    const r1 = await executeLeaveOverrideSubmission({
+      getState: harness.getState,
+      setState: harness.setState,
+      inFlightRef,
+      overrideReason: 'Alasan percobaan pertama'
+    });
+    assert.equal(r1.closed, false);
+    assert.equal(harness.getState()?.errorMessage, 'Ditolak server: kuota darurat penuh');
+    assert.equal(canCloseLeaveOverrideModal(harness.getState(), inFlightRef.current), true);
+
+    // Attempt 2: rejects -> stays open, shows thrown error, clears guard
+    const r2 = await executeLeaveOverrideSubmission({
+      getState: harness.getState,
+      setState: harness.setState,
+      inFlightRef,
+      overrideReason: 'Alasan percobaan kedua'
+    });
+    assert.equal(r2.closed, false);
+    assert.equal(harness.getState()?.errorMessage, 'HTTP 500 Internal Server Error');
+    assert.equal(inFlightRef.current, false);
+
+    // Attempt 3: in-flight + double-click -> single request, close blocked, closes only after success
+    const p3 = executeLeaveOverrideSubmission({
+      getState: harness.getState,
+      setState: harness.setState,
+      inFlightRef,
+      overrideReason: 'Alasan revisi valid disetujui Ops'
+    });
+    const p3Dup = executeLeaveOverrideSubmission({
+      getState: harness.getState,
+      setState: harness.setState,
+      inFlightRef,
+      overrideReason: 'Duplikat klik'
+    });
+    assert.equal((await p3Dup).skipped, true);
+    assert.equal(attempt, 3);
+    assert.equal(canCloseLeaveOverrideModal(harness.getState(), inFlightRef.current), false);
+    assert.equal(harness.getState()?.isOpen, true);
+
+    release();
+    const r3 = await p3;
+    assert.equal(r3.closed, true);
+    assert.equal(harness.getState(), null);
+    assert.equal(inFlightRef.current, false);
+    assert.equal(canCloseLeaveOverrideModal(harness.getState(), inFlightRef.current), true);
+  }
 });

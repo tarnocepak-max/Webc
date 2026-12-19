@@ -48,8 +48,8 @@ function createStateHarness(initial: LeaveOverrideModalState) {
 }
 
 test('LeaveOverrideConfirmModal: retry succeeds closes modal only after promise resolves', async () => {
-  let resolveRetry!: (val: { success: boolean }) => void;
-  const retryPromise = new Promise<{ success: boolean }>(resolve => {
+  let resolveRetry!: (val: { success: true } | { success: false; error: string }) => void;
+  const retryPromise = new Promise<{ success: true } | { success: false; error: string }>(resolve => {
     resolveRetry = resolve;
   });
 

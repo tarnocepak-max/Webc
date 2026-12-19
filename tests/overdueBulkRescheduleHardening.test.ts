@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
@@ -254,6 +255,7 @@ function restoreDbState(
 
 const ISOLATED_ENV_KEYS = [
   'ALLOW_LOCAL_JSON_DB',
+  'LOCAL_JSON_DB_PATH',
   'NODE_ENV',
   'SUPABASE_URL',
   'VITE_SUPABASE_URL',
@@ -263,11 +265,17 @@ const ISOLATED_ENV_KEYS = [
   'DATABASE_URL'
 ];
 
+function hashFileIfExists(filePath: string): string | null {
+  if (!fs.existsSync(filePath)) return null;
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
 test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkpoints, 504 reconciliation, retry-failed, RBAC, mixed validation)', async () => {
   const envSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
   const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  const operationalHashBefore = hashFileIfExists(dataFile);
+  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-hardening-e2e-'));
+  const tempDbFile = path.join(tempDbDir, 'test_db.json');
 
   let server: http.Server | null = null;
   let dbRef: any = null;
@@ -278,6 +286,7 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
   try {
     process.env.ALLOW_LOCAL_JSON_DB = 'true';
     process.env.NODE_ENV = 'test';
+    process.env.LOCAL_JSON_DB_PATH = tempDbFile;
     delete process.env.SUPABASE_URL;
     delete process.env.VITE_SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -899,19 +908,21 @@ test('Async Chunked Bulk Reschedule Jobs & Superadmin Overdue Import E2E (checkp
       restoreDbState(dbRef, sessionsRef, dbSnapshot, invalidateCacheRef);
     }
     restoreEnvSnapshot(envSnapshot);
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    fs.rmSync(tempDbDir, { recursive: true, force: true });
+    assert.equal(
+      hashFileIfExists(dataFile),
+      operationalHashBefore,
+      'Operational data/morajaws_database.json MUST remain untouched by isolated E2E test'
+    );
   }
 });
 
 test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak across runs, same-test duplicate reuses job, and state restores cleanly', async () => {
   const envSnapshot = captureEnvSnapshot(ISOLATED_ENV_KEYS);
   const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  const operationalHashBefore = hashFileIfExists(dataFile);
+  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-hardening-iso-'));
+  const tempDbFile = path.join(tempDbDir, 'test_db.json');
 
   const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = await import('../server.ts');
 
@@ -955,6 +966,7 @@ test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak 
     try {
       process.env.ALLOW_LOCAL_JSON_DB = 'true';
       process.env.NODE_ENV = 'test';
+      process.env.LOCAL_JSON_DB_PATH = tempDbFile;
       delete process.env.SUPABASE_URL;
       delete process.env.VITE_SUPABASE_URL;
       delete process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -1083,10 +1095,11 @@ test('Bulk reschedule idempotency isolation: stale db.bulkOpStore does not leak 
   } finally {
     restoreDbState(db, SERVER_SESSIONS, preTestSnapshot, invalidateGlobalConfigCache);
     restoreEnvSnapshot(envSnapshot);
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    fs.rmSync(tempDbDir, { recursive: true, force: true });
+    assert.equal(
+      hashFileIfExists(dataFile),
+      operationalHashBefore,
+      'Operational data/morajaws_database.json MUST remain untouched by idempotency isolation test'
+    );
   }
 });

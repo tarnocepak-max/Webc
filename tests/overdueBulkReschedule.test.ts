@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Ticket, User } from '../src/types/index.ts';
@@ -176,17 +177,36 @@ test('Bulk Overdue Selection & Validation pure helpers behave accurately', () =>
 });
 
 test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial failure rollback, RBAC, scope, and idempotency', async () => {
+  const envKeys = [
+    'ALLOW_LOCAL_JSON_DB',
+    'LOCAL_JSON_DB_PATH',
+    'NODE_ENV',
+    'SUPABASE_URL',
+    'VITE_SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_ANON_KEY',
+    'VITE_SUPABASE_ANON_KEY',
+    'DATABASE_URL'
+  ];
+  const envSnapshot: Record<string, string | undefined> = {};
+  for (const k of envKeys) envSnapshot[k] = process.env[k];
+
+  const dataFile = path.resolve('data/morajaws_database.json');
+  const hashFile = (p: string) =>
+    fs.existsSync(p) ? crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex') : null;
+  const operationalHashBefore = hashFile(dataFile);
+  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'morajaws-bulk-resched-'));
+  const tempDbFile = path.join(tempDbDir, 'test_db.json');
+
   process.env.ALLOW_LOCAL_JSON_DB = 'true';
+  process.env.NODE_ENV = 'test';
+  process.env.LOCAL_JSON_DB_PATH = tempDbFile;
   delete process.env.SUPABASE_URL;
   delete process.env.VITE_SUPABASE_URL;
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.SUPABASE_ANON_KEY;
   delete process.env.VITE_SUPABASE_ANON_KEY;
   delete process.env.DATABASE_URL;
-
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
 
   const {
     createExpressApp,
@@ -196,16 +216,41 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
     backendRealtimeBus
   } = await import('../server.ts');
 
+  const clone = <T,>(v: T): T => (v === undefined ? (undefined as T) : JSON.parse(JSON.stringify(v)));
+  const hasRolePermissions = Boolean(
+    db.appSettings && Object.prototype.hasOwnProperty.call(db.appSettings, 'role_permissions')
+  );
+  const snapshot = {
+    tickets: clone(db.tickets || []),
+    users: clone(db.users || []),
+    auditLogs: clone(db.auditLogs || []),
+    ticketMessages: clone(db.ticketMessages || []),
+    assignmentHistory: clone(db.assignmentHistory || []),
+    hasRescheduleJobs: Object.prototype.hasOwnProperty.call(db, 'rescheduleJobs'),
+    rescheduleJobs: clone((db as any).rescheduleJobs),
+    hasBulkOpStore: Object.prototype.hasOwnProperty.call(db, 'bulkOpStore'),
+    bulkOpStore: clone((db as any).bulkOpStore),
+    hasRolePermissions,
+    rolePermissions: hasRolePermissions ? clone(db.appSettings.role_permissions) : undefined,
+    sessions: clone(SERVER_SESSIONS || [])
+  };
+
   // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB
   const currentTestNow = new Date('2026-11-26T18:00:00.000Z');
+  let server: http.Server | null = null;
+  const realtimeEvents: Array<{ table: string; eventType: string; record: any }> = [];
+  const onRealtimeChange = (ev: any) => {
+    realtimeEvents.push({ table: ev.table, eventType: ev.eventType, record: ev.record });
+  };
 
+  try {
   const app = await createExpressApp({
     skipVite: true,
     apiOnly: true,
     nowProvider: () => currentTestNow
   });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  server = http.createServer(app);
+  await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
   const address = server.address() as { port: number };
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
@@ -214,6 +259,8 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
   db.auditLogs = [];
   db.ticketMessages = [];
   db.assignmentHistory = [];
+  (db as any).rescheduleJobs = [];
+  (db as any).bulkOpStore = { jobs: {}, batches: {}, items: {} };
   SERVER_SESSIONS.length = 0;
   if (db.appSettings) {
     delete db.appSettings.role_permissions;
@@ -421,13 +468,7 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
       }
     });
 
-  const realtimeEvents: Array<{ table: string; eventType: string; record: any }> = [];
-  const onRealtimeChange = (ev: any) => {
-    realtimeEvents.push({ table: ev.table, eventType: ev.eventType, record: ev.record });
-  };
   backendRealtimeBus.on('change', onRealtimeChange);
-
-  try {
     // 1. RBAC: Installer forbidden
     const instForbidden = await reqJson('/api/work-orders/bulk-reschedule-appointment', instToken, {
       method: 'POST',
@@ -726,13 +767,35 @@ test('POST /api/work-orders/bulk-reschedule-appointment E2E workflow, partial fa
     assert.ok(supabaseDbSrc.includes('/api/work-orders/bulk-reschedule-appointment'));
   } finally {
     backendRealtimeBus.off('change', onRealtimeChange);
-    server.closeAllConnections?.();
-    server.close();
-    delete process.env.ALLOW_LOCAL_JSON_DB;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise<void>(resolve => server!.close(() => resolve()));
     }
+    db.tickets = snapshot.tickets;
+    db.users = snapshot.users;
+    db.auditLogs = snapshot.auditLogs;
+    db.ticketMessages = snapshot.ticketMessages;
+    db.assignmentHistory = snapshot.assignmentHistory;
+    if (snapshot.hasRescheduleJobs) (db as any).rescheduleJobs = snapshot.rescheduleJobs;
+    else delete (db as any).rescheduleJobs;
+    if (snapshot.hasBulkOpStore) (db as any).bulkOpStore = snapshot.bulkOpStore;
+    else delete (db as any).bulkOpStore;
+    if (db.appSettings) {
+      if (snapshot.hasRolePermissions) db.appSettings.role_permissions = snapshot.rolePermissions;
+      else delete db.appSettings.role_permissions;
+    }
+    SERVER_SESSIONS.length = 0;
+    SERVER_SESSIONS.push(...snapshot.sessions);
+    invalidateGlobalConfigCache('role_permissions');
+    for (const [k, v] of Object.entries(envSnapshot)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    fs.rmSync(tempDbDir, { recursive: true, force: true });
+    assert.equal(
+      hashFile(dataFile),
+      operationalHashBefore,
+      'Operational data/morajaws_database.json MUST remain untouched by bulk reschedule test'
+    );
   }
 });

@@ -20,6 +20,7 @@ import {
   endInstallerTrackingSession
 } from '../server/installerGpsTrackingService.ts';
 import { FORWARD_MIGRATIONS } from '../server/migrationRunner.ts';
+import { setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 
 test('Migration ordering covers schema init, auth, superadmin seed, soft delete, and customer merge', () => {
   const idx007Base = FORWARD_MIGRATIONS.findIndex(m => m === '007_phase16a2_staging_schema_initialization.sql');
@@ -130,16 +131,23 @@ test('app_settings queries use setting_key/setting_value and fat_port photo evid
 });
 
 test('Express API enforces /api/users RBAC scoping, field whitelisting, session revocation, and Google Sheets status/test contracts', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-  const prevLocalJson = process.env.ALLOW_LOCAL_JSON_MODE;
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-infra-recovery-' });
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((key?: string) => void) | null = null;
+  let instUserId = '';
+  let instSessionId = '';
 
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-  const serverMod = await import('../server.ts');
-  const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
+  try {
+    const serverMod = await import('../server.ts');
+    const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = serverMod;
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    iso.captureDb(db, SERVER_SESSIONS);
 
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
 
   const mkUser = (
     id: string,
@@ -206,6 +214,8 @@ test('Express API enforces /api/users RBAC scoping, field whitelisting, session 
   const dspSess = makeSession(dspUser, 'dsp');
   const ldrSess = makeSession(ldrUser, 'ldr');
   const instSess = makeSession(instUser, 'inst');
+  instUserId = instUser.id;
+  instSessionId = instSess.sessionId;
 
   const instTrackingSess = await createInstallerTrackingSession({
     installer: {
@@ -268,8 +278,8 @@ test('Express API enforces /api/users RBAC scoping, field whitelisting, session 
     updatedAt: nowIso
   });
 
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  server = http.createServer(app);
+  await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as { port: number };
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
@@ -281,8 +291,6 @@ test('Express API enforces /api/users RBAC scoping, field whitelisting, session 
     if (token) headers['Authorization'] = `Bearer ${token}`;
     return fetch(`${baseUrl}${urlPath}`, { ...init, headers });
   };
-
-  try {
     // Sanitize passwordHash on /api/auth/session and /api/users
     const sessRes = await api('/api/auth/session', saSess.token);
     assert.equal(sessRes.status, 200);
@@ -423,15 +431,18 @@ test('Express API enforces /api/users RBAC scoping, field whitelisting, session 
     const bundledMod = await import('../api/_server.mjs');
     assert.equal(typeof bundledMod.default, 'function');
   } finally {
-    await endInstallerTrackingSession({ installerId: instUser.id, sessionId: instSess.sessionId }).catch(() => {});
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevLocalJson === undefined) delete process.env.ALLOW_LOCAL_JSON_MODE;
-    else process.env.ALLOW_LOCAL_JSON_MODE = prevLocalJson;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db: dbRef,
+      serverSessions: sessionsRef,
+      invalidateGlobalConfigCache: invalidateCacheRef || undefined,
+      beforeRestore: async () => {
+        if (instUserId && instSessionId) {
+          await endInstallerTrackingSession({ installerId: instUserId, sessionId: instSessionId }).catch(() => {});
+        }
+      },
+      label: 'infraRecoveryVerification'
+    });
   }
 });
 

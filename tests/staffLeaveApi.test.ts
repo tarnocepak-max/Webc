@@ -9,6 +9,14 @@ import {
 } from '../server/supabaseClient.ts';
 import { hashPasswordWithBcrypt } from '../server/customAuthService.ts';
 import { getJakartaDateWib, getRosterOffGroupForDate } from '../server/staffLeaveService.ts';
+import {
+  OPERATIONAL_DB_FILE,
+  captureEnvSnapshot,
+  cloneJsonSafe,
+  closeHttpServer,
+  computeFileSha256,
+  restoreEnvSnapshot
+} from './helpers/isolatedLocalDb.ts';
 
 function clone<T>(val: T): T {
   return val === undefined ? val : JSON.parse(JSON.stringify(val));
@@ -689,6 +697,10 @@ async function setupServerFixture() {
     ]
   });
 
+  const envSnapshot = captureEnvSnapshot();
+  const opDbHashBefore = computeFileSha256(OPERATIONAL_DB_FILE);
+  const savedSessions = cloneJsonSafe(SERVER_SESSIONS);
+
   setSupabaseBackendClientForTesting(mock.client);
   SERVER_SESSIONS.length = 0;
 
@@ -734,9 +746,19 @@ async function setupServerFixture() {
     todayOffGroup,
     mock,
     cleanup: async () => {
-      SERVER_SESSIONS.length = 0;
-      resetSupabaseBackendClientForTesting();
-      await new Promise<void>(resolve => server.close(() => resolve()));
+      try {
+        await closeHttpServer(server);
+      } finally {
+        SERVER_SESSIONS.splice(0, SERVER_SESSIONS.length, ...(Array.isArray(savedSessions) ? savedSessions : []));
+        resetSupabaseBackendClientForTesting();
+        restoreEnvSnapshot(envSnapshot);
+        const opDbHashAfter = computeFileSha256(OPERATIONAL_DB_FILE);
+        assert.equal(
+          opDbHashAfter,
+          opDbHashBefore,
+          'Operational database data/morajaws_database.json must not change during staffLeaveApi.test.ts'
+        );
+      }
     }
   };
 }
@@ -1045,10 +1067,19 @@ test('HTTP API pre-migration resilience: ONLY /api/leave/*, /api/staff-leave/*, 
     assert.equal(loginRes.status, 200);
     assert.equal(loginRes.json.success, true);
 
-    const attRes = await httpJson(fx.baseUrl, 'GET', '/api/attendance/today', 'tok-inst-jkt');
-    assert.equal(attRes.status, 200);
-    assert.equal(attRes.json.success, true);
-    assert.equal(attRes.json.requireAttendance, true);
+    const attResInst = await httpJson(fx.baseUrl, 'GET', '/api/attendance/today', 'tok-inst-jkt');
+    // Intentional security hardening (fail-closed): subject roles (installer/dispatch) cannot
+    // proceed through /api/attendance/today when staff_work_schedules is missing/unverifiable.
+    assert.equal(attResInst.status, 503);
+    assert.equal(attResInst.json.success, false);
+    assert.equal(attResInst.json.code, 'STAFF_LEAVE_STATUS_UNAVAILABLE');
+    assert.equal(attResInst.json.verificationFailed, true);
+    assert.equal(attResInst.json.schemaMissing, true);
+
+    // Non-subject roles (leader) stay fail-open (200 OK) with [Fail-Open] warning log.
+    const attResLeader = await httpJson(fx.baseUrl, 'GET', '/api/attendance/today', 'tok-leader-jkt');
+    assert.equal(attResLeader.status, 200);
+    assert.equal(attResLeader.json.success, true);
 
     const assignRes = await httpJson(fx.baseUrl, 'POST', '/api/tickets/assign', 'tok-leader-jkt', {
       ticketId: 'wo-missing026-1',

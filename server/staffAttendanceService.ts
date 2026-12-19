@@ -556,7 +556,12 @@ export function buildStaffMonitoringSnapshot(params: {
 }
 
 function getLocalUploadsAttendanceRoot(): string {
-  return path.resolve(process.cwd(), 'data', 'uploads', ATTENDANCE_STORAGE_BUCKET);
+  const overridePath =
+    process.env.NODE_ENV === 'test' && process.env.LOCAL_JSON_DB_PATH
+      ? path.resolve(process.env.LOCAL_JSON_DB_PATH)
+      : '';
+  const baseDir = overridePath ? path.dirname(overridePath) : path.resolve(process.cwd(), 'data');
+  return path.resolve(baseDir, 'uploads', ATTENDANCE_STORAGE_BUCKET);
 }
 
 async function removeOrphanSelfieFile(

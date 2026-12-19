@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 import {
   formatAppointmentDateShortDisplay,
   getTicketAppointmentDate,
@@ -188,33 +189,30 @@ test('Test C & E: Unassigned counter purity, slot counts, pre-pagination filter 
 });
 
 test('Test D: Server API /api/supabase/work-orders date range query, validation, and Leader/Installer RBAC isolation', async () => {
-  process.env.ALLOW_LOCAL_JSON_DB = 'true';
-  delete process.env.SUPABASE_URL;
-  delete process.env.VITE_SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.VITE_SUPABASE_ANON_KEY;
-  delete process.env.DATABASE_URL;
-
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-
-  const { createExpressApp, db, SERVER_SESSIONS } = await import('../server.ts');
-
-  const fixedNow = new Date('2026-12-08T03:00:00.000Z'); // 2026-12-08 10:00 WIB
-  const app = await createExpressApp({
-    skipVite: true,
-    apiOnly: true,
-    nowProvider: () => fixedNow
-  });
-
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-leader-range-' });
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((key?: string) => void) | null = null;
 
   try {
+    const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = await import('../server.ts');
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    iso.captureDb(db, SERVER_SESSIONS);
+
+    const fixedNow = new Date('2026-12-08T03:00:00.000Z'); // 2026-12-08 10:00 WIB
+    const app = await createExpressApp({
+      skipVite: true,
+      apiOnly: true,
+      nowProvider: () => fixedNow
+    });
+
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
     db.tickets = [
       makeTicket({
         id: 'srv-a-in-1',
@@ -396,9 +394,12 @@ test('Test D: Server API /api/supabase/work-orders date range query, validation,
       ['WO-A-01', 'WO-A-02']
     );
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    }
+    await iso.cleanup({
+      server,
+      db: dbRef,
+      serverSessions: sessionsRef,
+      invalidateGlobalConfigCache: invalidateCacheRef || undefined,
+      label: 'leaderAssignDateRange'
+    });
   }
 });

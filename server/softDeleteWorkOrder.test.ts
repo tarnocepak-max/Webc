@@ -8,6 +8,7 @@ import {
   setSupabaseBackendClientForTesting,
   resetSupabaseBackendClientForTesting
 } from './supabaseClient.ts';
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 import {
   deleteWorkOrderFromSupabase,
   restoreWorkOrderInSupabase,
@@ -286,19 +287,27 @@ test('Migration 021 enforces partial unique index without CASCADE or destructive
 });
 
 test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-import conflict checks', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-soft-delete-' });
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((key?: string) => void) | null = null;
+  let instUserId = '';
+  let instSessionId = '';
 
-  resetSupabaseBackendClientForTesting();
-  const serverMod = await import('../server.ts');
-  const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
+  try {
+    const serverMod = await import('../server.ts');
+    const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = serverMod;
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    iso.captureDb(db, SERVER_SESSIONS);
 
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
 
   const mkUser = (
     id: string,
@@ -363,6 +372,8 @@ test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-imp
   const ldrToken = makeSession(leaderUser).token;
   const instSess = makeSession(installerUser);
   const instToken = instSess.token;
+  instUserId = installerUser.id;
+  instSessionId = instSess.sessionId;
 
   const instTrackingSess = await createInstallerTrackingSession({
     installer: {
@@ -404,7 +415,6 @@ test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-imp
     return fetch(`${baseUrl}${urlPath}`, { ...init, headers });
   };
 
-  try {
     const woNumber = `WO-SD-TEST-${Date.now()}`;
     const woId = `wo_sd_${Date.now()}`;
 
@@ -674,12 +684,17 @@ test('End-to-End Soft Delete & Restore across all 8 mandatory scenarios + re-imp
     });
     assert.equal(conflictRestoreRes.status, 409, 'Restoring soft-deleted WO when active WO with same number exists must return 409');
   } finally {
-    await endInstallerTrackingSession({ installerId: installerUser.id, sessionId: instSess.sessionId }).catch(() => {});
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db: dbRef,
+      serverSessions: sessionsRef,
+      invalidateGlobalConfigCache: invalidateCacheRef || undefined,
+      beforeRestore: async () => {
+        if (instUserId && instSessionId) {
+          await endInstallerTrackingSession({ installerId: instUserId, sessionId: instSessionId }).catch(() => {});
+        }
+      },
+      label: 'softDeleteWorkOrder'
+    });
   }
 });

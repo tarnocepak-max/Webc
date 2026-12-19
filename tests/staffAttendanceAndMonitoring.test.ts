@@ -4,7 +4,17 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createExpressApp, SERVER_SESSIONS, db, saveDatabaseToDisk } from '../server.ts';
+import { createExpressApp, SERVER_SESSIONS, db, invalidateGlobalConfigCache } from '../server.ts';
+import {
+  OPERATIONAL_DB_FILE,
+  captureEnvSnapshot,
+  closeHttpServer,
+  computeFileSha256,
+  restoreDbAndSessions,
+  restoreEnvSnapshot,
+  setupIsolatedLocalDb,
+  snapshotDbAndSessions
+} from './helpers/isolatedLocalDb.ts';
 import {
   ATTENDANCE_STORAGE_BUCKET,
   buildStaffMonitoringSnapshot,
@@ -237,24 +247,22 @@ test('Presence online/offline status is completely decoupled from daily attendan
 });
 
 test('End-to-end Express attendance, RBAC, selfie download, idempotency, and presence lifecycle', async () => {
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-staff-att-e2e-' });
+  iso.captureDb(db, SERVER_SESSIONS);
   clearPresenceThrottleCacheForTests();
 
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
+  let server: http.Server | null = null;
   const createdUserIds: string[] = [];
   const createdSessionTokens: string[] = [];
   const createdAttendanceIds: string[] = [];
   const createdUploadFiles: string[] = [];
+
+  try {
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   const registerTestSession = (role: 'super_admin' | 'dispatch' | 'leader' | 'installer', suffix: string) => {
     const id = `att-test-${role}-${suffix}`;
@@ -290,7 +298,6 @@ test('End-to-end Express attendance, RBAC, selfie download, idempotency, and pre
     return { id, token };
   };
 
-  try {
     // 1. Unauthenticated access rejected
     const unauthToday = await fetch(`${baseUrl}/api/attendance/today`);
     assert.equal(unauthToday.status, 401);
@@ -345,7 +352,7 @@ test('End-to-end Express attendance, RBAC, selfie download, idempotency, and pre
       assert.equal(String(postJson.attendance.id).startsWith('att_'), false);
       createdAttendanceIds.push(postJson.attendance.id);
       createdUploadFiles.push(
-        path.resolve(process.cwd(), 'data', 'uploads', ATTENDANCE_STORAGE_BUCKET, postJson.attendance.selfiePath)
+        path.resolve(iso.tempDir, 'uploads', ATTENDANCE_STORAGE_BUCKET, postJson.attendance.selfiePath)
       );
 
       if (actor.id === inst.id) {
@@ -447,41 +454,36 @@ test('End-to-end Express attendance, RBAC, selfie download, idempotency, and pre
     assert.equal(leaderEntry.isOnline, false);
     assert.equal(leaderEntry.onlineStatus, 'Offline');
   } finally {
-    for (const filePath of createdUploadFiles) {
-      try {
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      } catch {}
-    }
-    if (Array.isArray(db.staffAttendance)) {
-      db.staffAttendance = db.staffAttendance.filter((a: any) => !createdAttendanceIds.includes(a.id));
-    }
-    if (Array.isArray(db.staffPresence)) {
-      db.staffPresence = db.staffPresence.filter((p: any) => !createdUserIds.includes(p.userId));
-    }
-    db.users = db.users.filter(u => !createdUserIds.includes(u.id));
-    saveDatabaseToDisk();
-    for (let i = SERVER_SESSIONS.length - 1; i >= 0; i--) {
-      if (createdSessionTokens.includes(SERVER_SESSIONS[i].token)) {
-        SERVER_SESSIONS.splice(i, 1);
-      }
-    }
-    clearPresenceThrottleCacheForTests();
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+    await iso.cleanup({
+      server,
+      db,
+      serverSessions: SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      beforeRestore: () => {
+        for (const filePath of createdUploadFiles) {
+          try {
+            if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+          } catch {}
+        }
+      },
+      afterRestore: () => {
+        clearPresenceThrottleCacheForTests();
+      },
+      label: 'staffAttendanceAndMonitoring E2E'
+    });
   }
 });
 
 test('Supabase mode staff_attendance omits id on INSERT for gen_random_uuid(), enforces UUID/unique/idempotency, stores selfie & GPS, and feeds monitoring', async () => {
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+  const envSnapshot = captureEnvSnapshot();
+  const operationalHashBefore = computeFileSha256(OPERATIONAL_DB_FILE);
+  const dbSnapshot = snapshotDbAndSessions(db, SERVER_SESSIONS);
+  process.env.NODE_ENV = 'test';
   process.env.SUPABASE_URL = 'https://test-morajaws.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test_attendance_uuid_key_123456';
   process.env.ALLOW_LOCAL_JSON_MODE = 'false';
   clearPresenceThrottleCacheForTests();
+  let server: http.Server | null = null;
 
   const runSuffix = crypto.randomBytes(4).toString('hex');
   const superAdminId = `sb-su-${runSuffix}`;
@@ -726,38 +728,37 @@ test('Supabase mode staff_attendance omits id on INSERT for gen_random_uuid(), e
     }
   };
 
-  setSupabaseBackendClientForTesting(mockSupabaseClient);
-
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  const createdTokens: string[] = [];
-  const registerSession = (u: (typeof supabaseUsers)[number]) => {
-    const token = `tok_sb_${u.role}_${crypto.randomBytes(8).toString('hex')}`;
-    SERVER_SESSIONS.push({
-      sessionId: `sess_sb_${u.role}_${crypto.randomBytes(6).toString('hex')}`,
-      token,
-      userId: u.id,
-      username: u.username,
-      name: u.name,
-      role: u.role as any,
-      sessionVersion: 1,
-      loginAt: new Date().toISOString(),
-      lastActivityAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-      status: 'active'
-    });
-    createdTokens.push(token);
-    return token;
-  };
-
-  const suToken = registerSession(supabaseUsers[0]);
-  const instToken = registerSession(supabaseUsers[1]);
-
   try {
+    setSupabaseBackendClientForTesting(mockSupabaseClient);
+
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const createdTokens: string[] = [];
+    const registerSession = (u: (typeof supabaseUsers)[number]) => {
+      const token = `tok_sb_${u.role}_${crypto.randomBytes(8).toString('hex')}`;
+      SERVER_SESSIONS.push({
+        sessionId: `sess_sb_${u.role}_${crypto.randomBytes(6).toString('hex')}`,
+        token,
+        userId: u.id,
+        username: u.username,
+        name: u.name,
+        role: u.role as any,
+        sessionVersion: 1,
+        loginAt: new Date().toISOString(),
+        lastActivityAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        status: 'active'
+      });
+      createdTokens.push(token);
+      return token;
+    };
+
+    const suToken = registerSession(supabaseUsers[0]);
+    const instToken = registerSession(supabaseUsers[1]);
     const selfieUri = createValidJpegDataUri();
 
     // 1. Check-in succeeds with HTTP 201 and valid DB-generated UUID (no 'id' sent on INSERT)
@@ -851,20 +852,19 @@ test('Supabase mode staff_attendance omits id on INSERT for gen_random_uuid(), e
     assert.equal(monitoredInstaller.longitude, 106.812345);
     assert.equal(monitoredInstaller.selfiePath, checkInJson.attendance.selfiePath);
   } finally {
-    for (let i = SERVER_SESSIONS.length - 1; i >= 0; i--) {
-      if (createdTokens.includes(SERVER_SESSIONS[i].token)) {
-        SERVER_SESSIONS.splice(i, 1);
-      }
+    try {
+      await closeHttpServer(server);
+    } finally {
+      restoreDbAndSessions(db, SERVER_SESSIONS, dbSnapshot, invalidateGlobalConfigCache);
+      clearPresenceThrottleCacheForTests();
+      resetSupabaseBackendClientForTesting();
+      restoreEnvSnapshot(envSnapshot);
     }
-    clearPresenceThrottleCacheForTests();
-    resetSupabaseBackendClientForTesting();
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    else delete process.env.SUPABASE_URL;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+    assert.equal(
+      computeFileSha256(OPERATIONAL_DB_FILE),
+      operationalHashBefore,
+      'Operational data/morajaws_database.json SHA-256 MUST remain unchanged after Supabase attendance test'
+    );
   }
 });
 
@@ -991,13 +991,16 @@ test('UUID normalizers, localStorage legacy cleanup, and Indonesian error format
 
 test('POST /api/attendance/check-in ignores legacy client att_ id payloads and returns sanitized error when DB rejects', async () => {
   const installerId = 'u-inst-legacy-payload-test';
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
+  const envSnapshot = captureEnvSnapshot();
+  const operationalHashBefore = computeFileSha256(OPERATIONAL_DB_FILE);
+  const dbSnapshot = snapshotDbAndSessions(db, SERVER_SESSIONS);
 
+  process.env.NODE_ENV = 'test';
   process.env.SUPABASE_URL = 'https://mock-legacy-uuid.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key';
   process.env.ALLOW_LOCAL_JSON_MODE = 'false';
+  clearPresenceThrottleCacheForTests();
+  let server: http.Server | null = null;
 
   const capturedInserts: any[] = [];
   let forceUuidDbFailure = false;
@@ -1118,34 +1121,34 @@ test('POST /api/attendance/check-in ignores legacy client att_ id payloads and r
     }
   };
 
-  setSupabaseBackendClientForTesting(mockClient);
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-  const addr = server.address() as any;
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  const token = `tok_legacy_test_${crypto.randomBytes(6).toString('hex')}`;
-  SERVER_SESSIONS.push({
-    token,
-    sessionId: `sess_legacy_${crypto.randomBytes(4).toString('hex')}`,
-    userId: installerId,
-    role: 'installer',
-    name: 'Legacy Test Installer',
-    username: 'legacy_installer',
-    sessionVersion: 1,
-    loginAt: new Date().toISOString(),
-    lastActivityAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-    status: 'active'
-  });
-
   const prevWarn = console.warn;
   const prevErr = console.error;
   console.warn = () => {};
   console.error = () => {};
 
   try {
+    setSupabaseBackendClientForTesting(mockClient);
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as any;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const token = `tok_legacy_test_${crypto.randomBytes(6).toString('hex')}`;
+    SERVER_SESSIONS.push({
+      token,
+      sessionId: `sess_legacy_${crypto.randomBytes(4).toString('hex')}`,
+      userId: installerId,
+      role: 'installer',
+      name: 'Legacy Test Installer',
+      username: 'legacy_installer',
+      sessionVersion: 1,
+      loginAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      status: 'active'
+    });
+
     // 1. Client mistakenly sends legacy `id` and `clientAttemptId` with `att_` prefix; server must strip/omit
     const okRes = await fetch(`${baseUrl}/api/attendance/check-in`, {
       method: 'POST',
@@ -1197,17 +1200,19 @@ test('POST /api/attendance/check-in ignores legacy client att_ id payloads and r
   } finally {
     console.warn = prevWarn;
     console.error = prevErr;
-    const idx = SERVER_SESSIONS.findIndex(s => s.token === token);
-    if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);
-    clearPresenceThrottleCacheForTests();
-    resetSupabaseBackendClientForTesting();
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    else delete process.env.SUPABASE_URL;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+    try {
+      await closeHttpServer(server);
+    } finally {
+      restoreDbAndSessions(db, SERVER_SESSIONS, dbSnapshot, invalidateGlobalConfigCache);
+      clearPresenceThrottleCacheForTests();
+      resetSupabaseBackendClientForTesting();
+      restoreEnvSnapshot(envSnapshot);
+    }
+    assert.equal(
+      computeFileSha256(OPERATIONAL_DB_FILE),
+      operationalHashBefore,
+      'Operational data/morajaws_database.json SHA-256 MUST remain unchanged after legacy att_ test'
+    );
   }
 });
 
@@ -1446,12 +1451,7 @@ test('Attendance resilience across 9 failure, retry, reconciliation, concurrent 
     );
 
     // Scenario 6 (Backend single-flight concurrency): Rapid parallel POST check-ins coalesce cleanly into 1 storage/DB write
-    const prevAllowLocal = process.env.ALLOW_LOCAL_JSON_MODE;
-    const prevSupabaseUrl = process.env.SUPABASE_URL;
-    const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    process.env.ALLOW_LOCAL_JSON_MODE = 'true';
+    const concIso = setupIsolatedLocalDb({ prefix: 'morajaws-staff-att-conc-' });
     clearPresenceThrottleCacheForTests();
     const localRows: any[] = [];
     const concurrentCtx = {
@@ -1461,47 +1461,50 @@ test('Attendance resilience across 9 failure, retry, reconciliation, concurrent 
       localPresenceRows: [],
       saveLocalDb: () => {}
     };
-    const [c1, c2, c3] = await Promise.all([
-      submitStaffAttendanceCheckIn({
-        ctx: concurrentCtx,
-        user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
-        latitude: -6.2,
-        longitude: 106.8,
-        gpsAccuracy: 10,
-        fileData: createValidJpegDataUri(),
-        mimeType: 'image/jpeg',
-        fileName: 'selfie.jpg'
-      }),
-      submitStaffAttendanceCheckIn({
-        ctx: concurrentCtx,
-        user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
-        latitude: -6.2,
-        longitude: 106.8,
-        gpsAccuracy: 10,
-        fileData: createValidJpegDataUri(),
-        mimeType: 'image/jpeg',
-        fileName: 'selfie.jpg'
-      }),
-      submitStaffAttendanceCheckIn({
-        ctx: concurrentCtx,
-        user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
-        latitude: -6.2,
-        longitude: 106.8,
-        gpsAccuracy: 10,
-        fileData: createValidJpegDataUri(),
-        mimeType: 'image/jpeg',
-        fileName: 'selfie.jpg'
-      })
-    ]);
-    assert.equal(localRows.length, 1, 'Concurrent clicks must create at most 1 attendance row');
-    assert.equal(c1.success && c2.success && c3.success, true);
-    assert.equal(c2.alreadyCheckedIn || c3.alreadyCheckedIn, true);
-    const createdPath = path.resolve(process.cwd(), 'data', 'uploads', ATTENDANCE_STORAGE_BUCKET, localRows[0].selfiePath);
-    if (fs.existsSync(createdPath)) fs.unlinkSync(createdPath);
-    if (prevAllowLocal !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevAllowLocal;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
+    try {
+      const [c1, c2, c3] = await Promise.all([
+        submitStaffAttendanceCheckIn({
+          ctx: concurrentCtx,
+          user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
+          latitude: -6.2,
+          longitude: 106.8,
+          gpsAccuracy: 10,
+          fileData: createValidJpegDataUri(),
+          mimeType: 'image/jpeg',
+          fileName: 'selfie.jpg'
+        }),
+        submitStaffAttendanceCheckIn({
+          ctx: concurrentCtx,
+          user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
+          latitude: -6.2,
+          longitude: 106.8,
+          gpsAccuracy: 10,
+          fileData: createValidJpegDataUri(),
+          mimeType: 'image/jpeg',
+          fileName: 'selfie.jpg'
+        }),
+        submitStaffAttendanceCheckIn({
+          ctx: concurrentCtx,
+          user: { id: 'u-conc-1', role: 'installer', name: 'Conc', username: 'conc' },
+          latitude: -6.2,
+          longitude: 106.8,
+          gpsAccuracy: 10,
+          fileData: createValidJpegDataUri(),
+          mimeType: 'image/jpeg',
+          fileName: 'selfie.jpg'
+        })
+      ]);
+      assert.equal(localRows.length, 1, 'Concurrent clicks must create at most 1 attendance row');
+      assert.equal(c1.success && c2.success && c3.success, true);
+      assert.equal(c2.alreadyCheckedIn || c3.alreadyCheckedIn, true);
+      const createdPath = path.resolve(concIso.tempDir, 'uploads', ATTENDANCE_STORAGE_BUCKET, localRows[0].selfiePath);
+      if (fs.existsSync(createdPath)) fs.unlinkSync(createdPath);
+    } finally {
+      await concIso.cleanup({
+        afterRestore: () => clearPresenceThrottleCacheForTests(),
+        label: 'staffAttendanceAndMonitoring Scenario 6 concurrency'
+      });
+    }
 
     // Scenario 7: Server commits check-in, response drops/times out -> frontend reconciles via /api/attendance/today & succeeds without duplicate
     resetSession();

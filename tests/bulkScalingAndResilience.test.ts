@@ -14,6 +14,7 @@ import {
   sanitizePublicErrorMessage
 } from '../server/bulkOperationJobStore.ts';
 import { listDeletionHistory } from '../server/centralizedDeletionService.ts';
+import { setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 
 function makeSyntheticImportRows(count: number, prefix = 'WO-SCALE-IMP') {
   const rows = new Array(count);
@@ -91,45 +92,35 @@ async function withIsolatedTestServer(
     deletionStoreBridge: any;
   }) => Promise<void>
 ) {
-  const prevLocal = process.env.ALLOW_LOCAL_JSON_DB;
-  const prevSupaUrl = process.env.SUPABASE_URL;
-  const prevViteSupaUrl = process.env.VITE_SUPABASE_URL;
-  const prevServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const prevAnonKey = process.env.SUPABASE_ANON_KEY;
-  const prevViteAnonKey = process.env.VITE_SUPABASE_ANON_KEY;
-  const prevDbUrl = process.env.DATABASE_URL;
-  const prevNodeEnv = process.env.NODE_ENV;
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-bulk-scale-' });
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((key?: string) => void) | null = null;
 
-  process.env.ALLOW_LOCAL_JSON_DB = 'true';
-  process.env.NODE_ENV = 'test';
-  delete process.env.SUPABASE_URL;
-  delete process.env.VITE_SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.VITE_SUPABASE_ANON_KEY;
-  delete process.env.DATABASE_URL;
+  try {
+    const {
+      createExpressApp,
+      db,
+      SERVER_SESSIONS,
+      invalidateGlobalConfigCache
+    } = await import('../server.ts');
 
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    iso.captureDb(db, SERVER_SESSIONS);
 
-  const {
-    createExpressApp,
-    db,
-    SERVER_SESSIONS,
-    invalidateGlobalConfigCache
-  } = await import('../server.ts');
-
-  const currentTestNow = new Date('2026-11-26T18:00:00.000Z'); // 2026-11-27 01:00 WIB
-  const app = await createExpressApp({
-    skipVite: true,
-    apiOnly: true,
-    nowProvider: () => currentTestNow
-  });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+    const currentTestNow = new Date('2026-11-26T18:00:00.000Z'); // 2026-11-27 01:00 WIB
+    const app = await createExpressApp({
+      skipVite: true,
+      apiOnly: true,
+      nowProvider: () => currentTestNow
+    });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
 
   db.tickets = [];
   db.users = [];
@@ -226,7 +217,6 @@ async function withIsolatedTestServer(
     revokeUserSessions: () => {}
   };
 
-  try {
     await run({
       baseUrl,
       db,
@@ -239,23 +229,13 @@ async function withIsolatedTestServer(
       deletionStoreBridge
     });
   } finally {
-    server.closeAllConnections?.();
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
-    if (prevLocal !== undefined) process.env.ALLOW_LOCAL_JSON_DB = prevLocal;
-    else delete process.env.ALLOW_LOCAL_JSON_DB;
-    if (prevSupaUrl !== undefined) process.env.SUPABASE_URL = prevSupaUrl;
-    if (prevViteSupaUrl !== undefined) process.env.VITE_SUPABASE_URL = prevViteSupaUrl;
-    if (prevServiceKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
-    if (prevAnonKey !== undefined) process.env.SUPABASE_ANON_KEY = prevAnonKey;
-    if (prevViteAnonKey !== undefined) process.env.VITE_SUPABASE_ANON_KEY = prevViteAnonKey;
-    if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;
-    if (prevNodeEnv !== undefined) process.env.NODE_ENV = prevNodeEnv;
-    else delete process.env.NODE_ENV;
+    await iso.cleanup({
+      server,
+      db: dbRef,
+      serverSessions: sessionsRef,
+      invalidateGlobalConfigCache: invalidateCacheRef || undefined,
+      label: 'bulkScalingAndResilience'
+    });
   }
 }
 

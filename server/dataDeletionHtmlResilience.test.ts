@@ -24,6 +24,7 @@ import {
   setSupabaseBackendClientForTesting,
   resetSupabaseBackendClientForTesting
 } from './supabaseClient.ts';
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 
 const WARMUP_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -368,19 +369,25 @@ test('reconcileFullTicketSnapshot prunes stale deleted WOs (232 cached -> 2 acti
 });
 
 test('/api/deletion/* HTTP endpoints always return JSON with X-Request-Id and requestId and never leak HTML', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-del-html-' });
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((key?: string) => void) | null = null;
 
-  resetSupabaseBackendClientForTesting();
-  const serverMod = await import('../server.ts');
-  const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
+  try {
+    const serverMod = await import('../server.ts');
+    const { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } = serverMod;
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    iso.captureDb(db, SERVER_SESSIONS);
 
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   let saUser = db.users.find((u: any) => u.id === 'u-del-resilience-sa');
   if (!saUser) {
@@ -412,7 +419,6 @@ test('/api/deletion/* HTTP endpoints always return JSON with X-Request-Id and re
     expiresAt: new Date(Date.now() + 3600_000).toISOString()
   } as any);
 
-  try {
     // 1. Unauthenticated returns 401 JSON with X-Request-Id
     const unauth = await fetch(`${baseUrl}/api/deletion/items?category=work_orders`);
     assert.equal(unauth.status, 401);
@@ -451,11 +457,12 @@ test('/api/deletion/* HTTP endpoints always return JSON with X-Request-Id and re
     assert.equal(invalidCatBody.code, 'INVALID_CATEGORY');
     assert.ok(invalidCatBody.requestId);
   } finally {
-    server.close();
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db: dbRef,
+      serverSessions: sessionsRef,
+      invalidateGlobalConfigCache: invalidateCacheRef || undefined,
+      label: 'dataDeletionHtmlResilience'
+    });
   }
 });

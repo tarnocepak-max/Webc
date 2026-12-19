@@ -9,44 +9,44 @@ import {
   getJakartaDateStringServer,
   isTicketVisibleToInstallerToday
 } from './woClassificationService.ts';
+import { setupIsolatedLocalDb } from '../tests/helpers/isolatedLocalDb.ts';
 
 test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SSE realtime sync, and Overdue WO appointment reschedule', async () => {
-  process.env.ALLOW_LOCAL_JSON_DB = 'true';
-  delete process.env.SUPABASE_URL;
-  delete process.env.VITE_SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_ANON_KEY;
-  delete process.env.VITE_SUPABASE_ANON_KEY;
-  delete process.env.DATABASE_URL;
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-inst-overdue-' });
+  let server: http.Server | null = null;
+  let dbRef: any = null;
+  let sessionsRef: any[] | null = null;
+  let invalidateCacheRef: ((key?: string) => void) | null = null;
 
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  try {
+    // Dynamic import after setting env so server.ts loads in local test mode cleanly
+    const {
+      createExpressApp,
+      db,
+      SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      backendRealtimeBus
+    } = await import('../server.ts');
+    dbRef = db;
+    sessionsRef = SERVER_SESSIONS;
+    invalidateCacheRef = invalidateGlobalConfigCache;
+    iso.captureDb(db, SERVER_SESSIONS);
 
-  // Dynamic import after setting env so server.ts loads in local test mode cleanly
-  const {
-    createExpressApp,
-    db,
-    SERVER_SESSIONS,
-    invalidateGlobalConfigCache,
-    backendRealtimeBus
-  } = await import('../server.ts');
+    // Clear stale state & test around a UTC-vs-WIB boundary:
+    // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB (UTC is still Nov 26, WIB is already Nov 27!)
+    let currentTestNow = new Date('2026-11-26T18:00:00.000Z');
+    const wibBeforeMidnight = new Date('2026-11-26T16:59:50.000Z'); // 2026-11-26 23:59:50 WIB
+    const wibAfterMidnight = new Date('2026-11-26T17:00:10.000Z');  // 2026-11-27 00:00:10 WIB
 
-  // Clear stale state & test around a UTC-vs-WIB boundary:
-  // 2026-11-26T18:00:00Z == 2026-11-27 01:00:00 WIB (UTC is still Nov 26, WIB is already Nov 27!)
-  let currentTestNow = new Date('2026-11-26T18:00:00.000Z');
-  const wibBeforeMidnight = new Date('2026-11-26T16:59:50.000Z'); // 2026-11-26 23:59:50 WIB
-  const wibAfterMidnight = new Date('2026-11-26T17:00:10.000Z');  // 2026-11-27 00:00:10 WIB
-
-  const app = await createExpressApp({
-    skipVite: true,
-    apiOnly: true,
-    nowProvider: () => currentTestNow
-  });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+    const app = await createExpressApp({
+      skipVite: true,
+      apiOnly: true,
+      nowProvider: () => currentTestNow
+    });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
 
   db.tickets = [];
   db.users = [];
@@ -274,9 +274,8 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
     return fetch(`${baseUrl}${urlPath}`, { ...init, headers });
   };
 
-  try {
-    // 1. Timezone UTC vs WIB verification: 2026-11-26T18:00:00Z MUST resolve todayWIB = 2026-11-27
-    assert.equal(getJakartaDateStringServer(currentTestNow), '2026-11-27');
+  // 1. Timezone UTC vs WIB verification: 2026-11-26T18:00:00Z MUST resolve todayWIB = 2026-11-27
+  assert.equal(getJakartaDateStringServer(currentTestNow), '2026-11-27');
 
     // Installer /api/tickets returns ONLY today WIB (2026-11-27) + active unfinished check-in exception
     const instTicketsRes = await reqJson('/api/tickets', instAToken);
@@ -700,13 +699,12 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
       'OverdueWorkOrdersView must display exact confirmation text'
     );
   } finally {
-    server.closeAllConnections?.();
-    server.close();
-    delete process.env.ALLOW_LOCAL_JSON_DB;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db: dbRef,
+      serverSessions: sessionsRef,
+      invalidateGlobalConfigCache: invalidateCacheRef || undefined,
+      label: 'installerTodayOverdueReschedule'
+    });
   }
 });

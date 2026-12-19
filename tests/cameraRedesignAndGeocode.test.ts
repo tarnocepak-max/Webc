@@ -16,8 +16,9 @@ import {
 } from '../src/services/reverseGeocodeService.ts';
 import { buildWatermarkLines } from '../src/services/geolocationService.ts';
 import { computeObjectCoverCropRect } from '../src/utils/cameraCrop.ts';
-import { createExpressApp, db } from '../server.ts';
+import { createExpressApp, db, SERVER_SESSIONS, invalidateGlobalConfigCache } from '../server.ts';
 import { hashPasswordWithBcrypt } from '../server/customAuthService.ts';
+import { setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 
 const ROOT = process.cwd();
 const read = (relPath: string) => fs.readFileSync(path.join(ROOT, relPath), 'utf8');
@@ -297,43 +298,38 @@ test('Installer camera UI & LiveChat enforce live camera only without affecting 
 });
 
 test('Express GET /api/geo/reverse enforces authentication, validates coordinates, and handles unauthenticated/bad inputs', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  const pwPlain = 'MoraGeo!88';
-  const pwHash = await hashPasswordWithBcrypt(pwPlain);
-  const instId = `inst-geo-${crypto.randomBytes(4).toString('hex')}`;
-  const instUsername = `inst_geo_${crypto.randomBytes(3).toString('hex')}`;
-
-  db.users.push({
-    id: instId,
-    name: 'Installer Geo',
-    username: instUsername,
-    email: `${instUsername}@morajaws.test`,
-    role: 'installer',
-    contractor: 'Mitra Test-01',
-    area: 'Jakarta',
-    active: true,
-    sessionVersion: 1,
-    passwordHash: pwHash,
-    createdAt: new Date().toISOString()
-  });
-
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-camera-geo-' });
+  iso.captureDb(db, SERVER_SESSIONS);
+  let server: http.Server | null = null;
+  let baseUrl = '';
   let createdSessionId = '';
 
   try {
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const pwPlain = 'MoraGeo!88';
+    const pwHash = await hashPasswordWithBcrypt(pwPlain);
+    const instId = `inst-geo-${crypto.randomBytes(4).toString('hex')}`;
+    const instUsername = `inst_geo_${crypto.randomBytes(3).toString('hex')}`;
+
+    db.users.push({
+      id: instId,
+      name: 'Installer Geo',
+      username: instUsername,
+      email: `${instUsername}@morajaws.test`,
+      role: 'installer',
+      contractor: 'Mitra Test-01',
+      area: 'Jakarta',
+      active: true,
+      sessionVersion: 1,
+      passwordHash: pwHash,
+      createdAt: new Date().toISOString()
+    });
+
     // 1. Unauthenticated request blocked with 401
     const unauthRes = await fetch(`${baseUrl}/api/geo/reverse?lat=-6.301245&lng=106.652310`);
     assert.equal(unauthRes.status, 401);
@@ -362,23 +358,21 @@ test('Express GET /api/geo/reverse enforces authentication, validates coordinate
     });
     assert.equal(oobRes.status, 400);
   } finally {
-    if (createdSessionId) {
-      await fetch(`${baseUrl}/api/auth/logout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Session-Id': createdSessionId },
-        body: JSON.stringify({ sessionId: createdSessionId })
-      }).catch(() => {});
-    }
-    const idx = db.users.findIndex((u: any) => u.id === instId);
-    if (idx !== -1) db.users.splice(idx, 1);
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    delete process.env.ALLOW_LOCAL_JSON_MODE;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db,
+      serverSessions: SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      beforeRestore: async () => {
+        if (createdSessionId && baseUrl) {
+          await fetch(`${baseUrl}/api/auth/logout`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Session-Id': createdSessionId },
+            body: JSON.stringify({ sessionId: createdSessionId })
+          }).catch(() => {});
+        }
+      },
+      label: 'cameraRedesignAndGeocode'
+    });
   }
 });

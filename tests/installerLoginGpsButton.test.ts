@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createExpressApp, SERVER_SESSIONS, db } from '../server.ts';
+import { createExpressApp, SERVER_SESSIONS, db, invalidateGlobalConfigCache } from '../server.ts';
+import { setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 import { hashPasswordWithBcrypt } from '../server/customAuthService.ts';
 import {
   createInstallerTrackingSession,
@@ -175,60 +176,54 @@ test('captureDeviceGpsPosition validates permission denial, Null Island, and liv
 });
 
 test('End-to-end two-step Installer flow: Step A auth without GPS, Step C GPS pairing + Monitoring Maps sync, zero duplicate sessions', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  const pwPlain = 'MoraTest!99';
-  const pwHash = await hashPasswordWithBcrypt(pwPlain);
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-login-gps-btn-' });
+  iso.captureDb(db, SERVER_SESSIONS);
+  let server: http.Server | null = null;
   const instId = `inst-2step-${crypto.randomBytes(4).toString('hex')}`;
   const dispId = `disp-2step-${crypto.randomBytes(4).toString('hex')}`;
   const instUsername = `inst_2step_${crypto.randomBytes(3).toString('hex')}`;
   const dispUsername = `disp_2step_${crypto.randomBytes(3).toString('hex')}`;
-
-  db.users.push(
-    {
-      id: instId,
-      name: 'Installer Two Step',
-      username: instUsername,
-      email: `${instUsername}@morajaws.test`,
-      role: 'installer',
-      contractor: 'Mitra Test-01',
-      area: 'Jakarta',
-      active: true,
-      sessionVersion: 1,
-      passwordHash: pwHash,
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: dispId,
-      name: 'Dispatch Monitor',
-      username: dispUsername,
-      email: `${dispUsername}@morajaws.test`,
-      role: 'dispatch',
-      contractor: 'Moratelindo',
-      area: 'Jakarta',
-      active: true,
-      sessionVersion: 1,
-      passwordHash: pwHash,
-      createdAt: new Date().toISOString()
-    }
-  );
-
   const createdSessionIds: string[] = [];
 
   try {
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const pwPlain = 'MoraTest!99';
+    const pwHash = await hashPasswordWithBcrypt(pwPlain);
+
+    db.users.push(
+      {
+        id: instId,
+        name: 'Installer Two Step',
+        username: instUsername,
+        email: `${instUsername}@morajaws.test`,
+        role: 'installer',
+        contractor: 'Mitra Test-01',
+        area: 'Jakarta',
+        active: true,
+        sessionVersion: 1,
+        passwordHash: pwHash,
+        createdAt: new Date().toISOString()
+      },
+      {
+        id: dispId,
+        name: 'Dispatch Monitor',
+        username: dispUsername,
+        email: `${dispUsername}@morajaws.test`,
+        role: 'dispatch',
+        contractor: 'Moratelindo',
+        area: 'Jakarta',
+        active: true,
+        sessionVersion: 1,
+        passwordHash: pwHash,
+        createdAt: new Date().toISOString()
+      }
+    );
+
     // Step A: Installer logs in with username + password only (NO pre-login GPS coords)
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -374,26 +369,17 @@ test('End-to-end two-step Installer flow: Step A auth without GPS, Step C GPS pa
     assert.equal(liveEntry.latitude, -6.21462);
     assert.equal(liveEntry.longitude, 106.84513);
   } finally {
-    for (const sid of createdSessionIds) {
-      await endInstallerTrackingSession({ installerId: instId, sessionId: sid });
-    }
-    for (let i = SERVER_SESSIONS.length - 1; i >= 0; i--) {
-      if (SERVER_SESSIONS[i].userId === instId || SERVER_SESSIONS[i].userId === dispId) {
-        SERVER_SESSIONS.splice(i, 1);
-      }
-    }
-    for (let i = db.users.length - 1; i >= 0; i--) {
-      if (db.users[i].id === instId || db.users[i].id === dispId) {
-        db.users.splice(i, 1);
-      }
-    }
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db,
+      serverSessions: SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      beforeRestore: async () => {
+        for (const sid of createdSessionIds) {
+          await endInstallerTrackingSession({ installerId: instId, sessionId: sid }).catch(() => {});
+        }
+      },
+      label: 'installerLoginGpsButton'
+    });
   }
 });

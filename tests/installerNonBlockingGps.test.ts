@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createExpressApp, SERVER_SESSIONS, db } from '../server.ts';
+import { createExpressApp, SERVER_SESSIONS, db, invalidateGlobalConfigCache } from '../server.ts';
+import { setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 import { hashPasswordWithBcrypt } from '../server/customAuthService.ts';
 import {
   createInstallerTrackingSession,
@@ -255,29 +256,24 @@ test('Client tracker performAutomaticInitialGpsSync handles Permission Denied, N
 });
 
 test('End-to-End Backend: Non-blocking read-only WO access before GPS vs Fail-Closed operational gates, Retry without duplicate sessions, and role isolation', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const prevLocalMode = process.env.ALLOW_LOCAL_JSON_MODE;
-
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
-  const pwPlain = 'NonBlockTest!99';
-  const pwHash = await hashPasswordWithBcrypt(pwPlain);
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-nonblocking-gps-' });
+  iso.captureDb(db, SERVER_SESSIONS);
+  let server: http.Server | null = null;
   const instId = `inst-nb-${crypto.randomBytes(4).toString('hex')}`;
   const dispId = `disp-nb-${crypto.randomBytes(4).toString('hex')}`;
   const instUsername = `inst_nb_${crypto.randomBytes(3).toString('hex')}`;
   const dispUsername = `disp_nb_${crypto.randomBytes(3).toString('hex')}`;
+  const createdSessionIds: string[] = [];
+
+  try {
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const pwPlain = 'NonBlockTest!99';
+    const pwHash = await hashPasswordWithBcrypt(pwPlain);
   const woId = `wo-nb-${crypto.randomBytes(4).toString('hex')}`;
   const woNumber = `WO-NB-${Date.now()}`;
   const todayWib = getTodayWibDate();
@@ -332,9 +328,6 @@ test('End-to-End Backend: Non-blocking read-only WO access before GPS vs Fail-Cl
     updatedAt: new Date().toISOString()
   } as any);
 
-  const createdSessionIds: string[] = [];
-
-  try {
     // 1. Login returns session & tokens immediately without waiting for GPS
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -515,38 +508,17 @@ test('End-to-End Backend: Non-blocking read-only WO access before GPS vs Fail-Cl
     });
     assert.equal(msgAfterRetry.status, 200);
   } finally {
-    for (const sid of createdSessionIds) {
-      await endInstallerTrackingSession({ installerId: instId, sessionId: sid });
-    }
-    for (let i = SERVER_SESSIONS.length - 1; i >= 0; i--) {
-      if (SERVER_SESSIONS[i].userId === instId || SERVER_SESSIONS[i].userId === dispId) {
-        SERVER_SESSIONS.splice(i, 1);
-      }
-    }
-    for (let i = db.users.length - 1; i >= 0; i--) {
-      if (db.users[i].id === instId || db.users[i].id === dispId) {
-        db.users.splice(i, 1);
-      }
-    }
-    for (let i = db.tickets.length - 1; i >= 0; i--) {
-      if (db.tickets[i].id === woId) {
-        db.tickets.splice(i, 1);
-      }
-    }
-    if (typeof (server as any).closeAllConnections === 'function') {
-      (server as any).closeAllConnections();
-    }
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    else delete process.env.SUPABASE_URL;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (prevLocalMode !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevLocalMode;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db,
+      serverSessions: SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      beforeRestore: async () => {
+        for (const sid of createdSessionIds) {
+          await endInstallerTrackingSession({ installerId: instId, sessionId: sid }).catch(() => {});
+        }
+      },
+      label: 'installerNonBlockingGps'
+    });
   }
 });

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createExpressApp, SERVER_SESSIONS, db } from '../server.ts';
+import { createExpressApp, SERVER_SESSIONS, db, invalidateGlobalConfigCache } from '../server.ts';
+import { captureEnvSnapshot, restoreEnvSnapshot, setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 import {
   createInstallerTrackingSession,
   endInstallerTrackingSession,
@@ -88,26 +89,21 @@ test('Automatic Installer GPS stage labels, failure messages, and maximumAge: 0 
 });
 
 test('Backend enforces Installer GPS verification before allowing access to protected routes and Monitoring Maps sync', async () => {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-  const prevLocalMode = process.env.ALLOW_LOCAL_JSON_MODE;
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.ALLOW_LOCAL_JSON_MODE = 'true';
-
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
-  const server = http.createServer(app);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-
+  const iso = setupIsolatedLocalDb({ prefix: 'morajaws-auto-gps-' });
+  iso.captureDb(db, SERVER_SESSIONS);
+  let server: http.Server | null = null;
   const token = `tok_auto_gps_${crypto.randomBytes(10).toString('hex')}`;
   const sessionId = `sess_auto_gps_${crypto.randomBytes(8).toString('hex')}`;
   const installerId = 'inst-auto-gps-01';
   const testTicketId = 'wo-test-1';
+
+  try {
+    const app = await createExpressApp({ skipVite: true, apiOnly: true });
+    server = http.createServer(app);
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
   const todayWib = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
   const hadExistingTicket = db.tickets.some(t => t.id === testTicketId);
 
@@ -185,7 +181,6 @@ test('Backend enforces Installer GPS verification before allowing access to prot
     Authorization: `Bearer ${token}`
   };
 
-  try {
     // 1. Before GPS verification:
     //    - Read-only Portal routes MUST succeed (200) so Installer sees today's WIB Work Orders immediately.
     //    - Operational mutation routes MUST fail-closed with 403 INSTALLER_GPS_VERIFICATION_REQUIRED.
@@ -312,33 +307,22 @@ test('Backend enforces Installer GPS verification before allowing access to prot
     assert.equal(missingTrackingAccess.gpsVerified, false);
     assert.equal(missingTrackingAccess.locationStatus, 'Waiting for GPS');
   } finally {
-    await endInstallerTrackingSession({ installerId, sessionId });
-    const idx = SERVER_SESSIONS.findIndex(s => s.token === token);
-    if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);
-    const uIdx = db.users.findIndex(u => u.id === installerId);
-    if (uIdx >= 0) db.users.splice(uIdx, 1);
-    if (!hadExistingTicket) {
-      const tIdx = db.tickets.findIndex(t => t.id === testTicketId);
-      if (tIdx >= 0) db.tickets.splice(tIdx, 1);
-    }
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    if (prevLocalMode !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevLocalMode;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
-    if (hadDataFile && originalDataBytes) {
-      fs.writeFileSync(dataFile, originalDataBytes);
-    } else if (!hadDataFile && fs.existsSync(dataFile)) {
-      fs.unlinkSync(dataFile);
-    }
+    await iso.cleanup({
+      server,
+      db,
+      serverSessions: SERVER_SESSIONS,
+      invalidateGlobalConfigCache,
+      beforeRestore: async () => {
+        await endInstallerTrackingSession({ installerId, sessionId }).catch(() => {});
+      },
+      label: 'installerAutoGpsAuth'
+    });
   }
 });
 
 test('recordInstallerLocationUpdate fails loudly when Supabase fallback persistence fails', async () => {
-  const prevSupabaseUrl = process.env.SUPABASE_URL;
-  const prevSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const prevLocalMode = process.env.ALLOW_LOCAL_JSON_MODE;
-
+  const envSnapshot = captureEnvSnapshot();
+  process.env.NODE_ENV = 'test';
   process.env.SUPABASE_URL = 'https://example.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
   process.env.ALLOW_LOCAL_JSON_MODE = 'false';
@@ -408,11 +392,6 @@ test('recordInstallerLocationUpdate fails loudly when Supabase fallback persiste
     assert.equal(res.code, 'MONITORING_SYNC_FAILED');
   } finally {
     resetSupabaseBackendClientForTesting();
-    if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
-    else delete process.env.SUPABASE_URL;
-    if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
-    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (prevLocalMode !== undefined) process.env.ALLOW_LOCAL_JSON_MODE = prevLocalMode;
-    else delete process.env.ALLOW_LOCAL_JSON_MODE;
+    restoreEnvSnapshot(envSnapshot);
   }
 });

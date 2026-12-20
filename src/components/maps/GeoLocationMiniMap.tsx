@@ -117,14 +117,25 @@ export const GeoLocationMiniMap: React.FC<GeoLocationMiniMapProps> = ({
 
     mapInstanceRef.current = map;
 
-    const timer = setTimeout(() => {
-      try {
-        map.invalidateSize();
-      } catch {}
-    }, 120);
+    let rafId: number | null = null;
+    const scheduleInvalidate = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        try {
+          map.invalidateSize({ animate: false });
+        } catch {}
+      });
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleInvalidate) : null;
+    resizeObserver?.observe(container);
+    window.addEventListener('orientationchange', scheduleInvalidate);
+    scheduleInvalidate();
 
     return () => {
-      clearTimeout(timer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('orientationchange', scheduleInvalidate);
       try {
         map.remove();
       } catch {}

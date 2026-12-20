@@ -285,10 +285,12 @@ export function computeEffectiveTrackingStatuses(
   secondsSinceHeartbeat: number | null;
   secondsSinceLocation: number | null;
 } {
+  const MAX_FUTURE_SKEW_SECONDS = 60;
   const heartbeatMs = session?.lastHeartbeatAt ? new Date(session.lastHeartbeatAt).getTime() : NaN;
-  const secondsSinceHeartbeat = Number.isFinite(heartbeatMs)
-    ? Math.max(0, Math.round((nowMs - heartbeatMs) / 1000))
-    : null;
+  const rawHbDeltaSeconds = Number.isFinite(heartbeatMs) ? Math.round((nowMs - heartbeatMs) / 1000) : null;
+  const isHbFutureSkew = rawHbDeltaSeconds !== null && rawHbDeltaSeconds < -MAX_FUTURE_SKEW_SECONDS;
+  const secondsSinceHeartbeat =
+    rawHbDeltaSeconds !== null && !isHbFutureSkew ? Math.max(0, rawHbDeltaSeconds) : null;
 
   const isSessionActive = Boolean(session && session.sessionStatus === 'active' && !session.logoutAt);
   const onlineStatus: InstallerOnlineStatus =
@@ -300,9 +302,10 @@ export function computeEffectiveTrackingStatuses(
 
   const locTimeIso = currentLoc?.recordedAt || session?.lastLocationAt || null;
   const locTimeMs = locTimeIso ? new Date(locTimeMsSafe(locTimeIso)).getTime() : NaN;
-  const secondsSinceLocation = Number.isFinite(locTimeMs)
-    ? Math.max(0, Math.round((nowMs - locTimeMs) / 1000))
-    : null;
+  const rawLocDeltaSeconds = Number.isFinite(locTimeMs) ? Math.round((nowMs - locTimeMs) / 1000) : null;
+  const isLocFutureSkew = rawLocDeltaSeconds !== null && rawLocDeltaSeconds < -MAX_FUTURE_SKEW_SECONDS;
+  const secondsSinceLocation =
+    rawLocDeltaSeconds !== null && !isLocFutureSkew ? Math.max(0, rawLocDeltaSeconds) : null;
 
   const hasValidCoords = Boolean(
     currentLoc && isValidLiveGpsCoordinate(currentLoc.latitude, currentLoc.longitude)
@@ -318,6 +321,7 @@ export function computeEffectiveTrackingStatuses(
     if (
       rawLocStatus === 'Location Fresh' &&
       (onlineStatus === 'Offline' ||
+        isLocFutureSkew ||
         (secondsSinceLocation !== null && secondsSinceLocation > config.locationStaleThresholdSeconds))
     ) {
       locationStatus = 'Location Stale';
@@ -327,7 +331,8 @@ export function computeEffectiveTrackingStatuses(
       locationStatus = VALID_LOCATION_STATUSES.has(rawLocStatus) ? rawLocStatus : 'Waiting for GPS';
     }
   } else if (
-    secondsSinceLocation !== null &&
+    isLocFutureSkew ||
+    secondsSinceLocation === null ||
     secondsSinceLocation > config.locationStaleThresholdSeconds
   ) {
     locationStatus = 'Location Stale';

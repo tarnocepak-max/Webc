@@ -6,8 +6,6 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Camera,
-  ChevronDown,
-  ChevronUp,
   Crosshair,
   ExternalLink,
   FileText,
@@ -20,11 +18,9 @@ import {
   Plus,
   Radio,
   RefreshCw,
-  RotateCcw,
   Satellite,
   Search,
   Shield,
-  SlidersHorizontal,
   UserCheck,
   Wifi,
   WifiOff,
@@ -35,6 +31,8 @@ import {
   GpsTrackingConfig,
   InstallerLiveLocationView,
   InstallerLocationStatus,
+  InstallerOnlineStatus,
+  RealtimeConnectionState,
   Ticket
 } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
@@ -69,6 +67,19 @@ import {
 import { getSafePreviewUrl } from '../../services/storageCompatibility.ts';
 import { formatJakartaTimeOnly } from '../../services/workSessionService.ts';
 import { buildWhatsAppClickToChatUrl } from '../../services/whatsappService.ts';
+import {
+  EvaluatedInstallerLiveView,
+  MonitoringMapsFilterValues,
+  buildBoundingPolygon,
+  createDefaultMonitoringFilters,
+  escapeHtml,
+  evaluateInstallerLiveView,
+  getInstallerDisplayMeta,
+  mergeInstallerRealtimeUpdate,
+  reconcilePolledInstallers,
+  shouldAcceptPollResponse
+} from './monitoringMapsHelpers.ts';
+import { MonitoringMapsFilterMenu } from './MonitoringMapsFilterMenu.tsx';
 
 interface MonitoringMapsViewProps {
   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -170,41 +181,7 @@ function getTicketMapPosition(
   return null;
 }
 
-/**
- * Simple Monotone Chain Convex Hull for clean operational area polygon visualization.
- */
-function buildBoundingPolygon(points: Array<[number, number]>): Array<[number, number]> {
-  if (points.length < 3) return [];
-  const sorted = [...points].sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]));
-  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
-    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower: Array<[number, number]> = [];
-  for (const p of sorted) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
-      lower.pop();
-    }
-    lower.push(p);
-  }
-  const upper: Array<[number, number]> = [];
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const p = sorted[i];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
-      upper.pop();
-    }
-    upper.push(p);
-  }
-  lower.pop();
-  upper.pop();
-  return lower.concat(upper);
-}
-
-function escapeHtml(raw: string): string {
-  return String(raw || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+// Convex hull & HTML escaping helpers live in monitoringMapsHelpers.ts
 
 function formatRelativeSecondsId(seconds: number | null): string {
   if (seconds === null || !Number.isFinite(seconds)) return '-';
@@ -216,102 +193,35 @@ function formatRelativeSecondsId(seconds: number | null): string {
   return `${hrs} jam ${mins % 60} mnt lalu`;
 }
 
-function getLocationStatusBadgeMeta(status: InstallerLocationStatus): {
-  bgCls: string;
-  textCls: string;
-  dotColor: string;
+// Status badge & evaluator helpers live in monitoringMapsHelpers.ts
+
+function getRealtimeConnectionBadgeMeta(state: RealtimeConnectionState): {
+  label: string;
+  dotCls: string;
+  cls: string;
 } {
-  switch (status) {
-    case 'Location Fresh':
+  switch (state) {
+    case 'connected':
       return {
-        bgCls: 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800',
-        textCls: 'text-emerald-700 dark:text-emerald-300',
-        dotColor: '#10B981'
+        label: 'Realtime Aktif',
+        dotCls: 'bg-emerald-500',
+        cls: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
       };
-    case 'Location Stale':
+    case 'reconnecting':
+    case 'connecting':
       return {
-        bgCls: 'bg-amber-50 dark:bg-amber-950/70 border-amber-200 dark:border-amber-800',
-        textCls: 'text-amber-700 dark:text-amber-300',
-        dotColor: '#F59E0B'
+        label: state === 'connecting' ? 'Menyambungkan...' : 'Reconnect...',
+        dotCls: 'bg-amber-500',
+        cls: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
       };
-    case 'Permission Denied':
-    case 'GPS Disabled':
-      return {
-        bgCls: 'bg-rose-50 dark:bg-rose-950/70 border-rose-200 dark:border-rose-800',
-        textCls: 'text-rose-700 dark:text-rose-300',
-        dotColor: '#E11D48'
-      };
-    case 'No Signal':
-      return {
-        bgCls: 'bg-orange-50 dark:bg-orange-950/70 border-orange-200 dark:border-orange-800',
-        textCls: 'text-orange-700 dark:text-orange-300',
-        dotColor: '#F97316'
-      };
+    case 'disconnected':
     default:
       return {
-        bgCls: 'bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700',
-        textCls: 'text-slate-700 dark:text-slate-300',
-        dotColor: '#64748B'
+        label: 'Mode Recovery',
+        dotCls: 'bg-rose-500',
+        cls: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
       };
   }
-}
-
-function evaluateInstallerLiveView(
-  item: InstallerLiveLocationView,
-  cfg: GpsTrackingConfig | null,
-  nowMs: number
-): InstallerLiveLocationView {
-  const hbTimeout = cfg?.heartbeatTimeoutSeconds ?? 60;
-  const staleThreshold = cfg?.locationStaleThresholdSeconds ?? 90;
-
-  const hbMs = item.lastHeartbeatAt ? Date.parse(item.lastHeartbeatAt) : NaN;
-  const secondsSinceHeartbeat = Number.isFinite(hbMs)
-    ? Math.max(0, Math.floor((nowMs - hbMs) / 1000))
-    : item.secondsSinceHeartbeat;
-
-  const locIso = item.lastLocationAt || item.recordedAt;
-  const locMs = locIso ? Date.parse(locIso) : NaN;
-  const secondsSinceLocation = Number.isFinite(locMs)
-    ? Math.max(0, Math.floor((nowMs - locMs) / 1000))
-    : item.secondsSinceLocation;
-
-  let onlineStatus = item.onlineStatus;
-  if (
-    item.sessionStatus !== 'active' ||
-    Boolean(item.logoutAt) ||
-    (secondsSinceHeartbeat !== null && secondsSinceHeartbeat > hbTimeout)
-  ) {
-    onlineStatus = 'Offline';
-  }
-
-  let locationStatus = item.locationStatus;
-  if (onlineStatus === 'Offline') {
-    if (locationStatus === 'Location Fresh') {
-      locationStatus = 'Location Stale';
-    }
-  } else if (
-    locationStatus === 'Location Fresh' &&
-    secondsSinceLocation !== null &&
-    secondsSinceLocation > staleThreshold
-  ) {
-    locationStatus = 'Location Stale';
-  }
-
-  const hasValidCoordinates = Boolean(
-    typeof item.latitude === 'number' &&
-      typeof item.longitude === 'number' &&
-      isValidCoordinatePair(item.latitude, item.longitude)
-  );
-
-  return {
-    ...item,
-    onlineStatus,
-    locationStatus,
-    secondsSinceHeartbeat,
-    secondsSinceLocation,
-    hasValidCoordinates,
-    isActiveLocation: onlineStatus === 'Online' && item.sessionStatus === 'active'
-  };
 }
 
 export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
@@ -341,89 +251,201 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
   const [leaderFilter, setLeaderFilter] = useState<string>('ALL');
   const [techFilter, setTechFilter] = useState<string>('ALL');
+  const [techOnlineFilter, setTechOnlineFilter] = useState<'ALL' | InstallerOnlineStatus>('ALL');
+  const [gpsStatusFilter, setGpsStatusFilter] = useState<'ALL' | InstallerLocationStatus>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | MapStatusBucket>('ALL');
   const [checkInFilter, setCheckInFilter] = useState<'ALL' | 'VERIFIED' | 'MISSING'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Map Layer & UI State
   const [mapStyle, setMapStyle] = useState<'street' | 'satellite'>('street');
+  const [showTechniciansLayer, setShowTechniciansLayer] = useState<boolean>(true);
+  const [showWoLayer, setShowWoLayer] = useState<boolean>(true);
   const [showOpticalLayer, setShowOpticalLayer] = useState<boolean>(true);
-  const [layerMode, setLayerMode] = useState<'ALL' | 'TECHNICIANS' | 'WO'>('ALL');
+  const [showGeofenceLayer, setShowGeofenceLayer] = useState<boolean>(true);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [selectedInstallerId, setSelectedInstallerId] = useState<string | null>(null);
   const [showNoGpsDrawer, setShowNoGpsDrawer] = useState<boolean>(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [isSyncingMap, setIsSyncingMap] = useState<boolean>(false);
   const [tileOfflineWarning, setTileOfflineWarning] = useState<boolean>(false);
-  const [showMobileFilters, setShowMobileFilters] = useState<boolean>(false);
 
-  // Live Installer GPS Tracking State
+  // Derived compatibility layerMode
+  const layerMode: 'ALL' | 'TECHNICIANS' | 'WO' | 'NONE' =
+    showTechniciansLayer && showWoLayer
+      ? 'ALL'
+      : showTechniciansLayer
+      ? 'TECHNICIANS'
+      : showWoLayer
+      ? 'WO'
+      : 'NONE';
+
+  // Live Installer GPS Tracking & Realtime Connection State
   const [liveInstallers, setLiveInstallers] = useState<InstallerLiveLocationView[]>([]);
   const [trackingConfig, setTrackingConfig] = useState<GpsTrackingConfig | null>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
+  const [realtimeState, setRealtimeState] = useState<RealtimeConnectionState>(() =>
+    supabaseDb.getRealtimeStatus().state
+  );
 
+  // Map & Separated Layer Refs (persistent map instance; zero global clearLayers on single updates)
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
-  const featureLayerRef = useRef<L.LayerGroup | null>(null);
+  const perimeterLayerRef = useRef<L.LayerGroup | null>(null);
+  const fatLayerRef = useRef<L.LayerGroup | null>(null);
+  const geofenceLayerRef = useRef<L.LayerGroup | null>(null);
+  const woLayerRef = useRef<L.LayerGroup | null>(null);
+  const installerLayerRef = useRef<L.LayerGroup | null>(null);
+  const woMarkersRef = useRef<Map<string, { marker: L.Marker; sig: string }>>(new Map());
+  const installerMarkersRef = useRef<Map<string, { marker: L.Marker; sig: string }>>(new Map());
+  const fatMarkersRef = useRef<
+    Map<string, { marker: L.Marker; line: L.Polyline; sig: string }>
+  >(new Map());
   const hasAutoFittedRef = useRef<boolean>(false);
 
-  const fetchLiveInstallers = useCallback(async () => {
+  // Single-flight polling & unmount safety refs
+  const isMountedRef = useRef<boolean>(true);
+  const pollInFlightRef = useRef<boolean>(false);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollSeqRef = useRef<number>(0);
+  const latestAppliedSeqRef = useRef<number>(0);
+  const realtimeStateRef = useRef<RealtimeConnectionState>(realtimeState);
+
+  useEffect(() => {
+    realtimeStateRef.current = realtimeState;
+  }, [realtimeState]);
+
+  const fetchLiveInstallers = useCallback(async (opts?: { force?: boolean }) => {
+    if (!isMountedRef.current) return;
+    if (pollInFlightRef.current && !opts?.force) {
+      return;
+    }
+    if (opts?.force && pollAbortRef.current) {
+      pollAbortRef.current.abort();
+      pollAbortRef.current = null;
+      pollInFlightRef.current = false;
+    }
+
+    const controller = new AbortController();
+    const requestSeq = ++pollSeqRef.current;
+    pollAbortRef.current = controller;
+    pollInFlightRef.current = true;
+
     try {
       const res = await fetch('/api/installer-tracking/live', {
         credentials: 'include',
-        headers: getAuthHeaders()
+        headers: getAuthHeaders(),
+        signal: controller.signal
       });
       if (!res.ok) return;
       const json = await res.json().catch(() => null);
+      if (!shouldAcceptPollResponse(requestSeq, latestAppliedSeqRef.current, isMountedRef.current)) {
+        return;
+      }
       if (json && json.success === true) {
+        latestAppliedSeqRef.current = requestSeq;
         if (Array.isArray(json.installers)) {
-          setLiveInstallers(json.installers);
+          setLiveInstallers(prev => reconcilePolledInstallers(prev, json.installers));
         }
         if (json.config) {
           setTrackingConfig(json.config);
         }
+        setNowTickMs(Date.now());
       }
-    } catch {
-      // silent fallback
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+    } finally {
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+        pollInFlightRef.current = false;
+      }
     }
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     void fetchLiveInstallers();
 
     const unsubTracking = supabaseDb.subscribeToChanges({
       table: 'installer_tracking',
       onPayload: payload => {
+        if (!isMountedRef.current) return;
         const record = payload?.record as InstallerLiveLocationView | undefined;
         if (!record || !record.installerId) return;
-        setLiveInstallers(prev => {
-          const idx = prev.findIndex(item => item.installerId === record.installerId);
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = record;
-            return next;
-          }
-          return [record, ...prev];
-        });
+        setLiveInstallers(prev => mergeInstallerRealtimeUpdate(prev, record, payload?.eventType));
+        setNowTickMs(Date.now());
       }
     });
 
+    const unsubStatus = supabaseDb.subscribeRealtimeStatus(status => {
+      if (!isMountedRef.current) return;
+      setRealtimeState(status.state);
+    });
+
+    // Reconcile full snapshot immediately after realtime reconnection
+    const unsubReconnect = supabaseDb.subscribeReconnect(() => {
+      if (!isMountedRef.current) return;
+      void fetchLiveInstallers({ force: true });
+    });
+
     const unsubConfig = subscribeToGlobalConfigUpdates(evt => {
+      if (!isMountedRef.current) return;
       if (evt.key === 'gps_tracking_config' && evt.value) {
         setTrackingConfig(evt.value as GpsTrackingConfig);
       }
     });
 
-    const tickTimer = window.setInterval(() => {
+    // Local freshness aging tick (no extra API call)
+    const freshnessTickTimer = window.setInterval(() => {
+      if (!isMountedRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       setNowTickMs(Date.now());
-      void fetchLiveInstallers();
     }, 15000);
 
+    // Adaptive recovery polling: realtime SSE is primary; poll reconciles slowly when connected
+    // and faster when recovering from disconnection/polling fallback.
+    let recoveryTimeoutId: number | null = null;
+    const scheduleNextPoll = () => {
+      if (!isMountedRef.current) return;
+      const status = realtimeStateRef.current;
+      const intervalMs = status === 'connected' ? 60000 : 20000;
+      recoveryTimeoutId = window.setTimeout(async () => {
+        if (!isMountedRef.current) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          await fetchLiveInstallers();
+        }
+        scheduleNextPoll();
+      }, intervalMs);
+    };
+    scheduleNextPoll();
+
+    const handleVisibilityRecovery = () => {
+      if (typeof document !== 'undefined' && !document.hidden && isMountedRef.current) {
+        setNowTickMs(Date.now());
+        void fetchLiveInstallers();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityRecovery);
+    }
+
     return () => {
+      isMountedRef.current = false;
       unsubTracking();
+      unsubStatus();
+      unsubReconnect();
       unsubConfig();
-      window.clearInterval(tickTimer);
+      window.clearInterval(freshnessTickTimer);
+      if (recoveryTimeoutId !== null) window.clearTimeout(recoveryTimeoutId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityRecovery);
+      }
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+        pollAbortRef.current = null;
+      }
+      pollInFlightRef.current = false;
     };
   }, [fetchLiveInstallers]);
 
@@ -612,7 +634,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   }, [selectedTicketId, visibleTickets, roleBaseTickets, mappedEntries]);
 
   // Scoped & Filtered Live Installer Telemetry
-  const evaluatedInstallers = useMemo(() => {
+  const evaluatedInstallers: EvaluatedInstallerLiveView[] = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return liveInstallers
       .map(item => evaluateInstallerLiveView(item, trackingConfig, nowTickMs))
@@ -625,6 +647,8 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           if (areaFilter !== 'ALL' && !isScopeTextMatch(item.area, areaFilter)) return false;
         }
         if (techFilter !== 'ALL' && !isScopeTextMatch(item.installerName, techFilter)) return false;
+        if (techOnlineFilter !== 'ALL' && item.onlineStatus !== techOnlineFilter) return false;
+        if (gpsStatusFilter !== 'ALL' && item.locationStatus !== gpsStatusFilter) return false;
         if (q) {
           const hay = [
             item.installerName,
@@ -656,13 +680,18 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     vendorFilter,
     areaFilter,
     techFilter,
+    techOnlineFilter,
+    gpsStatusFilter,
     searchQuery
   ]);
 
   const plottableInstallers = useMemo(
     () =>
       evaluatedInstallers.filter(
-        item => item.hasValidCoordinates && isValidCoordinatePair(item.latitude, item.longitude)
+        item =>
+          item.hasValidCoordinates &&
+          item.isLocationValid &&
+          isValidCoordinatePair(item.latitude, item.longitude)
       ),
     [evaluatedInstallers]
   );
@@ -670,7 +699,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const liveTechStats = useMemo(() => {
     const online = evaluatedInstallers.filter(i => i.onlineStatus === 'Online').length;
     const fresh = evaluatedInstallers.filter(
-      i => i.onlineStatus === 'Online' && i.locationStatus === 'Location Fresh'
+      i => i.onlineStatus === 'Online' && i.locationStatus === 'Location Fresh' && i.isLocationValid
     ).length;
     const offline = evaluatedInstallers.filter(i => i.onlineStatus === 'Offline').length;
     return {
@@ -700,15 +729,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       .slice(0, 8);
   }, [ticketActivities, roleBaseTickets]);
 
-  // Initialize Leaflet Map Once
+  // Initialize Leaflet Map ONCE with separated LayerGroups + ResizeObserver (never recreated on filter/viewport switch)
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container) return;
-
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
+    if (!container || mapInstanceRef.current) return;
 
     const map = L.map(container, {
       center: [-6.9175, 107.6191],
@@ -717,26 +741,68 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       attributionControl: false
     });
 
-    const featureGroup = L.layerGroup().addTo(map);
+    const perimeterGroup = L.layerGroup().addTo(map);
+    const fatGroup = L.layerGroup().addTo(map);
+    const geofenceGroup = L.layerGroup().addTo(map);
+    const woGroup = L.layerGroup().addTo(map);
+    const installerGroup = L.layerGroup().addTo(map);
+
     mapInstanceRef.current = map;
-    featureLayerRef.current = featureGroup;
+    perimeterLayerRef.current = perimeterGroup;
+    fatLayerRef.current = fatGroup;
+    geofenceLayerRef.current = geofenceGroup;
+    woLayerRef.current = woGroup;
+    installerLayerRef.current = installerGroup;
     hasAutoFittedRef.current = false;
 
-    const timer = window.setTimeout(() => {
-      try {
-        map.invalidateSize();
-      } catch {}
-    }, 150);
+    let rafId: number | null = null;
+    const scheduleInvalidate = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        try {
+          map.invalidateSize({ animate: false });
+        } catch {}
+      });
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleInvalidate) : null;
+    resizeObserver?.observe(container);
+    window.addEventListener('orientationchange', scheduleInvalidate);
+    window.addEventListener('resize', scheduleInvalidate);
+    scheduleInvalidate();
 
     return () => {
-      window.clearTimeout(timer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('orientationchange', scheduleInvalidate);
+      window.removeEventListener('resize', scheduleInvalidate);
+      woMarkersRef.current.clear();
+      installerMarkersRef.current.clear();
+      fatMarkersRef.current.clear();
       try {
         map.remove();
       } catch {}
       mapInstanceRef.current = null;
       tileLayerRef.current = null;
-      featureLayerRef.current = null;
+      perimeterLayerRef.current = null;
+      fatLayerRef.current = null;
+      geofenceLayerRef.current = null;
+      woLayerRef.current = null;
+      installerLayerRef.current = null;
     };
+  }, []);
+
+  // Re-measure cleanly when layout mode switches without recreating the map instance
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {}
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [isCompactUI]);
 
   // Swap Street vs Satellite Tile Layer cleanly
@@ -758,138 +824,149 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       maxZoom: 19,
       crossOrigin: true
     });
-    layer.on('tileerror', () => setTileOfflineWarning(true));
-    layer.on('tileload', () => setTileOfflineWarning(false));
+    const onTileErr = () => setTileOfflineWarning(true);
+    const onTileLoad = () => setTileOfflineWarning(false);
+    layer.on('tileerror', onTileErr);
+    layer.on('tileload', onTileLoad);
     layer.addTo(map);
     tileLayerRef.current = layer;
-  }, [mapStyle, isCompactUI]);
 
-  // Render Markers, Optical Links, Perimeter Polygon, Selected Geofence & Live Technician Pins
+    return () => {
+      layer.off('tileerror', onTileErr);
+      layer.off('tileload', onTileLoad);
+    };
+  }, [mapStyle]);
+
+  // 1. Incremental Leader Perimeter Layer
   useEffect(() => {
-    const map = mapInstanceRef.current;
-    const layer = featureLayerRef.current;
-    if (!map || !layer) return;
+    const perimeterLayer = perimeterLayerRef.current;
+    if (!perimeterLayer) return;
+    perimeterLayer.clearLayers();
+    if (!showWoLayer || !isLeaderMode || mappedEntries.length < 3) return;
+    const hull = buildBoundingPolygon(mappedEntries.map(e => [e.pos.latitude, e.pos.longitude]));
+    if (hull.length >= 3) {
+      L.polygon(hull, {
+        color: '#7135B5',
+        weight: 2,
+        dashArray: '8 6',
+        fillColor: '#A380FE',
+        fillOpacity: 0.08
+      }).addTo(perimeterLayer);
+    }
+  }, [showWoLayer, isLeaderMode, mappedEntries]);
 
-    layer.clearLayers();
+  // 2. Incremental FAT Nodes & Optical Polylines Layer (keyed by ticket.id)
+  useEffect(() => {
+    const fatLayer = fatLayerRef.current;
+    if (!fatLayer) return;
+    const activeIds = new Set<string>();
 
-    if (layerMode !== 'TECHNICIANS') {
-      // 1. Leader Operational Perimeter Polygon
-      if (isLeaderMode && mappedEntries.length >= 3) {
-        const hull = buildBoundingPolygon(mappedEntries.map(e => [e.pos.latitude, e.pos.longitude]));
-        if (hull.length >= 3) {
-          L.polygon(hull, {
-            color: '#7C3AED',
-            weight: 2,
-            dashArray: '8 6',
-            fillColor: '#7C3AED',
-            fillOpacity: 0.08
-          }).addTo(layer);
-        }
-      }
-
-      // 2. Optical FAT Links & Registered-vs-CheckIn Verification Lines
+    if (showWoLayer && showOpticalLayer) {
       mappedEntries.forEach(({ ticket, pos }) => {
-        const isSelected = !selectedInstallerId && selectedTicket?.id === ticket.id;
-
-        // FAT to House optical path when FAT coords exist
         if (
-          showOpticalLayer &&
-          ticket.fatLocation &&
-          isValidCoordinatePair(ticket.fatLocation.latitude, ticket.fatLocation.longitude)
+          !ticket.fatLocation ||
+          !isValidCoordinatePair(ticket.fatLocation.latitude, ticket.fatLocation.longitude)
         ) {
-          const fatLat = ticket.fatLocation.latitude;
-          const fatLng = ticket.fatLocation.longitude;
+          return;
+        }
+        const fatLat = ticket.fatLocation.latitude;
+        const fatLng = ticket.fatLocation.longitude;
+        const isSelected = !selectedInstallerId && selectedTicket?.id === ticket.id;
+        const sig = `${fatLat}|${fatLng}|${pos.latitude}|${pos.longitude}|${ticket.fatCode || ''}|${isSelected ? 1 : 0}`;
+        activeIds.add(ticket.id);
 
-          L.polyline(
+        const existing = fatMarkersRef.current.get(ticket.id);
+        if (existing && existing.sig === sig) {
+          return;
+        }
+
+        const lineStyle: L.PolylineOptions = {
+          color: isSelected ? '#F59E0B' : '#A380FE',
+          weight: isSelected ? 3 : 1.75,
+          dashArray: '5 5',
+          opacity: isSelected ? 0.95 : 0.65
+        };
+
+        const fatIcon = L.divIcon({
+          className: 'mj-fat-pin',
+          html: `<div style="padding:2px 6px;border-radius:6px;background:#160D29;color:#DAB9FF;border:1.5px solid ${
+            isSelected ? '#F59E0B' : '#A380FE'
+          };font-family:monospace;font-size:9.5px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">FAT ${escapeHtml(
+            ticket.fatCode || '-'
+          )}</div>`,
+          iconSize: [74, 22],
+          iconAnchor: [37, 11]
+        });
+
+        if (existing) {
+          existing.line.setLatLngs([
+            [fatLat, fatLng],
+            [pos.latitude, pos.longitude]
+          ]);
+          existing.line.setStyle(lineStyle);
+          existing.marker.setLatLng([fatLat, fatLng]);
+          existing.marker.setIcon(fatIcon);
+          existing.sig = sig;
+        } else {
+          const line = L.polyline(
             [
               [fatLat, fatLng],
               [pos.latitude, pos.longitude]
             ],
-            {
-              color: isSelected ? '#F59E0B' : '#9333EA',
-              weight: isSelected ? 3 : 1.75,
-              dashArray: '5 5',
-              opacity: isSelected ? 0.95 : 0.6
-            }
-          ).addTo(layer);
-
-          const fatIcon = L.divIcon({
-            className: 'mj-fat-pin',
-            html: `<div style="padding:2px 6px;border-radius:6px;background:#1E1238;color:#FCD34D;border:1.5px solid #F59E0B;font-family:monospace;font-size:9.5px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">FAT ${escapeHtml(
-              ticket.fatCode || '-'
-            )}</div>`,
-            iconSize: [74, 22],
-            iconAnchor: [37, 11]
-          });
-
-          L.marker([fatLat, fatLng], { icon: fatIcon })
+            lineStyle
+          ).addTo(fatLayer);
+          const marker = L.marker([fatLat, fatLng], { icon: fatIcon })
             .on('click', () => {
               setSelectedInstallerId(null);
               setSelectedTicketId(ticket.id);
             })
-            .addTo(layer);
-        }
-
-        // If selected WO has BOTH Registered Order Coords AND House Check-in Coords, highlight delta!
-        if (isSelected) {
-          const reg = getTicketRegisteredCoordinates(ticket);
-          if (
-            reg &&
-            ticket.houseLocation &&
-            isValidCoordinatePair(ticket.houseLocation.latitude, ticket.houseLocation.longitude)
-          ) {
-            L.polyline(
-              [
-                [reg.latitude, reg.longitude],
-                [ticket.houseLocation.latitude, ticket.houseLocation.longitude]
-              ],
-              {
-                color: '#10B981',
-                weight: 2.5,
-                dashArray: '4 4'
-              }
-            ).addTo(layer);
-
-            const regIcon = L.divIcon({
-              className: 'mj-reg-pin',
-              html: `<div style="width:14px;height:14px;border-radius:9999px;background:#58149C;border:2.5px solid #ffffff;box-shadow:0 2px 6px rgba(22,13,41,0.45);"></div>`,
-              iconSize: [14, 14],
-              iconAnchor: [7, 7]
-            });
-            L.marker([reg.latitude, reg.longitude], { icon: regIcon })
-              .bindTooltip('Titik Order Terdaftar', { direction: 'top', offset: [0, -8] })
-              .addTo(layer);
-          }
-
-          // 50m SOP Geofence Circle
-          L.circle([pos.latitude, pos.longitude], {
-            radius: 50,
-            color: '#7C3AED',
-            fillColor: '#7C3AED',
-            fillOpacity: 0.12,
-            weight: 1.5,
-            dashArray: '4 4'
-          }).addTo(layer);
+            .addTo(fatLayer);
+          fatMarkersRef.current.set(ticket.id, { marker, line, sig });
         }
       });
+    }
 
-      // 3. Plot WO House / Customer Pins
+    for (const [id, entry] of fatMarkersRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        entry.marker.off('click');
+        fatLayer.removeLayer(entry.marker);
+        fatLayer.removeLayer(entry.line);
+        fatMarkersRef.current.delete(id);
+      }
+    }
+  }, [showWoLayer, showOpticalLayer, mappedEntries, selectedTicket?.id, selectedInstallerId]);
+
+  // 3. Incremental WO Markers Layer (never clears unaffected markers)
+  useEffect(() => {
+    const woLayer = woLayerRef.current;
+    if (!woLayer) return;
+    const activeIds = new Set<string>();
+
+    if (showWoLayer) {
       mappedEntries.forEach(({ ticket, pos, bucket }) => {
         const meta = STATUS_META[bucket];
         const isSelected = !selectedInstallerId && selectedTicket?.id === ticket.id;
+        const sig = `${pos.latitude}|${pos.longitude}|${bucket}|${isSelected ? 1 : 0}|${ticket.woNumber}|${ticket.customerName || ''}|${ticket.installerName || ''}`;
+        activeIds.add(ticket.id);
+
+        const existing = woMarkersRef.current.get(ticket.id);
+        if (existing && existing.sig === sig) {
+          return;
+        }
+
         const pinSize = isSelected ? 36 : 28;
         const ringShadow = isSelected
-          ? 'box-shadow:0 0 0 4px rgba(124,58,237,0.35),0 6px 14px rgba(0,0,0,0.45);transform:scale(1.06);'
+          ? 'box-shadow:0 0 0 4px rgba(163,128,254,0.45),0 6px 14px rgba(22,13,41,0.5);transform:scale(1.06);'
           : 'box-shadow:0 3px 10px rgba(0,0,0,0.38);';
         const labelHtml = isSelected
-          ? `<div style="position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);background:#3B0764;color:#fff;padding:3px 8px;border-radius:8px;font-size:10px;font-weight:800;white-space:nowrap;border:1px solid rgba(255,255,255,0.28);box-shadow:0 4px 12px rgba(0,0,0,0.35);">#${escapeHtml(
+          ? `<div style="position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);background:#160D29;color:#F5EEFF;padding:3px 8px;border-radius:8px;font-size:10px;font-weight:800;white-space:nowrap;border:1px solid #A380FE;box-shadow:0 4px 12px rgba(0,0,0,0.4);">#${escapeHtml(
               ticket.woNumber
             )} · ${escapeHtml((ticket.customerName || '').slice(0, 18))}</div>`
           : '';
 
         const icon = L.divIcon({
           className: 'mj-wo-pin',
-          html: `<div style="position:relative;width:${pinSize}px;height:${pinSize}px;border-radius:9999px;background:${meta.color};border:3px solid #ffffff;${ringShadow}display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:800;font-size:11px;cursor:pointer;">${labelHtml}${
+          html: `<div style="position:relative;width:${pinSize}px;height:${pinSize}px;border-radius:9999px;background:${meta.color};border:3px solid #F5EEFF;${ringShadow}display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:800;font-size:11px;cursor:pointer;">${labelHtml}${
             bucket === 'completed'
               ? '✓'
               : bucket === 'problem'
@@ -902,31 +979,73 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           iconAnchor: [pinSize / 2, pinSize / 2]
         });
 
-        const marker = L.marker([pos.latitude, pos.longitude], { icon, zIndexOffset: isSelected ? 1000 : 0 });
-        marker.bindTooltip(
-          `<div style="font-family:sans-serif;font-size:11px;"><strong>${escapeHtml(
-            ticket.woNumber
-          )}</strong><br/>${escapeHtml(ticket.customerName || '-')}<br/><span>${escapeHtml(
-            ticket.installerName || 'Belum Di-Assign'
-          )} · ${escapeHtml(meta.label)}</span></div>`,
-          { direction: 'top', offset: [0, -14] }
-        );
-        marker.on('click', () => {
-          setSelectedInstallerId(null);
-          setSelectedTicketId(ticket.id);
-        });
-        marker.addTo(layer);
+        const tooltipHtml = `<div style="font-family:sans-serif;font-size:11px;"><strong>${escapeHtml(
+          ticket.woNumber
+        )}</strong><br/>${escapeHtml(ticket.customerName || '-')}<br/><span>${escapeHtml(
+          ticket.installerName || 'Belum Di-Assign'
+        )} · ${escapeHtml(meta.label)}</span></div>`;
+
+        if (existing) {
+          existing.marker.setLatLng([pos.latitude, pos.longitude]);
+          existing.marker.setIcon(icon);
+          existing.marker.setZIndexOffset(isSelected ? 1000 : 0);
+          existing.marker.setTooltipContent(tooltipHtml);
+          existing.sig = sig;
+        } else {
+          const marker = L.marker([pos.latitude, pos.longitude], {
+            icon,
+            zIndexOffset: isSelected ? 1000 : 0
+          });
+          marker.bindTooltip(tooltipHtml, { direction: 'top', offset: [0, -14] });
+          marker.on('click', () => {
+            setSelectedInstallerId(null);
+            setSelectedTicketId(ticket.id);
+          });
+          marker.addTo(woLayer);
+          woMarkersRef.current.set(ticket.id, { marker, sig });
+        }
       });
     }
 
-    // 4. Plot Live Installer GPS Pins (Strictly verified non-zero device coords)
-    if (layerMode !== 'WO') {
+    for (const [id, entry] of woMarkersRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        entry.marker.off('click');
+        woLayer.removeLayer(entry.marker);
+        woMarkersRef.current.delete(id);
+      }
+    }
+  }, [showWoLayer, mappedEntries, selectedTicket?.id, selectedInstallerId]);
+
+  // 4. Incremental Live Installer GPS Markers Layer (keyed by installerId)
+  useEffect(() => {
+    const installerLayer = installerLayerRef.current;
+    if (!installerLayer) return;
+    const activeIds = new Set<string>();
+
+    if (showTechniciansLayer) {
       plottableInstallers.forEach(tech => {
-        if (typeof tech.latitude !== 'number' || typeof tech.longitude !== 'number') return;
+        if (
+          !tech.isLocationValid ||
+          typeof tech.latitude !== 'number' ||
+          typeof tech.longitude !== 'number'
+        ) {
+          return;
+        }
         const isSelected = selectedInstallerId === tech.installerId;
+        const displayMeta = getInstallerDisplayMeta(tech.displayStateKey);
+        const relText = formatRelativeSecondsId(tech.secondsSinceLocation);
+        const accText = typeof tech.accuracy === 'number' ? Math.round(tech.accuracy) : '';
+        const sig = `${tech.latitude}|${tech.longitude}|${tech.displayStateKey}|${isSelected ? 1 : 0}|${relText}|${accText}|${tech.installerName}`;
+        activeIds.add(tech.installerId);
+
+        const existing = installerMarkersRef.current.get(tech.installerId);
+        if (existing && existing.sig === sig) {
+          return;
+        }
+
         const isOnline = tech.onlineStatus === 'Online';
-        const isFresh = isOnline && tech.locationStatus === 'Location Fresh';
-        const badgeColor = isFresh ? '#10B981' : isOnline ? '#F59E0B' : '#64748B';
+        const isFresh = tech.displayStateKey === 'online_fresh';
+        const badgeColor = displayMeta.color;
         const initials = (tech.installerName || 'TK')
           .split(/\s+/)
           .slice(0, 2)
@@ -936,105 +1055,184 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
         const pinSize = isSelected ? 40 : 34;
 
         const floatingLabel = isSelected
-          ? `<div style="position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:#160D29;color:#ffffff;padding:3px 9px;border-radius:8px;font-size:10px;font-weight:800;white-space:nowrap;border:1.5px solid ${badgeColor};box-shadow:0 4px 12px rgba(0,0,0,0.4);">${escapeHtml(
+          ? `<div style="position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:#160D29;color:#F5EEFF;padding:3px 9px;border-radius:8px;font-size:10px;font-weight:800;white-space:nowrap;border:1.5px solid ${badgeColor};box-shadow:0 4px 12px rgba(0,0,0,0.45);">${escapeHtml(
               tech.installerName
-            )} · ${escapeHtml(tech.onlineStatus)}</div>`
+            )} · ${escapeHtml(displayMeta.shortLabel)}</div>`
           : '';
 
-        const statusDot = `<span style="position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:9999px;background:${badgeColor};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></span>`;
+        const statusDot = `<span style="position:absolute;top:-2px;right:-2px;width:11px;height:11px;border-radius:9999px;background:${badgeColor};border:2px solid #F5EEFF;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></span>`;
 
-        const pulseRing = isFresh
+        const freshRing = isFresh
           ? `<span style="position:absolute;inset:-5px;border-radius:14px;border:2px solid rgba(16,185,129,0.55);pointer-events:none;"></span>`
           : '';
 
         const icon = L.divIcon({
           className: 'mj-tech-live-pin',
           html: `<div style="position:relative;width:${pinSize}px;height:${pinSize}px;border-radius:11px;background:${
-            isOnline ? '#58149C' : '#334155'
-          };border:2.5px solid #ffffff;box-shadow:${
+            isOnline ? '#7135B5' : '#334155'
+          };border:2.5px solid ${isSelected ? '#DAB9FF' : '#F5EEFF'};box-shadow:${
             isSelected
-              ? `0 0 0 4px rgba(16,185,129,0.35),0 6px 14px rgba(0,0,0,0.45)`
+              ? '0 0 0 4px rgba(163,128,254,0.42),0 6px 14px rgba(22,13,41,0.5)'
               : '0 4px 12px rgba(22,13,41,0.45)'
-          };display:flex;align-items:center;justify-content:center;color:#ffffff;font-family:sans-serif;font-weight:800;font-size:11px;cursor:pointer;">${pulseRing}${floatingLabel}${statusDot}${escapeHtml(
+          };display:flex;align-items:center;justify-content:center;color:#F5EEFF;font-family:sans-serif;font-weight:800;font-size:11px;cursor:pointer;">${freshRing}${floatingLabel}${statusDot}${escapeHtml(
             initials || 'TK'
           )}</div>`,
           iconSize: [pinSize, pinSize],
           iconAnchor: [pinSize / 2, pinSize / 2]
         });
 
-        const marker = L.marker([tech.latitude, tech.longitude], {
-          icon,
-          zIndexOffset: isSelected ? 1200 : 800
-        });
+        const tooltipHtml = `<div style="font-family:sans-serif;font-size:11px;line-height:1.35;"><strong>${escapeHtml(
+          tech.installerName
+        )}</strong> (${escapeHtml(tech.contractor || '-')})<br/><span style="color:${badgeColor};font-weight:700;">${escapeHtml(
+          displayMeta.label
+        )}</span><br/><span>Update: ${escapeHtml(relText)}${
+          accText ? ` · ±${accText}m` : ''
+        }</span></div>`;
 
-        marker.bindTooltip(
-          `<div style="font-family:sans-serif;font-size:11px;line-height:1.35;"><strong>${escapeHtml(
-            tech.installerName
-          )}</strong> (${escapeHtml(tech.contractor || '-')})<br/><span style="color:${badgeColor};font-weight:700;">${escapeHtml(
-            tech.onlineStatus
-          )} · ${escapeHtml(tech.locationStatus)}</span><br/><span>Update: ${escapeHtml(
-            formatRelativeSecondsId(tech.secondsSinceLocation)
-          )}${typeof tech.accuracy === 'number' ? ` · ±${Math.round(tech.accuracy)}m` : ''}</span></div>`,
-          { direction: 'top', offset: [0, -16] }
-        );
-
-        marker.on('click', () => {
-          setSelectedInstallerId(tech.installerId);
-        });
-        marker.addTo(layer);
-
-        if (isSelected && typeof tech.accuracy === 'number' && tech.accuracy > 0 && tech.accuracy <= 1000) {
-          L.circle([tech.latitude, tech.longitude], {
-            radius: Math.max(15, tech.accuracy),
-            color: badgeColor,
-            fillColor: badgeColor,
-            fillOpacity: 0.1,
-            weight: 1.25,
-            dashArray: '4 4'
-          }).addTo(layer);
+        if (existing) {
+          existing.marker.setLatLng([tech.latitude, tech.longitude]);
+          existing.marker.setIcon(icon);
+          existing.marker.setZIndexOffset(isSelected ? 1200 : 800);
+          existing.marker.setTooltipContent(tooltipHtml);
+          existing.sig = sig;
+        } else {
+          const marker = L.marker([tech.latitude, tech.longitude], {
+            icon,
+            zIndexOffset: isSelected ? 1200 : 800
+          });
+          marker.bindTooltip(tooltipHtml, { direction: 'top', offset: [0, -16] });
+          marker.on('click', () => {
+            setSelectedInstallerId(tech.installerId);
+          });
+          marker.addTo(installerLayer);
+          installerMarkersRef.current.set(tech.installerId, { marker, sig });
         }
       });
     }
 
-    // Auto-fit bounds when initial coordinates load or dataset changes cleanly
-    if (!hasAutoFittedRef.current) {
-      const allPoints: Array<[number, number]> = [];
-      if (layerMode !== 'TECHNICIANS') {
-        mappedEntries.forEach(e => allPoints.push([e.pos.latitude, e.pos.longitude]));
-      }
-      if (layerMode !== 'WO') {
-        plottableInstallers.forEach(t => {
-          if (typeof t.latitude === 'number' && typeof t.longitude === 'number') {
-            allPoints.push([t.latitude, t.longitude]);
-          }
-        });
-      }
-      if (allPoints.length > 0) {
-        const bounds = L.latLngBounds(allPoints);
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
-          hasAutoFittedRef.current = true;
-        }
+    for (const [id, entry] of installerMarkersRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        entry.marker.off('click');
+        installerLayer.removeLayer(entry.marker);
+        installerMarkersRef.current.delete(id);
       }
     }
+  }, [showTechniciansLayer, plottableInstallers, selectedInstallerId]);
+
+  // 5. Dedicated Geofence & Verification Delta Layer (selected WO 50m SOP + selected Installer accuracy)
+  useEffect(() => {
+    const geofenceLayer = geofenceLayerRef.current;
+    if (!geofenceLayer) return;
+    geofenceLayer.clearLayers();
+    if (!showGeofenceLayer) return;
+
+    if (selectedInstallerId && selectedInstaller && showTechniciansLayer) {
+      if (
+        selectedInstaller.isLocationValid &&
+        typeof selectedInstaller.latitude === 'number' &&
+        typeof selectedInstaller.longitude === 'number' &&
+        typeof selectedInstaller.accuracy === 'number' &&
+        selectedInstaller.accuracy > 0 &&
+        selectedInstaller.accuracy <= 1000
+      ) {
+        const displayMeta = getInstallerDisplayMeta(selectedInstaller.displayStateKey);
+        L.circle([selectedInstaller.latitude, selectedInstaller.longitude], {
+          radius: Math.max(15, selectedInstaller.accuracy),
+          color: displayMeta.color,
+          fillColor: displayMeta.color,
+          fillOpacity: 0.12,
+          weight: 1.5,
+          dashArray: '4 4'
+        }).addTo(geofenceLayer);
+      }
+      return;
+    }
+
+    if (!selectedInstallerId && selectedTicket && showWoLayer) {
+      const entry = mappedEntries.find(e => e.ticket.id === selectedTicket.id);
+      if (!entry) return;
+      const { ticket, pos } = entry;
+      const reg = getTicketRegisteredCoordinates(ticket);
+      if (
+        reg &&
+        ticket.houseLocation &&
+        isValidCoordinatePair(ticket.houseLocation.latitude, ticket.houseLocation.longitude)
+      ) {
+        L.polyline(
+          [
+            [reg.latitude, reg.longitude],
+            [ticket.houseLocation.latitude, ticket.houseLocation.longitude]
+          ],
+          {
+            color: '#10B981',
+            weight: 2.5,
+            dashArray: '4 4'
+          }
+        ).addTo(geofenceLayer);
+
+        const regIcon = L.divIcon({
+          className: 'mj-reg-pin',
+          html: `<div style="width:14px;height:14px;border-radius:9999px;background:#7135B5;border:2.5px solid #F5EEFF;box-shadow:0 2px 6px rgba(22,13,41,0.45);"></div>`,
+          iconSize: [14, 14],
+          iconAnchor: [7, 7]
+        });
+        L.marker([reg.latitude, reg.longitude], { icon: regIcon })
+          .bindTooltip('Titik Order Terdaftar', { direction: 'top', offset: [0, -8] })
+          .addTo(geofenceLayer);
+      }
+
+      // 50m SOP Geofence Circle
+      L.circle([pos.latitude, pos.longitude], {
+        radius: 50,
+        color: '#A380FE',
+        fillColor: '#7135B5',
+        fillOpacity: 0.14,
+        weight: 1.5,
+        dashArray: '4 4'
+      }).addTo(geofenceLayer);
+    }
   }, [
-    mappedEntries,
-    plottableInstallers,
-    selectedTicket?.id,
+    showGeofenceLayer,
+    showWoLayer,
+    showTechniciansLayer,
     selectedInstallerId,
-    isLeaderMode,
-    showOpticalLayer,
-    layerMode
+    selectedInstaller,
+    selectedTicket,
+    mappedEntries
   ]);
+
+  // 6. Auto-fit bounds ONCE when initial coordinates load or after explicit filter reset
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || hasAutoFittedRef.current) return;
+    const allPoints: Array<[number, number]> = [];
+    if (showWoLayer) {
+      mappedEntries.forEach(e => allPoints.push([e.pos.latitude, e.pos.longitude]));
+    }
+    if (showTechniciansLayer) {
+      plottableInstallers.forEach(t => {
+        if (typeof t.latitude === 'number' && typeof t.longitude === 'number') {
+          allPoints.push([t.latitude, t.longitude]);
+        }
+      });
+    }
+    if (allPoints.length > 0) {
+      const bounds = L.latLngBounds(allPoints);
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
+        hasAutoFittedRef.current = true;
+      }
+    }
+  }, [showWoLayer, showTechniciansLayer, mappedEntries, plottableInstallers]);
 
   const handleRecenterBounds = useCallback(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const allPoints: Array<[number, number]> = [];
-    if (layerMode !== 'TECHNICIANS') {
+    if (showWoLayer) {
       mappedEntries.forEach(e => allPoints.push([e.pos.latitude, e.pos.longitude]));
     }
-    if (layerMode !== 'WO') {
+    if (showTechniciansLayer) {
       plottableInstallers.forEach(t => {
         if (typeof t.latitude === 'number' && typeof t.longitude === 'number') {
           allPoints.push([t.latitude, t.longitude]);
@@ -1049,7 +1247,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     if (bounds.isValid()) {
       map.fitBounds(bounds, { padding: [48, 48], maxZoom: 15, animate: true });
     }
-  }, [mappedEntries, plottableInstallers, layerMode, toast]);
+  }, [mappedEntries, plottableInstallers, showWoLayer, showTechniciansLayer, toast]);
 
   const handlePanToCluster = (lat: number, lng: number) => {
     mapInstanceRef.current?.setView([lat, lng], 15, { animate: true });
@@ -1079,7 +1277,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const handleSyncLive = async () => {
     setIsSyncingMap(true);
     try {
-      await Promise.all([refreshActiveTickets({ userInitiated: true }), fetchLiveInstallers()]);
+      await Promise.all([
+        refreshActiveTickets({ userInitiated: true }),
+        fetchLiveInstallers({ force: true })
+      ]);
       toast.success('Data peta, Live GPS Teknisi & Work Order diperbarui dari server.', 'Sinkronisasi Peta');
     } catch {
       toast.error('Gagal memuat data terbaru dari server.', 'Sinkronisasi Gagal');
@@ -1088,18 +1289,124 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     }
   };
 
-  const handleResetFilters = () => {
-    setVendorFilter('ALL');
-    setAreaFilter('ALL');
-    setLeaderFilter('ALL');
-    setTechFilter('ALL');
-    setStatusFilter('ALL');
-    setCheckInFilter('ALL');
+  const appliedFilters: MonitoringMapsFilterValues = useMemo(
+    () => ({
+      vendorFilter,
+      areaFilter,
+      leaderFilter,
+      techFilter,
+      techOnlineFilter,
+      gpsStatusFilter,
+      statusFilter,
+      checkInFilter,
+      dateFilter,
+      showAllDates,
+      showTechniciansLayer,
+      showWoLayer,
+      showOpticalLayer,
+      showGeofenceLayer,
+      mapStyle
+    }),
+    [
+      vendorFilter,
+      areaFilter,
+      leaderFilter,
+      techFilter,
+      techOnlineFilter,
+      gpsStatusFilter,
+      statusFilter,
+      checkInFilter,
+      dateFilter,
+      showAllDates,
+      showTechniciansLayer,
+      showWoLayer,
+      showOpticalLayer,
+      showGeofenceLayer,
+      mapStyle
+    ]
+  );
+
+  const handleApplyFilters = useCallback(
+    (next: MonitoringMapsFilterValues) => {
+      // RBAC lock: Leader scope fields can never be broadened from UI
+      if (!isLeaderMode) {
+        setVendorFilter(next.vendorFilter);
+        setAreaFilter(next.areaFilter);
+        setLeaderFilter(next.leaderFilter);
+      }
+      setTechFilter(next.techFilter);
+      setTechOnlineFilter(next.techOnlineFilter);
+      setGpsStatusFilter(next.gpsStatusFilter);
+      setStatusFilter(next.statusFilter);
+      setCheckInFilter(next.checkInFilter);
+      setDateFilter(next.dateFilter);
+      setShowAllDates(next.showAllDates);
+      setShowTechniciansLayer(next.showTechniciansLayer);
+      setShowWoLayer(next.showWoLayer);
+      setShowOpticalLayer(next.showOpticalLayer);
+      setShowGeofenceLayer(next.showGeofenceLayer);
+      setMapStyle(next.mapStyle);
+      hasAutoFittedRef.current = false;
+    },
+    [isLeaderMode]
+  );
+
+  const handleRemoveSummaryFilter = useCallback(
+    (id: string) => {
+      switch (id) {
+        case 'vendorFilter':
+          if (!isLeaderMode) setVendorFilter('ALL');
+          break;
+        case 'areaFilter':
+          if (!isLeaderMode) setAreaFilter('ALL');
+          break;
+        case 'leaderFilter':
+          if (!isLeaderMode) setLeaderFilter('ALL');
+          break;
+        case 'techFilter':
+          setTechFilter('ALL');
+          break;
+        case 'techOnlineFilter':
+          setTechOnlineFilter('ALL');
+          break;
+        case 'gpsStatusFilter':
+          setGpsStatusFilter('ALL');
+          break;
+        case 'statusFilter':
+          setStatusFilter('ALL');
+          break;
+        case 'checkInFilter':
+          setCheckInFilter('ALL');
+          break;
+        case 'dateRange':
+          setDateFilter(todayWIB);
+          setShowAllDates(false);
+          break;
+        case 'showTechniciansLayer':
+          setShowTechniciansLayer(true);
+          break;
+        case 'showWoLayer':
+          setShowWoLayer(true);
+          break;
+        case 'showOpticalLayer':
+          setShowOpticalLayer(true);
+          break;
+        case 'showGeofenceLayer':
+          setShowGeofenceLayer(true);
+          break;
+        default:
+          break;
+      }
+      hasAutoFittedRef.current = false;
+    },
+    [isLeaderMode, todayWIB]
+  );
+
+  const handleResetFilters = useCallback(() => {
+    const defaults = createDefaultMonitoringFilters(todayWIB);
+    handleApplyFilters(defaults);
     setSearchQuery('');
-    setDateFilter(todayWIB);
-    setShowAllDates(false);
-    hasAutoFittedRef.current = false;
-  };
+  }, [todayWIB, handleApplyFilters]);
 
   // Lookup Leader / Installer user objects for WhatsApp contact action
   const findContactPhone = (ticket: Ticket | null, kind: 'leader' | 'installer'): string => {
@@ -1197,7 +1504,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   // Helper Card Renderer for Selected Technician Live Telemetry
   const renderSelectedInstallerCard = () => {
     if (!selectedInstaller) return null;
-    const locMeta = getLocationStatusBadgeMeta(selectedInstaller.locationStatus);
+    const displayMeta = getInstallerDisplayMeta(selectedInstaller.displayStateKey);
     const isOnline = selectedInstaller.onlineStatus === 'Online';
     const assignedToday = roleBaseTickets.filter(
       t =>
@@ -1226,9 +1533,14 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
               <span>{selectedInstaller.onlineStatus}</span>
             </span>
             <span
-              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${locMeta.bgCls} ${locMeta.textCls}`}
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 ${displayMeta.bgCls} ${displayMeta.textCls} ${displayMeta.borderCls}`}
             >
-              {selectedInstaller.locationStatus}
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: displayMeta.color }}
+                aria-hidden="true"
+              />
+              <span>{displayMeta.label}</span>
             </span>
           </div>
           <button
@@ -1240,10 +1552,17 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           </button>
         </div>
 
+        {selectedInstaller.hasFutureTimestampSkew && (
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-700/70 text-[10.5px] font-semibold text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Jam perangkat terdeteksi mendahului waktu server — ditandai sebagai posisi lama.</span>
+          </div>
+        )}
+
         <div className="flex items-center gap-3">
           <div
             className={`w-11 h-11 rounded-2xl flex items-center justify-center font-display font-extrabold text-sm text-white shrink-0 ${
-              isOnline ? 'bg-gradient-to-br from-[var(--theme-primary)] to-[#2E7D8B] dark:bg-none dark:bg-[#58149C]' : 'bg-slate-600'
+              isOnline ? 'bg-gradient-to-br from-[#7135B5] to-[#511E8A] border border-[#DAB9FF]/30' : 'bg-slate-600'
             }`}
           >
             {(selectedInstaller.installerName || 'TK').slice(0, 2).toUpperCase()}
@@ -1495,7 +1814,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             </div>
           </div>
           {selectedTicket.fatCode && (
-            <span className="px-2 py-1 rounded-md bg-[var(--theme-secondary-soft)] dark:bg-[#261942] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10px] font-bold text-[#2E7D8B] dark:text-[#dab9ff] shrink-0">
+            <span className="px-2 py-1 rounded-md bg-[var(--theme-secondary-soft)] dark:bg-[#261942] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10px] font-bold text-[#7135B5] dark:text-[#dab9ff] shrink-0">
               FAT {selectedTicket.fatCode}
             </span>
           )}
@@ -1729,7 +2048,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
         <div className="space-y-3">
           <div className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#22123F] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[var(--theme-primary)] to-[#2E7D8B] dark:bg-none dark:bg-[#7C3AED] text-white flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#7135B5] to-[#511E8A] dark:bg-none dark:bg-[#7135B5] text-white flex items-center justify-center shrink-0">
                 <Shield className="w-3.5 h-3.5" />
               </div>
               <div className="min-w-0 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
@@ -1738,7 +2057,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   {leaderContractor || 'Penugasan'}
                 </span>
                 {' · '}
-                <span className="text-[#2E7D8B] dark:text-[#DAB9FF]">
+                <span className="text-[#7135B5] dark:text-[#DAB9FF]">
                   {leaderArea || 'Multi-Cluster'}
                 </span>
                 {' · '}
@@ -2040,230 +2359,97 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* MULTI-LEVEL FILTER TOOLBAR                                        */}
+      {/* STREAMLINED KEBAB FILTER TOOLBAR & REALTIME STATUS                */}
       {/* ================================================================= */}
       {(() => {
-        const activeAdvancedFiltersCount =
-          (!isLeaderMode && vendorFilter !== 'ALL' ? 1 : 0) +
-          (!isLeaderMode && areaFilter !== 'ALL' ? 1 : 0) +
-          (!isLeaderMode && leaderFilter !== 'ALL' ? 1 : 0) +
-          (techFilter !== 'ALL' ? 1 : 0) +
-          (checkInFilter !== 'ALL' ? 1 : 0) +
-          (showAllDates || dateFilter !== todayWIB ? 1 : 0);
-
+        const rtMeta = getRealtimeConnectionBadgeMeta(realtimeState);
         return (
-          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5">
-            {/* Always-visible Search + Mobile Collapsible Filter Toggle + Reset */}
-            <div className="flex items-center gap-2">
+          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5 overflow-x-clip">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <label htmlFor="mj-maps-search" className="sr-only">
+                  Cari Work Order, pelanggan, teknisi, atau FAT
+                </label>
                 <input
+                  id="mj-maps-search"
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Cari WO#, Pelanggan, Teknisi, FAT..."
-                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7C3AED]"
+                  className="w-full min-h-[44px] sm:min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#A380FE]"
                 />
               </div>
 
-              {isCompactUI && (
+              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto max-w-full min-w-0 flex-wrap">
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={`min-h-[36px] sm:min-h-[40px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${rtMeta.cls}`}
+                >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${rtMeta.dotCls}`} aria-hidden="true" />
+                  <span>{rtMeta.label}</span>
+                </span>
+
+                <MonitoringMapsFilterMenu
+                  appliedFilters={appliedFilters}
+                  onApply={handleApplyFilters}
+                  onReset={handleResetFilters}
+                  onRemoveSummaryItem={handleRemoveSummaryFilter}
+                  filterOptions={filterOptions}
+                  statusMeta={STATUS_META}
+                  isLeaderMode={isLeaderMode}
+                  isCompactUI={isCompactUI}
+                  todayWIB={todayWIB}
+                  formatDateDisplay={formatAppointmentDateDisplay}
+                />
+
                 <button
                   type="button"
-                  aria-expanded={showMobileFilters}
-                  onClick={() => setShowMobileFilters(v => !v)}
-                  className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                    showMobileFilters || activeAdvancedFiltersCount > 0
-                      ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
-                      : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
-                  }`}
+                  onClick={handleSyncLive}
+                  disabled={isSyncingMap}
+                  aria-label="Sinkronkan ulang peta dan lokasi teknisi"
+                  className="min-h-[44px] sm:min-h-[40px] min-w-[44px] sm:min-w-0 px-3 rounded-xl bg-[#F5EEFF] dark:bg-[#261942] border border-[#A380FE]/35 dark:border-[#7135B5]/60 text-[#3D2464] dark:text-[#DAB9FF] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:border-[#A380FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] disabled:opacity-50 cursor-pointer shrink-0"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Filter &amp; Info</span>
-                  {activeAdvancedFiltersCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-[var(--theme-primary)] text-white font-mono text-[10px]">
-                      {activeAdvancedFiltersCount}
-                    </span>
-                  )}
-                  {showMobileFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingMap ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">Sync</span>
                 </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-primary-border)] dark:border-[#4b386b] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:bg-[var(--theme-primary-soft)] cursor-pointer shrink-0"
-                title="Reset Semua Filter"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
+              </div>
             </div>
 
-            {/* Dropdown Filters (Vendor/Area/Leader/Teknisi/Check-in/Tanggal) & Secondary Info — collapsible on mobile */}
-            {(!isCompactUI || showMobileFilters) && (
-              <div className="space-y-2.5 pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]/70">
-                {isCompactUI && !isLeaderMode && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                    <span className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>
-                        Live GPS: <strong className="font-mono">{liveTechStats.online} Online ({liveTechStats.fresh} Fresh)</strong>
-                      </span>
-                    </span>
-                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                      Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {!isLeaderMode && (
-                    <>
-                      <select
-                        value={vendorFilter}
-                        onChange={e => setVendorFilter(e.target.value)}
-                        aria-label="Filter Vendor"
-                        className="w-full sm:w-auto max-w-full min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-                      >
-                        <option value="ALL">Vendor: Semua ({filterOptions.vendors.length})</option>
-                        {filterOptions.vendors.map(v => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        value={areaFilter}
-                        onChange={e => setAreaFilter(e.target.value)}
-                        aria-label="Filter Area"
-                        className="w-full sm:w-auto max-w-full min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-                      >
-                        <option value="ALL">Area: Semua ({filterOptions.areas.length})</option>
-                        {filterOptions.areas.map(a => (
-                          <option key={a} value={a}>
-                            {a}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        value={leaderFilter}
-                        onChange={e => setLeaderFilter(e.target.value)}
-                        aria-label="Filter Leader"
-                        className="w-full sm:w-auto max-w-full min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-                      >
-                        <option value="ALL">Leader: Semua ({filterOptions.leaders.length})</option>
-                        {filterOptions.leaders.map(l => (
-                          <option key={l} value={l}>
-                            {l}
-                          </option>
-                        ))}
-                      </select>
-                    </>
-                  )}
-
-                  <select
-                    value={techFilter}
-                    onChange={e => setTechFilter(e.target.value)}
-                    aria-label="Filter Teknisi"
-                    className="w-full sm:w-auto max-w-full min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-                  >
-                    <option value="ALL">Teknisi: Semua ({filterOptions.techs.length})</option>
-                    {filterOptions.techs.map(t => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={statusFilter}
-                    onChange={e => setStatusFilter(e.target.value as 'ALL' | MapStatusBucket)}
-                    aria-label="Filter Status WO"
-                    className="w-full sm:w-auto max-w-full min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-                  >
-                    <option value="ALL">Status: Semua Status</option>
-                    {Object.entries(STATUS_META).map(([k, m]) => (
-                      <option key={k} value={k}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={checkInFilter}
-                    onChange={e => setCheckInFilter(e.target.value as 'ALL' | 'VERIFIED' | 'MISSING')}
-                    aria-label="Filter Status Check-In Foto"
-                    className="w-full sm:w-auto max-w-full min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white"
-                  >
-                    <option value="ALL">Check-in Foto: Semua</option>
-                    <option value="VERIFIED">Sudah Check-in Foto Rumah</option>
-                    <option value="MISSING">Belum Check-in Foto</option>
-                  </select>
-
-                  <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto max-w-full min-w-0">
-                    <input
-                      type="date"
-                      value={dateFilter}
-                      disabled={showAllDates}
-                      onChange={e => {
-                        setDateFilter(e.target.value);
-                        setShowAllDates(false);
-                        hasAutoFittedRef.current = false;
-                      }}
-                      aria-label="Tanggal Appointment"
-                      className="flex-1 sm:flex-initial max-w-full min-w-0 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white disabled:opacity-50"
-                    />
+            {/* Cluster Quick-Jump & Unmapped GPS Drawer Toggle */}
+            {(clusterSummaries.length > 0 || unmappedTickets.length > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] text-[11px]">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full min-w-0 pb-0.5">
+                  <span className="font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] mr-1 shrink-0">
+                    Cluster Aktif:
+                  </span>
+                  {clusterSummaries.map(c => (
                     <button
+                      key={c.name}
                       type="button"
-                      onClick={() => {
-                        setShowAllDates(v => !v);
-                        hasAutoFittedRef.current = false;
-                      }}
-                      className={`px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                        showAllDates
-                          ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#7C3AED] dark:border-[#7C3AED] text-white'
-                          : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
-                      }`}
-                      title="Tampilkan seluruh tanggal atau khusus tanggal dipilih"
+                      onClick={() => handlePanToCluster(c.latSum / c.coordCount, c.lngSum / c.coordCount)}
+                      className="shrink-0 min-h-[32px] px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] hover:border-[#A380FE] text-[var(--theme-text-primary)] dark:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      {showAllDates ? 'Semua Tgl' : formatAppointmentDateDisplay(dateFilter)}
+                      <span className="w-2 h-2 rounded-full bg-[#7135B5] dark:bg-[#A380FE]" aria-hidden="true" />
+                      <span>{c.name}</span>
+                      <span className="font-mono text-[10px] font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums">
+                        {c.count} WO
+                      </span>
                     </button>
-                  </div>
+                  ))}
                 </div>
 
-                {/* Cluster Quick-Jump Chips & Unmapped GPS Drawer Toggle */}
-                {(clusterSummaries.length > 0 || unmappedTickets.length > 0) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] text-[11px]">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] mr-1">Cluster Aktif:</span>
-                      {clusterSummaries.map(c => (
-                        <button
-                          key={c.name}
-                          type="button"
-                          onClick={() => handlePanToCluster(c.latSum / c.coordCount, c.lngSum / c.coordCount)}
-                          className="px-2 py-0.5 rounded-md bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)] dark:hover:border-[#7C3AED] text-[var(--theme-text-primary)] dark:text-white font-semibold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <span className="w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#7C3AED]" />
-                          <span>{c.name}</span>
-                          <span className="px-1 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105E] font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
-                            {c.count} WO
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {unmappedTickets.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowNoGpsDrawer(v => !v)}
-                        className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <AlertTriangle className="w-3 h-3" />
-                        <span>{unmappedTickets.length} WO Belum Memiliki Koordinat GPS</span>
-                      </button>
-                    )}
-                  </div>
+                {unmappedTickets.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={showNoGpsDrawer}
+                    onClick={() => setShowNoGpsDrawer(v => !v)}
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{unmappedTickets.length} WO tanpa koordinat GPS</span>
+                  </button>
                 )}
               </div>
             )}
@@ -2334,12 +2520,15 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             {/* Empty / Offline Map Banner */}
             {((layerMode === 'ALL' && mappedEntries.length === 0 && plottableInstallers.length === 0) ||
               (layerMode === 'WO' && mappedEntries.length === 0) ||
-              (layerMode === 'TECHNICIANS' && plottableInstallers.length === 0)) && (
+              (layerMode === 'TECHNICIANS' && plottableInstallers.length === 0) ||
+              layerMode === 'NONE') && (
               <div className="absolute inset-x-4 top-14 z-[450] pointer-events-none flex justify-center">
-                <div className="px-3.5 py-2 rounded-xl bg-white/95 dark:bg-[#160D29]/95 text-[var(--theme-text-primary)] dark:text-white text-xs font-semibold shadow-lg border border-[var(--theme-border)] dark:border-[#D8B4FE]/25 flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
+                <div className="px-3.5 py-2 rounded-xl bg-white/95 dark:bg-[#160D29]/95 text-[var(--theme-text-primary)] dark:text-white text-xs font-semibold shadow-lg border border-[var(--theme-border)] dark:border-[#A380FE]/35 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" aria-hidden="true" />
                   <span>
-                    {layerMode === 'TECHNICIANS'
+                    {layerMode === 'NONE'
+                      ? 'Semua layer pin disembunyikan. Aktifkan melalui menu Filter.'
+                      : layerMode === 'TECHNICIANS'
                       ? 'Belum ada teknisi dengan koordinat GPS perangkat aktif pada filter ini.'
                       : visibleTickets.length === 0
                       ? 'Tidak ada Work Order yang cocok dengan filter aktif.'
@@ -2350,42 +2539,54 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             )}
 
             {tileOfflineWarning && (
-              <div className="absolute top-14 left-3 z-[450] px-2.5 py-1 rounded-lg bg-white/95 dark:bg-[#160D29]/90 text-amber-700 dark:text-amber-300 font-mono text-[10px] pointer-events-none border border-[var(--theme-border)] dark:border-[#D8B4FE]/20">
+              <div className="absolute top-14 left-3 z-[450] px-2.5 py-1 rounded-lg bg-white/95 dark:bg-[#160D29]/90 text-amber-700 dark:text-amber-300 font-mono text-[10px] pointer-events-none border border-[var(--theme-border)] dark:border-[#A380FE]/25">
                 Layer tile sedang memuat / offline — pin GPS tetap aktif
               </div>
             )}
 
-            {/* Top-Left Layer Mode Switcher */}
-            <div className="absolute top-3 left-3 z-[450] flex items-center gap-1 bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-md p-1 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] shadow-md">
+            {/* Top-Left Layer Mode Switcher (synced with Kebab Filter Menu) */}
+            <div className="absolute top-3 left-3 z-[450] flex items-center gap-1 bg-white/95 dark:bg-[#160D29]/95 backdrop-blur-md p-1 rounded-xl border border-[var(--theme-border)] dark:border-[#7135B5]/60 shadow-md">
               <button
                 type="button"
-                onClick={() => setLayerMode('ALL')}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                  layerMode === 'ALL'
-                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#261942]'
+                aria-pressed={showTechniciansLayer && showWoLayer}
+                onClick={() => {
+                  setShowTechniciansLayer(true);
+                  setShowWoLayer(true);
+                }}
+                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                  showTechniciansLayer && showWoLayer
+                    ? 'bg-[#7135B5] text-[#F5EEFF]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/80 hover:bg-[#A380FE]/15'
                 }`}
               >
-                Semua Layer
+                Semua
               </button>
               <button
                 type="button"
-                onClick={() => setLayerMode('TECHNICIANS')}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors flex items-center gap-1 ${
-                  layerMode === 'TECHNICIANS'
+                aria-pressed={showTechniciansLayer && !showWoLayer}
+                onClick={() => {
+                  setShowTechniciansLayer(true);
+                  setShowWoLayer(false);
+                }}
+                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors flex items-center gap-1 ${
+                  showTechniciansLayer && !showWoLayer
                     ? 'bg-emerald-600 text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#261942]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/80 hover:bg-[#A380FE]/15'
                 }`}
               >
                 <span>Teknisi ({plottableInstallers.length})</span>
               </button>
               <button
                 type="button"
-                onClick={() => setLayerMode('WO')}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                  layerMode === 'WO'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#261942]'
+                aria-pressed={!showTechniciansLayer && showWoLayer}
+                onClick={() => {
+                  setShowTechniciansLayer(false);
+                  setShowWoLayer(true);
+                }}
+                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                  !showTechniciansLayer && showWoLayer
+                    ? 'bg-[#7135B5] text-[#F5EEFF]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/80 hover:bg-[#A380FE]/15'
                 }`}
               >
                 WO ({mappedEntries.length})
@@ -2396,19 +2597,21 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <div className="absolute top-3 right-3 z-[450] flex items-center gap-1.5">
               <button
                 type="button"
+                aria-pressed={mapStyle === 'satellite'}
                 onClick={() => setMapStyle(prev => (prev === 'street' ? 'satellite' : 'street'))}
-                className="btn-3d-lilac px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="btn-3d-lilac min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 title="Ganti Layer Peta Jalan / Satelit"
               >
-                <Layers className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
+                <Layers className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF]" />
                 <span>{mapStyle === 'satellite' ? 'Satelit' : 'Peta Jalan'}</span>
               </button>
               <button
                 type="button"
+                aria-pressed={showOpticalLayer}
                 onClick={() => setShowOpticalLayer(v => !v)}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold shadow-md flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-bold shadow-md flex items-center gap-1.5 cursor-pointer ${
                   showOpticalLayer
-                    ? 'btn-3d-primary border-[var(--theme-primary-deep)] dark:border-[#6D28D9]'
+                    ? 'btn-3d-primary border-[#A380FE]/70'
                     : 'btn-3d-lilac'
                 }`}
                 title="Tampilkan / Sembunyikan Garis & Node FAT"
@@ -2470,12 +2673,20 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
               </div>
               <div className="mt-1.5 pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                 <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-[3px] bg-[var(--theme-primary)] dark:bg-[#58149C] ring-2 ring-emerald-500 shrink-0" />
-                  <span className="truncate">Teknisi Live GPS</span>
+                  <span className="w-2.5 h-2.5 rounded-[3px] bg-emerald-500 ring-1 ring-emerald-300/60 shrink-0" />
+                  <span className="truncate">Online · Live</span>
                 </div>
                 <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-[3px] bg-slate-600 ring-2 ring-amber-500 shrink-0" />
-                  <span className="truncate">GPS Stale / Offline</span>
+                  <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-500 ring-1 ring-amber-300/60 shrink-0" />
+                  <span className="truncate">Online · Lama</span>
+                </div>
+                <div className="flex items-center gap-1.5 truncate">
+                  <span className="w-2.5 h-2.5 rounded-[3px] bg-slate-500 ring-1 ring-slate-300/50 shrink-0" />
+                  <span className="truncate">Offline (Hist.)</span>
+                </div>
+                <div className="flex items-center gap-1.5 truncate">
+                  <span className="w-2.5 h-2.5 rounded-[3px] bg-rose-600 ring-1 ring-rose-300/60 shrink-0" />
+                  <span className="truncate">GPS Mati/Ditolak</span>
                 </div>
               </div>
             </div>
@@ -2498,34 +2709,35 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                 {evaluatedInstallers.slice(0, 16).map(tech => {
                   const isActive = selectedInstaller?.installerId === tech.installerId;
-                  const locMeta = getLocationStatusBadgeMeta(tech.locationStatus);
-                  const isOnline = tech.onlineStatus === 'Online';
+                  const displayMeta = getInstallerDisplayMeta(tech.displayStateKey);
                   return (
                     <button
                       key={tech.installerId}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => handlePanToInstaller(tech)}
-                      className={`shrink-0 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`shrink-0 min-h-[44px] px-3 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
                         isActive
-                          ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#58149c] dark:border-[#58149c] text-white shadow-sm'
-                          : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white hover:border-[var(--theme-primary)] dark:hover:border-[#7C3AED]'
+                          ? 'bg-[#7135B5] border-[#DAB9FF]/70 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
+                          : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white hover:border-[#A380FE]'
                       }`}
                     >
                       <div className="flex items-center gap-1.5">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: isOnline ? locMeta.dotColor : '#64748B' }}
+                          style={{ backgroundColor: displayMeta.color }}
+                          aria-hidden="true"
                         />
                         <span className="text-[11px] font-extrabold truncate max-w-[130px]">
                           {tech.installerName}
                         </span>
                       </div>
                       <div
-                        className={`text-[10px] font-mono truncate max-w-[165px] mt-0.5 ${
-                          isActive ? 'text-indigo-100 dark:text-purple-100' : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
+                        className={`text-[10px] font-mono truncate max-w-[175px] mt-0.5 ${
+                          isActive ? 'text-[#F5EEFF]/90' : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
                         }`}
                       >
-                        {tech.onlineStatus} · {tech.locationStatus}
+                        {displayMeta.label}
                       </div>
                     </button>
                   );

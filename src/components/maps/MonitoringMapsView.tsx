@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   Layers,
+  Map as MapIcon,
   MapPin,
   Maximize2,
   Minus,
@@ -2182,7 +2183,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             }}
             className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3.5 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
               showTechniciansLayer && !showWoLayer
-                ? 'bg-emerald-700 text-white shadow-[0_2px_0_#064E3B]'
+                ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
                 : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
             }`}
           >
@@ -2257,7 +2258,11 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                       : 'bg-white/90 dark:bg-[#22123F]/90 backdrop-blur-md border-[#7135B5]/55 dark:border-[#A380FE]/60 text-[#3D2464] dark:text-[#DAB9FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2.5px_0_rgba(113,53,181,0.28),0_4px_12px_rgba(22,13,41,0.18)] dark:shadow-[inset_0_1px_0_rgba(218,185,255,0.14),0_2.5px_0_#160D29,0_6px_14px_rgba(11,5,24,0.38)] hover:border-[#7135B5] dark:hover:border-[#DAB9FF] hover:text-[#58149C] dark:hover:text-white active:translate-y-[2px]'
                   }`}
                 >
-                  <Layers className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                  {mapStyle === 'satellite' ? (
+                    <Satellite className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <MapIcon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                  )}
                 </button>
 
                 <button

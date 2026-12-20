@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, Check, Layers, MapPin, RotateCcw, Shield, Users, X } from 'lucide-react';
+import { Calendar, Check, Filter, Layers, MapPin, RotateCcw, Shield, Users, X } from 'lucide-react';
 import { InstallerLocationStatus, InstallerOnlineStatus } from '../../types/index.ts';
 import { WoMapStatusBucket } from '../../services/woLifecycleService.ts';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
@@ -667,7 +667,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
             <div className="flex items-center justify-between gap-3 pb-3 mb-4 border-b border-[#A380FE]/25 dark:border-[#7135B5]/40 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#7135B5] border border-[#DAB9FF]/45 text-[#F5EEFF] flex items-center justify-center shrink-0">
-                  <KebabFilterIcon className="w-[18px] h-[18px]" />
+                  <Filter className="w-[18px] h-[18px]" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-display font-bold text-[15px] text-[#160D29] dark:text-[#F5EEFF] leading-tight">
@@ -716,7 +716,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
               <div className="flex items-center justify-between gap-3 pb-3 mb-4 border-b border-[#A380FE]/25 dark:border-[#7135B5]/40 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-[#7135B5] border border-[#DAB9FF]/45 text-[#F5EEFF] flex items-center justify-center shrink-0">
-                    <KebabFilterIcon className="w-5 h-5" />
+                    <Filter className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <h2 className="font-display font-bold text-[15px] text-[#160D29] dark:text-[#F5EEFF] leading-tight">
@@ -770,7 +770,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
             : 'min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#884BD0] via-[#7135B5] to-[#511E8A] border border-[#A380FE]/70 text-[#F5EEFF] text-[13px] sm:text-sm font-bold tracking-[0.01em] shadow-[inset_0_1px_0_rgba(218,185,255,0.52),0_3px_0_#2D1052,0_8px_22px_rgba(113,53,181,0.38)] hover:from-[#9559DC] hover:to-[#5C249C] hover:border-[#DAB9FF] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(218,185,255,0.28),0_1px_0_#2D1052,0_4px_12px_rgba(113,53,181,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-[background,border-color,transform,box-shadow] duration-150'
         }
       >
-        <KebabFilterIcon className="w-[18px] h-[18px] text-[#F5EEFF] shrink-0" />
+        <Filter className="w-[18px] h-[18px] text-[#F5EEFF] shrink-0" aria-hidden="true" />
         {!iconOnly && <span>Filter</span>}
         {activeCount > 0 && (
           <span

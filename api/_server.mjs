@@ -24067,13 +24067,18 @@ function mapRowToHistoryEntry(row) {
   };
 }
 function computeEffectiveTrackingStatuses(session, currentLoc, config, nowMs = Date.now()) {
+  const MAX_FUTURE_SKEW_SECONDS = 60;
   const heartbeatMs = session?.lastHeartbeatAt ? new Date(session.lastHeartbeatAt).getTime() : NaN;
-  const secondsSinceHeartbeat = Number.isFinite(heartbeatMs) ? Math.max(0, Math.round((nowMs - heartbeatMs) / 1e3)) : null;
+  const rawHbDeltaSeconds = Number.isFinite(heartbeatMs) ? Math.round((nowMs - heartbeatMs) / 1e3) : null;
+  const isHbFutureSkew = rawHbDeltaSeconds !== null && rawHbDeltaSeconds < -MAX_FUTURE_SKEW_SECONDS;
+  const secondsSinceHeartbeat = rawHbDeltaSeconds !== null && !isHbFutureSkew ? Math.max(0, rawHbDeltaSeconds) : null;
   const isSessionActive = Boolean(session && session.sessionStatus === "active" && !session.logoutAt);
   const onlineStatus = isSessionActive && secondsSinceHeartbeat !== null && secondsSinceHeartbeat <= config.heartbeatTimeoutSeconds ? "Online" : "Offline";
   const locTimeIso = currentLoc?.recordedAt || session?.lastLocationAt || null;
   const locTimeMs = locTimeIso ? new Date(locTimeMsSafe(locTimeIso)).getTime() : NaN;
-  const secondsSinceLocation = Number.isFinite(locTimeMs) ? Math.max(0, Math.round((nowMs - locTimeMs) / 1e3)) : null;
+  const rawLocDeltaSeconds = Number.isFinite(locTimeMs) ? Math.round((nowMs - locTimeMs) / 1e3) : null;
+  const isLocFutureSkew = rawLocDeltaSeconds !== null && rawLocDeltaSeconds < -MAX_FUTURE_SKEW_SECONDS;
+  const secondsSinceLocation = rawLocDeltaSeconds !== null && !isLocFutureSkew ? Math.max(0, rawLocDeltaSeconds) : null;
   const hasValidCoords = Boolean(
     currentLoc && isValidLiveGpsCoordinate(currentLoc.latitude, currentLoc.longitude)
   );
@@ -24082,14 +24087,14 @@ function computeEffectiveTrackingStatuses(session, currentLoc, config, nowMs = D
   if (rawLocStatus === "Permission Denied" || rawLocStatus === "GPS Disabled") {
     locationStatus = rawLocStatus;
   } else if (!hasValidCoords) {
-    if (rawLocStatus === "Location Fresh" && (onlineStatus === "Offline" || secondsSinceLocation !== null && secondsSinceLocation > config.locationStaleThresholdSeconds)) {
+    if (rawLocStatus === "Location Fresh" && (onlineStatus === "Offline" || isLocFutureSkew || secondsSinceLocation !== null && secondsSinceLocation > config.locationStaleThresholdSeconds)) {
       locationStatus = "Location Stale";
     } else if (rawLocStatus === "Location Fresh") {
       locationStatus = "Waiting for GPS";
     } else {
       locationStatus = VALID_LOCATION_STATUSES.has(rawLocStatus) ? rawLocStatus : "Waiting for GPS";
     }
-  } else if (secondsSinceLocation !== null && secondsSinceLocation > config.locationStaleThresholdSeconds) {
+  } else if (isLocFutureSkew || secondsSinceLocation === null || secondsSinceLocation > config.locationStaleThresholdSeconds) {
     locationStatus = "Location Stale";
   } else if (onlineStatus === "Offline" || session?.sessionStatus !== "active") {
     locationStatus = "Location Stale";
@@ -24107,6 +24112,29 @@ function computeEffectiveTrackingStatuses(session, currentLoc, config, nowMs = D
 }
 function locTimeMsSafe(iso) {
   return iso;
+}
+function parseGpsPointTimestamp(raw) {
+  if (raw === void 0 || raw === null) return null;
+  let date;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    const ms = raw < 1e11 ? raw * 1e3 : raw;
+    date = new Date(ms);
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d{9,13}(\.\d+)?$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      const ms = num < 1e11 ? num * 1e3 : num;
+      date = new Date(ms);
+    } else {
+      date = new Date(trimmed);
+    }
+  } else {
+    return null;
+  }
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 function buildInstallerLiveLocationView(installer, session, currentLoc, config, nowMs = Date.now()) {
   if (!installer || !session) return null;
@@ -24138,7 +24166,7 @@ function buildInstallerLiveLocationView(installer, session, currentLoc, config, 
     recordedAt: currentLoc?.recordedAt || null,
     hasValidCoordinates: hasValidCoords,
     isActiveLocation: Boolean(
-      hasValidCoords && session.sessionStatus === "active" && statusInfo.onlineStatus === "Online" && currentLoc?.isActive !== false
+      hasValidCoords && session.sessionStatus === "active" && statusInfo.onlineStatus === "Online" && statusInfo.locationStatus === "Location Fresh" && currentLoc?.isActive !== false
     ),
     secondsSinceHeartbeat: statusInfo.secondsSinceHeartbeat,
     secondsSinceLocation: statusInfo.secondsSinceLocation
@@ -25007,9 +25035,10 @@ async function recordInstallerLocationUpdate(params) {
   const acc = typeof point.accuracy === "number" && Number.isFinite(point.accuracy) && point.accuracy >= 0 ? Math.round(point.accuracy) : null;
   const speed = typeof point.speed === "number" && Number.isFinite(point.speed) && point.speed >= 0 ? Number(point.speed.toFixed(2)) : null;
   const heading = typeof point.heading === "number" && Number.isFinite(point.heading) && point.heading >= 0 ? Number(point.heading.toFixed(1)) : null;
-  const recordedDate = point.timestamp ? new Date(point.timestamp) : /* @__PURE__ */ new Date();
-  if (requireFreshVerification && point.timestamp) {
-    if (Number.isNaN(recordedDate.getTime())) {
+  const hasProvidedTimestamp = point.timestamp !== void 0 && point.timestamp !== null && String(point.timestamp).trim() !== "";
+  const parsedTimestampDate = hasProvidedTimestamp ? parseGpsPointTimestamp(point.timestamp) : null;
+  if (requireFreshVerification && hasProvidedTimestamp) {
+    if (!parsedTimestampDate) {
       return {
         success: false,
         status: 400,
@@ -25017,7 +25046,15 @@ async function recordInstallerLocationUpdate(params) {
         message: "Timestamp koordinat GPS tidak valid."
       };
     }
-    const ageMs = Date.now() - recordedDate.getTime();
+    const ageMs = Date.now() - parsedTimestampDate.getTime();
+    if (ageMs < -6e4) {
+      return {
+        success: false,
+        status: 400,
+        code: "INVALID_GPS_TIMESTAMP",
+        message: "Timestamp koordinat GPS mendahului waktu server secara tidak wajar."
+      };
+    }
     if (ageMs > 12e4) {
       return {
         success: false,
@@ -25027,7 +25064,7 @@ async function recordInstallerLocationUpdate(params) {
       };
     }
   }
-  const recordedIso = Number.isNaN(recordedDate.getTime()) ? (/* @__PURE__ */ new Date()).toISOString() : recordedDate.toISOString();
+  const recordedIso = parsedTimestampDate ? parsedTimestampDate.toISOString() : (/* @__PURE__ */ new Date()).toISOString();
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   let prevCurrent = null;
   if (isSupabaseMode()) {
@@ -25250,8 +25287,8 @@ async function recordInstallerLocationUpdate(params) {
 }
 async function recordInstallerLocationBatch(params) {
   const sortedPoints = [...params.points || []].sort((a, b) => {
-    const ta = a.timestamp ? new Date(a.timestamp).getTime() : 0;
-    const tb = b.timestamp ? new Date(b.timestamp).getTime() : 0;
+    const ta = parseGpsPointTimestamp(a.timestamp)?.getTime() ?? 0;
+    const tb = parseGpsPointTimestamp(b.timestamp)?.getTime() ?? 0;
     return ta - tb;
   });
   if (sortedPoints.length === 0) {

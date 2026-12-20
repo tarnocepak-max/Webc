@@ -181,6 +181,9 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                   className={selectClassName}
                 >
                   <option value="ALL">Semua Vendor ({filterOptions.vendors.length})</option>
+                  {draft.vendorFilter !== 'ALL' && !filterOptions.vendors.includes(draft.vendorFilter) && (
+                    <option value={draft.vendorFilter}>{draft.vendorFilter} (0 hasil)</option>
+                  )}
                   {filterOptions.vendors.map(v => (
                     <option key={v} value={v}>
                       {v}
@@ -200,6 +203,9 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                   className={selectClassName}
                 >
                   <option value="ALL">Semua Area ({filterOptions.areas.length})</option>
+                  {draft.areaFilter !== 'ALL' && !filterOptions.areas.includes(draft.areaFilter) && (
+                    <option value={draft.areaFilter}>{draft.areaFilter} (0 hasil)</option>
+                  )}
                   {filterOptions.areas.map(a => (
                     <option key={a} value={a}>
                       {a}
@@ -219,6 +225,9 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                   className={selectClassName}
                 >
                   <option value="ALL">Semua Leader ({filterOptions.leaders.length})</option>
+                  {draft.leaderFilter !== 'ALL' && !filterOptions.leaders.includes(draft.leaderFilter) && (
+                    <option value={draft.leaderFilter}>{draft.leaderFilter} (0 hasil)</option>
+                  )}
                   {filterOptions.leaders.map(l => (
                     <option key={l} value={l}>
                       {l}
@@ -245,6 +254,9 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
               className={selectClassName}
             >
               <option value="ALL">Semua Teknisi ({filterOptions.techs.length})</option>
+              {draft.techFilter !== 'ALL' && !filterOptions.techs.includes(draft.techFilter) && (
+                <option value={draft.techFilter}>{draft.techFilter} (0 hasil)</option>
+              )}
               {filterOptions.techs.map(t => (
                 <option key={t} value={t}>
                   {t}

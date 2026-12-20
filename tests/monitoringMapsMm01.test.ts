@@ -24,8 +24,10 @@ import {
 } from '../src/components/maps/monitoringMapsHelpers.ts';
 import {
   DEFAULT_GPS_TRACKING_CONFIG,
+  buildInstallerLiveLocationView,
   checkInstallerTrackingReadAccess,
-  computeEffectiveTrackingStatuses
+  computeEffectiveTrackingStatuses,
+  parseGpsPointTimestamp
 } from '../server/installerGpsTrackingService.ts';
 import type {
   InstallerCurrentLocationRecord,
@@ -358,6 +360,79 @@ describe('MM-01 realtime merge, ordering & polling reliability', () => {
     assert.equal(shouldAcceptPollResponse(6, 5, true), true);
     assert.equal(shouldAcceptPollResponse(10, 5, false), false);
   });
+
+  it('MM-02 rejects dateless realtime overwrites and future-skewed events, and recovers from poisoned future records', () => {
+    const valid = makeInstallerView({
+      installerId: 'inst-1',
+      lastLocationAt: isoAgo(20),
+      recordedAt: isoAgo(20),
+      lastHeartbeatAt: isoAgo(15),
+      latitude: -6.26
+    });
+    const dateless = makeInstallerView({
+      installerId: 'inst-1',
+      lastLocationAt: null,
+      recordedAt: null,
+      lastHeartbeatAt: '',
+      logoutAt: null,
+      latitude: -6.99
+    });
+    assert.equal(mergeInstallerRealtimeUpdate([valid], dateless, 'UPSERT', NOW_MS)[0].latitude, -6.26);
+
+    const futureIso = isoAhead(MAX_FUTURE_CLOCK_SKEW_SECONDS + 300);
+    const futureEvent = makeInstallerView({
+      installerId: 'inst-1',
+      lastLocationAt: futureIso,
+      recordedAt: futureIso,
+      lastHeartbeatAt: futureIso,
+      latitude: -6.77
+    });
+    assert.equal(
+      mergeInstallerRealtimeUpdate([valid], futureEvent, 'UPSERT', NOW_MS)[0].latitude,
+      -6.26
+    );
+
+    // If a future-skewed record somehow entered state, a valid authoritative record must replace it
+    const recovered = mergeInstallerRealtimeUpdate([futureEvent], valid, 'UPSERT', NOW_MS);
+    assert.equal(recovered[0].latitude, -6.26);
+    const reconciled = reconcilePolledInstallers([futureEvent], [valid], NOW_MS);
+    assert.equal(reconciled[0].latitude, -6.26);
+    // And valid state must reject a future-skewed or dateless polled entry
+    assert.equal(reconcilePolledInstallers([valid], [futureEvent], NOW_MS)[0].latitude, -6.26);
+    assert.equal(reconcilePolledInstallers([valid], [dateless], NOW_MS)[0].latitude, -6.26);
+  });
+
+  it('MM-02 normalizes Unix seconds vs milliseconds timestamps and rejects invalid/non-fresh backend isActiveLocation', () => {
+    const expectedMs = Date.parse('2026-12-19T08:00:00.000Z');
+    const unixSec = Math.floor(expectedMs / 1000);
+    assert.equal(parseGpsPointTimestamp(unixSec)?.getTime(), expectedMs);
+    assert.equal(parseGpsPointTimestamp(expectedMs)?.getTime(), expectedMs);
+    assert.equal(parseGpsPointTimestamp(String(unixSec))?.getTime(), expectedMs);
+    assert.equal(parseGpsPointTimestamp('2026-12-19T08:00:00.000Z')?.getTime(), expectedMs);
+    assert.equal(parseGpsPointTimestamp('not-a-timestamp'), null);
+    assert.equal(parseGpsPointTimestamp(NaN), null);
+    assert.equal(parseGpsPointTimestamp(-100), null);
+
+    const staleView = buildInstallerLiveLocationView(
+      { id: 'inst-1', name: 'Budi', username: 'budi' },
+      makeSession({ lastHeartbeatAt: isoAgo(10), lastLocationAt: isoAgo(300) }),
+      makeCurrentLoc({ recordedAt: isoAgo(300), locationStatus: 'Location Fresh', isActive: true }),
+      DEFAULT_GPS_TRACKING_CONFIG,
+      NOW_MS
+    );
+    assert.equal(staleView?.onlineStatus, 'Online');
+    assert.equal(staleView?.locationStatus, 'Location Stale');
+    assert.equal(staleView?.isActiveLocation, false);
+
+    const freshView = buildInstallerLiveLocationView(
+      { id: 'inst-1', name: 'Budi', username: 'budi' },
+      makeSession({ lastHeartbeatAt: isoAgo(10), lastLocationAt: isoAgo(20) }),
+      makeCurrentLoc({ recordedAt: isoAgo(20), locationStatus: 'Location Fresh', isActive: true }),
+      DEFAULT_GPS_TRACKING_CONFIG,
+      NOW_MS
+    );
+    assert.equal(freshView?.isActiveLocation, true);
+  });
 });
 
 describe('MM-01 filter helpers, geometry & HTML escaping', () => {
@@ -545,6 +620,11 @@ describe('MM-01 UI/UX, Leaflet optimization & accessibility source contracts', (
     assert.equal(mapsViewSrc.includes('to-[#2E7D8B]'), false);
     assert.equal(mapsViewSrc.includes('RealtimeSyncIndicator'), false);
     assert.equal(mapsViewSrc.includes('globalSyncStatus'), false);
+    assert.ok(mapsViewSrc.includes('if (leaderArea && (!u.area || !isScopeTextMatch(u.area, leaderArea))) return false;'));
+    assert.ok(mapsViewSrc.includes('if (leaderArea && (!item.area || !isScopeTextMatch(item.area, leaderArea))) return false;'));
+    assert.ok(mapsViewSrc.includes('Polling Adaptif'));
+    assert.ok(mapsViewSrc.includes('15000'));
+    assert.ok(filterMenuSrc.includes('(0 hasil)'));
     assert.ok(miniMapSrc.includes('new ResizeObserver'));
     assert.ok(miniMapSrc.includes('orientationchange'));
   });

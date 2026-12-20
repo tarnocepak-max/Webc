@@ -195,13 +195,23 @@ function formatRelativeSecondsId(seconds: number | null): string {
 
 // Status badge & evaluator helpers live in monitoringMapsHelpers.ts
 
-function getRealtimeConnectionBadgeMeta(state: RealtimeConnectionState): {
+function getRealtimeConnectionBadgeMeta(
+  state: RealtimeConnectionState,
+  transport?: string
+): {
   label: string;
   dotCls: string;
   cls: string;
 } {
   switch (state) {
     case 'connected':
+      if (transport === 'delta_polling') {
+        return {
+          label: 'Polling Adaptif',
+          dotCls: 'bg-sky-500',
+          cls: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
+        };
+      }
       return {
         label: 'Realtime Aktif',
         dotCls: 'bg-emerald-500',
@@ -287,6 +297,9 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const [realtimeState, setRealtimeState] = useState<RealtimeConnectionState>(() =>
     supabaseDb.getRealtimeStatus().state
   );
+  const [realtimeTransport, setRealtimeTransport] = useState<string>(() =>
+    supabaseDb.getRealtimeStatus().transport || 'sse'
+  );
 
   // Map & Separated Layer Refs (persistent map instance; zero global clearLayers on single updates)
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -331,6 +344,9 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     const requestSeq = ++pollSeqRef.current;
     pollAbortRef.current = controller;
     pollInFlightRef.current = true;
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, 15000);
 
     try {
       const res = await fetch('/api/installer-tracking/live', {
@@ -345,8 +361,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       }
       if (json && json.success === true) {
         latestAppliedSeqRef.current = requestSeq;
+        const parsedServerMs = json.serverTime ? Date.parse(String(json.serverTime)) : NaN;
+        const refNowMs = Number.isFinite(parsedServerMs) ? parsedServerMs : Date.now();
         if (Array.isArray(json.installers)) {
-          setLiveInstallers(prev => reconcilePolledInstallers(prev, json.installers));
+          setLiveInstallers(prev => reconcilePolledInstallers(prev, json.installers, refNowMs));
         }
         if (json.config) {
           setTrackingConfig(json.config);
@@ -356,6 +374,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
     } finally {
+      window.clearTimeout(timeoutId);
       if (pollAbortRef.current === controller) {
         pollAbortRef.current = null;
         pollInFlightRef.current = false;
@@ -367,26 +386,55 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     isMountedRef.current = true;
     void fetchLiveInstallers();
 
+    // Adaptive recovery polling: realtime SSE is primary; poll reconciles slowly when connected
+    // and faster when recovering from disconnection/polling fallback.
+    let recoveryTimeoutId: number | null = null;
+    const scheduleNextPoll = () => {
+      if (!isMountedRef.current) return;
+      if (recoveryTimeoutId !== null) {
+        window.clearTimeout(recoveryTimeoutId);
+        recoveryTimeoutId = null;
+      }
+      const status = realtimeStateRef.current;
+      const intervalMs = status === 'connected' ? 60000 : 20000;
+      recoveryTimeoutId = window.setTimeout(async () => {
+        if (!isMountedRef.current) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          await fetchLiveInstallers();
+        }
+        scheduleNextPoll();
+      }, intervalMs);
+    };
+    scheduleNextPoll();
+
     const unsubTracking = supabaseDb.subscribeToChanges({
       table: 'installer_tracking',
       onPayload: payload => {
         if (!isMountedRef.current) return;
         const record = payload?.record as InstallerLiveLocationView | undefined;
         if (!record || !record.installerId) return;
-        setLiveInstallers(prev => mergeInstallerRealtimeUpdate(prev, record, payload?.eventType));
-        setNowTickMs(Date.now());
+        const now = Date.now();
+        setLiveInstallers(prev => mergeInstallerRealtimeUpdate(prev, record, payload?.eventType, now));
+        setNowTickMs(now);
       }
     });
 
     const unsubStatus = supabaseDb.subscribeRealtimeStatus(status => {
       if (!isMountedRef.current) return;
+      const prevState = realtimeStateRef.current;
+      realtimeStateRef.current = status.state;
       setRealtimeState(status.state);
+      setRealtimeTransport(status.transport || 'sse');
+      if (prevState === 'connected' && status.state !== 'connected') {
+        scheduleNextPoll();
+      }
     });
 
     // Reconcile full snapshot immediately after realtime reconnection
     const unsubReconnect = supabaseDb.subscribeReconnect(() => {
       if (!isMountedRef.current) return;
       void fetchLiveInstallers({ force: true });
+      scheduleNextPoll();
     });
 
     const unsubConfig = subscribeToGlobalConfigUpdates(evt => {
@@ -402,23 +450,6 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       if (typeof document !== 'undefined' && document.hidden) return;
       setNowTickMs(Date.now());
     }, 15000);
-
-    // Adaptive recovery polling: realtime SSE is primary; poll reconciles slowly when connected
-    // and faster when recovering from disconnection/polling fallback.
-    let recoveryTimeoutId: number | null = null;
-    const scheduleNextPoll = () => {
-      if (!isMountedRef.current) return;
-      const status = realtimeStateRef.current;
-      const intervalMs = status === 'connected' ? 60000 : 20000;
-      recoveryTimeoutId = window.setTimeout(async () => {
-        if (!isMountedRef.current) return;
-        if (typeof document === 'undefined' || !document.hidden) {
-          await fetchLiveInstallers();
-        }
-        scheduleNextPoll();
-      }, intervalMs);
-    };
-    scheduleNextPoll();
 
     const handleVisibilityRecovery = () => {
       if (typeof document !== 'undefined' && !document.hidden && isMountedRef.current) {
@@ -473,7 +504,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       if (u.isDeleted || u.isArchived || u.role !== 'installer' || u.active === false) return false;
       if (!isLeaderMode) return true;
       if (leaderContractor && !isScopeTextMatch(u.contractor, leaderContractor)) return false;
-      if (leaderArea && u.area && !isScopeTextMatch(u.area, leaderArea)) return false;
+      if (leaderArea && (!u.area || !isScopeTextMatch(u.area, leaderArea))) return false;
       return true;
     });
   }, [users, isLeaderMode, leaderContractor, leaderArea]);
@@ -641,7 +672,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       .filter(item => {
         if (isLeaderMode) {
           if (leaderContractor && !isScopeTextMatch(item.contractor, leaderContractor)) return false;
-          if (leaderArea && item.area && !isScopeTextMatch(item.area, leaderArea)) return false;
+          if (leaderArea && (!item.area || !isScopeTextMatch(item.area, leaderArea))) return false;
         } else {
           if (vendorFilter !== 'ALL' && !isScopeTextMatch(item.contractor, vendorFilter)) return false;
           if (areaFilter !== 'ALL' && !isScopeTextMatch(item.area, areaFilter)) return false;
@@ -2362,9 +2393,9 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       {/* STREAMLINED KEBAB FILTER TOOLBAR & REALTIME STATUS                */}
       {/* ================================================================= */}
       {(() => {
-        const rtMeta = getRealtimeConnectionBadgeMeta(realtimeState);
+        const rtMeta = getRealtimeConnectionBadgeMeta(realtimeState, realtimeTransport);
         return (
-          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5 overflow-x-clip">
+          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

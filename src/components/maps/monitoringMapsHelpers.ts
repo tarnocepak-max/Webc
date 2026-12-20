@@ -357,18 +357,26 @@ export function getInstallerEventTimestampMs(record: Partial<InstallerLiveLocati
   return best > 0 ? best : 0;
 }
 
+function isFutureSkewedTimestampMs(tsMs: number, nowMs: number): boolean {
+  if (!Number.isFinite(tsMs) || tsMs <= 0 || !Number.isFinite(nowMs)) return false;
+  return tsMs - nowMs > MAX_FUTURE_CLOCK_SKEW_SECONDS * 1000;
+}
+
 /**
  * Monotonically merges a realtime `installer_tracking` event into the existing list.
  * - Ignores malformed payloads missing `installerId`.
  * - Removes installer cleanly on `DELETE` events.
  * - Never lets an older delayed event overwrite a newer location/heartbeat state.
+ * - Never lets a dateless/invalid-timestamp event overwrite valid timestamped telemetry.
+ * - Allows a valid non-future record to replace a previously poisoned future-skewed record.
  * - Suppresses identical duplicate events to avoid unnecessary React rerenders / marker churn.
  * - Preserves valid coordinates if an online status/heartbeat update omits coords.
  */
 export function mergeInstallerRealtimeUpdate(
   prev: InstallerLiveLocationView[],
   incoming: InstallerLiveLocationView | null | undefined,
-  eventType?: string
+  eventType?: string,
+  nowMs: number = Date.now()
 ): InstallerLiveLocationView[] {
   if (!incoming || typeof incoming !== 'object' || !incoming.installerId) {
     return prev;
@@ -391,9 +399,26 @@ export function mergeInstallerRealtimeUpdate(
   const incomingLocMs = parseValidTimestampMs(incoming.lastLocationAt || incoming.recordedAt);
   const existingEventMs = getInstallerEventTimestampMs(existing);
   const incomingEventMs = getInstallerEventTimestampMs(incoming);
+  const existingIsFuture = isFutureSkewedTimestampMs(existingEventMs, nowMs);
+  const incomingIsFuture = isFutureSkewedTimestampMs(incomingEventMs, nowMs);
 
-  // Reject strictly older out-of-order events
-  if (existingEventMs > 0 && incomingEventMs > 0 && incomingEventMs < existingEventMs) {
+  // Reject events with no valid timestamps when existing record has valid timestamps
+  if (existingEventMs > 0 && incomingEventMs === 0) {
+    return prev;
+  }
+
+  // Reject future-skewed incoming event when existing record is valid and non-future
+  if (existingEventMs > 0 && !existingIsFuture && incomingIsFuture) {
+    return prev;
+  }
+
+  // Reject strictly older out-of-order events (unless replacing a poisoned future-skewed record)
+  if (
+    !existingIsFuture &&
+    existingEventMs > 0 &&
+    incomingEventMs > 0 &&
+    incomingEventMs < existingEventMs
+  ) {
     return prev;
   }
 
@@ -413,9 +438,11 @@ export function mergeInstallerRealtimeUpdate(
     return prev;
   }
 
-  // Keep newer valid coordinates if incoming is merely a newer heartbeat without newer coords
+  // Keep newer valid non-future coordinates if incoming is merely a newer heartbeat without newer coords
   let merged = incoming;
+  const existingLocIsFuture = isFutureSkewedTimestampMs(existingLocMs, nowMs);
   if (
+    !existingLocIsFuture &&
     Number.isFinite(existingLocMs) &&
     Number.isFinite(incomingLocMs) &&
     incomingLocMs < existingLocMs &&
@@ -441,10 +468,12 @@ export function mergeInstallerRealtimeUpdate(
 /**
  * Merges a full polling snapshot cleanly with existing state so an older poll response
  * cannot roll back a newer realtime push event received while the poll was in flight.
+ * Valid non-future polled records are allowed to replace poisoned future-skewed records.
  */
 export function reconcilePolledInstallers(
   prev: InstallerLiveLocationView[],
-  polled: InstallerLiveLocationView[]
+  polled: InstallerLiveLocationView[],
+  nowMs: number = Date.now()
 ): InstallerLiveLocationView[] {
   const prevById = new Map<string, InstallerLiveLocationView>();
   for (const item of prev) {
@@ -461,7 +490,11 @@ export function reconcilePolledInstallers(
     }
     const existingMs = getInstallerEventTimestampMs(existing);
     const incomingMs = getInstallerEventTimestampMs(incoming);
-    if (existingMs > 0 && incomingMs > 0 && incomingMs < existingMs) {
+    const existingIsFuture = isFutureSkewedTimestampMs(existingMs, nowMs);
+    const incomingIsFuture = isFutureSkewedTimestampMs(incomingMs, nowMs);
+    if (existingMs > 0 && !existingIsFuture && (incomingMs === 0 || incomingIsFuture)) {
+      merged.push(existing);
+    } else if (!existingIsFuture && existingMs > 0 && incomingMs > 0 && incomingMs < existingMs) {
       merged.push(existing);
     } else {
       merged.push(incoming);

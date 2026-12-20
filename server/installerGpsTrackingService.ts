@@ -357,6 +357,34 @@ function locTimeMsSafe(iso: string): string {
   return iso;
 }
 
+/**
+ * Parses ISO 8601 strings or Unix epoch timestamps (auto-normalizing seconds to ms).
+ * Returns null if missing, empty, or malformed.
+ */
+export function parseGpsPointTimestamp(raw?: string | number | null): Date | null {
+  if (raw === undefined || raw === null) return null;
+  let date: Date;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    const ms = raw < 1e11 ? raw * 1000 : raw;
+    date = new Date(ms);
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d{9,13}(\.\d+)?$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      const ms = num < 1e11 ? num * 1000 : num;
+      date = new Date(ms);
+    } else {
+      date = new Date(trimmed);
+    }
+  } else {
+    return null;
+  }
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function buildInstallerLiveLocationView(
   installer: any,
   session: InstallerSessionRecord | null | undefined,
@@ -398,6 +426,7 @@ export function buildInstallerLiveLocationView(
       hasValidCoords &&
       session.sessionStatus === 'active' &&
       statusInfo.onlineStatus === 'Online' &&
+      statusInfo.locationStatus === 'Location Fresh' &&
       currentLoc?.isActive !== false
     ),
     secondsSinceHeartbeat: statusInfo.secondsSinceHeartbeat,
@@ -1662,9 +1691,13 @@ export async function recordInstallerLocationUpdate(params: {
       ? Number(point.heading.toFixed(1))
       : null;
 
-  const recordedDate = point.timestamp ? new Date(point.timestamp) : new Date();
-  if (requireFreshVerification && point.timestamp) {
-    if (Number.isNaN(recordedDate.getTime())) {
+  const hasProvidedTimestamp =
+    point.timestamp !== undefined &&
+    point.timestamp !== null &&
+    String(point.timestamp).trim() !== '';
+  const parsedTimestampDate = hasProvidedTimestamp ? parseGpsPointTimestamp(point.timestamp) : null;
+  if (requireFreshVerification && hasProvidedTimestamp) {
+    if (!parsedTimestampDate) {
       return {
         success: false,
         status: 400,
@@ -1672,7 +1705,15 @@ export async function recordInstallerLocationUpdate(params: {
         message: 'Timestamp koordinat GPS tidak valid.'
       };
     }
-    const ageMs = Date.now() - recordedDate.getTime();
+    const ageMs = Date.now() - parsedTimestampDate.getTime();
+    if (ageMs < -60_000) {
+      return {
+        success: false,
+        status: 400,
+        code: 'INVALID_GPS_TIMESTAMP',
+        message: 'Timestamp koordinat GPS mendahului waktu server secara tidak wajar.'
+      };
+    }
     if (ageMs > 120_000) {
       return {
         success: false,
@@ -1682,9 +1723,9 @@ export async function recordInstallerLocationUpdate(params: {
       };
     }
   }
-  const recordedIso = Number.isNaN(recordedDate.getTime())
-    ? new Date().toISOString()
-    : recordedDate.toISOString();
+  const recordedIso = parsedTimestampDate
+    ? parsedTimestampDate.toISOString()
+    : new Date().toISOString();
   const nowIso = new Date().toISOString();
 
   // Check current location for deduplication & distance delta for history insertion
@@ -1976,8 +2017,8 @@ export async function recordInstallerLocationBatch(params: {
   view?: InstallerLiveLocationView | null;
 }> {
   const sortedPoints = [...(params.points || [])].sort((a, b) => {
-    const ta = a.timestamp ? new Date(a.timestamp).getTime() : 0;
-    const tb = b.timestamp ? new Date(b.timestamp).getTime() : 0;
+    const ta = parseGpsPointTimestamp(a.timestamp)?.getTime() ?? 0;
+    const tb = parseGpsPointTimestamp(b.timestamp)?.getTime() ?? 0;
     return ta - tb;
   });
 

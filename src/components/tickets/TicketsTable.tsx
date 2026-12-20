@@ -817,36 +817,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
           )}
         </div>
 
-        {/* Integrated Sub-Tab Switcher: WO Today & WO Assigned */}
+        {/* Integrated Sub-Tab Switcher: WO Assigned & WO Today */}
         <div
           role="tablist"
           aria-label="Kategori Ticket MyRepublic"
           className="pt-3 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] flex flex-wrap items-center gap-2"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeSubTab === 'approval_today'}
-            onClick={() => setActiveSubTab('approval_today')}
-            className={`inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-              activeSubTab === 'approval_today'
-                ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary)] shadow-[0_6px_18px_-6px_rgba(var(--theme-primary-rgb),0.55)] dark:bg-[#7135B5] dark:text-white dark:border-[#A380FE]'
-                : 'bg-[#F8F4FE] text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-soft)] dark:bg-[#160D29] dark:text-[#CEC0E8] dark:border-[#35105E] dark:hover:bg-[#2A164E]'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>WO Today</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
-                activeSubTab === 'approval_today'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-white text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
-              }`}
-            >
-              <AnimatedCount value={serverSummary.totalInCenter} isLoading={isLoading} />
-            </span>
-          </button>
-
           <button
             type="button"
             role="tab"
@@ -889,6 +865,30 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                   isLoading={isWoAssignedTodayLoading && woAssignedTodayCount === null}
                 />
               )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'approval_today'}
+            onClick={() => setActiveSubTab('approval_today')}
+            className={`inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              activeSubTab === 'approval_today'
+                ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary)] shadow-[0_6px_18px_-6px_rgba(var(--theme-primary-rgb),0.55)] dark:bg-[#7135B5] dark:text-white dark:border-[#A380FE]'
+                : 'bg-[#F8F4FE] text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-soft)] dark:bg-[#160D29] dark:text-[#CEC0E8] dark:border-[#35105E] dark:hover:bg-[#2A164E]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>WO Today</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
+                activeSubTab === 'approval_today'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-white text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
+              }`}
+            >
+              <AnimatedCount value={serverSummary.totalInCenter} isLoading={isLoading} />
             </span>
           </button>
         </div>

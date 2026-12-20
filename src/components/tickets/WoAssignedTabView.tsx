@@ -42,7 +42,7 @@ import { AnimatedCount } from '../common/AnimatedCount';
 export interface WoAssignedTabViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onTotalAssignedChange?: (totalAssigned: number) => void;
-  onTotalAssignedTodayChange?: (totalAssignedToday: number) => void;
+  onTotalAssignedTodayChange?: (totalAssignedToday: number, operationalDateWIB?: string) => void;
   externalReloadNonce?: number;
 }
 
@@ -359,8 +359,15 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           setServerTotal(Number(res.data.total || 0));
           const nextTotalAssigned = Number(res.data.totalAssigned || 0);
           setServerTotalAssigned(nextTotalAssigned);
-          if (typeof res.data.totalAssignedToday === 'number') {
-            onTotalAssignedTodayChange?.(res.data.totalAssignedToday);
+          if (
+            typeof res.data.totalAssignedToday === 'number' &&
+            Number.isFinite(res.data.totalAssignedToday) &&
+            res.data.totalAssignedToday >= 0
+          ) {
+            onTotalAssignedTodayChange?.(
+              Math.trunc(res.data.totalAssignedToday),
+              res.data.operationalDateWIB
+            );
           }
           if (res.data.operationalDateWIB) {
             setServerOperationalDateWIB(res.data.operationalDateWIB);

@@ -128,7 +128,11 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     isProgressiveHydrating,
-    ticketMyRepublicCount,
+    woAssignedTodayCount,
+    isWoAssignedTodayLoading,
+    woAssignedTodayError,
+    refreshWoAssignedTodayCount,
+    applyWoAssignedTodayCount,
     revalidateWoView,
     refreshKpiSummary,
     woMutationVersion = 0,
@@ -160,8 +164,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [woAssignedTodayCount, setWoAssignedTodayCount] = useState<number | null>(null);
-  const [isWoAssignedTodayLoading, setIsWoAssignedTodayLoading] = useState(true);
 
   // Live backend KPI drilldown state (bypasses client-cached scopedTickets filtering)
   const [drilldownTickets, setDrilldownTickets] = useState<Ticket[]>([]);
@@ -353,39 +355,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     void fetchDailyMonitoring(hasLoadedOnceRef.current ? 'sync' : 'initial');
   }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
 
-  const handleTotalAssignedTodayChange = useCallback((count: number) => {
-    setWoAssignedTodayCount(count);
-    setIsWoAssignedTodayLoading(false);
-  }, []);
-
-  // Keep WO Assigned daily WIB badge authoritative even before switching away from WO Today tab
-  useEffect(() => {
-    if (activeSubTab === 'wo_assigned') return;
-    const controller = new AbortController();
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await supabaseDb.fetchTicketMyRepublicAssigned(
-          { page: 1, limit: 1 },
-          controller.signal
-        );
-        if (cancelled || controller.signal.aborted) return;
-        if (res.success && res.data && typeof res.data.totalAssignedToday === 'number') {
-          setWoAssignedTodayCount(res.data.totalAssignedToday);
-        }
-      } catch {
-        // Silent background badge sync; keep last known value on transient failures
-      } finally {
-        if (!cancelled && !controller.signal.aborted) {
-          setIsWoAssignedTodayLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [activeSubTab, reloadNonce, todayWIB, ticketMyRepublicCount]);
+  const handleTotalAssignedTodayChange = useCallback(
+    (count: number, dateWIB?: string) => {
+      applyWoAssignedTodayCount(count, dateWIB);
+    },
+    [applyWoAssignedTodayCount]
+  );
 
   const mapSortKeyToDrilldown = useCallback((key: SortKey): import('../../types/index.ts').WOKpiDrilldownSortBy => {
     switch (key) {
@@ -611,13 +586,15 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       await Promise.all([
         fetchLiveKpiDrilldown('manual'),
         revalidateWoView('ticket_myrepublic', { force: true, silent: true }),
-        refreshKpiSummary({ force: true })
+        refreshKpiSummary({ force: true }),
+        refreshWoAssignedTodayCount({ force: true })
       ]);
       return;
     }
     await Promise.all([
       fetchDailyMonitoring('manual'),
-      revalidateWoView('ticket_myrepublic', { force: true, silent: true })
+      revalidateWoView('ticket_myrepublic', { force: true, silent: true }),
+      refreshWoAssignedTodayCount({ force: true })
     ]);
   };
 
@@ -885,19 +862,33 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             <span>WO Assigned</span>
             <span
               data-testid="ticket-myrepublic-wo-assigned-badge"
-              title="Jumlah WO yang di-assign hari ini (Asia/Jakarta / WIB)"
-              aria-label={`${woAssignedTodayCount ?? 0} WO di-assign hari ini (WIB)`}
+              data-loading={isWoAssignedTodayLoading ? 'true' : 'false'}
+              data-error={woAssignedTodayError ? 'true' : 'false'}
+              title={
+                woAssignedTodayError
+                  ? `Gagal memuat jumlah WO Assigned hari ini (WIB): ${woAssignedTodayError}`
+                  : 'Jumlah WO yang di-assign hari ini (Asia/Jakarta / WIB)'
+              }
+              aria-label={
+                woAssignedTodayCount === null && woAssignedTodayError
+                  ? 'Gagal memuat jumlah WO di-assign hari ini (WIB)'
+                  : `${woAssignedTodayCount ?? 0} WO di-assign hari ini (WIB)`
+              }
               className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
                 activeSubTab === 'wo_assigned'
                   ? 'bg-white/20 text-white'
                   : 'bg-white text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
               }`}
             >
-              <AnimatedCount
-                value={woAssignedTodayCount ?? 0}
-                formatter={v => String(Math.round(v))}
-                isLoading={isWoAssignedTodayLoading && woAssignedTodayCount === null}
-              />
+              {woAssignedTodayCount === null && woAssignedTodayError ? (
+                '—'
+              ) : (
+                <AnimatedCount
+                  value={woAssignedTodayCount ?? 0}
+                  formatter={v => String(Math.round(v))}
+                  isLoading={isWoAssignedTodayLoading && woAssignedTodayCount === null}
+                />
+              )}
             </span>
           </button>
         </div>

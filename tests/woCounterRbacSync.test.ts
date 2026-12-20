@@ -173,9 +173,9 @@ test('Ticket MyRepublic WO Assigned computes exact aggregate count with unique W
   );
   assert.equal(ticketsTableSrc.includes('.slice(0, 60)'), false);
   assert.equal(woAssignedViewSrc.includes('.slice(0, 80)'), false);
-  assert.match(ticketsTableSrc, /ticketMyRepublicCount/);
-  assert.match(sidebarSrc, /ticketMyRepublicCount/);
-  assert.match(androidBottomNavSrc, /ticketMyRepublicCount/);
+  assert.match(ticketsTableSrc, /woAssignedTodayCount/);
+  assert.match(sidebarSrc, /woAssignedTodayCount/);
+  assert.match(androidBottomNavSrc, /woAssignedTodayCount/);
   assert.equal(ticketsTableSrc.includes('useState<number>(0)'), false);
 });
 
@@ -330,7 +330,7 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
   const superAdminItems = buildAndroidBottomNavItems({
     role: 'super_admin',
     hasPermission: (p) => hasPermission('super_admin', p),
-    totalActiveTickets: 12,
+    woAssignedTodayCount: 12,
     butuhApprovalCount: 4,
     unreadMessages: 2,
     isMenuOpen: false,
@@ -345,7 +345,7 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
   const dispatchItems = buildAndroidBottomNavItems({
     role: 'dispatch',
     hasPermission: (p) => hasPermission('dispatch', p),
-    totalActiveTickets: 12,
+    woAssignedTodayCount: 12,
     butuhApprovalCount: 3,
     unreadMessages: 0,
     isMenuOpen: false,
@@ -359,7 +359,7 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
     const blockedItems = buildAndroidBottomNavItems({
       role: blockedRole,
       hasPermission: (p) => hasPermission(blockedRole, p),
-      totalActiveTickets: 0,
+      woAssignedTodayCount: 0,
       butuhApprovalCount: 5,
       unreadMessages: 0,
       isMenuOpen: false,
@@ -490,7 +490,7 @@ test('Ticket MyRepublic badge count synchronizes identically across Dashboard WO
     const navItems = buildAndroidBottomNavItems({
       role: 'super_admin',
       hasPermission: (p) => hasPermission('super_admin', p),
-      ticketMyRepublicCount: sharedCount,
+      woAssignedTodayCount: sharedCount,
       butuhApprovalCount: 5,
       unreadMessages: 0,
       isMenuOpen: false,

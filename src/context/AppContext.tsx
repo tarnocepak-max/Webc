@@ -618,6 +618,12 @@ interface AppContextType {
   overdueSummary: OverdueSummaryMetrics;
   classificationSummary: WoClassificationSummary;
   ticketMyRepublicCount: number;
+  woAssignedTodayCount: number | null;
+  isWoAssignedTodayLoading: boolean;
+  woAssignedTodayError: string | null;
+  woAssignedTodayDateWIB: string | null;
+  refreshWoAssignedTodayCount: (options?: { force?: boolean; silent?: boolean }) => Promise<number | null>;
+  applyWoAssignedTodayCount: (count: number, operationalDateWIB?: string) => void;
   refreshOverdueTickets: () => Promise<void>;
   refreshActiveTickets: (options?: { userInitiated?: boolean; silent?: boolean }) => Promise<void>;
   refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
@@ -4896,6 +4902,143 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [refreshKpiSummary]
   );
 
+  const [woAssignedTodayCount, setWoAssignedTodayCount] = useState<number | null>(null);
+  const [isWoAssignedTodayLoading, setIsWoAssignedTodayLoading] = useState<boolean>(false);
+  const [woAssignedTodayError, setWoAssignedTodayError] = useState<string | null>(null);
+  const [woAssignedTodayDateWIB, setWoAssignedTodayDateWIB] = useState<string | null>(null);
+  const woAssignedTodayAbortRef = useRef<AbortController | null>(null);
+  const woAssignedTodayInFlightRef = useRef<{
+    dedupeKey: string;
+    promise: Promise<number | null>;
+  } | null>(null);
+  const lastWoAssignedTodayFetchAtRef = useRef<number>(0);
+
+  const applyWoAssignedTodayCount = React.useCallback((count: number, operationalDateWIB?: string) => {
+    const role = currentUserRef.current?.role;
+    if (role !== 'super_admin' && role !== 'dispatch') return;
+    if (role === 'dispatch' && staffAccessModeRef.current === 'LEAVE_RESTRICTED') return;
+    if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return;
+    const normalized = Math.trunc(count);
+    setWoAssignedTodayCount(normalized);
+    setWoAssignedTodayError(null);
+    setIsWoAssignedTodayLoading(false);
+    if (operationalDateWIB && typeof operationalDateWIB === 'string') {
+      setWoAssignedTodayDateWIB(operationalDateWIB);
+    }
+    lastWoAssignedTodayFetchAtRef.current = Date.now();
+  }, []);
+
+  const refreshWoAssignedTodayCount = React.useCallback(
+    async (opts?: { force?: boolean; silent?: boolean }): Promise<number | null> => {
+      if (!hasActiveAuthSession() || !isLoggedInRef.current || currentUserRef.current?.mustChangePassword) {
+        return null;
+      }
+      const role = currentUserRef.current?.role;
+      const isAuthorized = role === 'super_admin' || role === 'dispatch';
+      const isLeaveBlocked = role === 'dispatch' && staffAccessModeRef.current === 'LEAVE_RESTRICTED';
+      if (!isAuthorized || isLeaveBlocked) {
+        if (woAssignedTodayAbortRef.current) {
+          woAssignedTodayAbortRef.current.abort();
+          woAssignedTodayAbortRef.current = null;
+        }
+        woAssignedTodayInFlightRef.current = null;
+        setWoAssignedTodayCount(null);
+        setWoAssignedTodayError(null);
+        setWoAssignedTodayDateWIB(null);
+        setIsWoAssignedTodayLoading(false);
+        return null;
+      }
+
+      const now = Date.now();
+      const dedupeKey = `${currentUserRef.current?.id || ''}|${role}|${todayWIB}`;
+      const existing = woAssignedTodayInFlightRef.current;
+      if (!opts?.force && existing && existing.dedupeKey === dedupeKey) {
+        return existing.promise;
+      }
+      if (!opts?.force && now - lastWoAssignedTodayFetchAtRef.current < 2_500) {
+        return null;
+      }
+
+      const seq = syncSeqGuardRef.current.next('wo_assigned_today');
+      const capturedEpoch = authEpochRef.current.getEpoch();
+      const capturedUserId = currentUserRef.current?.id || '';
+      if (woAssignedTodayAbortRef.current) {
+        woAssignedTodayAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      woAssignedTodayAbortRef.current = controller;
+      lastWoAssignedTodayFetchAtRef.current = now;
+
+      if (!opts?.silent) {
+        setIsWoAssignedTodayLoading(true);
+      }
+
+      const requestPromise = (async (): Promise<number | null> => {
+        try {
+          const res = await supabaseDb.fetchTicketMyRepublicAssigned(
+            { page: 1, limit: 1 },
+            controller.signal
+          );
+          if (
+            controller.signal.aborted ||
+            !isLoggedInRef.current ||
+            !authEpochRef.current.isCurrent(capturedEpoch, capturedUserId) ||
+            !syncSeqGuardRef.current.isLatest('wo_assigned_today', seq)
+          ) {
+            return null;
+          }
+          if (!res.success || !res.data) {
+            if (res.error?.code === 'ABORTED') return null;
+            setWoAssignedTodayError(
+              res.error?.message || 'Gagal memuat jumlah WO Assigned hari ini (WIB).'
+            );
+            return null;
+          }
+          const nextCount = res.data.totalAssignedToday;
+          if (typeof nextCount !== 'number' || !Number.isFinite(nextCount) || nextCount < 0) {
+            setWoAssignedTodayError(
+              'Respons server tidak menyertakan totalAssignedToday yang valid.'
+            );
+            return null;
+          }
+          const normalized = Math.trunc(nextCount);
+          setWoAssignedTodayCount(normalized);
+          setWoAssignedTodayError(null);
+          if (res.data.operationalDateWIB) {
+            setWoAssignedTodayDateWIB(res.data.operationalDateWIB);
+          }
+          return normalized;
+        } catch (err: any) {
+          if (
+            err?.name === 'AbortError' ||
+            controller.signal.aborted ||
+            !syncSeqGuardRef.current.isLatest('wo_assigned_today', seq)
+          ) {
+            return null;
+          }
+          setWoAssignedTodayError(
+            err?.message || 'Gagal memuat jumlah WO Assigned hari ini (WIB).'
+          );
+          return null;
+        } finally {
+          if (woAssignedTodayInFlightRef.current?.promise === requestPromise) {
+            woAssignedTodayInFlightRef.current = null;
+          }
+          if (woAssignedTodayAbortRef.current === controller) {
+            woAssignedTodayAbortRef.current = null;
+          }
+          if (syncSeqGuardRef.current.isLatest('wo_assigned_today', seq)) {
+            setIsWoAssignedTodayLoading(false);
+          }
+        }
+      })();
+
+      woAssignedTodayInFlightRef.current = { dedupeKey, promise: requestPromise };
+      return requestPromise;
+    },
+    [todayWIB]
+  );
+
   const kpiScopeIdentityKey = isLoggedIn
     ? `${currentUser?.id || ''}|${currentUser?.role || ''}|${currentUser?.contractorId || ''}|${currentUser?.contractor || ''}|${currentUser?.area || ''}`
     : '__logged_out__';
@@ -4904,19 +5047,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (prevKpiScopeIdentityRef.current !== kpiScopeIdentityKey) {
       prevKpiScopeIdentityRef.current = kpiScopeIdentityKey;
-      // Invalidate any in-flight KPI refresh from the previous session/role/scope
+      // Invalidate any in-flight KPI & WO Assigned daily count refresh from the previous session/role/scope
       syncSeqGuardRef.current.next('kpi');
+      syncSeqGuardRef.current.next('wo_assigned_today');
       if (kpiAbortRef.current) {
         kpiAbortRef.current.abort();
         kpiAbortRef.current = null;
       }
+      if (woAssignedTodayAbortRef.current) {
+        woAssignedTodayAbortRef.current.abort();
+        woAssignedTodayAbortRef.current = null;
+      }
       kpiInFlightRef.current = null;
+      woAssignedTodayInFlightRef.current = null;
+      lastWoAssignedTodayFetchAtRef.current = 0;
       dashboardActivationInFlightRef.current = null;
       setWoMutationVersion(0);
       setKpiSummary(null);
       setKpiError(null);
       setLastKpiUpdatedAt(null);
       setIsKpiLoading(false);
+      setWoAssignedTodayCount(null);
+      setWoAssignedTodayError(null);
+      setWoAssignedTodayDateWIB(null);
+      setIsWoAssignedTodayLoading(false);
       setActiveKpiDrilldown(null);
       setKpiContractorFilter('ALL');
       setKpiAreaFilter('ALL');
@@ -4929,6 +5083,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     kpiRefreshTimerRef.current = setTimeout(() => {
       setWoMutationVersion(v => v + 1);
       refreshKpiSummary({ silent: true, reason: 'realtime_invalidation' }).catch(() => {});
+      const role = currentUserRef.current?.role;
+      if (
+        (role === 'super_admin' || role === 'dispatch') &&
+        !(role === 'dispatch' && staffAccessModeRef.current === 'LEAVE_RESTRICTED')
+      ) {
+        refreshWoAssignedTodayCount({ force: true, silent: true }).catch(() => {});
+      }
     }, 350);
   };
 
@@ -4946,6 +5107,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       kpiInFlightRef.current = null;
     };
   }, [isLoggedIn, currentUser?.mustChangePassword, todayWIB, kpiContractorFilter, kpiAreaFilter, kpiScopeIdentityKey, refreshKpiSummary]);
+
+  useEffect(() => {
+    const role = currentUser?.role;
+    const isAuthorized = role === 'super_admin' || role === 'dispatch';
+    const isLeaveRestrictedUser = role === 'dispatch' && staffAccessMode === 'LEAVE_RESTRICTED';
+    if (!isLoggedIn || currentUser?.mustChangePassword || !isAuthorized || isLeaveRestrictedUser) {
+      syncSeqGuardRef.current.next('wo_assigned_today');
+      if (woAssignedTodayAbortRef.current) {
+        woAssignedTodayAbortRef.current.abort();
+        woAssignedTodayAbortRef.current = null;
+      }
+      woAssignedTodayInFlightRef.current = null;
+      setWoAssignedTodayCount(null);
+      setWoAssignedTodayError(null);
+      setWoAssignedTodayDateWIB(null);
+      setIsWoAssignedTodayLoading(false);
+      return;
+    }
+    refreshWoAssignedTodayCount({ force: true, silent: false }).catch(() => {});
+    return () => {
+      if (woAssignedTodayAbortRef.current) {
+        woAssignedTodayAbortRef.current.abort();
+        woAssignedTodayAbortRef.current = null;
+      }
+      woAssignedTodayInFlightRef.current = null;
+    };
+  }, [isLoggedIn, currentUser?.mustChangePassword, currentUser?.role, staffAccessMode, todayWIB, kpiScopeIdentityKey, refreshWoAssignedTodayCount]);
 
   const globalSyncStatus = React.useMemo(
     () =>
@@ -12581,6 +12769,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         overdueSummary,
         classificationSummary,
         ticketMyRepublicCount,
+        woAssignedTodayCount,
+        isWoAssignedTodayLoading,
+        woAssignedTodayError,
+        woAssignedTodayDateWIB,
+        refreshWoAssignedTodayCount,
+        applyWoAssignedTodayCount,
         refreshOverdueTickets,
         refreshActiveTickets,
         refreshTicketById,

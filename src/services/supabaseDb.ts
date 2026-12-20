@@ -2652,13 +2652,26 @@ export class SupabaseRepository {
         error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memuat WO Assigned Ticket MyRepublic')
       };
     }
+    if (
+      typeof json.totalAssignedToday !== 'number' ||
+      !Number.isFinite(json.totalAssignedToday) ||
+      json.totalAssignedToday < 0
+    ) {
+      return {
+        success: false,
+        error: {
+          code: 'INVALID_PAYLOAD',
+          message: 'Respons server tidak menyertakan totalAssignedToday yang valid.'
+        }
+      };
+    }
     return {
       success: true,
       data: {
         tickets: Array.isArray(json.tickets) ? json.tickets : [],
         total: Number(json.total || 0),
         totalAssigned: Number(json.totalAssigned || 0),
-        totalAssignedToday: Number(json.totalAssignedToday ?? 0),
+        totalAssignedToday: Math.trunc(json.totalAssignedToday),
         page: Number(json.page || 1),
         limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
         totalPages: Number(json.totalPages || 1),

@@ -24,9 +24,7 @@ export interface BuildAndroidBottomNavItemsParams {
   role?: string | null;
   hasPermission?: (permission: Permission) => boolean;
   verifNavMenuItem?: { visible?: boolean; roles?: string[] } | null;
-  ticketMyRepublicCount?: number;
-  /** @deprecated Use ticketMyRepublicCount (WO Assigned Aggregate Count) */
-  totalActiveTickets?: number;
+  woAssignedTodayCount?: number | null;
   butuhApprovalCount: number;
   unreadMessages: number;
   isMenuOpen: boolean;
@@ -41,8 +39,7 @@ export function buildAndroidBottomNavItems(
     role,
     hasPermission,
     verifNavMenuItem,
-    ticketMyRepublicCount,
-    totalActiveTickets,
+    woAssignedTodayCount,
     butuhApprovalCount,
     unreadMessages,
     isMenuOpen,
@@ -53,9 +50,13 @@ export function buildAndroidBottomNavItems(
   const isSuperOrDispatch = role === 'super_admin' || role === 'dispatch';
   const canImportWO = role === 'super_admin';
   const canSeeVerification = canAccessVerificationDesk(role, hasPermission, verifNavMenuItem);
-  const resolvedTicketMyRepublicCount = isSuperOrDispatch
-    ? Number(ticketMyRepublicCount ?? totalActiveTickets ?? 0)
-    : 0;
+  const resolvedTicketMyRepublicCount =
+    isSuperOrDispatch &&
+    typeof woAssignedTodayCount === 'number' &&
+    Number.isFinite(woAssignedTodayCount) &&
+    woAssignedTodayCount > 0
+      ? Math.trunc(woAssignedTodayCount)
+      : 0;
 
   const list: DynamicCurvedNavItem[] = [
     {
@@ -140,8 +141,11 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
     currentUser,
     totalLiveChatUnreadCount,
     hasPermission,
-    ticketMyRepublicCount
+    woAssignedTodayCount,
+    staffAccessMode
   } = useApp();
+  const isLeaveRestricted =
+    currentUser.role === 'dispatch' && staffAccessMode === 'LEAVE_RESTRICTED';
   const unreadMessages = totalLiveChatUnreadCount;
   const { config, standaloneMenus } = useUIConfig();
   const { isHidden } = useBottomNavVisibility();
@@ -179,7 +183,7 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
         role: currentUser.role,
         hasPermission,
         verifNavMenuItem,
-        ticketMyRepublicCount,
+        woAssignedTodayCount: isLeaveRestricted ? null : woAssignedTodayCount,
         butuhApprovalCount,
         unreadMessages,
         isMenuOpen,
@@ -190,7 +194,8 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
       currentUser.role,
       hasPermission,
       verifNavMenuItem,
-      ticketMyRepublicCount,
+      isLeaveRestricted,
+      woAssignedTodayCount,
       butuhApprovalCount,
       unreadMessages,
       isMenuOpen,

@@ -104,7 +104,8 @@ function renderFullSidebarSsr(options: {
     hasPermission: (p: string) => permSet.has(p),
     rolePermissions: { ...DEFAULT_ROLE_PERMISSIONS },
     totalLiveChatUnreadCount: unreadLiveChat,
-    ticketMyRepublicCount
+    ticketMyRepublicCount,
+    woAssignedTodayCount: ticketMyRepublicCount
   };
 
   const mockUiConfigValue: any = {

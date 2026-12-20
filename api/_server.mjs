@@ -2503,6 +2503,29 @@ function getDaysInMonth(year, month) {
       return 31;
   }
 }
+function getJakartaDateString(offsetDays = 0, baseDate = /* @__PURE__ */ new Date()) {
+  try {
+    const dtf = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    });
+    if (offsetDays === 0) {
+      return dtf.format(baseDate);
+    }
+    const parts = dtf.formatToParts(baseDate);
+    const y = parseInt(parts.find((p) => p.type === "year")?.value || "1970", 10);
+    const m = parseInt(parts.find((p) => p.type === "month")?.value || "1", 10) - 1;
+    const d = parseInt(parts.find((p) => p.type === "day")?.value || "1", 10);
+    const shifted = new Date(Date.UTC(y, m, d + offsetDays, 12, 0, 0));
+    return dtf.format(shifted);
+  } catch {
+    const d = /* @__PURE__ */ new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+}
 function parseAppointmentDate(input) {
   if (input === null || input === void 0) {
     return {
@@ -2670,6 +2693,12 @@ function getTicketAppointmentDate(ticket) {
     }
   }
   return null;
+}
+function getOperationalTodayDate(overrideDate) {
+  if (overrideDate && /^\d{4}-\d{2}-\d{2}$/.test(overrideDate.trim())) {
+    return overrideDate.trim();
+  }
+  return getJakartaDateString(0);
 }
 
 // src/services/importWhitelistCore.ts
@@ -21570,6 +21599,58 @@ function scopeWoAssignedPool(allTickets, scopedTickets, actorRole) {
   }
   return Array.from(deduped.values());
 }
+function parseValidAssignmentTimestamp(raw) {
+  const clean = cleanDisplayText(raw);
+  if (!clean) return null;
+  const isoDatePrefix = clean.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s]|$)/);
+  if (isoDatePrefix && !parseAppointmentDate(isoDatePrefix[1]).isValid) {
+    return null;
+  }
+  const parsedDate = parseAppointmentDate(clean);
+  if (parsedDate.isValid && parsedDate.date) {
+    const hasTimeOrTz = clean.includes(":") || /t\d{2}/i.test(clean) || /gmt|utc|z$/i.test(clean) || /[+-]\d{2}:?\d{2}$/.test(clean);
+    if (hasTimeOrTz) {
+      const dt3 = new Date(clean);
+      if (Number.isNaN(dt3.getTime())) return null;
+      const dateWIB2 = toWibDateOnly(dt3.toISOString());
+      if (!dateWIB2 || !/^\d{4}-\d{2}-\d{2}$/.test(dateWIB2)) return null;
+      return { iso: dt3.toISOString(), ms: dt3.getTime(), dateWIB: dateWIB2 };
+    }
+    const dt2 = /* @__PURE__ */ new Date(`${parsedDate.date}T00:00:00.000+07:00`);
+    if (Number.isNaN(dt2.getTime())) return null;
+    return { iso: clean, ms: dt2.getTime(), dateWIB: parsedDate.date };
+  }
+  if (!clean.includes(":") && !/gmt|utc/i.test(clean)) {
+    return null;
+  }
+  const dt = new Date(clean);
+  if (Number.isNaN(dt.getTime())) return null;
+  const dateWIB = toWibDateOnly(dt.toISOString());
+  if (!dateWIB || !/^\d{4}-\d{2}-\d{2}$/.test(dateWIB)) return null;
+  return { iso: dt.toISOString(), ms: dt.getTime(), dateWIB };
+}
+function getTicketLatestAssignmentTimestamp(ticket) {
+  if (!ticket || typeof ticket !== "object") return "";
+  const candidates = [ticket.reassignedAt, ticket.assignedAt, ticket.dateAssignTechnician];
+  let latest = null;
+  for (const candidate of candidates) {
+    const parsed = parseValidAssignmentTimestamp(candidate);
+    if (!parsed) continue;
+    if (!latest || parsed.ms > latest.ms) {
+      latest = parsed;
+    }
+  }
+  return latest ? latest.iso : "";
+}
+function isTicketAssignedTodayWIB(ticket, referenceTodayWIB) {
+  if (!isTicketAssignedToTechnician(ticket)) return false;
+  const latestIso = getTicketLatestAssignmentTimestamp(ticket);
+  if (!latestIso) return false;
+  const parsed = parseValidAssignmentTimestamp(latestIso);
+  if (!parsed) return false;
+  const todayWib = getOperationalTodayDate(referenceTodayWIB);
+  return parsed.dateWIB === todayWib;
+}
 function validateWoAssignedDateRange(fromInput, toInput, fieldLabel = "Tanggal") {
   const rawFrom = String(fromInput || "").trim();
   const rawTo = String(toInput || "").trim();
@@ -21694,8 +21775,13 @@ var VALID_WO_ASSIGNED_SORT_KEYS = [
   "statusWo",
   "statusApproval"
 ];
-function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}) {
+function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}, referenceTodayWIB) {
   const pool = scopeWoAssignedPool(rawTickets, rawTickets, actor.role);
+  const operationalDateWIB = getOperationalTodayDate(referenceTodayWIB);
+  const totalAssignedToday = pool.reduce(
+    (acc, ticket) => acc + (isTicketAssignedTodayWIB(ticket, operationalDateWIB) ? 1 : 0),
+    0
+  );
   const selectedArea = String(query.area || "ALL").trim();
   const selectedContractor = String(query.contractor || "ALL").trim();
   const selectedCluster = String(query.cluster || "ALL").trim();
@@ -21747,6 +21833,7 @@ function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}) {
     tickets: pagedTickets,
     total,
     totalAssigned: pool.length,
+    totalAssignedToday,
     page: safePage,
     limit: isAllLimit ? "ALL" : numericLimit,
     totalPages,
@@ -53356,7 +53443,8 @@ async function createExpressApp(options) {
           sortDir: typeof req.query.sortDir === "string" ? req.query.sortDir : "desc",
           page: typeof req.query.page === "string" ? Number(req.query.page) : 1,
           limit: typeof req.query.limit === "string" ? req.query.limit : 25
-        }
+        },
+        todayWIB
       );
       return res.json({
         success: true,

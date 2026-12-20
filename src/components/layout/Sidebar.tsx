@@ -178,7 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     hasPermission,
     rolePermissions,
     totalLiveChatUnreadCount,
-    ticketMyRepublicCount,
+    woAssignedTodayCount,
     staffAccessMode
   } = useApp();
   const {
@@ -535,12 +535,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ariaLabel: `${overdueSummary.totalOverdue} work order overdue`
         };
       }
-      if (itemId === 'tickets' && ticketMyRepublicCount > 0) {
+      if (
+        itemId === 'tickets' &&
+        (userRole === 'super_admin' || userRole === 'dispatch') &&
+        typeof woAssignedTodayCount === 'number' &&
+        Number.isFinite(woAssignedTodayCount) &&
+        woAssignedTodayCount > 0
+      ) {
+        const count = Math.trunc(woAssignedTodayCount);
         return {
-          text: ticketMyRepublicCount,
+          text: count,
           color: 'purple',
           exact: true,
-          ariaLabel: `${ticketMyRepublicCount} work order aktif`
+          ariaLabel: `${count} work order aktif`
         };
       }
       if (defaultBadge !== undefined) {
@@ -548,7 +555,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
       return null;
     },
-    [butuhApprovalCount, totalLiveChatUnreadCount, unassignedCount, overdueSummary.totalOverdue, ticketMyRepublicCount]
+    [isLeaveRestricted, userRole, butuhApprovalCount, totalLiveChatUnreadCount, unassignedCount, overdueSummary.totalOverdue, woAssignedTodayCount]
   );
 
   // KHUSUS ROLE INSTALLER: Sidebar HILANG SEPENUHNYA (Bottom Navigation ONLY)

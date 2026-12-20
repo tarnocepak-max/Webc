@@ -37,6 +37,7 @@ import {
 } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { useToast } from '../../context/ToastContext';
 import { getAuthHeaders } from '../../services/authService';
 import { supabaseDb } from '../../services/supabaseDb';
@@ -284,14 +285,22 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const [isSyncingMap, setIsSyncingMap] = useState<boolean>(false);
   const [tileOfflineWarning, setTileOfflineWarning] = useState<boolean>(false);
 
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y({
+    isOpen: Boolean(lightboxImage),
+    containerRef: lightboxRef,
+    onClose: () => setLightboxImage(null),
+    trapFocus: true,
+    restoreFocus: true
+  });
+
   // Close transient overlays on Escape key
   useEffect(() => {
-    if (!lightboxImage && !showNoGpsDrawer && !showLegend) return;
+    if (!showNoGpsDrawer && !showLegend) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (lightboxImage) {
-        setLightboxImage(null);
-      } else if (showLegend) {
+      if (e.key !== 'Escape' || lightboxImage) return;
+      if (showLegend) {
         setShowLegend(false);
       } else if (showNoGpsDrawer) {
         setShowNoGpsDrawer(false);
@@ -1608,7 +1617,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           <button
             type="button"
             onClick={() => setSelectedInstallerId(null)}
-            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl bg-[#F5EEFF] dark:bg-[#261942] border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-xs font-bold text-[#3D2464] dark:text-[#DAB9FF] hover:border-[#DAB9FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#F5EEFF] dark:bg-[#261942] border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-xs font-bold text-[#3D2464] dark:text-[#DAB9FF] hover:border-[#58149C] dark:hover:border-[#DAB9FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             Lihat WO
           </button>
@@ -1712,7 +1721,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicket(activeWo, 'overview')}
-              className="min-h-[44px] sm:min-h-[38px] px-3.5 rounded-xl bg-[#7135B5] border border-[#A380FE]/50 text-[#F5EEFF] text-[13px] font-bold shrink-0 cursor-pointer hover:bg-[#582294] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors whitespace-nowrap"
+              className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl bg-[#7135B5] border border-[#A380FE]/50 text-[#F5EEFF] text-[13px] font-bold shrink-0 cursor-pointer hover:bg-[#582294] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-colors whitespace-nowrap"
             >
               Buka WO
             </button>
@@ -1731,7 +1740,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 openCoordinatesInGoogleMaps(selectedInstaller.latitude, selectedInstaller.longitude);
               }
             }}
-            className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+            className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
           >
             <Navigation className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
             <span className="truncate">Google Maps</span>
@@ -1763,7 +1772,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 toast.warning(waRes.error || `Nomor telepon tidak valid (${phone}).`, 'Kontak');
               }
             }}
-            className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+            className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
           >
             <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
             <span className="truncate">Hubungi</span>
@@ -1781,7 +1790,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     if (!selectedTicket || !selectedVerification) {
       return (
         <div className="mj-tactile-card p-6 text-center space-y-2.5 border border-[var(--theme-border)] dark:border-[#3b1d78]">
-          <MapPin className="w-8 h-8 text-[var(--theme-primary)] dark:text-[#7C3AED] mx-auto opacity-75" />
+          <MapPin className="w-8 h-8 text-[var(--theme-primary)] dark:text-[#DAB9FF] mx-auto opacity-85" aria-hidden="true" />
           <div className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
             Pilih Pin WO atau Teknisi di Peta
           </div>
@@ -1825,7 +1834,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           </h3>
 
           <div className="flex items-start gap-1.5 text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-            <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#7C3AED] shrink-0 mt-0.5" />
+            <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0 mt-0.5" aria-hidden="true" />
             <span className="leading-snug">
               {[
                 selectedTicket.streetName || selectedTicket.address,
@@ -1887,7 +1896,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
         <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#160d29] p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
-              <Satellite className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#7C3AED]" />
+              <Satellite className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" aria-hidden="true" />
               <span>Dual GPS Verification</span>
             </div>
             {deltaMeters !== null ? (
@@ -1970,7 +1979,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[10.5px]">
             <span className="font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
-              <Camera className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#7C3AED]" />
+              <Camera className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" aria-hidden="true" />
               <span>Foto Bukti Check-In Lapangan</span>
             </span>
             {housePhotoUrl && (
@@ -1982,7 +1991,8 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                     title: `Foto Rumah Check-In • #${selectedTicket.woNumber}`
                   })
                 }
-                className="min-h-[36px] px-2 rounded-lg text-xs text-[#58149C] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1.5 hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                aria-label={`Lihat resolusi penuh foto rumah WO ${selectedTicket.woNumber}`}
+                className="min-h-[44px] min-w-[44px] px-3 rounded-lg text-xs text-[#58149C] dark:text-[#DAB9FF] font-bold inline-flex items-center justify-center gap-1.5 hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
               >
                 <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Full Res</span>
@@ -1991,14 +2001,16 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
           </div>
 
           {housePhotoUrl ? (
-            <div
+            <button
+              type="button"
               onClick={() =>
                 setLightboxImage({
                   url: getSafePreviewUrl(housePhotoUrl),
                   title: `Foto Rumah Check-In • #${selectedTicket.woNumber}`
                 })
               }
-              className="relative h-36 rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E] bg-slate-900 cursor-pointer group"
+              aria-label={`Perbesar pratinjau foto rumah check-in WO ${selectedTicket.woNumber}`}
+              className="relative block w-full text-left h-36 rounded-xl overflow-hidden border border-[#7135B5]/70 dark:border-[#A380FE]/70 bg-slate-900 cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <img
                 src={getSafePreviewUrl(housePhotoUrl)}
@@ -2022,7 +2034,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   {houseSlotMeta?.captureMethod === 'gallery' ? 'GALERI' : 'LIVE GEOTAG'}
                 </span>
               </div>
-            </div>
+            </button>
           ) : (
             <div className="h-24 rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#4b386b] bg-[var(--theme-bg)] dark:bg-[#160d29] flex flex-col items-center justify-center p-3 text-center gap-1 text-[11px] text-[var(--theme-text-muted)] dark:text-[#cabde8]">
               <Camera className="w-4 h-4 opacity-70" />
@@ -2043,7 +2055,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   onSelectTicket(selectedTicket, 'overview');
                 }
               }}
-              className="mj-tactile-btn-primary w-full min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="mj-tactile-btn-primary w-full min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <ArrowRightLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
@@ -2054,7 +2066,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicket(selectedTicket, 'overview')}
-              className="mj-tactile-btn-primary w-full min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="mj-tactile-btn-primary w-full min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Buka Detail WO Lengkap</span>
@@ -2065,7 +2077,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => handleNavigateRoute(selectedTicket)}
-              className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <Navigation className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
               <span className="truncate">{isLeaderMode ? 'Pandu Rute' : 'Lacak Rute'}</span>
@@ -2080,7 +2092,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   handleOpenWhatsAppContact(selectedTicket, 'leader');
                 }
               }}
-              className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
               <span className="truncate">{isLeaderMode ? 'Hubungi Teknisi' : 'Hubungi TL'}</span>
@@ -2091,7 +2103,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicket(selectedTicket, 'overview')}
-              className="w-full min-h-[40px] text-xs font-bold text-[#58149C] dark:text-[#DAB9FF] hover:underline flex items-center justify-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="w-full min-h-[44px] text-xs font-bold text-[#58149C] dark:text-[#DAB9FF] hover:underline flex items-center justify-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <span>Buka Detail 17-Section WO</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -2178,7 +2190,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   onClick={handleSyncLive}
                   disabled={isSyncingMap}
                   aria-label="Sinkronkan ulang peta dan lokasi teknisi"
-                  className="mj-tactile-btn-secondary min-h-[44px] min-w-[44px] px-3.5 rounded-xl border border-[#A380FE]/40 dark:border-[#7135B5]/60 text-[#3D2464] dark:text-[#DAB9FF] text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0 whitespace-nowrap"
+                  className="mj-tactile-btn-secondary min-h-[44px] min-w-[44px] px-3.5 rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[#3D2464] dark:text-[#DAB9FF] text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <RefreshCw className={`w-[18px] h-[18px] shrink-0 ${isSyncingMap ? 'animate-spin' : ''}`} aria-hidden="true" />
                   <span className="hidden sm:inline">Sync Live</span>
@@ -2188,7 +2200,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate?.('wo_assignment')}
-                    className="mj-tactile-btn-primary min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                    className="mj-tactile-btn-primary min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                   >
                     <UserCheck className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
                     <span>Disposisi</span>
@@ -2210,14 +2222,14 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Cari WO#, Pelanggan, Teknisi, FAT..."
-                  className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] sm:text-sm text-[var(--theme-text-primary)] dark:text-[#F5EEFF] placeholder:text-[var(--theme-text-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DAB9FF] transition-colors"
+                  className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] sm:text-sm text-[var(--theme-text-primary)] dark:text-[#F5EEFF] placeholder:text-[var(--theme-text-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#58149C] dark:focus-visible:ring-[#DAB9FF] transition-colors"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Hapus kata kunci pencarian"
-                    className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 inline-flex items-center justify-center rounded-xl text-[var(--theme-text-muted)] hover:text-[#7135B5] dark:hover:text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#DAB9FF]"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-[var(--theme-text-muted)] hover:text-[#7135B5] dark:hover:text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                   >
                     <X className="w-4 h-4" aria-hidden="true" />
                   </button>
@@ -2247,7 +2259,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                       key={c.name}
                       type="button"
                       onClick={() => handlePanToCluster(c.latSum / c.coordCount, c.lngSum / c.coordCount)}
-                      className="shrink-0 min-h-[40px] sm:min-h-[36px] px-3 py-1 rounded-xl bg-white dark:bg-[#1E1135] border border-[#A380FE]/30 dark:border-[#7135B5]/45 hover:border-[#DAB9FF] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors"
+                      className="shrink-0 min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#1E1135] border border-[#7135B5]/70 dark:border-[#A380FE]/70 hover:border-[#58149C] dark:hover:border-[#DAB9FF] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-colors"
                     >
                       <span className="truncate max-w-[140px]">{c.name}</span>
                       <span className="font-mono text-[11px] font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums">
@@ -2263,7 +2275,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                     aria-expanded={showNoGpsDrawer}
                     aria-controls="mj-no-gps-drawer"
                     onClick={() => setShowNoGpsDrawer(v => !v)}
-                    className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs font-bold inline-flex items-center justify-center sm:justify-start gap-2 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors"
+                    className="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-700/70 dark:border-amber-500/70 text-amber-800 dark:text-amber-200 text-xs font-bold inline-flex items-center justify-center sm:justify-start gap-2 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-colors"
                   >
                     <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">{unmappedTickets.length} WO tanpa GPS</span>
@@ -2285,7 +2297,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             aria-pressed={statusFilter === 'ALL'}
             onClick={() => setStatusFilter('ALL')}
             aria-label={`${KPI_DEFINITIONS.total_today.shortLabel} Area: ${kpiStats.total} tiket`}
-            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
               statusFilter === 'ALL'
                 ? 'border-[#7135B5] dark:border-[#A380FE] ring-2 ring-[#7135B5]/20 dark:ring-[#A380FE]/25'
                 : 'border-[#A380FE]/25 dark:border-[#7135B5]/45 hover:border-[#A380FE]/60'
@@ -2308,7 +2320,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             aria-pressed={statusFilter === 'assigned'}
             onClick={() => setStatusFilter(statusFilter === 'assigned' ? 'ALL' : 'assigned')}
             aria-label={`${KPI_DEFINITIONS.assigned.label}: ${kpiStats.assigned} tiket`}
-            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
               statusFilter === 'assigned'
                 ? 'border-[#7135B5] dark:border-[#A380FE] ring-2 ring-[#7135B5]/20 dark:ring-[#A380FE]/25'
                 : 'border-[#A380FE]/25 dark:border-[#7135B5]/45 hover:border-[#A380FE]/60'
@@ -2331,7 +2343,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             aria-pressed={statusFilter === 'unassigned'}
             onClick={() => setStatusFilter(statusFilter === 'unassigned' ? 'ALL' : 'unassigned')}
             aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${kpiStats.unassigned} tiket`}
-            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
               statusFilter === 'unassigned'
                 ? 'border-amber-500 ring-2 ring-amber-500/25'
                 : kpiStats.unassigned > 0
@@ -2374,7 +2386,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             aria-pressed={statusFilter === 'completed'}
             onClick={() => setStatusFilter(statusFilter === 'completed' ? 'ALL' : 'completed')}
             aria-label={`${KPI_DEFINITIONS.report_complete.shortLabel} vs ${KPI_DEFINITIONS.kendala_revisi.shortLabel}: ${kpiStats.completed} complete, ${kpiStats.problem} kendala`}
-            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] col-span-2 md:col-span-2 lg:col-span-1 ${
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] col-span-2 md:col-span-2 lg:col-span-1 ${
               statusFilter === 'completed'
                 ? 'border-emerald-500 ring-2 ring-emerald-500/25'
                 : kpiStats.problem > 0
@@ -2459,7 +2471,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 key: 'unassigned' as const,
                 label: KPI_DEFINITIONS.unassigned.label,
                 value: kpiStats.unassigned,
-                activeCls: 'bg-amber-600 border-amber-300 text-white shadow-[0_3px_0_#78350F]',
+                activeCls: 'bg-amber-700 border-amber-300 text-white shadow-[0_3px_0_#78350F]',
                 idleCls:
                   kpiStats.unassigned > 0
                     ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:border-amber-400'
@@ -2505,7 +2517,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 onClick={() =>
                   setStatusFilter(card.key === 'ALL' ? 'ALL' : isActive ? 'ALL' : card.key)
                 }
-                className={`min-h-[76px] p-3 rounded-2xl border text-left transition-[background-color,border-color,transform,box-shadow] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] flex flex-col justify-between gap-1.5 shadow-sm ${
+                className={`min-h-[76px] p-3 rounded-2xl border text-left transition-[background-color,border-color,transform,box-shadow] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] flex flex-col justify-between gap-1.5 shadow-sm ${
                   isActive ? card.activeCls : card.idleCls
                 }`}
               >
@@ -2540,7 +2552,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
               type="button"
               onClick={() => setShowNoGpsDrawer(false)}
               aria-label="Tutup daftar WO tanpa GPS"
-              className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl border border-amber-300/60 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 inline-flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-amber-700/60 dark:border-amber-500/60 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 inline-flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -2558,7 +2570,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   setSelectedTicketId(t.id);
                   setShowNoGpsDrawer(false);
                 }}
-                className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/25 dark:border-[#35105E] hover:border-[#A380FE] text-left space-y-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors"
+                className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#7135B5]/70 dark:border-[#A380FE]/70 hover:border-[#58149C] dark:hover:border-[#DAB9FF] text-left space-y-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-xs font-bold text-[#58149C] dark:text-[#DAB9FF] tabular-nums">
@@ -2602,7 +2614,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                     setShowTechniciansLayer(true);
                     setShowWoLayer(true);
                   }}
-                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#DAB9FF] ${
+                  className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                     showTechniciansLayer && showWoLayer
                       ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
                       : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
@@ -2617,7 +2629,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                     setShowTechniciansLayer(true);
                     setShowWoLayer(false);
                   }}
-                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#DAB9FF] ${
+                  className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                     showTechniciansLayer && !showWoLayer
                       ? 'bg-emerald-700 text-white shadow-[0_2px_0_#064E3B]'
                       : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
@@ -2632,7 +2644,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                     setShowTechniciansLayer(false);
                     setShowWoLayer(true);
                   }}
-                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#DAB9FF] ${
+                  className={`flex-1 sm:flex-none min-h-[44px] min-w-[44px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                     !showTechniciansLayer && showWoLayer
                       ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
                       : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
@@ -2648,7 +2660,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   type="button"
                   aria-pressed={mapStyle === 'satellite'}
                   onClick={() => setMapStyle(prev => (prev === 'street' ? 'satellite' : 'street'))}
-                  className="btn-3d-lilac min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  className="btn-3d-lilac min-h-[44px] min-w-[44px] px-3.5 rounded-xl border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                   title="Ganti Layer Peta Jalan / Satelit"
                 >
                   <Layers className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
@@ -2658,10 +2670,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   type="button"
                   aria-pressed={showOpticalLayer}
                   onClick={() => setShowOpticalLayer(v => !v)}
-                  className={`min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl border text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                  className={`min-h-[44px] min-w-[44px] px-3.5 rounded-xl border text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                     showOpticalLayer
                       ? 'btn-3d-primary border-[#DAB9FF]/60'
-                      : 'btn-3d-lilac border-[#A380FE]/35'
+                      : 'btn-3d-lilac border-[#7135B5]/70 dark:border-[#A380FE]/70'
                   }`}
                   title="Tampilkan / Sembunyikan Garis & Node FAT"
                 >
@@ -2717,7 +2729,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   type="button"
                   onClick={() => mapInstanceRef.current?.zoomIn()}
                   aria-label="Zoom In"
-                  className="btn-3d-icon w-11 h-11 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  className="btn-3d-icon w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border-[#7135B5]/70 dark:border-[#A380FE]/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                 >
                   <Plus className="w-[18px] h-[18px]" aria-hidden="true" />
                 </button>
@@ -2725,7 +2737,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   type="button"
                   onClick={() => mapInstanceRef.current?.zoomOut()}
                   aria-label="Zoom Out"
-                  className="btn-3d-icon w-11 h-11 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  className="btn-3d-icon w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border-[#7135B5]/70 dark:border-[#A380FE]/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                 >
                   <Minus className="w-[18px] h-[18px]" aria-hidden="true" />
                 </button>
@@ -2734,7 +2746,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   onClick={handleRecenterBounds}
                   aria-label="Pusatkan Semua Pin WO & Teknisi"
                   title="Pusatkan Semua Pin WO & Teknisi"
-                  className="btn-3d-icon w-11 h-11 rounded-xl !text-[var(--theme-primary-deep)] dark:!text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  className="btn-3d-icon w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border-[#7135B5]/70 dark:border-[#A380FE]/70 !text-[var(--theme-primary-deep)] dark:!text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                 >
                   <Crosshair className="w-[18px] h-[18px]" aria-hidden="true" />
                 </button>
@@ -2795,7 +2807,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   aria-expanded={showLegend}
                   aria-controls="mj-maps-legend"
                   onClick={() => setShowLegend(v => !v)}
-                  className="btn-3d-lilac min-h-[44px] px-3.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  className="btn-3d-lilac min-h-[44px] min-w-[44px] px-3.5 rounded-xl border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
                 >
                   <MapPin className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
                   <span>{showLegend ? 'Tutup Legenda' : 'Legenda'}</span>
@@ -2834,10 +2846,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => handlePanToInstaller(tech)}
-                      className={`shrink-0 min-h-[48px] px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                      className={`shrink-0 min-h-[48px] px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                         isActive
                           ? 'bg-[#7135B5] border-[#DAB9FF]/70 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
-                          : 'bg-white dark:bg-[#1E1135] border-[#A380FE]/30 dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]'
+                          : 'bg-white dark:bg-[#1E1135] border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#58149C] dark:hover:border-[#A380FE]'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -2880,10 +2892,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => handlePanToTicket(ticket)}
-                      className={`shrink-0 min-h-[48px] px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                      className={`shrink-0 min-h-[48px] px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                         isActive
                           ? 'bg-[#7135B5] border-[#DAB9FF]/70 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
-                          : 'bg-white dark:bg-[#1E1135] border-[#A380FE]/30 dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]'
+                          : 'bg-white dark:bg-[#1E1135] border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#58149C] dark:hover:border-[#A380FE]'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -2960,14 +2972,21 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       {/* FULLSCREEN PHOTO LIGHTBOX */}
       {lightboxImage && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.title}
           className="fixed inset-0 z-[130] bg-slate-950/75 dark:bg-[#160D29]/90 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs"
           onClick={() => setLightboxImage(null)}
         >
-          <div className="relative max-w-3xl max-h-[92dvh] flex flex-col items-center" onClick={e => e.stopPropagation()}>
+          <div
+            ref={lightboxRef}
+            className="relative max-w-3xl max-h-[92dvh] flex flex-col items-center"
+            onClick={e => e.stopPropagation()}
+          >
             <button
               type="button"
               onClick={() => setLightboxImage(null)}
-              className="absolute top-2 right-2 z-10 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white text-[var(--theme-text-primary)] border border-[var(--theme-border)] dark:bg-[#27104A] dark:text-white dark:border-[#D8B4FE]/30 hover:bg-rose-600 hover:text-white shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+              className="absolute top-2 right-2 z-10 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white text-[var(--theme-text-primary)] border border-[#7135B5]/70 dark:bg-[#27104A] dark:text-white dark:border-[#DAB9FF]/60 hover:bg-rose-600 hover:text-white shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF]"
               aria-label="Tutup Lightbox"
             >
               <X className="w-5 h-5" aria-hidden="true" />

@@ -104,7 +104,7 @@ export const MonitoringMapsActiveFilterBar: React.FC<MonitoringMapsActiveFilterB
           type="button"
           onClick={() => onRemoveSummaryItem(item.id)}
           aria-label={`Hapus filter ${item.label}: ${item.value}`}
-          className="min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-lg bg-[#F5EEFF] dark:bg-[#22123F] border border-[#A380FE]/40 dark:border-[#7135B5]/60 text-[#3D2464] dark:text-[#DAB9FF] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#DAB9FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] cursor-pointer max-w-[240px] transition-colors"
+          className="min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-lg bg-[#F5EEFF] dark:bg-[#22123F] border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[#3D2464] dark:text-[#DAB9FF] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#58149C] dark:hover:border-[#DAB9FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] cursor-pointer max-w-[240px] transition-colors"
         >
           <span className="truncate">
             <span className="opacity-75">{item.label}:</span> {item.value}
@@ -115,7 +115,7 @@ export const MonitoringMapsActiveFilterBar: React.FC<MonitoringMapsActiveFilterB
       <button
         type="button"
         onClick={onResetAll}
-        className="min-h-[36px] sm:min-h-[32px] px-2.5 text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] cursor-pointer whitespace-nowrap"
+        className="min-h-[44px] min-w-[44px] px-3 rounded-lg inline-flex items-center justify-center text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] cursor-pointer whitespace-nowrap"
       >
         Reset Semua
       </button>
@@ -278,7 +278,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
   };
 
   const selectClassName =
-    'w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F5EEFF] dark:bg-[#160D29] border border-[#A380FE]/40 dark:border-[#7135B5]/60 text-[13px] sm:text-sm font-medium text-[#160D29] dark:text-[#F5EEFF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DAB9FF] transition-colors';
+    'w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F5EEFF] dark:bg-[#160D29] border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] sm:text-sm font-medium text-[#160D29] dark:text-[#F5EEFF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#58149C] dark:focus-visible:ring-[#DAB9FF] transition-colors';
 
   const labelClassName =
     'block text-xs font-semibold text-[#3D2464] dark:text-[#DAB9FF] mb-1.5';
@@ -420,7 +420,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                     type="button"
                     aria-pressed={active}
                     onClick={() => setDraft(prev => ({ ...prev, techOnlineFilter: opt.value }))}
-                    className={`min-h-[44px] sm:min-h-[40px] px-3 rounded-lg text-[13px] font-bold transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                    className={`min-h-[44px] px-3 rounded-lg text-[13px] font-bold transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] ${
                       active
                         ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E,inset_0_1px_0_rgba(218,185,255,0.45)]'
                         : 'text-[#3D2464] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
@@ -533,10 +533,10 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
             type="button"
             aria-pressed={draft.showAllDates}
             onClick={() => setDraft(prev => ({ ...prev, showAllDates: !prev.showAllDates }))}
-            className={`min-h-[44px] px-4 rounded-xl border text-[13px] font-bold whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-[background-color,border-color,color] duration-150 ${
+            className={`min-h-[44px] px-4 rounded-xl border text-[13px] font-bold whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-[background-color,border-color,color] duration-150 ${
               draft.showAllDates
-                ? 'bg-[#7135B5] border-[#DAB9FF]/60 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
-                : 'bg-[#F5EEFF] dark:bg-[#160D29] border-[#A380FE]/40 dark:border-[#7135B5]/60 text-[#3D2464] dark:text-[#DAB9FF] hover:border-[#A380FE]'
+                ? 'bg-[#7135B5] border-[#58149C] dark:border-[#DAB9FF]/60 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
+                : 'bg-[#F5EEFF] dark:bg-[#160D29] border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[#3D2464] dark:text-[#DAB9FF] hover:border-[#58149C] dark:hover:border-[#A380FE]'
             }`}
           >
             {draft.showAllDates ? 'Semua Tanggal: Aktif' : 'Semua Tanggal'}
@@ -567,10 +567,10 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleToggleLayer(item.key)}
-                className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-[background-color,border-color,color] duration-150 ${
+                className={`min-h-[44px] px-3 rounded-xl border text-[13px] font-bold flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-[background-color,border-color,color] duration-150 ${
                   active
                     ? 'bg-[#7135B5]/15 dark:bg-[#7135B5]/35 border-[#7135B5] dark:border-[#A380FE] text-[#3D2464] dark:text-[#F5EEFF]'
-                    : 'bg-[#F5EEFF]/60 dark:bg-[#160D29]/70 border-[#A380FE]/25 dark:border-[#3D2464] text-[#5B457A] dark:text-[#CABDE8]/80'
+                    : 'bg-[#F5EEFF]/60 dark:bg-[#160D29]/70 border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[#5B457A] dark:text-[#CABDE8]/90'
                 }`}
               >
                 <span className="truncate">{item.label}</span>
@@ -579,7 +579,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                   className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
                     active
                       ? 'bg-[#7135B5] border-[#DAB9FF]/70 text-[#F5EEFF]'
-                      : 'border-[#A380FE]/45 bg-transparent'
+                      : 'border-[#7135B5]/70 dark:border-[#A380FE]/70 bg-transparent'
                   }`}
                 >
                   {active && <Check className="w-3 h-3" />}
@@ -602,7 +602,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                 type="button"
                 aria-pressed={active}
                 onClick={() => setDraft(prev => ({ ...prev, mapStyle: styleKey }))}
-                className={`min-h-[44px] sm:min-h-[40px] px-3 rounded-lg text-[13px] font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-[background-color,color] duration-150 ${
+                className={`min-h-[44px] px-3 rounded-lg text-[13px] font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] transition-[background-color,color] duration-150 ${
                   active
                     ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
                     : 'text-[#3D2464] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
@@ -622,7 +622,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
       <button
         type="button"
         onClick={handleResetAll}
-        className="min-h-[44px] px-4 rounded-xl bg-[#F5EEFF] dark:bg-[#160D29] border border-[#A380FE]/45 dark:border-[#7135B5]/65 text-[13px] sm:text-sm font-bold text-[#3D2464] dark:text-[#DAB9FF] hover:bg-[#EFE2FF] dark:hover:bg-[#261942] active:translate-y-[1px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,transform] duration-150"
+        className="min-h-[44px] px-4 rounded-xl bg-[#F5EEFF] dark:bg-[#160D29] border border-[#7135B5]/70 dark:border-[#A380FE]/70 text-[13px] sm:text-sm font-bold text-[#3D2464] dark:text-[#DAB9FF] hover:bg-[#EFE2FF] dark:hover:bg-[#261942] active:translate-y-[1px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] inline-flex items-center justify-center gap-2 cursor-pointer transition-[background-color,transform] duration-150"
       >
         <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span className="whitespace-nowrap">Reset Filter</span>
@@ -631,7 +631,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
       <button
         type="button"
         onClick={handleApply}
-        className="min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#8A4FD0] via-[#7135B5] to-[#582294] border border-[#DAB9FF]/45 text-[13px] sm:text-sm font-extrabold text-[#F5EEFF] shadow-[inset_0_1px_0_rgba(245,238,255,0.45),0_3px_0_#35105E,0_8px_20px_rgba(113,53,181,0.42)] hover:brightness-110 active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(245,238,255,0.25),0_1px_0_#35105E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] inline-flex items-center justify-center gap-2 cursor-pointer transition-[filter,transform,box-shadow] duration-150"
+        className="min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#8A4FD0] via-[#7135B5] to-[#582294] border border-[#DAB9FF]/45 text-[13px] sm:text-sm font-extrabold text-[#F5EEFF] shadow-[inset_0_1px_0_rgba(245,238,255,0.45),0_3px_0_#35105E,0_8px_20px_rgba(113,53,181,0.42)] hover:brightness-110 active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(245,238,255,0.25),0_1px_0_#35105E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] inline-flex items-center justify-center gap-2 cursor-pointer transition-[filter,transform,box-shadow] duration-150"
       >
         <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span className="whitespace-nowrap">
@@ -679,7 +679,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="Tutup panel filter"
-                className="w-11 h-11 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/60 bg-[#F5EEFF] dark:bg-[#22123F] text-[#3D2464] dark:text-[#DAB9FF] hover:bg-[#7135B5] hover:text-[#F5EEFF] flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] shrink-0 transition-colors"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 bg-[#F5EEFF] dark:bg-[#22123F] text-[#3D2464] dark:text-[#DAB9FF] hover:bg-[#7135B5] hover:text-[#F5EEFF] flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] shrink-0 transition-colors"
               >
                 <X className="w-[18px] h-[18px]" aria-hidden="true" />
               </button>
@@ -728,7 +728,7 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
                   type="button"
                   onClick={() => setIsOpen(false)}
                   aria-label="Tutup panel filter"
-                  className="min-w-[44px] min-h-[44px] rounded-xl border border-[#A380FE]/40 dark:border-[#7135B5]/65 bg-[#F5EEFF] dark:bg-[#22123F] text-[#3D2464] dark:text-[#DAB9FF] hover:bg-[#7135B5] hover:text-[#F5EEFF] flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] shrink-0 transition-colors"
+                  className="min-w-[44px] min-h-[44px] rounded-xl border border-[#7135B5]/70 dark:border-[#A380FE]/70 bg-[#F5EEFF] dark:bg-[#22123F] text-[#3D2464] dark:text-[#DAB9FF] hover:bg-[#7135B5] hover:text-[#F5EEFF] flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] shrink-0 transition-colors"
                 >
                   <X className="w-5 h-5" aria-hidden="true" />
                 </button>
@@ -752,9 +752,8 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
         aria-label={activeCount > 0 ? `Filter peta, ${activeCount} filter aktif` : 'Filter peta'}
         aria-expanded={isOpen}
         aria-controls={panelId}
-        aria-pressed={isOpen}
         onClick={() => setIsOpen(prev => !prev)}
-        className="min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#884BD0] via-[#7135B5] to-[#511E8A] border border-[#A380FE]/70 text-[#F5EEFF] text-[13px] sm:text-sm font-bold tracking-[0.01em] shadow-[inset_0_1px_0_rgba(218,185,255,0.52),0_3px_0_#2D1052,0_8px_22px_rgba(113,53,181,0.38)] hover:from-[#9559DC] hover:to-[#5C249C] hover:border-[#DAB9FF] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(218,185,255,0.28),0_1px_0_#2D1052,0_4px_12px_rgba(113,53,181,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-[background,border-color,transform,box-shadow] duration-150"
+        className="min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#884BD0] via-[#7135B5] to-[#511E8A] border border-[#A380FE]/70 text-[#F5EEFF] text-[13px] sm:text-sm font-bold tracking-[0.01em] shadow-[inset_0_1px_0_rgba(218,185,255,0.52),0_3px_0_#2D1052,0_8px_22px_rgba(113,53,181,0.38)] hover:from-[#9559DC] hover:to-[#5C249C] hover:border-[#DAB9FF] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(218,185,255,0.28),0_1px_0_#2D1052,0_4px_12px_rgba(113,53,181,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-[background,border-color,transform,box-shadow] duration-150"
       >
         <KebabFilterIcon className="w-[18px] h-[18px] text-[#F5EEFF] shrink-0" />
         <span>Filter</span>

@@ -905,6 +905,108 @@ export function countTicketMyRepublicWoAssigned(
   return scopeWoAssignedPool(allTickets, scopedTickets, actorRole).length;
 }
 
+function parseValidAssignmentTimestamp(
+  raw: unknown
+): { iso: string; ms: number; dateWIB: string } | null {
+  const clean = cleanDisplayText(raw);
+  if (!clean) return null;
+
+  // Guard against JS Date rollover on invalid calendar prefixes (e.g. 2026-02-30 or 2026-02-30T10:00:00Z)
+  const isoDatePrefix = clean.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s]|$)/);
+  if (isoDatePrefix && !parseAppointmentDate(isoDatePrefix[1]).isValid) {
+    return null;
+  }
+
+  const parsedDate = parseAppointmentDate(clean);
+  if (parsedDate.isValid && parsedDate.date) {
+    const hasTimeOrTz =
+      clean.includes(':') ||
+      /t\d{2}/i.test(clean) ||
+      /gmt|utc|z$/i.test(clean) ||
+      /[+-]\d{2}:?\d{2}$/.test(clean);
+    if (hasTimeOrTz) {
+      const dt = new Date(clean);
+      if (Number.isNaN(dt.getTime())) return null;
+      const dateWIB = toWibDateOnly(dt.toISOString());
+      if (!dateWIB || !/^\d{4}-\d{2}-\d{2}$/.test(dateWIB)) return null;
+      return { iso: dt.toISOString(), ms: dt.getTime(), dateWIB };
+    }
+    const dt = new Date(`${parsedDate.date}T00:00:00.000+07:00`);
+    if (Number.isNaN(dt.getTime())) return null;
+    return { iso: clean, ms: dt.getTime(), dateWIB: parsedDate.date };
+  }
+
+  if (!clean.includes(':') && !/gmt|utc/i.test(clean)) {
+    return null;
+  }
+  const dt = new Date(clean);
+  if (Number.isNaN(dt.getTime())) return null;
+  const dateWIB = toWibDateOnly(dt.toISOString());
+  if (!dateWIB || !/^\d{4}-\d{2}-\d{2}$/.test(dateWIB)) return null;
+  return { iso: dt.toISOString(), ms: dt.getTime(), dateWIB };
+}
+
+/**
+ * Extracts the latest valid technician assignment timestamp from verified work_orders columns:
+ * reassignedAt (`reassigned_at`), assignedAt (`assigned_at`), or dateAssignTechnician (`date_assign_technician`).
+ * Strictly NEVER falls back to Tanggal WO, appointmentDate, dateUpload, createdAt, or updatedAt.
+ */
+export function getTicketLatestAssignmentTimestamp(ticket: Ticket | null | undefined): string {
+  if (!ticket || typeof ticket !== 'object') return '';
+  const candidates = [ticket.reassignedAt, ticket.assignedAt, ticket.dateAssignTechnician];
+
+  let latest: { iso: string; ms: number; dateWIB: string } | null = null;
+  for (const candidate of candidates) {
+    const parsed = parseValidAssignmentTimestamp(candidate);
+    if (!parsed) continue;
+    if (!latest || parsed.ms > latest.ms) {
+      latest = parsed;
+    }
+  }
+
+  return latest ? latest.iso : '';
+}
+
+/**
+ * Evaluates strictly whether an active assigned WO has a verified assignment event
+ * occurring on today's calendar date in Asia/Jakarta (WIB).
+ * Never uses Tanggal WO, appointmentDate, createdAt, or updatedAt as a fallback.
+ */
+export function isTicketAssignedTodayWIB(
+  ticket: Ticket | null | undefined,
+  referenceTodayWIB?: string
+): boolean {
+  if (!isTicketAssignedToTechnician(ticket)) return false;
+  const latestIso = getTicketLatestAssignmentTimestamp(ticket);
+  if (!latestIso) return false;
+  const parsed = parseValidAssignmentTimestamp(latestIso);
+  if (!parsed) return false;
+  const todayWib = getOperationalTodayDate(referenceTodayWIB);
+  return parsed.dateWIB === todayWib;
+}
+
+/**
+ * Counts unique active WOs assigned on the current Asia/Jakarta (WIB) operational date
+ * within Superadmin/Dispatch RBAC scope. Deduplicates by WO identity via scopeWoAssignedPool.
+ */
+export function countTicketMyRepublicWoAssignedToday(
+  allTickets: Ticket[],
+  scopedTickets: Ticket[],
+  actorRole?: UserRole | string,
+  referenceTodayWIB?: string
+): number {
+  const pool = scopeWoAssignedPool(allTickets, scopedTickets, actorRole);
+  if (pool.length === 0) return 0;
+  const todayWib = getOperationalTodayDate(referenceTodayWIB);
+  let count = 0;
+  for (const ticket of pool) {
+    if (isTicketAssignedTodayWIB(ticket, todayWib)) {
+      count++;
+    }
+  }
+  return count;
+}
+
 export type WoAssignedSortKey =
   | 'woNumber'
   | 'tanggalWo'
@@ -1126,6 +1228,7 @@ export interface TicketMyRepublicWoAssignedResult {
   tickets: Ticket[];
   total: number;
   totalAssigned: number;
+  totalAssignedToday: number;
   page: number;
   limit: number | 'ALL';
   totalPages: number;
@@ -1162,9 +1265,15 @@ const VALID_WO_ASSIGNED_SORT_KEYS: WoAssignedSortKey[] = [
 export function buildTicketMyRepublicWoAssignedPayload(
   rawTickets: Ticket[],
   actor: { role: UserRole | string; id?: string },
-  query: TicketMyRepublicWoAssignedQueryParams = {}
+  query: TicketMyRepublicWoAssignedQueryParams = {},
+  referenceTodayWIB?: string
 ): TicketMyRepublicWoAssignedResult {
   const pool = scopeWoAssignedPool(rawTickets, rawTickets, actor.role);
+  const operationalDateWIB = getOperationalTodayDate(referenceTodayWIB);
+  const totalAssignedToday = pool.reduce(
+    (acc, ticket) => acc + (isTicketAssignedTodayWIB(ticket, operationalDateWIB) ? 1 : 0),
+    0
+  );
 
   const selectedArea = String(query.area || 'ALL').trim();
   const selectedContractor = String(query.contractor || 'ALL').trim();
@@ -1249,6 +1358,7 @@ export function buildTicketMyRepublicWoAssignedPayload(
     tickets: pagedTickets,
     total,
     totalAssigned: pool.length,
+    totalAssignedToday,
     page: safePage,
     limit: isAllLimit ? 'ALL' : numericLimit,
     totalPages,
@@ -1289,7 +1399,7 @@ export function computeWoAssignedSyncSignature(tickets: Ticket[]): string {
     if (assigned) {
       assignedActiveCount++;
     }
-    const piece = `${t.id || ''}:${t.updatedAt || ''}:${t.isDeleted ? 1 : 0}:${t.isArchived ? 1 : 0}:${t.installerId || ''}:${t.installerName || ''}:${t.assignedTo || ''}:${t.statusWOAgent || ''}:${t.statusWOInstaller || ''}:${t.approvalStatus || ''}|`;
+    const piece = `${t.id || ''}:${t.updatedAt || ''}:${t.isDeleted ? 1 : 0}:${t.isArchived ? 1 : 0}:${t.installerId || ''}:${t.installerName || ''}:${t.assignedTo || ''}:${t.assignedAt || ''}:${t.reassignedAt || ''}:${t.dateAssignTechnician || ''}:${t.statusWOAgent || ''}:${t.statusWOInstaller || ''}:${t.approvalStatus || ''}|`;
     hash = fnv1aHashUpdate(hash, piece);
   }
   return `${tickets.length}:${assignedActiveCount}:${hash.toString(16)}`;

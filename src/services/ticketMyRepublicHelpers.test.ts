@@ -7,14 +7,18 @@ import {
   buildTicketMyRepublicWoAssignedPayload,
   cleanMeaningfulField,
   computeTicketMyRepublicSummary,
+  computeWoAssignedSyncSignature,
+  countTicketMyRepublicWoAssignedToday,
   evaluateTicketMyRepublicStatus,
   filterAndSortWoAssignedTickets,
   getDispatchApprovalHistoryList,
   getTicketCreatedWoDateWIB,
+  getTicketLatestAssignmentTimestamp,
   getWibDayBoundsIso,
   isEligibleForVerificationQueue,
   isTanggalWoTodayWIB,
   isTicketAssignedToTechnician,
+  isTicketAssignedTodayWIB,
   isTimestampInWibDate,
   scopeWoAssignedPool,
   toWoAssignedRow,
@@ -1005,6 +1009,217 @@ test('TODAY Indicator (Scenarios 10-14): strict Asia/Jakarta WIB comparison on T
   // 2026-12-08 WO stops showing TODAY and 2026-12-09 WO automatically shows TODAY
   assert.equal(isTanggalWoTodayWIB(utcAfterJakartaMidnight, '2026-12-09'), false);
   assert.equal(isTanggalWoTodayWIB(woTomorrow, '2026-12-09'), true);
+});
+
+test('WO Assigned Daily Count (WIB): strict verified assignment timestamps, deduplication, no fallback, midnight rollover & RBAC', () => {
+  const todayWib = '2026-12-08';
+
+  const assignedToday = makeBaseTicket({
+    id: 'assign-today-1',
+    woNumber: 'WO-DAILY-001',
+    date: '2026-12-01', // old Tanggal WO
+    appointmentDate: '2026-12-15', // future Appointment Date
+    installerId: 'inst-1',
+    installerName: 'Teknisi A',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-08T02:00:00.000Z' // 09:00 WIB today
+  });
+
+  const assignedYesterdayOnly = makeBaseTicket({
+    id: 'assign-yest-1',
+    woNumber: 'WO-DAILY-002',
+    date: '2026-12-08', // today Tanggal WO MUST NOT count!
+    appointmentDate: '2026-12-08', // today Appointment Date MUST NOT count!
+    installerId: 'inst-1',
+    installerName: 'Teknisi A',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-07T16:59:59.999Z', // 23:59:59.999 WIB yesterday
+    updatedAt: '2026-12-08T05:00:00.000Z' // today updatedAt MUST NOT count!
+  });
+
+  const assignedExactWibStart = makeBaseTicket({
+    id: 'assign-wib-start',
+    woNumber: 'WO-DAILY-003',
+    installerId: 'inst-2',
+    installerName: 'Teknisi B',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-07T17:00:00.000Z' // 00:00:00.000 WIB today
+  });
+
+  const assignedExactWibEnd = makeBaseTicket({
+    id: 'assign-wib-end',
+    woNumber: 'WO-DAILY-004',
+    installerId: 'inst-2',
+    installerName: 'Teknisi B',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-08T16:59:59.999Z' // 23:59:59.999 WIB today
+  });
+
+  const assignedNextDayMidnight = makeBaseTicket({
+    id: 'assign-next-day',
+    woNumber: 'WO-DAILY-005',
+    installerId: 'inst-2',
+    installerName: 'Teknisi B',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-08T17:00:00.000Z' // 00:00:00.000 WIB tomorrow (2026-12-09)
+  });
+
+  const assignedYesterdayReassignedToday = makeBaseTicket({
+    id: 'assign-yest-reassign-today',
+    woNumber: 'WO-DAILY-006',
+    installerId: 'inst-3',
+    installerName: 'Teknisi C',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-06T03:00:00.000Z',
+    reassignedAt: '2026-12-08T04:15:00.000Z'
+  });
+
+  const assignedAndReassignedSameDay = makeBaseTicket({
+    id: 'assign-and-reassign-today',
+    woNumber: 'WO-DAILY-007',
+    installerId: 'inst-3',
+    installerName: 'Teknisi C',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-12-08T01:00:00.000Z',
+    reassignedAt: '2026-12-08T06:30:00.000Z'
+  });
+
+  const legacyDateAssignTechToday = makeBaseTicket({
+    id: 'assign-legacy-today',
+    woNumber: 'WO-DAILY-008',
+    installerId: 'inst-4',
+    installerName: 'Teknisi D',
+    statusWOInstaller: 'Assigned',
+    assignedAt: undefined,
+    reassignedAt: undefined,
+    dateAssignTechnician: '2026-12-08T03:00:00.000Z'
+  });
+
+  const noAssignmentTimestampFallbackTrap = makeBaseTicket({
+    id: 'assign-no-ts',
+    woNumber: 'WO-DAILY-009',
+    date: '2026-12-08',
+    ticketDate: '2026-12-08',
+    dateUpload: '2026-12-08',
+    appointmentDate: '2026-12-08',
+    createdAt: '2026-12-08T01:00:00.000Z',
+    updatedAt: '2026-12-08T02:00:00.000Z',
+    installerId: 'inst-4',
+    installerName: 'Teknisi D',
+    statusWOInstaller: 'Assigned',
+    assignedAt: undefined,
+    reassignedAt: undefined,
+    dateAssignTechnician: undefined
+  });
+
+  const invalidAssignmentTimestamp = makeBaseTicket({
+    id: 'assign-invalid-ts',
+    woNumber: 'WO-DAILY-010',
+    installerId: 'inst-4',
+    installerName: 'Teknisi D',
+    statusWOInstaller: 'Assigned',
+    assignedAt: '2026-02-30T10:00:00.000Z',
+    reassignedAt: 'invalid-date',
+    dateAssignTechnician: '-'
+  });
+
+  const unassignedToday = makeBaseTicket({
+    id: 'unassigned-today',
+    woNumber: 'WO-DAILY-011',
+    installerId: '',
+    installerName: '',
+    statusWOInstaller: 'Unassigned',
+    assignedAt: '2026-12-08T05:00:00.000Z'
+  });
+
+  const deletedToday = makeBaseTicket({
+    id: 'deleted-today',
+    woNumber: 'WO-DAILY-012',
+    installerId: 'inst-1',
+    installerName: 'Teknisi A',
+    statusWOInstaller: 'Assigned',
+    isDeleted: true,
+    assignedAt: '2026-12-08T05:00:00.000Z'
+  });
+
+  const archivedToday = makeBaseTicket({
+    id: 'archived-today',
+    woNumber: 'WO-DAILY-013',
+    installerId: 'inst-1',
+    installerName: 'Teknisi A',
+    statusWOInstaller: 'Assigned',
+    isArchived: true,
+    assignedAt: '2026-12-08T05:00:00.000Z'
+  });
+
+  // Duplicate event/row entries for the same WO ID on the same day must only count ONCE
+  const pool = [
+    assignedToday,
+    { ...assignedToday },
+    assignedYesterdayOnly,
+    assignedExactWibStart,
+    assignedExactWibEnd,
+    assignedNextDayMidnight,
+    assignedYesterdayReassignedToday,
+    assignedAndReassignedSameDay,
+    { ...assignedAndReassignedSameDay },
+    legacyDateAssignTechToday,
+    noAssignmentTimestampFallbackTrap,
+    invalidAssignmentTimestamp,
+    unassignedToday,
+    deletedToday,
+    archivedToday
+  ];
+
+  // Valid unique WOs assigned on 2026-12-08 WIB:
+  // 001, 003, 004, 006, 007, 008 => 6
+  assert.equal(isTicketAssignedTodayWIB(assignedToday, todayWib), true);
+  assert.equal(isTicketAssignedTodayWIB(assignedYesterdayOnly, todayWib), false);
+  assert.equal(isTicketAssignedTodayWIB(assignedExactWibStart, todayWib), true);
+  assert.equal(isTicketAssignedTodayWIB(assignedExactWibEnd, todayWib), true);
+  assert.equal(isTicketAssignedTodayWIB(assignedNextDayMidnight, todayWib), false);
+  assert.equal(isTicketAssignedTodayWIB(assignedYesterdayReassignedToday, todayWib), true);
+  assert.equal(isTicketAssignedTodayWIB(assignedAndReassignedSameDay, todayWib), true);
+  assert.equal(isTicketAssignedTodayWIB(legacyDateAssignTechToday, todayWib), true);
+  assert.equal(getTicketLatestAssignmentTimestamp(noAssignmentTimestampFallbackTrap), '');
+  assert.equal(isTicketAssignedTodayWIB(noAssignmentTimestampFallbackTrap, todayWib), false);
+  assert.equal(getTicketLatestAssignmentTimestamp(invalidAssignmentTimestamp), '');
+  assert.equal(isTicketAssignedTodayWIB(invalidAssignmentTimestamp, todayWib), false);
+  assert.equal(isTicketAssignedTodayWIB(unassignedToday, todayWib), false);
+  assert.equal(isTicketAssignedTodayWIB(deletedToday, todayWib), false);
+  assert.equal(isTicketAssignedTodayWIB(archivedToday, todayWib), false);
+
+  assert.equal(countTicketMyRepublicWoAssignedToday(pool, pool, 'super_admin', todayWib), 6);
+  assert.equal(countTicketMyRepublicWoAssignedToday(pool, pool, 'dispatch', todayWib), 6);
+  assert.equal(countTicketMyRepublicWoAssignedToday(pool, pool, 'leader', todayWib), 0);
+  assert.equal(countTicketMyRepublicWoAssignedToday(pool, pool, 'installer', todayWib), 0);
+
+  // Payload exposes totalAssignedToday while preserving totalAssigned (10 valid active assigned WOs)
+  const payloadToday = buildTicketMyRepublicWoAssignedPayload(
+    pool,
+    { role: 'super_admin', id: 'sa-1' },
+    {},
+    todayWib
+  );
+  assert.equal(payloadToday.totalAssigned, 10);
+  assert.equal(payloadToday.totalAssignedToday, 6);
+
+  // Rollover to 2026-12-09 WIB: only assign-next-day matches (1)
+  const payloadTomorrow = buildTicketMyRepublicWoAssignedPayload(
+    pool,
+    { role: 'dispatch', id: 'disp-1' },
+    {},
+    '2026-12-09'
+  );
+  assert.equal(payloadTomorrow.totalAssigned, 10);
+  assert.equal(payloadTomorrow.totalAssignedToday, 1);
+
+  // Sync signature changes when assignment timestamp changes
+  const sigBefore = computeWoAssignedSyncSignature([noAssignmentTimestampFallbackTrap]);
+  const sigAfter = computeWoAssignedSyncSignature([
+    { ...noAssignmentTimestampFallbackTrap, assignedAt: '2026-12-08T09:00:00.000Z' }
+  ]);
+  assert.notEqual(sigBefore, sigAfter);
 });
 
 

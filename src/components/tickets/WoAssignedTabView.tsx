@@ -42,6 +42,7 @@ import { AnimatedCount } from '../common/AnimatedCount';
 export interface WoAssignedTabViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onTotalAssignedChange?: (totalAssigned: number) => void;
+  onTotalAssignedTodayChange?: (totalAssignedToday: number) => void;
   externalReloadNonce?: number;
 }
 
@@ -88,6 +89,7 @@ function formatWibClockTime(date: Date): string {
 export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   onSelectTicket,
   onTotalAssignedChange,
+  onTotalAssignedTodayChange,
   externalReloadNonce = 0
 }) => {
   const {
@@ -142,6 +144,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   } | null>(null);
   const hasLoadedOnceRef = useRef(false);
   const consecutiveFailureCountRef = useRef(0);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastCommittedFilterKeyRef = useRef<string | null>(null);
+  const pendingScrollFilterKeyRef = useRef<string | null>(null);
+  const [completedFilterKey, setCompletedFilterKey] = useState<string | null>(null);
 
   const woDateValidation = useMemo(
     () => validateWoAssignedDateRange(filters.tanggalWoFrom, filters.tanggalWoTo, 'Tanggal WO'),
@@ -149,6 +155,64 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   );
 
   const hasInvalidDateRange = !woDateValidation.valid;
+
+  const appliedFilterKey = useMemo(
+    () =>
+      JSON.stringify({
+        search: debouncedSearch,
+        area: filters.area,
+        contractor: filters.contractor,
+        cluster: filters.cluster,
+        installer: filters.installer,
+        tanggalWoFrom: woDateValidation.from,
+        tanggalWoTo: woDateValidation.to
+      }),
+    [
+      debouncedSearch,
+      filters.area,
+      filters.contractor,
+      filters.cluster,
+      filters.installer,
+      woDateValidation.from,
+      woDateValidation.to
+    ]
+  );
+
+  // Arm auto-scroll strictly when an effective filter value changes (never on mount, dropdown open, or invalid range)
+  useEffect(() => {
+    if (lastCommittedFilterKeyRef.current === null) {
+      lastCommittedFilterKeyRef.current = appliedFilterKey;
+      return;
+    }
+    if (hasInvalidDateRange) {
+      return;
+    }
+    if (lastCommittedFilterKeyRef.current !== appliedFilterKey) {
+      lastCommittedFilterKeyRef.current = appliedFilterKey;
+      pendingScrollFilterKeyRef.current = appliedFilterKey;
+    }
+  }, [appliedFilterKey, hasInvalidDateRange]);
+
+  // Smooth-scroll to the existing WO table only after the matching filter response has committed to the DOM
+  useEffect(() => {
+    if (!completedFilterKey || pendingScrollFilterKeyRef.current !== completedFilterKey) {
+      return;
+    }
+    const target = tableContainerRef.current;
+    if (!target) return;
+    pendingScrollFilterKeyRef.current = null;
+
+    const rafId = window.requestAnimationFrame(() => {
+      const prefersReducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'start'
+      });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [completedFilterKey]);
 
   // Debounce search input cleanly to avoid redundant server requests while typing
   useEffect(() => {
@@ -211,6 +275,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
         return;
       }
 
+      const requestFilterKey = appliedFilterKey;
       const requestKey = JSON.stringify({
         search: debouncedSearch,
         area: filters.area,
@@ -294,6 +359,9 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           setServerTotal(Number(res.data.total || 0));
           const nextTotalAssigned = Number(res.data.totalAssigned || 0);
           setServerTotalAssigned(nextTotalAssigned);
+          if (typeof res.data.totalAssignedToday === 'number') {
+            onTotalAssignedTodayChange?.(res.data.totalAssignedToday);
+          }
           if (res.data.operationalDateWIB) {
             setServerOperationalDateWIB(res.data.operationalDateWIB);
           }
@@ -311,6 +379,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
             }
           );
           setLastUpdatedLabel(formatWibClockTime(new Date()));
+          setCompletedFilterKey(requestFilterKey);
         } catch {
           if (controller.signal.aborted) return;
           consecutiveFailureCountRef.current += 1;
@@ -340,6 +409,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       return runPromise;
     },
     [
+      appliedFilterKey,
       hasInvalidDateRange,
       debouncedSearch,
       filters.area,
@@ -353,6 +423,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       currentPage,
       pageSize,
       onTotalAssignedChange,
+      onTotalAssignedTodayChange,
       revalidateWoView,
       toast
     ]
@@ -470,87 +541,90 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Search & Multi-Filter Control Card */}
-      <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
-              <Wrench className="w-3.5 h-3.5" />
-              <span>WO Assigned</span>
-            </span>
-            <span
-              data-testid="wo-assigned-count-summary"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border border-[var(--theme-primary-border)] dark:border-[#35105E] tabular-nums"
-            >
-              <span>Menampilkan:</span>
-              <AnimatedCount value={serverTotal} formatter={v => String(Math.round(v))} isLoading={isLoading} />
-              <span className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
-                / <AnimatedCount value={totalAccessibleCount} formatter={v => String(Math.round(v))} isLoading={isDataLoading && totalAccessibleCount === 0} /> WO
+    <div className="space-y-3">
+      {/* Compact Search & Multi-Filter Control Card */}
+      <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_12px_30px_-12px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-3 sm:p-3.5 space-y-2.5">
+        {/* Compact Header Bar: Label + Count + Search + Last Updated + Refresh */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-x-2 gap-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50 shrink-0">
+                <Wrench className="w-3 h-3" />
+                <span>WO Assigned</span>
               </span>
-            </span>
+              <span
+                data-testid="wo-assigned-count-summary"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border border-[var(--theme-primary-border)] dark:border-[#35105E] tabular-nums whitespace-nowrap"
+              >
+                <span>Menampilkan:</span>
+                <AnimatedCount value={serverTotal} formatter={v => String(Math.round(v))} isLoading={isLoading} />
+                <span className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
+                  / <AnimatedCount value={totalAccessibleCount} formatter={v => String(Math.round(v))} isLoading={isDataLoading && totalAccessibleCount === 0} /> WO
+                </span>
+              </span>
+            </div>
+            {lastUpdatedLabel && (
+              <span
+                data-testid="wo-assigned-last-updated"
+                className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#CEC0E8] tabular-nums whitespace-nowrap"
+              >
+                Terakhir diperbarui: {lastUpdatedLabel}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <div className="relative flex items-center min-w-0 sm:w-80">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
+            <div className="relative flex items-center flex-1 sm:flex-initial min-w-0 sm:w-72 lg:w-80">
               <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A78BFA] absolute left-3 pointer-events-none" />
               <input
                 type="text"
                 value={filters.searchQuery}
                 onChange={e => setFilters(prev => ({ ...prev, searchQuery: e.target.value }))}
-                placeholder="Cari WO Number, Customer Name, ID Customer..."
+                placeholder="Cari WO, Customer Name, ID..."
                 aria-label="Cari WO Assigned berdasarkan WO Number, Customer Name, atau ID Customer"
-                className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl text-xs bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[var(--theme-primary-border)] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/35 dark:focus:ring-[#A380FE]/45"
+                className="w-full pl-9 pr-11 py-1.5 min-h-[44px] rounded-xl text-xs bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60"
               />
               {filters.searchQuery && (
                 <button
                   type="button"
                   onClick={() => setFilters(prev => ({ ...prev, searchQuery: '' }))}
                   aria-label="Hapus pencarian WO Assigned"
-                  className="absolute right-2.5 p-1 rounded-md text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+                  className="absolute right-0.5 w-10 h-10 inline-flex items-center justify-center rounded-lg text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#A78BFA] dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            {isCompactUI && (
-              <select
-                value={`${sortKey}:${sortDir}`}
-                onChange={e => {
-                  const [k, d] = e.target.value.split(':') as [WoAssignedSortKey, WoAssignedSortDirection];
-                  setSortKey(k);
-                  setSortDir(d);
-                }}
-                aria-label="Urutkan WO Assigned"
-                className="px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
-              >
-                <option value="appointmentDate:desc">Appointment Terbaru</option>
-                <option value="appointmentDate:asc">Appointment Terlama</option>
-                <option value="tanggalWo:desc">Tanggal WO Terbaru</option>
-                <option value="woNumber:asc">WO Number (A–Z)</option>
-                <option value="customerName:asc">Customer Name (A–Z)</option>
-                <option value="installer:asc">Installer (A–Z)</option>
-              </select>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {lastUpdatedLabel && (
-                <span
-                  data-testid="wo-assigned-last-updated"
-                  className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#CEC0E8] tabular-nums whitespace-nowrap"
+            <div className="flex items-stretch gap-2 min-w-0">
+              {isCompactUI && (
+                <select
+                  value={`${sortKey}:${sortDir}`}
+                  onChange={e => {
+                    const [k, d] = e.target.value.split(':') as [WoAssignedSortKey, WoAssignedSortDirection];
+                    setSortKey(k);
+                    setSortDir(d);
+                  }}
+                  aria-label="Urutkan WO Assigned"
+                  className="flex-1 min-w-0 max-w-full px-2.5 py-1.5 min-h-[44px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 cursor-pointer"
                 >
-                  Terakhir diperbarui: {lastUpdatedLabel}
-                </span>
+                  <option value="appointmentDate:desc">Appointment Terbaru</option>
+                  <option value="appointmentDate:asc">Appointment Terlama</option>
+                  <option value="tanggalWo:desc">Tanggal WO Terbaru</option>
+                  <option value="woNumber:asc">WO Number (A–Z)</option>
+                  <option value="customerName:asc">Customer Name (A–Z)</option>
+                  <option value="installer:asc">Installer (A–Z)</option>
+                </select>
               )}
+
               <button
                 type="button"
                 onClick={handleRefresh}
                 disabled={isRefreshing || isLoading}
-                className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
+                className="btn-3d-lilac px-3.5 py-1.5 min-h-[44px] shrink-0 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
               >
                 <RefreshCw
-                  className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
+                  className={`w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
                     isRefreshing || isBackgroundSyncing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
                   }`}
                 />
@@ -560,19 +634,19 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </div>
         </div>
 
-        {/* 5 Combined Filter Controls (AND logic) + Tanggal WO Date Range + Reset Filters */}
-        <div className="pt-3 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-                <MapPin className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-                Area
+        {/* Compact Combined Filter Grid (Area, Contractor, Cluster, Installer, Tanggal WO Range, Reset) */}
+        <div className="pt-2.5 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            <label className="block space-y-0.5 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 leading-tight">
+                <MapPin className="w-3 h-3 shrink-0 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                <span className="truncate">Area</span>
               </span>
               <select
                 value={filters.area}
                 onChange={e => setFilters(prev => ({ ...prev, area: e.target.value }))}
                 aria-label="Filter Area"
-                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 min-h-[44px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 cursor-pointer"
               >
                 <option value="ALL">Semua Area</option>
                 {filterOptions.areas.map(area => (
@@ -583,16 +657,16 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               </select>
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-                <Building2 className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-                Contractor
+            <label className="block space-y-0.5 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 leading-tight">
+                <Building2 className="w-3 h-3 shrink-0 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                <span className="truncate">Contractor</span>
               </span>
               <select
                 value={filters.contractor}
                 onChange={e => setFilters(prev => ({ ...prev, contractor: e.target.value }))}
                 aria-label="Filter Contractor"
-                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 min-h-[44px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 cursor-pointer"
               >
                 <option value="ALL">Semua Contractor</option>
                 {filterOptions.contractors.map(c => (
@@ -603,16 +677,16 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               </select>
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-                <Filter className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-                Cluster
+            <label className="block space-y-0.5 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 leading-tight">
+                <Filter className="w-3 h-3 shrink-0 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                <span className="truncate">Cluster</span>
               </span>
               <select
                 value={filters.cluster}
                 onChange={e => setFilters(prev => ({ ...prev, cluster: e.target.value }))}
                 aria-label="Filter Cluster"
-                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 min-h-[44px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 cursor-pointer"
               >
                 <option value="ALL">Semua Cluster</option>
                 {filterOptions.clusters.map(cl => (
@@ -623,16 +697,16 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               </select>
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-                <UserCheck className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-                Installer
+            <label className="block space-y-0.5 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 leading-tight">
+                <UserCheck className="w-3 h-3 shrink-0 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                <span className="truncate">Installer</span>
               </span>
               <select
                 value={filters.installer}
                 onChange={e => setFilters(prev => ({ ...prev, installer: e.target.value }))}
                 aria-label="Filter Installer"
-                className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 min-h-[44px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 cursor-pointer"
               >
                 <option value="ALL">Semua Installer</option>
                 {filterOptions.installers.map(inst => (
@@ -644,20 +718,69 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
             </label>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
-            {/* Tanggal WO — Date Range */}
-            <div className="lg:col-span-9 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
-                  <Calendar className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
-                  Tanggal WO
-                </span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center">
+            {/* Compact Tanggal WO — Date Range */}
+            <div className="lg:col-span-9 min-w-0 rounded-xl bg-[var(--theme-surface)]/75 dark:bg-[#160D29]/85 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-1.5 sm:px-2 sm:py-1.5">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-2 lg:shrink-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 leading-tight whitespace-nowrap pl-0.5">
+                    <Calendar className="w-3 h-3 shrink-0 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                    Tanggal WO
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilters(prev => ({ ...prev, tanggalWoFrom: '', tanggalWoTo: '' }))
+                    }
+                    className={`lg:hidden px-2.5 min-h-[44px] rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer border inline-flex items-center justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 ${
+                      !filters.tanggalWoFrom && !filters.tanggalWoTo
+                        ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/60'
+                        : 'bg-white text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-softer)] dark:bg-[#1E1238] dark:text-[#CEC0E8] dark:border-[#4B2C8A]'
+                    }`}
+                  >
+                    Semua Tanggal
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1 min-w-0">
+                  <label className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[10.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] w-8 shrink-0">
+                      From
+                    </span>
+                    <input
+                      type="date"
+                      value={filters.tanggalWoFrom}
+                      max={filters.tanggalWoTo || undefined}
+                      onChange={e =>
+                        setFilters(prev => ({ ...prev, tanggalWoFrom: e.target.value }))
+                      }
+                      aria-label="Filter Tanggal WO Mulai"
+                      className="w-full min-w-0 px-2.5 py-1.5 min-h-[44px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 dark:[color-scheme:dark]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[10.5px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] w-8 sm:w-6 lg:w-5 shrink-0">
+                      To
+                    </span>
+                    <input
+                      type="date"
+                      value={filters.tanggalWoTo}
+                      min={filters.tanggalWoFrom || undefined}
+                      onChange={e =>
+                        setFilters(prev => ({ ...prev, tanggalWoTo: e.target.value }))
+                      }
+                      aria-label="Filter Tanggal WO Akhir"
+                      className="w-full min-w-0 px-2.5 py-1.5 min-h-[44px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 dark:[color-scheme:dark]"
+                    />
+                  </label>
+                </div>
+
                 <button
                   type="button"
                   onClick={() =>
                     setFilters(prev => ({ ...prev, tanggalWoFrom: '', tanggalWoTo: '' }))
                   }
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors cursor-pointer border ${
+                  className={`hidden lg:inline-flex shrink-0 px-2.5 min-h-[44px] rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer border items-center justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 ${
                     !filters.tanggalWoFrom && !filters.tanggalWoTo
                       ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/60'
                       : 'bg-white text-[var(--theme-text-secondary)] border-[var(--theme-primary-border)] hover:bg-[var(--theme-primary-softer)] dark:bg-[#1E1238] dark:text-[#CEC0E8] dark:border-[#4B2C8A]'
@@ -666,51 +789,19 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                   Semua Tanggal
                 </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label className="block space-y-0.5">
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
-                    From
-                  </span>
-                  <input
-                    type="date"
-                    value={filters.tanggalWoFrom}
-                    max={filters.tanggalWoTo || undefined}
-                    onChange={e =>
-                      setFilters(prev => ({ ...prev, tanggalWoFrom: e.target.value }))
-                    }
-                    aria-label="Filter Tanggal WO Mulai"
-                    className="w-full px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
-                  />
-                </label>
-                <label className="block space-y-0.5">
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
-                    To
-                  </span>
-                  <input
-                    type="date"
-                    value={filters.tanggalWoTo}
-                    min={filters.tanggalWoFrom || undefined}
-                    onChange={e =>
-                      setFilters(prev => ({ ...prev, tanggalWoTo: e.target.value }))
-                    }
-                    aria-label="Filter Tanggal WO Akhir"
-                    className="w-full px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] dark:[color-scheme:dark]"
-                  />
-                </label>
-              </div>
               {!woDateValidation.valid && woDateValidation.error && (
-                <p className="text-[10.5px] font-semibold text-rose-600 dark:text-rose-300">
+                <p className="mt-1 px-0.5 text-[10.5px] font-semibold text-rose-600 dark:text-rose-300">
                   {woDateValidation.error}
                 </p>
               )}
             </div>
 
-            <div className="lg:col-span-3 flex items-end">
+            <div className="lg:col-span-3 flex items-center">
               <button
                 type="button"
                 onClick={handleResetFilters}
                 disabled={activeFilterCount === 0}
-                className="w-full btn-3d-secondary px-3 py-2 min-h-[42px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]"
+                className="w-full btn-3d-secondary px-3 py-1.5 min-h-[44px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-primary)]/45 dark:focus-visible:ring-[#A380FE]/60 dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
@@ -720,8 +811,12 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
         </div>
       </div>
 
-      {/* Main Data Container */}
-      <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
+      {/* Main Data Container (auto-scroll target with sticky topbar clearance) */}
+      <div
+        ref={tableContainerRef}
+        data-testid="wo-assigned-table-container"
+        className="scroll-mt-20 sm:scroll-mt-24 rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg"
+      >
         {isLoading ? (
           <div className="p-6">
             <LoadingSkeleton rows={6} />

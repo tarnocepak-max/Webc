@@ -129,7 +129,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     setActiveKpiDrilldown,
     isProgressiveHydrating,
     ticketMyRepublicCount,
-    isDataLoading,
     revalidateWoView,
     refreshKpiSummary,
     woMutationVersion = 0,
@@ -161,6 +160,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [woAssignedTodayCount, setWoAssignedTodayCount] = useState<number | null>(null);
+  const [isWoAssignedTodayLoading, setIsWoAssignedTodayLoading] = useState(true);
 
   // Live backend KPI drilldown state (bypasses client-cached scopedTickets filtering)
   const [drilldownTickets, setDrilldownTickets] = useState<Ticket[]>([]);
@@ -351,6 +352,40 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   useEffect(() => {
     void fetchDailyMonitoring(hasLoadedOnceRef.current ? 'sync' : 'initial');
   }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
+
+  const handleTotalAssignedTodayChange = useCallback((count: number) => {
+    setWoAssignedTodayCount(count);
+    setIsWoAssignedTodayLoading(false);
+  }, []);
+
+  // Keep WO Assigned daily WIB badge authoritative even before switching away from WO Today tab
+  useEffect(() => {
+    if (activeSubTab === 'wo_assigned') return;
+    const controller = new AbortController();
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await supabaseDb.fetchTicketMyRepublicAssigned(
+          { page: 1, limit: 1 },
+          controller.signal
+        );
+        if (cancelled || controller.signal.aborted) return;
+        if (res.success && res.data && typeof res.data.totalAssignedToday === 'number') {
+          setWoAssignedTodayCount(res.data.totalAssignedToday);
+        }
+      } catch {
+        // Silent background badge sync; keep last known value on transient failures
+      } finally {
+        if (!cancelled && !controller.signal.aborted) {
+          setIsWoAssignedTodayLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeSubTab, reloadNonce, todayWIB, ticketMyRepublicCount]);
 
   const mapSortKeyToDrilldown = useCallback((key: SortKey): import('../../types/index.ts').WOKpiDrilldownSortBy => {
     switch (key) {
@@ -850,6 +885,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             <span>WO Assigned</span>
             <span
               data-testid="ticket-myrepublic-wo-assigned-badge"
+              title="Jumlah WO yang di-assign hari ini (Asia/Jakarta / WIB)"
+              aria-label={`${woAssignedTodayCount ?? 0} WO di-assign hari ini (WIB)`}
               className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
                 activeSubTab === 'wo_assigned'
                   ? 'bg-white/20 text-white'
@@ -857,9 +894,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
               }`}
             >
               <AnimatedCount
-                value={ticketMyRepublicCount}
+                value={woAssignedTodayCount ?? 0}
                 formatter={v => String(Math.round(v))}
-                isLoading={isDataLoading && ticketMyRepublicCount === 0}
+                isLoading={isWoAssignedTodayLoading && woAssignedTodayCount === null}
               />
             </span>
           </button>
@@ -920,6 +957,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       {activeSubTab === 'wo_assigned' ? (
         <WoAssignedTabView
           onSelectTicket={onSelectTicket}
+          onTotalAssignedTodayChange={handleTotalAssignedTodayChange}
           externalReloadNonce={reloadNonce}
         />
       ) : activeKpiDrilldown ? (

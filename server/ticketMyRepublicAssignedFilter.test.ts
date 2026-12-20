@@ -78,6 +78,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
         installerId: 'inst-b',
         installerName: 'Teknisi B',
         date: '2026-12-07T17:30:00.000Z', // 2026-12-08 WIB (TODAY)
+        assignedAt: '2026-12-07T17:30:00.000Z', // 2026-12-08 00:30 WIB (TODAY)
         appointmentDate: '2026-12-14'
       }),
       makeAssignedTicket({
@@ -92,6 +93,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
         installerId: 'inst-b',
         installerName: 'Teknisi B',
         date: '2026-12-13',
+        assignedAt: '2026-12-07T16:59:59.999Z', // 2026-12-07 23:59:59.999 WIB (YESTERDAY)
         appointmentDate: '2026-12-15'
       }),
       makeAssignedTicket({
@@ -106,6 +108,8 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
         installerId: 'inst-c',
         installerName: 'Teknisi C',
         date: '2026-12-11',
+        assignedAt: '2026-12-06T03:00:00.000Z',
+        reassignedAt: '2026-12-08T02:00:00.000Z', // reassigned TODAY (2026-12-08 WIB)
         appointmentDate: '2026-12-16'
       }),
       makeAssignedTicket({
@@ -120,6 +124,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
         installerId: 'inst-d',
         installerName: 'Teknisi D',
         date: '2026-12-10',
+        assignedAt: '2026-12-08T17:00:00.000Z', // 2026-12-09 00:00 WIB (TOMORROW)
         appointmentDate: '2026-12-12'
       }),
       // Unassigned, deleted, archived MUST NEVER be exposed even with filters
@@ -289,6 +294,7 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
     assert.equal(combinedJson.operationalDateWIB, '2026-12-08');
     assert.equal(combinedJson.total, 1);
     assert.equal(combinedJson.totalAssigned, 4); // Unassigned/deleted/archived strictly excluded
+    assert.equal(combinedJson.totalAssignedToday, 2); // Only t-match & reassigned t-other-contractor on 2026-12-08 WIB
     assert.equal(combinedJson.tickets.length, 1);
     assert.equal(combinedJson.tickets[0].id, 't-match');
     // Dynamic dependent facets reflect Area A -> Contractor X -> Cluster 01
@@ -306,8 +312,10 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
     assert.equal(afterMidnightJson.operationalDateWIB, '2026-12-09');
     assert.equal(afterMidnightJson.total, 4);
     assert.equal(afterMidnightJson.totalAssigned, 4);
-    // 6. Verify WoAssignedTabView UI source keeps Area/Contractor/Cluster/Installer/Tanggal WO filters & Appointment Date column without Appointment Date filter
+    assert.equal(afterMidnightJson.totalAssignedToday, 1); // Only t-other-area assigned at 2026-12-09 00:00 WIB
+    // 6. Verify WoAssignedTabView UI source keeps Area/Contractor/Cluster/Installer/Tanggal WO filters, >=44px touch targets, auto-scroll & Appointment Date column without Appointment Date filter
     const uiSrc = fs.readFileSync(path.resolve('src/components/tickets/WoAssignedTabView.tsx'), 'utf8');
+    const ticketsTableSrc = fs.readFileSync(path.resolve('src/components/tickets/TicketsTable.tsx'), 'utf8');
     assert.equal(uiSrc.includes('Filter Appointment Date'), false);
     assert.equal(uiSrc.includes('appointmentDateFrom'), false);
     assert.equal(uiSrc.includes('appointmentDateTo'), false);
@@ -319,6 +327,13 @@ test('Ticket MyRepublic WO Assigned HTTP API: 5 combined filters, Tanggal WO dat
     assert.ok(uiSrc.includes('Filter Tanggal WO Akhir'));
     assert.ok(uiSrc.includes("label: 'Appointment Date'"));
     assert.ok(uiSrc.includes('TODAY'));
+    assert.ok(uiSrc.includes('data-testid="wo-assigned-table-container"'));
+    assert.ok(uiSrc.includes('scroll-mt-20 sm:scroll-mt-24'));
+    assert.ok(uiSrc.includes('pendingScrollFilterKeyRef'));
+    assert.ok(uiSrc.includes('scrollIntoView'));
+    assert.ok(uiSrc.includes('min-h-[44px]'));
+    assert.ok(ticketsTableSrc.includes('woAssignedTodayCount'));
+    assert.ok(ticketsTableSrc.includes('onTotalAssignedTodayChange={handleTotalAssignedTodayChange}'));
   } finally {
     await iso.cleanup({
       server,

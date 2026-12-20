@@ -14999,7 +14999,8 @@ export async function createExpressApp(options?: {
           sortDir: typeof req.query.sortDir === 'string' ? req.query.sortDir : 'desc',
           page: typeof req.query.page === 'string' ? Number(req.query.page) : 1,
           limit: typeof req.query.limit === 'string' ? req.query.limit : 25
-        }
+        },
+        todayWIB
       );
 
       return res.json({

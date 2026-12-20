@@ -2658,6 +2658,7 @@ export class SupabaseRepository {
         tickets: Array.isArray(json.tickets) ? json.tickets : [],
         total: Number(json.total || 0),
         totalAssigned: Number(json.totalAssigned || 0),
+        totalAssignedToday: Number(json.totalAssignedToday ?? 0),
         page: Number(json.page || 1),
         limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
         totalPages: Number(json.totalPages || 1),

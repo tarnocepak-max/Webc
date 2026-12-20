@@ -199,33 +199,36 @@ export const GeoLocationMiniMap: React.FC<GeoLocationMiniMapProps> = ({
           <button
             type="button"
             onClick={handleZoomIn}
+            aria-label="Zoom In"
             title="Zoom In"
-            className="btn-3d-icon w-7 h-7 cursor-pointer"
+            className="btn-3d-icon w-9 h-9 rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={handleZoomOut}
+            aria-label="Zoom Out"
             title="Zoom Out"
-            className="btn-3d-icon w-7 h-7 cursor-pointer"
+            className="btn-3d-icon w-9 h-9 rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <Minus className="w-4 h-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={handleRecenter}
+            aria-label="Pusatkan Pin"
             title="Pusatkan Pin"
-            className="btn-3d-icon w-7 h-7 !text-[var(--theme-primary-deep)] dark:!text-[#D8B4FE] cursor-pointer"
+            className="btn-3d-icon w-9 h-9 rounded-lg !text-[var(--theme-primary-deep)] dark:!text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
           >
-            <Crosshair className="w-3.5 h-3.5" />
+            <Crosshair className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Accuracy Pill */}
+        {/* Accuracy Indicator */}
         {typeof accuracyMeters === 'number' && (
           <span
-            className={`absolute bottom-2 left-2 z-[450] px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shadow-xs border backdrop-blur-xs ${
+            className={`absolute bottom-2 left-2 z-[450] px-2.5 py-1 rounded-md font-mono text-[11px] font-bold shadow-xs border backdrop-blur-xs tabular-nums ${
               isWeak
                 ? 'bg-amber-50/95 text-amber-800 border-amber-300 dark:bg-amber-950/90 dark:text-amber-200 dark:border-amber-500/40'
                 : 'bg-white/95 text-emerald-700 border-emerald-300 dark:bg-[#160D29]/90 dark:text-emerald-300 dark:border-emerald-500/40'
@@ -238,19 +241,24 @@ export const GeoLocationMiniMap: React.FC<GeoLocationMiniMapProps> = ({
 
       {/* Coordinate & Google Maps Action Bar */}
       {showActions && (
-        <div className="px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 bg-[var(--theme-bg)] dark:bg-[#1E1238] border-t border-[var(--theme-border)] dark:border-[#35105E] text-[11px]">
+        <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-[var(--theme-bg)] dark:bg-[#1E1238] border-t border-[var(--theme-border)] dark:border-[#35105E] text-xs">
           <div className="min-w-0 flex items-center gap-1.5 font-mono text-[var(--theme-text-primary)] dark:text-[#E8DDFF] truncate">
-            <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
+            <MapPin className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
             <span className="truncate font-semibold tabular-nums">{formatCoordinates(latNum, lngNum)}</span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCopyCoords}
-              className="btn-3d-lilac px-2 py-1 rounded-md font-semibold text-[10px] flex items-center gap-1 cursor-pointer"
+              aria-label={copied ? 'Koordinat disalin' : 'Salin koordinat'}
+              className="btn-3d-lilac min-h-[36px] px-3 py-1.5 rounded-lg font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
               title="Salin Koordinat"
             >
-              {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
               <span>{copied ? 'Disalin' : 'Salin'}</span>
             </button>
             {googleMapsUrl && (
@@ -259,9 +267,9 @@ export const GeoLocationMiniMap: React.FC<GeoLocationMiniMapProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={e => e.stopPropagation()}
-                className="btn-3d-primary px-2 py-1 rounded-md font-bold text-[10px] flex items-center gap-1"
+                className="btn-3d-primary min-h-[36px] px-3 py-1.5 rounded-lg font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
               >
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Google Maps</span>
               </a>
             )}

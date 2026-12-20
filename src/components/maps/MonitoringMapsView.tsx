@@ -79,7 +79,10 @@ import {
   reconcilePolledInstallers,
   shouldAcceptPollResponse
 } from './monitoringMapsHelpers.ts';
-import { MonitoringMapsFilterMenu } from './MonitoringMapsFilterMenu.tsx';
+import {
+  MonitoringMapsActiveFilterBar,
+  MonitoringMapsFilterMenu
+} from './MonitoringMapsFilterMenu.tsx';
 
 interface MonitoringMapsViewProps {
   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -200,7 +203,7 @@ function getRealtimeConnectionBadgeMeta(
   transport?: string
 ): {
   label: string;
-  dotCls: string;
+  icon: 'wifi' | 'polling' | 'reconnecting' | 'offline';
   cls: string;
 } {
   switch (state) {
@@ -208,28 +211,28 @@ function getRealtimeConnectionBadgeMeta(
       if (transport === 'delta_polling') {
         return {
           label: 'Polling Adaptif',
-          dotCls: 'bg-sky-500',
-          cls: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
+          icon: 'polling',
+          cls: 'bg-[#F5EEFF] dark:bg-[#24163D] border-[#A380FE]/45 dark:border-[#7135B5]/65 text-[#58149C] dark:text-[#DAB9FF]'
         };
       }
       return {
         label: 'Realtime Aktif',
-        dotCls: 'bg-emerald-500',
-        cls: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+        icon: 'wifi',
+        cls: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-300'
       };
     case 'reconnecting':
     case 'connecting':
       return {
         label: state === 'connecting' ? 'Menyambungkan...' : 'Reconnect...',
-        dotCls: 'bg-amber-500',
-        cls: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+        icon: 'reconnecting',
+        cls: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/80 text-amber-800 dark:text-amber-300'
       };
     case 'disconnected':
     default:
       return {
         label: 'Mode Recovery',
-        dotCls: 'bg-rose-500',
-        cls: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+        icon: 'offline',
+        cls: 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/80 text-rose-800 dark:text-rose-300'
       };
   }
 }
@@ -276,9 +279,27 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [selectedInstallerId, setSelectedInstallerId] = useState<string | null>(null);
   const [showNoGpsDrawer, setShowNoGpsDrawer] = useState<boolean>(false);
+  const [showLegend, setShowLegend] = useState<boolean>(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [isSyncingMap, setIsSyncingMap] = useState<boolean>(false);
   const [tileOfflineWarning, setTileOfflineWarning] = useState<boolean>(false);
+
+  // Close transient overlays on Escape key
+  useEffect(() => {
+    if (!lightboxImage && !showNoGpsDrawer && !showLegend) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (lightboxImage) {
+        setLightboxImage(null);
+      } else if (showLegend) {
+        setShowLegend(false);
+      } else if (showNoGpsDrawer) {
+        setShowNoGpsDrawer(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxImage, showNoGpsDrawer, showLegend]);
 
   // Derived compatibility layerMode
   const layerMode: 'ALL' | 'TECHNICIANS' | 'WO' | 'NONE' =
@@ -1550,144 +1571,155 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       '';
 
     return (
-      <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-4 space-y-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span
-              className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold inline-flex items-center gap-1 ${
-                isOnline
-                  ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-              <span>{selectedInstaller.onlineStatus}</span>
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 ${displayMeta.bgCls} ${displayMeta.textCls} ${displayMeta.borderCls}`}
-            >
+      <div className="mj-tactile-card border border-[#A380FE]/30 dark:border-[#7135B5]/55 p-4 space-y-4">
+        {/* Header: clearly separate Session status vs GPS status */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap text-xs">
               <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: displayMeta.color }}
-                aria-hidden="true"
-              />
-              <span>{displayMeta.label}</span>
-            </span>
+                className={`px-2.5 py-1 rounded-lg border font-bold inline-flex items-center gap-1.5 ${
+                  isOnline
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {isOnline ? (
+                  <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>Sesi: {selectedInstaller.onlineStatus}</span>
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1.5 ${displayMeta.bgCls} ${displayMeta.textCls} ${displayMeta.borderCls}`}
+              >
+                <span
+                  className="w-2 h-2 rounded-[2px] shrink-0"
+                  style={{ backgroundColor: displayMeta.color }}
+                  aria-hidden="true"
+                />
+                <span>GPS: {displayMeta.shortLabel}</span>
+              </span>
+            </div>
+            <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#CABDE8]">
+              {displayMeta.label}
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setSelectedInstallerId(null)}
-            className="px-2 py-1 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#261942] text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:bg-[var(--theme-primary-soft)] cursor-pointer"
+            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl bg-[#F5EEFF] dark:bg-[#261942] border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-xs font-bold text-[#3D2464] dark:text-[#DAB9FF] hover:border-[#DAB9FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
-            Lihat Detail WO
+            Lihat WO
           </button>
         </div>
 
         {selectedInstaller.hasFutureTimestampSkew && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-700/70 text-[10.5px] font-semibold text-amber-800 dark:text-amber-200">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-700/70 text-xs font-semibold text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>Jam perangkat terdeteksi mendahului waktu server — ditandai sebagai posisi lama.</span>
           </div>
         )}
 
         <div className="flex items-center gap-3">
           <div
-            className={`w-11 h-11 rounded-2xl flex items-center justify-center font-display font-extrabold text-sm text-white shrink-0 ${
-              isOnline ? 'bg-gradient-to-br from-[#7135B5] to-[#511E8A] border border-[#DAB9FF]/30' : 'bg-slate-600'
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center font-display font-extrabold text-sm text-[#F5EEFF] shrink-0 ${
+              isOnline ? 'bg-gradient-to-br from-[#7135B5] to-[#511E8A] border border-[#DAB9FF]/35' : 'bg-slate-600'
             }`}
+            aria-hidden="true"
           >
             {(selectedInstaller.installerName || 'TK').slice(0, 2).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <h3 className="font-display font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white truncate">
+            <h3 className="font-display font-bold text-[15px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] truncate">
               {selectedInstaller.installerName}
             </h3>
-            <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
+            <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate mt-0.5">
               @{selectedInstaller.username} · {selectedInstaller.contractor || 'Mitra'}
               {selectedInstaller.area ? ` (${selectedInstaller.area})` : ''}
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs">
+        <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/25 dark:border-[#35105E] text-xs">
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]/70">
+            <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CABDE8]/80">
               Update GPS Terakhir
             </div>
-            <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
+            <div className="font-mono font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1 tabular-nums">
               {selectedInstaller.lastLocationAt || selectedInstaller.recordedAt
                 ? `${formatJakartaTimeOnly(
                     selectedInstaller.lastLocationAt || selectedInstaller.recordedAt || ''
                   )} WIB`
                 : 'Belum Ada Sinyal'}
             </div>
-            <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#cabde8]">
+            <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CABDE8] mt-0.5">
               {formatRelativeSecondsId(selectedInstaller.secondsSinceLocation)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8]/70">
+            <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CABDE8]/80">
               Heartbeat Sesi
             </div>
-            <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
+            <div className="font-mono font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1 tabular-nums">
               {selectedInstaller.lastHeartbeatAt
                 ? `${formatJakartaTimeOnly(selectedInstaller.lastHeartbeatAt)} WIB`
                 : '-'}
             </div>
-            <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#cabde8]">
+            <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CABDE8] mt-0.5">
               {formatRelativeSecondsId(selectedInstaller.secondsSinceHeartbeat)}
             </div>
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white dark:bg-[#1e1135] p-3 space-y-1.5 text-xs">
+        <div className="rounded-xl border border-[#A380FE]/25 dark:border-[#35105E] bg-white dark:bg-[#1E1135] p-3 space-y-1.5 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-extrabold uppercase tracking-wider text-[10px] text-[var(--theme-text-muted)] dark:text-[#cabde8]">
+            <span className="font-semibold text-xs text-[var(--theme-text-muted)] dark:text-[#CABDE8]">
               Koordinat Perangkat Aktual
             </span>
             {typeof selectedInstaller.accuracy === 'number' && (
-              <span className="font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                Akurasi ±{Math.round(selectedInstaller.accuracy)}m
+              <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                ±{Math.round(selectedInstaller.accuracy)}m
               </span>
             )}
           </div>
-          <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+          <div className="font-mono font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] tabular-nums">
             {selectedInstaller.hasValidCoordinates &&
             typeof selectedInstaller.latitude === 'number' &&
             typeof selectedInstaller.longitude === 'number'
               ? formatCoordinates(selectedInstaller.latitude, selectedInstaller.longitude)
               : selectedInstaller.locationStatus === 'Permission Denied'
-              ? 'Location Permission Required (Izin GPS ditolak perangkat)'
+              ? 'Izin GPS ditolak oleh perangkat'
               : 'Menunggu koordinat GPS aktual dari perangkat teknisi'}
           </div>
           {typeof selectedInstaller.speed === 'number' && selectedInstaller.speed > 0 && (
-            <div className="text-[10.5px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+            <div className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8] tabular-nums">
               Kecepatan: {Math.round(selectedInstaller.speed * 3.6)} km/jam
             </div>
           )}
         </div>
 
         {activeWo && (
-          <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-2">
+          <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/25 dark:border-[#35105E] flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)] dark:text-[#cabde8]">
+              <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CABDE8]">
                 WO Ditangani ({assignedToday.length} total)
               </div>
-              <div className="font-mono text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
+              <div className="font-mono text-xs font-bold text-[#58149C] dark:text-[#DAB9FF] truncate mt-0.5">
                 #{activeWo.woNumber} · {activeWo.customerName}
               </div>
             </div>
             <button
               type="button"
               onClick={() => onSelectTicket(activeWo, 'overview')}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--theme-primary)] dark:bg-[#58149C] text-white text-[10.5px] font-bold shrink-0 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-3.5 rounded-xl bg-[#7135B5] border border-[#A380FE]/50 text-[#F5EEFF] text-[13px] font-bold shrink-0 cursor-pointer hover:bg-[#582294] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors whitespace-nowrap"
             >
               Buka WO
             </button>
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-3 pt-1">
           <button
             type="button"
             disabled={!selectedInstaller.hasValidCoordinates}
@@ -1699,10 +1731,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 openCoordinatesInGoogleMaps(selectedInstaller.latitude, selectedInstaller.longitude);
               }
             }}
-            className="mj-tactile-btn-secondary min-h-[38px] px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#4b386b] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-45 cursor-pointer"
+            className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold inline-flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
           >
-            <Navigation className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#7C3AED]" />
-            <span>Buka Google Maps</span>
+            <Navigation className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+            <span className="truncate">Google Maps</span>
           </button>
 
           <button
@@ -1731,10 +1763,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 toast.warning(waRes.error || `Nomor telepon tidak valid (${phone}).`, 'Kontak');
               }
             }}
-            className="mj-tactile-btn-secondary min-h-[38px] px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#4b386b] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
           >
-            <Phone className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Hubungi Teknisi</span>
+            <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+            <span className="truncate">Hubungi</span>
           </button>
         </div>
       </div>
@@ -1950,9 +1982,9 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                     title: `Foto Rumah Check-In • #${selectedTicket.woNumber}`
                   })
                 }
-                className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1 hover:underline cursor-pointer"
+                className="min-h-[36px] px-2 rounded-lg text-xs text-[#58149C] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1.5 hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
               >
-                <Maximize2 className="w-3 h-3" />
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Full Res</span>
               </button>
             )}
@@ -2000,7 +2032,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
         </div>
 
         {/* WIRED ACTION BUTTONS */}
-        <div className="space-y-2 pt-1">
+        <div className="space-y-3 pt-1">
           {isLeaderMode ? (
             <button
               type="button"
@@ -2011,9 +2043,9 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   onSelectTicket(selectedTicket, 'overview');
                 }
               }}
-              className="mj-tactile-btn-primary w-full min-h-[42px] px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              className="mj-tactile-btn-primary w-full min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
             >
-              <ArrowRightLeft className="w-4 h-4" />
+              <ArrowRightLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 {selectedTicket.installerName ? 'Reassign / Kelola Penugasan' : 'Assign Teknisi Sekarang'}
               </span>
@@ -2022,21 +2054,21 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicket(selectedTicket, 'overview')}
-              className="mj-tactile-btn-primary w-full min-h-[42px] px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              className="mj-tactile-btn-primary w-full min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
             >
-              <FileText className="w-4 h-4" />
+              <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Buka Detail WO Lengkap</span>
             </button>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => handleNavigateRoute(selectedTicket)}
-              className="mj-tactile-btn-secondary min-h-[38px] px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#4b386b] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
             >
-              <Navigation className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#7C3AED]" />
-              <span>{isLeaderMode ? 'Pandu Rute GIS' : 'Lacak Rute'}</span>
+              <Navigation className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+              <span className="truncate">{isLeaderMode ? 'Pandu Rute' : 'Lacak Rute'}</span>
             </button>
 
             <button
@@ -2048,10 +2080,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   handleOpenWhatsAppContact(selectedTicket, 'leader');
                 }
               }}
-              className="mj-tactile-btn-secondary min-h-[38px] px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#4b386b] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="mj-tactile-btn-secondary min-h-[44px] px-3 rounded-xl border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] font-bold flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
             >
-              <Phone className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{isLeaderMode ? 'Hubungi Teknisi' : 'Hubungi TL'}</span>
+              <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span className="truncate">{isLeaderMode ? 'Hubungi Teknisi' : 'Hubungi TL'}</span>
             </button>
           </div>
 
@@ -2059,10 +2091,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectTicket(selectedTicket, 'overview')}
-              className="w-full py-1.5 text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full min-h-[40px] text-xs font-bold text-[#58149C] dark:text-[#DAB9FF] hover:underline flex items-center justify-center gap-1.5 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
             >
               <span>Buka Detail 17-Section WO</span>
-              <ExternalLink className="w-3 h-3" />
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -2073,355 +2105,59 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   return (
     <div className="space-y-4 pb-8">
       {/* ================================================================= */}
-      {/* LEADER RBAC AUTHORIZATION BANNER & HEADER                          */}
-      {/* ================================================================= */}
-      {isLeaderMode ? (
-        <div className="space-y-3">
-          <div className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#22123F] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#7135B5] to-[#511E8A] dark:bg-none dark:bg-[#7135B5] text-white flex items-center justify-center shrink-0">
-                <Shield className="w-3.5 h-3.5" />
-              </div>
-              <div className="min-w-0 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white leading-snug break-normal">
-                SCOPE:{' '}
-                <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  {leaderContractor || 'Penugasan'}
-                </span>
-                {' · '}
-                <span className="text-[#7135B5] dark:text-[#DAB9FF]">
-                  {leaderArea || 'Multi-Cluster'}
-                </span>
-                {' · '}
-                <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                  Leader {currentUser.name} ({liveTechStats.online}/{scopedInstallers.length} Online)
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowOpticalLayer(v => !v)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                  showOpticalLayer
-                    ? 'bg-[var(--theme-primary)] border-[var(--theme-primary-deep)] dark:bg-[#7C3AED] dark:border-[#6D28D9] text-white'
-                    : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#4b386b] text-[var(--theme-text-primary)] dark:text-white'
-                }`}
-              >
-                <Radio className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">ODP/FAT Overlay</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate?.('wo_assignment')}
-                className="mj-tactile-btn-primary px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Disposisi</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Leader 5 Scoped KPI Cards */}
-          <div className={`grid ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-5'} gap-3`}>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              aria-label={`${KPI_DEFINITIONS.total_today.shortLabel} Area: ${kpiStats.total} tiket`}
-              className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'border-[var(--theme-primary)] dark:border-[#7C3AED] ring-2 ring-[var(--theme-primary)]/20 dark:ring-[#7C3AED]/20'
-                  : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
-              }`}
-            >
-              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
-                <span>{KPI_DEFINITIONS.total_today.shortLabel} Area</span>
-                <Layers className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
-              </div>
-              <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
-                {kpiStats.total} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
-              </div>
-              <div className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold mt-1">
-                {mappedEntries.length} terpetakan di GIS
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('assigned')}
-              aria-label={`${KPI_DEFINITIONS.assigned.label}: ${kpiStats.assigned} tiket`}
-              className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
-                statusFilter === 'assigned'
-                  ? 'border-[var(--theme-primary)] dark:border-[#7C3AED] ring-2 ring-[var(--theme-primary)]/20 dark:ring-[#7C3AED]/20'
-                  : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
-              }`}
-            >
-              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
-                <span>{KPI_DEFINITIONS.assigned.label}</span>
-                <UserCheck className="w-3.5 h-3.5 text-[#246A77] dark:text-[#DAB9FF] shrink-0" />
-              </div>
-              <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
-                {kpiStats.assigned} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
-              </div>
-              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-1">
-                {kpiStats.total > 0 ? `${Math.round((kpiStats.assigned / kpiStats.total) * 100)}% terdistribusi` : '—'}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('unassigned')}
-              aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${kpiStats.unassigned} tiket`}
-              className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
-                statusFilter === 'unassigned'
-                  ? 'border-amber-500 ring-2 ring-amber-500/20'
-                  : kpiStats.unassigned > 0
-                  ? 'border-[#F2CF95] dark:border-amber-700/75 bg-[#FFFDF7] dark:bg-amber-950/20'
-                  : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
-              }`}
-            >
-              <div className={`text-xs font-bold flex items-center justify-between gap-1.5 ${kpiStats.unassigned > 0 ? 'text-[#9D661F] dark:text-amber-300' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
-                <span>{KPI_DEFINITIONS.unassigned.label}</span>
-                {kpiStats.unassigned > 0 ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-[#9D661F] dark:text-amber-300 shrink-0" />
-                ) : (
-                  <UserX className="w-3.5 h-3.5 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0" />
-                )}
-              </div>
-              <div className={`font-display text-2xl font-extrabold mt-1 tabular-nums ${kpiStats.unassigned > 0 ? 'text-[#9D661F] dark:text-amber-300' : 'text-[var(--theme-text-primary)] dark:text-white'}`}>
-                {kpiStats.unassigned} <span className="text-xs font-semibold">Tiket</span>
-              </div>
-              <div className={`text-[11px] font-semibold mt-1 inline-flex items-center gap-1 ${kpiStats.unassigned > 0 ? 'text-[#8A5616] dark:text-amber-200' : 'text-emerald-700 dark:text-emerald-300'}`}>
-                <span>{kpiStats.unassigned > 0 ? 'Perlu tindakan Leader' : 'Semua ter-assign'}</span>
-              </div>
-            </button>
-
-            <div className="mj-tactile-card p-3.5 border border-[var(--theme-border)] dark:border-[#3b1d78]">
-              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
-                <span>Teknisi Bertugas</span>
-                <Activity className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
-              </div>
-              <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
-                {kpiStats.activeTechCount}
-                <span className="text-sm font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">/{kpiStats.totalTechCount}</span>
-              </div>
-              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-1">
-                {kpiStats.withHouseCheckIn} check-in foto rumah
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('completed')}
-              aria-label={`${KPI_DEFINITIONS.report_complete.shortLabel} vs ${KPI_DEFINITIONS.kendala_revisi.shortLabel}: ${kpiStats.completed} complete, ${kpiStats.problem} kendala`}
-              className={`mj-tactile-card p-3.5 text-left border transition-all cursor-pointer ${
-                isCompactUI ? 'col-span-2' : ''
-              } ${
-                statusFilter === 'completed'
-                  ? 'border-emerald-500 ring-2 ring-emerald-500/20'
-                  : kpiStats.problem > 0
-                  ? 'border-[#F3C5CA] dark:border-rose-700/75'
-                  : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
-              }`}
-            >
-              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-1.5">
-                <span>{KPI_DEFINITIONS.report_complete.shortLabel} vs {KPI_DEFINITIONS.kendala_revisi.shortLabel}</span>
-                {kpiStats.problem > 0 ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-[#9B2C37] dark:text-rose-300 shrink-0" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
-                )}
-              </div>
-              <div className="flex items-baseline gap-2 mt-1 tabular-nums">
-                <span className="font-display text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">
-                  {kpiStats.completed}
-                </span>
-                <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  {KPI_DEFINITIONS.report_complete.shortLabel}
-                </span>
-                <span className={`font-display text-xl font-extrabold ${kpiStats.problem > 0 ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-white'}`}>
-                  {kpiStats.problem}
-                </span>
-                <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  {KPI_DEFINITIONS.kendala_revisi.shortLabel}
-                </span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mt-2 flex">
-                <div
-                  className="h-full bg-emerald-500"
-                  style={{
-                    width: `${
-                      kpiStats.completed + kpiStats.problem > 0
-                        ? Math.round((kpiStats.completed / (kpiStats.completed + kpiStats.problem)) * 100)
-                        : 0
-                    }%`
-                  }}
-                />
-                <div
-                  className="h-full bg-rose-500"
-                  style={{
-                    width: `${
-                      kpiStats.completed + kpiStats.problem > 0
-                        ? Math.round((kpiStats.problem / (kpiStats.completed + kpiStats.problem)) * 100)
-                        : 0
-                    }%`
-                  }}
-                />
-              </div>
-            </button>
-          </div>
-        </div>
-      ) : (
-        /* =============================================================== */
-        /* GLOBAL COMMAND CENTER FLOATING KPI SUMMARY BAR (1-TAP STATUS)   */
-        /* =============================================================== */
-        <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-2.5 sm:p-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              aria-label={`${KPI_DEFINITIONS.total_today.shortLabel}: ${kpiStats.total}`}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                statusFilter === 'ALL'
-                  ? 'bg-[var(--theme-primary)] border-[var(--theme-primary-deep)] dark:bg-[#58149c] dark:border-[#58149c] text-white'
-                  : 'bg-[var(--theme-bg)] dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
-              }`}
-            >
-              {KPI_DEFINITIONS.total_today.shortLabel}: <strong className="font-mono">{kpiStats.total}</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'assigned' ? 'ALL' : 'assigned')}
-              aria-label={`${KPI_DEFINITIONS.assigned.label}: ${kpiStats.assigned}`}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                statusFilter === 'assigned'
-                  ? 'bg-[var(--theme-primary)] text-white border-[var(--theme-primary)]'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
-              }`}
-            >
-              {KPI_DEFINITIONS.assigned.label}: <strong className="font-mono">{kpiStats.assigned}</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'unassigned' ? 'ALL' : 'unassigned')}
-              aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${kpiStats.unassigned}`}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
-                statusFilter === 'unassigned'
-                  ? 'bg-amber-600 text-white border-amber-600'
-                  : kpiStats.unassigned > 0
-                  ? 'bg-[#FFF2D9] dark:bg-amber-950/60 border-[#F2CF95] dark:border-amber-700 text-[#9D661F] dark:text-amber-200'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
-              }`}
-            >
-              {kpiStats.unassigned > 0 && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
-              <span>{KPI_DEFINITIONS.unassigned.label}:</span>
-              <strong className="font-mono">{kpiStats.unassigned}</strong>
-            </button>
-            {!isCompactUI && (
-              <span className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>
-                  Live GPS Teknisi:{' '}
-                  <strong className="font-mono">
-                    {liveTechStats.online} Online ({liveTechStats.fresh} Fresh)
-                  </strong>
-                </span>
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'in_progress' ? 'ALL' : 'in_progress')}
-              aria-label={`${KPI_DEFINITIONS.checked_in_progress.label}: ${kpiStats.inProgress + kpiStats.checkin}`}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                statusFilter === 'in_progress'
-                  ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#5B289B] dark:border-[#5B289B] text-white'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
-              }`}
-            >
-              {KPI_DEFINITIONS.checked_in_progress.label}: <strong className="font-mono">{kpiStats.inProgress + kpiStats.checkin}</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'completed' ? 'ALL' : 'completed')}
-              aria-label={`${KPI_DEFINITIONS.report_complete.shortLabel}: ${kpiStats.completed}`}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
-                statusFilter === 'completed'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white'
-              }`}
-            >
-              {KPI_DEFINITIONS.report_complete.shortLabel}: <strong className="font-mono">{kpiStats.completed}</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'problem' ? 'ALL' : 'problem')}
-              aria-label={`${KPI_DEFINITIONS.kendala_revisi.shortLabel}: ${kpiStats.problem}`}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1 ${
-                statusFilter === 'problem'
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : kpiStats.problem > 0
-                  ? 'bg-[#FCE9EB] dark:bg-rose-950/60 border-[#F3C5CA] dark:border-rose-700 text-[#9B2C37] dark:text-rose-200'
-                  : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
-              }`}
-            >
-              {kpiStats.problem > 0 && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
-              <span>{KPI_DEFINITIONS.kendala_revisi.shortLabel}:</span>
-              <strong className="font-mono">{kpiStats.problem}</strong>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-            {!isCompactUI && (
-              <span>
-                Check-In Foto: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{kpiStats.withHouseCheckIn}</strong>/{kpiStats.total}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={handleSyncLive}
-              disabled={isSyncingMap}
-              className="px-2.5 py-1.5 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-primary-border)] dark:border-[#4b386b] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-sans font-bold flex items-center gap-1 cursor-pointer hover:bg-[var(--theme-primary-soft)]"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingMap ? 'animate-spin' : ''}`} />
-              <span>Sync Live</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ================================================================= */}
-      {/* STREAMLINED KEBAB FILTER TOOLBAR & REALTIME STATUS                */}
+      {/* UNIFIED HEADER, PRIMARY CONTROLS & SEARCH TOOLBAR                 */}
       {/* ================================================================= */}
       {(() => {
         const rtMeta = getRealtimeConnectionBadgeMeta(realtimeState, realtimeTransport);
+        const renderStatusIcon = () => {
+          if (rtMeta.icon === 'wifi') return <Wifi className="w-4 h-4 shrink-0" aria-hidden="true" />;
+          if (rtMeta.icon === 'reconnecting') {
+            return <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />;
+          }
+          if (rtMeta.icon === 'offline') {
+            return <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />;
+          }
+          return <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />;
+        };
+
         return (
-          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-3 space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <label htmlFor="mj-maps-search" className="sr-only">
-                  Cari Work Order, pelanggan, teknisi, atau FAT
-                </label>
-                <input
-                  id="mj-maps-search"
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Cari WO#, Pelanggan, Teknisi, FAT..."
-                  className="w-full min-h-[44px] sm:min-h-[40px] pl-9 pr-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#A380FE]"
-                />
+          <header className="mj-tactile-card border border-[#A380FE]/30 dark:border-[#7135B5]/55 p-4 space-y-3">
+            {/* Row 1: Title / Operational Context + Primary Controls */}
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <h1 className="font-display font-extrabold text-[18px] sm:text-[20px] lg:text-[22px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] leading-tight tracking-tight">
+                  Monitoring Maps
+                </h1>
+                {isLeaderMode ? (
+                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] flex items-start sm:items-center gap-1.5 leading-snug">
+                    <Shield className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                    <span className="min-w-0">
+                      Scope: <strong className="text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">{leaderContractor || 'Penugasan'}</strong>
+                      {' · '}
+                      <strong className="text-[#7135B5] dark:text-[#DAB9FF]">{leaderArea || 'Multi-Cluster'}</strong>
+                      {' · '}
+                      <span>Leader {currentUser.name}</span>
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-snug">
+                    Pemantauan lokasi teknisi lapangan dan titik Work Order.
+                  </p>
+                )}
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto max-w-full min-w-0 flex-wrap">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+                {/* Non-interactive Connection Status Indicator */}
                 <span
                   role="status"
                   aria-live="polite"
-                  className={`min-h-[36px] sm:min-h-[40px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${rtMeta.cls}`}
+                  className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 select-none ${rtMeta.cls}`}
                 >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${rtMeta.dotCls}`} aria-hidden="true" />
+                  {renderStatusIcon()}
                   <span>{rtMeta.label}</span>
                 </span>
 
+                {/* Primary Kebab Filter Control (anchor wrapper stays tight so popover never drifts) */}
                 <MonitoringMapsFilterMenu
                   appliedFilters={appliedFilters}
                   onApply={handleApplyFilters}
@@ -2433,39 +2169,89 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   isCompactUI={isCompactUI}
                   todayWIB={todayWIB}
                   formatDateDisplay={formatAppointmentDateDisplay}
+                  hideInlineSummary
                 />
 
+                {/* Single Sync Action */}
                 <button
                   type="button"
                   onClick={handleSyncLive}
                   disabled={isSyncingMap}
                   aria-label="Sinkronkan ulang peta dan lokasi teknisi"
-                  className="min-h-[44px] sm:min-h-[40px] min-w-[44px] sm:min-w-0 px-3 rounded-xl bg-[#F5EEFF] dark:bg-[#261942] border border-[#A380FE]/35 dark:border-[#7135B5]/60 text-[#3D2464] dark:text-[#DAB9FF] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:border-[#A380FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] disabled:opacity-50 cursor-pointer shrink-0"
+                  className="mj-tactile-btn-secondary min-h-[44px] min-w-[44px] px-3.5 rounded-xl border border-[#A380FE]/40 dark:border-[#7135B5]/60 text-[#3D2464] dark:text-[#DAB9FF] text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingMap ? 'animate-spin' : ''}`} />
-                  <span className="hidden sm:inline">Sync</span>
+                  <RefreshCw className={`w-[18px] h-[18px] shrink-0 ${isSyncingMap ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span className="hidden sm:inline">Sync Live</span>
                 </button>
+
+                {isLeaderMode && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('wo_assignment')}
+                    className="mj-tactile-btn-primary min-h-[44px] px-4 rounded-xl text-[13px] sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  >
+                    <UserCheck className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                    <span>Disposisi</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Cluster Quick-Jump & Unmapped GPS Drawer Toggle */}
+            {/* Row 2: Search Input & Active Filter Chips */}
+            <div className="pt-3 border-t border-[#A380FE]/20 dark:border-[#7135B5]/35 space-y-2.5">
+              <div className="relative w-full">
+                <Search className="w-[18px] h-[18px] text-[var(--theme-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <label htmlFor="mj-maps-search" className="sr-only">
+                  Cari Work Order, pelanggan, teknisi, atau FAT
+                </label>
+                <input
+                  id="mj-maps-search"
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Cari WO#, Pelanggan, Teknisi, FAT..."
+                  className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/35 dark:border-[#7135B5]/55 text-[13px] sm:text-sm text-[var(--theme-text-primary)] dark:text-[#F5EEFF] placeholder:text-[var(--theme-text-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DAB9FF] transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Hapus kata kunci pencarian"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 inline-flex items-center justify-center rounded-xl text-[var(--theme-text-muted)] hover:text-[#7135B5] dark:hover:text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#DAB9FF]"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <MonitoringMapsActiveFilterBar
+                appliedFilters={appliedFilters}
+                onRemoveSummaryItem={handleRemoveSummaryFilter}
+                onResetAll={handleResetFilters}
+                statusMeta={STATUS_META}
+                isLeaderMode={isLeaderMode}
+                todayWIB={todayWIB}
+                formatDateDisplay={formatAppointmentDateDisplay}
+              />
+            </div>
+
+            {/* Row 3: Cluster Quick-Jump & Unmapped GPS Drawer Toggle */}
             {(clusterSummaries.length > 0 || unmappedTickets.length > 0) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] text-[11px]">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full min-w-0 pb-0.5">
-                  <span className="font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] mr-1 shrink-0">
-                    Cluster Aktif:
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-3 border-t border-[#A380FE]/20 dark:border-[#7135B5]/35 text-xs">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full min-w-0 pb-0.5">
+                  <span className="font-semibold text-[var(--theme-text-muted)] dark:text-[#CABDE8] shrink-0">
+                    Cluster:
                   </span>
                   {clusterSummaries.map(c => (
                     <button
                       key={c.name}
                       type="button"
                       onClick={() => handlePanToCluster(c.latSum / c.coordCount, c.lngSum / c.coordCount)}
-                      className="shrink-0 min-h-[32px] px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#1e1135] border border-[var(--theme-border)] dark:border-[#35105E] hover:border-[#A380FE] text-[var(--theme-text-primary)] dark:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="shrink-0 min-h-[40px] sm:min-h-[36px] px-3 py-1 rounded-xl bg-white dark:bg-[#1E1135] border border-[#A380FE]/30 dark:border-[#7135B5]/45 hover:border-[#DAB9FF] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors"
                     >
-                      <span className="w-2 h-2 rounded-full bg-[#7135B5] dark:bg-[#A380FE]" aria-hidden="true" />
-                      <span>{c.name}</span>
-                      <span className="font-mono text-[10px] font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums">
-                        {c.count} WO
+                      <span className="truncate max-w-[140px]">{c.name}</span>
+                      <span className="font-mono text-[11px] font-bold text-[#7135B5] dark:text-[#DAB9FF] tabular-nums">
+                        {c.count}
                       </span>
                     </button>
                   ))}
@@ -2475,65 +2261,323 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   <button
                     type="button"
                     aria-expanded={showNoGpsDrawer}
+                    aria-controls="mj-no-gps-drawer"
                     onClick={() => setShowNoGpsDrawer(v => !v)}
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs font-bold inline-flex items-center justify-center sm:justify-start gap-2 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors"
                   >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>{unmappedTickets.length} WO tanpa koordinat GPS</span>
+                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">{unmappedTickets.length} WO tanpa GPS</span>
                   </button>
                 )}
               </div>
             )}
-          </div>
+          </header>
         );
       })()}
 
+      {/* ================================================================= */}
+      {/* KPI SUMMARY SECTION (SEPARATED FROM TOOLBAR & GPS STATUS)         */}
+      {/* ================================================================= */}
+      {isLeaderMode ? (
+        <section aria-label="Ringkasan KPI Area Leader" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+          <button
+            type="button"
+            aria-pressed={statusFilter === 'ALL'}
+            onClick={() => setStatusFilter('ALL')}
+            aria-label={`${KPI_DEFINITIONS.total_today.shortLabel} Area: ${kpiStats.total} tiket`}
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+              statusFilter === 'ALL'
+                ? 'border-[#7135B5] dark:border-[#A380FE] ring-2 ring-[#7135B5]/20 dark:ring-[#A380FE]/25'
+                : 'border-[#A380FE]/25 dark:border-[#7135B5]/45 hover:border-[#A380FE]/60'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-2">
+              <span className="truncate">{KPI_DEFINITIONS.total_today.shortLabel} Area</span>
+              <Layers className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+            </div>
+            <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1.5 tabular-nums leading-none">
+              {kpiStats.total} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
+            </div>
+            <div className="text-[11px] text-[#7135B5] dark:text-[#DAB9FF] font-semibold mt-2 truncate">
+              {mappedEntries.length} terpetakan di GIS
+            </div>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={statusFilter === 'assigned'}
+            onClick={() => setStatusFilter(statusFilter === 'assigned' ? 'ALL' : 'assigned')}
+            aria-label={`${KPI_DEFINITIONS.assigned.label}: ${kpiStats.assigned} tiket`}
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+              statusFilter === 'assigned'
+                ? 'border-[#7135B5] dark:border-[#A380FE] ring-2 ring-[#7135B5]/20 dark:ring-[#A380FE]/25'
+                : 'border-[#A380FE]/25 dark:border-[#7135B5]/45 hover:border-[#A380FE]/60'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-2">
+              <span className="truncate">{KPI_DEFINITIONS.assigned.label}</span>
+              <UserCheck className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+            </div>
+            <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1.5 tabular-nums leading-none">
+              {kpiStats.assigned} <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Tiket</span>
+            </div>
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-2 truncate">
+              {kpiStats.total > 0 ? `${Math.round((kpiStats.assigned / kpiStats.total) * 100)}% terdistribusi` : '—'}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={statusFilter === 'unassigned'}
+            onClick={() => setStatusFilter(statusFilter === 'unassigned' ? 'ALL' : 'unassigned')}
+            aria-label={`${KPI_DEFINITIONS.unassigned.label}: ${kpiStats.unassigned} tiket`}
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+              statusFilter === 'unassigned'
+                ? 'border-amber-500 ring-2 ring-amber-500/25'
+                : kpiStats.unassigned > 0
+                ? 'border-amber-300 dark:border-amber-700/75 bg-[#FFFDF7] dark:bg-amber-950/20'
+                : 'border-[#A380FE]/25 dark:border-[#7135B5]/45 hover:border-[#A380FE]/60'
+            }`}
+          >
+            <div className={`text-xs font-semibold flex items-center justify-between gap-2 ${kpiStats.unassigned > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'}`}>
+              <span className="truncate">{KPI_DEFINITIONS.unassigned.label}</span>
+              {kpiStats.unassigned > 0 ? (
+                <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" aria-hidden="true" />
+              ) : (
+                <UserX className="w-4 h-4 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] shrink-0" aria-hidden="true" />
+              )}
+            </div>
+            <div className={`font-display text-2xl font-extrabold mt-1.5 tabular-nums leading-none ${kpiStats.unassigned > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-[var(--theme-text-primary)] dark:text-[#F5EEFF]'}`}>
+              {kpiStats.unassigned} <span className="text-xs font-semibold">Tiket</span>
+            </div>
+            <div className={`text-[11px] font-semibold mt-2 truncate ${kpiStats.unassigned > 0 ? 'text-amber-800 dark:text-amber-200' : 'text-emerald-700 dark:text-emerald-300'}`}>
+              {kpiStats.unassigned > 0 ? 'Perlu tindakan Leader' : 'Semua ter-assign'}
+            </div>
+          </button>
+
+          <div className="mj-tactile-card p-3.5 sm:p-4 border border-[#A380FE]/25 dark:border-[#7135B5]/45">
+            <div className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-2">
+              <span className="truncate">Teknisi Bertugas</span>
+              <Activity className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+            </div>
+            <div className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1.5 tabular-nums leading-none">
+              {kpiStats.activeTechCount}
+              <span className="text-sm font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">/{kpiStats.totalTechCount}</span>
+            </div>
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold mt-2 truncate">
+              {kpiStats.withHouseCheckIn} check-in foto rumah
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={statusFilter === 'completed'}
+            onClick={() => setStatusFilter(statusFilter === 'completed' ? 'ALL' : 'completed')}
+            aria-label={`${KPI_DEFINITIONS.report_complete.shortLabel} vs ${KPI_DEFINITIONS.kendala_revisi.shortLabel}: ${kpiStats.completed} complete, ${kpiStats.problem} kendala`}
+            className={`mj-tactile-card p-3.5 sm:p-4 text-left border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] col-span-2 md:col-span-2 lg:col-span-1 ${
+              statusFilter === 'completed'
+                ? 'border-emerald-500 ring-2 ring-emerald-500/25'
+                : kpiStats.problem > 0
+                ? 'border-rose-300 dark:border-rose-700/75'
+                : 'border-[#A380FE]/25 dark:border-[#7135B5]/45 hover:border-[#A380FE]/60'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center justify-between gap-2">
+              <span className="truncate">{KPI_DEFINITIONS.report_complete.shortLabel} vs {KPI_DEFINITIONS.kendala_revisi.shortLabel}</span>
+              {kpiStats.problem > 0 ? (
+                <AlertTriangle className="w-4 h-4 text-rose-700 dark:text-rose-300 shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" aria-hidden="true" />
+              )}
+            </div>
+            <div className="flex items-baseline flex-wrap gap-x-2.5 gap-y-0.5 mt-1.5 tabular-nums leading-none">
+              <span className="inline-flex items-baseline gap-1">
+                <span className="font-display text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">
+                  {kpiStats.completed}
+                </span>
+                <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  {KPI_DEFINITIONS.report_complete.shortLabel}
+                </span>
+              </span>
+              <span className="inline-flex items-baseline gap-1">
+                <span className={`font-display text-xl font-extrabold ${kpiStats.problem > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-[#F5EEFF]'}`}>
+                  {kpiStats.problem}
+                </span>
+                <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  {KPI_DEFINITIONS.kendala_revisi.shortLabel}
+                </span>
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mt-2.5 flex">
+              <div
+                className="h-full bg-emerald-500"
+                style={{
+                  width: `${
+                    kpiStats.completed + kpiStats.problem > 0
+                      ? Math.round((kpiStats.completed / (kpiStats.completed + kpiStats.problem)) * 100)
+                      : 0
+                  }%`
+                }}
+              />
+              <div
+                className="h-full bg-rose-500"
+                style={{
+                  width: `${
+                    kpiStats.completed + kpiStats.problem > 0
+                      ? Math.round((kpiStats.problem / (kpiStats.completed + kpiStats.problem)) * 100)
+                      : 0
+                  }%`
+                }}
+              />
+            </div>
+          </button>
+        </section>
+      ) : (
+        <section
+          aria-label="Filter cepat status Work Order"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3"
+        >
+          {(
+            [
+              {
+                key: 'ALL' as const,
+                label: KPI_DEFINITIONS.total_today.shortLabel,
+                value: kpiStats.total,
+                activeCls: 'bg-[#7135B5] border-[#DAB9FF]/60 text-[#F5EEFF] shadow-[0_3px_0_#2D1052]',
+                idleCls: 'bg-[var(--mj-surface-card)] border-[#A380FE]/30 dark:border-[#7135B5]/50 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]',
+                showAlert: false
+              },
+              {
+                key: 'assigned' as const,
+                label: KPI_DEFINITIONS.assigned.label,
+                value: kpiStats.assigned,
+                activeCls: 'bg-[#7135B5] border-[#DAB9FF]/60 text-[#F5EEFF] shadow-[0_3px_0_#2D1052]',
+                idleCls: 'bg-[var(--mj-surface-card)] border-[#A380FE]/30 dark:border-[#7135B5]/50 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]',
+                showAlert: false
+              },
+              {
+                key: 'unassigned' as const,
+                label: KPI_DEFINITIONS.unassigned.label,
+                value: kpiStats.unassigned,
+                activeCls: 'bg-amber-600 border-amber-300 text-white shadow-[0_3px_0_#78350F]',
+                idleCls:
+                  kpiStats.unassigned > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:border-amber-400'
+                    : 'bg-[var(--mj-surface-card)] border-[#A380FE]/30 dark:border-[#7135B5]/50 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:border-[#A380FE]',
+                showAlert: kpiStats.unassigned > 0
+              },
+              {
+                key: 'in_progress' as const,
+                label: KPI_DEFINITIONS.checked_in_progress.label,
+                value: kpiStats.inProgress + kpiStats.checkin,
+                activeCls: 'bg-[#7135B5] border-[#DAB9FF]/60 text-[#F5EEFF] shadow-[0_3px_0_#2D1052]',
+                idleCls: 'bg-[var(--mj-surface-card)] border-[#A380FE]/30 dark:border-[#7135B5]/50 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]',
+                showAlert: false
+              },
+              {
+                key: 'completed' as const,
+                label: KPI_DEFINITIONS.report_complete.shortLabel,
+                value: kpiStats.completed,
+                activeCls: 'bg-emerald-700 border-emerald-300 text-white shadow-[0_3px_0_#064E3B]',
+                idleCls: 'bg-[var(--mj-surface-card)] border-[#A380FE]/30 dark:border-[#7135B5]/50 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-emerald-400/70',
+                showAlert: false
+              },
+              {
+                key: 'problem' as const,
+                label: KPI_DEFINITIONS.kendala_revisi.shortLabel,
+                value: kpiStats.problem,
+                activeCls: 'bg-rose-700 border-rose-300 text-white shadow-[0_3px_0_#881337]',
+                idleCls:
+                  kpiStats.problem > 0
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-200 hover:border-rose-400'
+                    : 'bg-[var(--mj-surface-card)] border-[#A380FE]/30 dark:border-[#7135B5]/50 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:border-[#A380FE]',
+                showAlert: kpiStats.problem > 0
+              }
+            ]
+          ).map(card => {
+            const isActive = statusFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                aria-pressed={isActive}
+                aria-label={`${card.label}: ${card.value}`}
+                onClick={() =>
+                  setStatusFilter(card.key === 'ALL' ? 'ALL' : isActive ? 'ALL' : card.key)
+                }
+                className={`min-h-[76px] p-3 rounded-2xl border text-left transition-[background-color,border-color,transform,box-shadow] duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] flex flex-col justify-between gap-1.5 shadow-sm ${
+                  isActive ? card.activeCls : card.idleCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5 text-xs font-semibold leading-tight">
+                  <span className="truncate">{card.label}</span>
+                  {card.showAlert && (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="font-display text-xl sm:text-2xl font-extrabold tabular-nums leading-none">
+                  {card.value}
+                </div>
+              </button>
+            );
+          })}
+        </section>
+      )}
+
       {/* Collapsible List of WOs Without GPS Coordinates */}
       {showNoGpsDrawer && unmappedTickets.length > 0 && (
-        <div className="mj-tactile-card border border-amber-300 dark:border-amber-800 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-              <span>Daftar WO Belum Memiliki Titik GPS ({unmappedTickets.length})</span>
+        <section
+          id="mj-no-gps-drawer"
+          aria-label="Daftar WO belum memiliki titik GPS"
+          className="mj-tactile-card border border-amber-300 dark:border-amber-800 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[14px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+              <span className="truncate">Daftar WO Belum Memiliki Titik GPS ({unmappedTickets.length})</span>
             </div>
             <button
               type="button"
               onClick={() => setShowNoGpsDrawer(false)}
-              className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+              aria-label="Tutup daftar WO tanpa GPS"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl border border-amber-300/60 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 inline-flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-snug">
             Pin akan otomatis muncul di peta setelah teknisi melakukan Check-In Foto Rumah GPS atau jika koordinat pelanggan tersedia.
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto pr-1">
             {unmappedTickets.slice(0, 18).map(t => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => {
+                  setSelectedInstallerId(null);
                   setSelectedTicketId(t.id);
                   setShowNoGpsDrawer(false);
                 }}
-                className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)] dark:hover:border-[#7C3AED] text-left space-y-0.5 cursor-pointer"
+                className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/25 dark:border-[#35105E] hover:border-[#A380FE] text-left space-y-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <span className="font-mono text-xs font-bold text-[#58149C] dark:text-[#DAB9FF] tabular-nums">
                     {t.woNumber}
                   </span>
-                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)]">{t.statusWOInstaller}</span>
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] truncate">
+                    {t.statusWOInstaller}
+                  </span>
                 </div>
-                <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                <div className="text-[13px] font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] truncate">
                   {t.customerName}
                 </div>
-                <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
-                  {t.installerName || 'Belum Assigned'} • {t.clusterName || t.area || '-'}
+                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate">
+                  {t.installerName || 'Belum Assigned'} · {t.clusterName || t.area || '-'}
                 </div>
               </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {/* ================================================================= */}
@@ -2541,200 +2585,243 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
       {/* ================================================================= */}
       <div className={`grid grid-cols-1 ${isCompactUI ? '' : 'lg:grid-cols-12'} gap-4 items-start`}>
         {/* LEFT: INTERACTIVE LEAFLET MAP */}
-        <div className={`${isCompactUI ? '' : 'lg:col-span-8'} space-y-3`}>
-          <div className="relative rounded-2xl overflow-hidden border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg-secondary)] dark:bg-[#0B1222] shadow-sm isolate z-0">
-            <div
-              ref={mapContainerRef}
-              className={`w-full ${isCompactUI ? 'h-[380px]' : 'h-[540px]'} z-0`}
-            />
+        <div className={`${isCompactUI ? '' : 'lg:col-span-8'} space-y-3 min-w-0`}>
+          <div className="rounded-2xl overflow-hidden border border-[#A380FE]/35 dark:border-[#7135B5]/60 bg-[var(--theme-bg-secondary)] dark:bg-[#0B1222] shadow-[0_14px_34px_rgba(22,13,41,0.34)]">
+            {/* Non-overlapping Docked Map Layer Control Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-3 bg-[#F5EEFF]/95 dark:bg-[#160D29]/95 border-b border-[#A380FE]/25 dark:border-[#7135B5]/45">
+              {/* Layer Mode Segmented Switcher */}
+              <div
+                role="group"
+                aria-label="Filter tampilan pin pada peta"
+                className="w-full sm:w-auto max-w-full min-w-0 inline-flex items-center gap-1 bg-white/90 dark:bg-[#22123F] p-1 rounded-xl border border-[#A380FE]/30 dark:border-[#7135B5]/50 overflow-x-auto no-scrollbar"
+              >
+                <button
+                  type="button"
+                  aria-pressed={showTechniciansLayer && showWoLayer}
+                  onClick={() => {
+                    setShowTechniciansLayer(true);
+                    setShowWoLayer(true);
+                  }}
+                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#DAB9FF] ${
+                    showTechniciansLayer && showWoLayer
+                      ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
+                      : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
+                  }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showTechniciansLayer && !showWoLayer}
+                  onClick={() => {
+                    setShowTechniciansLayer(true);
+                    setShowWoLayer(false);
+                  }}
+                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#DAB9FF] ${
+                    showTechniciansLayer && !showWoLayer
+                      ? 'bg-emerald-700 text-white shadow-[0_2px_0_#064E3B]'
+                      : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
+                  }`}
+                >
+                  Teknisi ({plottableInstallers.length})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!showTechniciansLayer && showWoLayer}
+                  onClick={() => {
+                    setShowTechniciansLayer(false);
+                    setShowWoLayer(true);
+                  }}
+                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-[13px] font-bold cursor-pointer transition-colors whitespace-nowrap tabular-nums focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#DAB9FF] ${
+                    !showTechniciansLayer && showWoLayer
+                      ? 'bg-[#7135B5] text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
+                      : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/85 hover:bg-[#A380FE]/15'
+                  }`}
+                >
+                  WO ({mappedEntries.length})
+                </button>
+              </div>
 
-            {/* Empty / Offline Map Banner */}
-            {((layerMode === 'ALL' && mappedEntries.length === 0 && plottableInstallers.length === 0) ||
-              (layerMode === 'WO' && mappedEntries.length === 0) ||
-              (layerMode === 'TECHNICIANS' && plottableInstallers.length === 0) ||
-              layerMode === 'NONE') && (
-              <div className="absolute inset-x-4 top-14 z-[450] pointer-events-none flex justify-center">
-                <div className="px-3.5 py-2 rounded-xl bg-white/95 dark:bg-[#160D29]/95 text-[var(--theme-text-primary)] dark:text-white text-xs font-semibold shadow-lg border border-[var(--theme-border)] dark:border-[#A380FE]/35 flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" aria-hidden="true" />
-                  <span>
-                    {layerMode === 'NONE'
-                      ? 'Semua layer pin disembunyikan. Aktifkan melalui menu Filter.'
-                      : layerMode === 'TECHNICIANS'
-                      ? 'Belum ada teknisi dengan koordinat GPS perangkat aktif pada filter ini.'
-                      : visibleTickets.length === 0
-                      ? 'Tidak ada Work Order yang cocok dengan filter aktif.'
-                      : `${visibleTickets.length} Work Order aktif belum memiliki koordinat GPS (menunggu Check-In Foto Rumah teknisi).`}
-                  </span>
+              {/* Base Style & FAT Overlay Switchers */}
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  aria-pressed={mapStyle === 'satellite'}
+                  onClick={() => setMapStyle(prev => (prev === 'street' ? 'satellite' : 'street'))}
+                  className="btn-3d-lilac min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                  title="Ganti Layer Peta Jalan / Satelit"
+                >
+                  <Layers className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+                  <span>{mapStyle === 'satellite' ? 'Satelit' : 'Peta Jalan'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showOpticalLayer}
+                  onClick={() => setShowOpticalLayer(v => !v)}
+                  className={`min-h-[44px] sm:min-h-[40px] px-3.5 rounded-xl border text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                    showOpticalLayer
+                      ? 'btn-3d-primary border-[#DAB9FF]/60'
+                      : 'btn-3d-lilac border-[#A380FE]/35'
+                  }`}
+                  title="Tampilkan / Sembunyikan Garis & Node FAT"
+                >
+                  <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>FAT Layer</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Interactive Leaflet Canvas */}
+            <div className="relative isolate z-0">
+              <div
+                ref={mapContainerRef}
+                className={`w-full ${isCompactUI ? 'h-[380px]' : 'h-[460px] lg:h-[580px]'} z-0`}
+              />
+
+              {/* Stacked Empty / Offline Map Notices (never collide) */}
+              {(((layerMode === 'ALL' && mappedEntries.length === 0 && plottableInstallers.length === 0) ||
+                (layerMode === 'WO' && mappedEntries.length === 0) ||
+                (layerMode === 'TECHNICIANS' && plottableInstallers.length === 0) ||
+                layerMode === 'NONE') ||
+                tileOfflineWarning) && (
+                <div className="absolute inset-x-3 top-3 z-[450] pointer-events-none flex flex-col items-center gap-2">
+                  {((layerMode === 'ALL' && mappedEntries.length === 0 && plottableInstallers.length === 0) ||
+                    (layerMode === 'WO' && mappedEntries.length === 0) ||
+                    (layerMode === 'TECHNICIANS' && plottableInstallers.length === 0) ||
+                    layerMode === 'NONE') && (
+                    <div className="px-3.5 py-2 rounded-xl bg-white/95 dark:bg-[#160D29]/95 text-[var(--theme-text-primary)] dark:text-[#F5EEFF] text-xs font-semibold shadow-lg border border-[#A380FE]/35 flex items-center gap-2 max-w-full">
+                      <MapPin className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                      <span className="leading-snug">
+                        {layerMode === 'NONE'
+                          ? 'Semua layer pin disembunyikan. Aktifkan melalui menu Filter.'
+                          : layerMode === 'TECHNICIANS'
+                          ? 'Belum ada teknisi dengan koordinat GPS perangkat aktif pada filter ini.'
+                          : visibleTickets.length === 0
+                          ? 'Tidak ada Work Order yang cocok dengan filter aktif.'
+                          : `${visibleTickets.length} Work Order aktif belum memiliki koordinat GPS (menunggu Check-In Foto Rumah teknisi).`}
+                      </span>
+                    </div>
+                  )}
+
+                  {tileOfflineWarning && (
+                    <div className="px-3 py-1.5 rounded-lg bg-white/95 dark:bg-[#160D29]/92 text-amber-800 dark:text-amber-300 font-mono text-[11px] font-semibold border border-amber-300/60 dark:border-amber-700/60 shadow-md">
+                      Layer tile sedang memuat / offline — pin GPS tetap aktif
+                    </div>
+                  )}
                 </div>
+              )}
+
+              {/* Bottom-Right Floating Map Zoom & Recenter (44x44px touch targets) */}
+              <div className="absolute bottom-3 right-3 z-[450] flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => mapInstanceRef.current?.zoomIn()}
+                  aria-label="Zoom In"
+                  className="btn-3d-icon w-11 h-11 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                >
+                  <Plus className="w-[18px] h-[18px]" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mapInstanceRef.current?.zoomOut()}
+                  aria-label="Zoom Out"
+                  className="btn-3d-icon w-11 h-11 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                >
+                  <Minus className="w-[18px] h-[18px]" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRecenterBounds}
+                  aria-label="Pusatkan Semua Pin WO & Teknisi"
+                  title="Pusatkan Semua Pin WO & Teknisi"
+                  className="btn-3d-icon w-11 h-11 rounded-xl !text-[var(--theme-primary-deep)] dark:!text-[#DAB9FF] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                >
+                  <Crosshair className="w-[18px] h-[18px]" aria-hidden="true" />
+                </button>
               </div>
-            )}
 
-            {tileOfflineWarning && (
-              <div className="absolute top-14 left-3 z-[450] px-2.5 py-1 rounded-lg bg-white/95 dark:bg-[#160D29]/90 text-amber-700 dark:text-amber-300 font-mono text-[10px] pointer-events-none border border-[var(--theme-border)] dark:border-[#A380FE]/25">
-                Layer tile sedang memuat / offline — pin GPS tetap aktif
-              </div>
-            )}
-
-            {/* Top-Left Layer Mode Switcher (synced with Kebab Filter Menu) */}
-            <div className="absolute top-3 left-3 z-[450] flex items-center gap-1 bg-white/95 dark:bg-[#160D29]/95 backdrop-blur-md p-1 rounded-xl border border-[var(--theme-border)] dark:border-[#7135B5]/60 shadow-md">
-              <button
-                type="button"
-                aria-pressed={showTechniciansLayer && showWoLayer}
-                onClick={() => {
-                  setShowTechniciansLayer(true);
-                  setShowWoLayer(true);
-                }}
-                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                  showTechniciansLayer && showWoLayer
-                    ? 'bg-[#7135B5] text-[#F5EEFF]'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/80 hover:bg-[#A380FE]/15'
-                }`}
-              >
-                Semua
-              </button>
-              <button
-                type="button"
-                aria-pressed={showTechniciansLayer && !showWoLayer}
-                onClick={() => {
-                  setShowTechniciansLayer(true);
-                  setShowWoLayer(false);
-                }}
-                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors flex items-center gap-1 ${
-                  showTechniciansLayer && !showWoLayer
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/80 hover:bg-[#A380FE]/15'
-                }`}
-              >
-                <span>Teknisi ({plottableInstallers.length})</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={!showTechniciansLayer && showWoLayer}
-                onClick={() => {
-                  setShowTechniciansLayer(false);
-                  setShowWoLayer(true);
-                }}
-                className={`min-h-[34px] sm:min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                  !showTechniciansLayer && showWoLayer
-                    ? 'bg-[#7135B5] text-[#F5EEFF]'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]/80 hover:bg-[#A380FE]/15'
-                }`}
-              >
-                WO ({mappedEntries.length})
-              </button>
-            </div>
-
-            {/* Top-Right GIS Layer Switch */}
-            <div className="absolute top-3 right-3 z-[450] flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-pressed={mapStyle === 'satellite'}
-                onClick={() => setMapStyle(prev => (prev === 'street' ? 'satellite' : 'street'))}
-                className="btn-3d-lilac min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                title="Ganti Layer Peta Jalan / Satelit"
-              >
-                <Layers className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF]" />
-                <span>{mapStyle === 'satellite' ? 'Satelit' : 'Peta Jalan'}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={showOpticalLayer}
-                onClick={() => setShowOpticalLayer(v => !v)}
-                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-bold shadow-md flex items-center gap-1.5 cursor-pointer ${
-                  showOpticalLayer
-                    ? 'btn-3d-primary border-[#A380FE]/70'
-                    : 'btn-3d-lilac'
-                }`}
-                title="Tampilkan / Sembunyikan Garis & Node FAT"
-              >
-                <Radio className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">FAT Layer</span>
-              </button>
-            </div>
-
-            {/* Bottom-Left Floating Map Zoom & Recenter */}
-            <div className="absolute bottom-3 right-3 z-[450] flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={() => mapInstanceRef.current?.zoomIn()}
-                aria-label="Zoom In"
-                className="btn-3d-icon w-9 h-9 rounded-xl cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => mapInstanceRef.current?.zoomOut()}
-                aria-label="Zoom Out"
-                className="btn-3d-icon w-9 h-9 rounded-xl cursor-pointer"
-              >
-                <Minus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleRecenterBounds}
-                aria-label="Pusatkan Peta"
-                title="Pusatkan Semua Pin WO & Teknisi"
-                className="btn-3d-icon w-9 h-9 rounded-xl !text-[var(--theme-primary-deep)] dark:!text-[#DAB9FF] cursor-pointer"
-              >
-                <Crosshair className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Status Legend Floating Card */}
-            <div className="hidden sm:block absolute bottom-3 left-3 z-[450] rounded-xl bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-md border border-[var(--theme-border)] dark:border-[#35105E] p-2.5 shadow-lg max-w-[310px]">
-              <div className="flex items-center justify-between gap-3 mb-1.5">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
-                  Status Legend
-                </span>
-                <span className="text-[9.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                  Live GIS
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                {Object.entries(STATUS_META).map(([key, item]) => (
-                  <div key={key} className="flex items-center gap-1.5 truncate">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="truncate">{item.label}</span>
+              {/* Bottom-Left Collapsible Status Legend (accessible on desktop & mobile without obstructing map) */}
+              <div className="absolute bottom-3 left-3 z-[450] flex flex-col items-start gap-2 max-w-[calc(100%-5.25rem)]">
+                {showLegend && (
+                  <div
+                    id="mj-maps-legend"
+                    role="region"
+                    aria-label="Legenda status pin peta"
+                    className="rounded-xl bg-white/96 dark:bg-[#160D29]/96 backdrop-blur-md border border-[#A380FE]/45 dark:border-[#7135B5]/70 p-3 shadow-xl w-[280px] sm:w-[320px] max-w-full"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">
+                        Legenda Peta
+                      </span>
+                      <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#CABDE8]">
+                        Lingkaran = WO · Kotak = GPS
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                      {Object.entries(STATUS_META).map(([key, item]) => (
+                        <div key={key} className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: item.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-2 pt-2 border-t border-[#A380FE]/20 dark:border-[#35105E] grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-[3px] bg-emerald-500 ring-1 ring-emerald-300/60 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Online · Live</span>
+                      </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-500 ring-1 ring-amber-300/60 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Online · Lama</span>
+                      </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-[3px] bg-slate-500 ring-1 ring-slate-300/50 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Offline (Hist.)</span>
+                      </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-[3px] bg-rose-600 ring-1 ring-rose-300/60 shrink-0" aria-hidden="true" />
+                        <span className="truncate">GPS Mati/Ditolak</span>
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
-              <div className="mt-1.5 pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-[3px] bg-emerald-500 ring-1 ring-emerald-300/60 shrink-0" />
-                  <span className="truncate">Online · Live</span>
-                </div>
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-500 ring-1 ring-amber-300/60 shrink-0" />
-                  <span className="truncate">Online · Lama</span>
-                </div>
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-[3px] bg-slate-500 ring-1 ring-slate-300/50 shrink-0" />
-                  <span className="truncate">Offline (Hist.)</span>
-                </div>
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-[3px] bg-rose-600 ring-1 ring-rose-300/60 shrink-0" />
-                  <span className="truncate">GPS Mati/Ditolak</span>
-                </div>
+                )}
+
+                <button
+                  type="button"
+                  aria-expanded={showLegend}
+                  aria-controls="mj-maps-legend"
+                  onClick={() => setShowLegend(v => !v)}
+                  className="btn-3d-lilac min-h-[44px] px-3.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
+                >
+                  <MapPin className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+                  <span>{showLegend ? 'Tutup Legenda' : 'Legenda'}</span>
+                </button>
               </div>
             </div>
           </div>
 
-          {/* Horizontal Live Technician Quick-Pick Strip */}
+          {/* Horizontal Live Technician Quick-Pick Strip (clean unboxed GPS telemetry summary) */}
           {evaluatedInstallers.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                <span className="flex items-center gap-1.5">
-                  <LocateFixed className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>
-                    Monitoring Live GPS Teknisi ({liveTechStats.online} Online · {liveTechStats.fresh} Fresh)
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                <span className="font-bold flex items-center gap-1.5 text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">
+                  <LocateFixed className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>Live GPS Teknisi</span>
+                  <span aria-hidden="true" className="opacity-45">·</span>
+                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                    {liveTechStats.online} Online
+                  </span>
+                  <span aria-hidden="true" className="opacity-45">·</span>
+                  <span className="font-mono font-semibold text-[var(--theme-text-secondary)] dark:text-[#DAB9FF] tabular-nums">
+                    {liveTechStats.fresh} Fresh
                   </span>
                 </span>
-                <span className="font-mono text-[10px] text-[var(--theme-text-muted)]">
-                  {plottableInstallers.length}/{evaluatedInstallers.length} memiliki koordinat valid
+                <span className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#CABDE8]/85 tabular-nums">
+                  {plottableInstallers.length}/{evaluatedInstallers.length} koordinat valid · Check-In Foto {kpiStats.withHouseCheckIn}/{kpiStats.total}
                 </span>
               </div>
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -2747,25 +2834,25 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => handlePanToInstaller(tech)}
-                      className={`shrink-0 min-h-[44px] px-3 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                      className={`shrink-0 min-h-[48px] px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
                         isActive
                           ? 'bg-[#7135B5] border-[#DAB9FF]/70 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
-                          : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white hover:border-[#A380FE]'
+                          : 'bg-white dark:bg-[#1E1135] border-[#A380FE]/30 dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <span
-                          className="w-2 h-2 rounded-full shrink-0"
+                          className="w-2.5 h-2.5 rounded-[3px] shrink-0"
                           style={{ backgroundColor: displayMeta.color }}
                           aria-hidden="true"
                         />
-                        <span className="text-[11px] font-extrabold truncate max-w-[130px]">
+                        <span className="text-[13px] font-bold truncate max-w-[140px]">
                           {tech.installerName}
                         </span>
                       </div>
                       <div
-                        className={`text-[10px] font-mono truncate max-w-[175px] mt-0.5 ${
-                          isActive ? 'text-[#F5EEFF]/90' : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
+                        className={`text-[11px] font-mono truncate max-w-[180px] mt-0.5 ${
+                          isActive ? 'text-[#F5EEFF]/90' : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                         }`}
                       >
                         {displayMeta.label}
@@ -2779,62 +2866,69 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
 
           {/* Horizontal Plotted WO Quick-Pick Strip */}
           {mappedEntries.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-              {mappedEntries.slice(0, 14).map(({ ticket, bucket }) => {
-                const isActive = !selectedInstallerId && selectedTicket?.id === ticket.id;
-                const meta = STATUS_META[bucket];
-                return (
-                  <button
-                    key={ticket.id}
-                    type="button"
-                    onClick={() => handlePanToTicket(ticket)}
-                    className={`shrink-0 px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[var(--theme-primary)] border-[var(--theme-primary)] dark:bg-[#58149c] dark:border-[#58149c] text-white shadow-sm'
-                        : 'bg-white dark:bg-[#1e1135] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white hover:border-[var(--theme-primary)] dark:hover:border-[#7C3AED]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: isActive ? '#ffffff' : meta.color }}
-                      />
-                      <span className="font-mono text-[11px] font-extrabold">{ticket.woNumber}</span>
-                    </div>
-                    <div
-                      className={`text-[10.5px] truncate max-w-[140px] mt-0.5 ${
-                        isActive ? 'text-indigo-100 dark:text-purple-100' : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                Work Order Terpetakan ({mappedEntries.length})
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                {mappedEntries.slice(0, 14).map(({ ticket, bucket }) => {
+                  const isActive = !selectedInstallerId && selectedTicket?.id === ticket.id;
+                  const meta = STATUS_META[bucket];
+                  return (
+                    <button
+                      key={ticket.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => handlePanToTicket(ticket)}
+                      className={`shrink-0 min-h-[48px] px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF] ${
+                        isActive
+                          ? 'bg-[#7135B5] border-[#DAB9FF]/70 text-[#F5EEFF] shadow-[0_2px_0_#35105E]'
+                          : 'bg-white dark:bg-[#1E1135] border-[#A380FE]/30 dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:border-[#A380FE]'
                       }`}
                     >
-                      {ticket.customerName}
-                    </div>
-                  </button>
-                );
-              })}
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: isActive ? '#F5EEFF' : meta.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="font-mono text-xs font-bold tabular-nums">{ticket.woNumber}</span>
+                      </div>
+                      <div
+                        className={`text-[11px] truncate max-w-[150px] mt-0.5 ${
+                          isActive ? 'text-[#F5EEFF]/90' : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
+                        }`}
+                      >
+                        {ticket.customerName}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
 
         {/* RIGHT: TACTICAL DETAIL DRAWER & TEAM ACTIVITY LOG */}
-        <div className={`${isCompactUI ? '' : 'lg:col-span-4'} space-y-4`}>
+        <div className={`${isCompactUI ? '' : 'lg:col-span-4'} space-y-4 min-w-0`}>
           {renderSelectedDetailCard()}
 
           {/* Real Activity Timeline for Scoped Team / Selected Filter */}
-          <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] p-4 space-y-2.5">
+          <div className="mj-tactile-card border border-[#A380FE]/30 dark:border-[#7135B5]/55 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
-                <Activity className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#7C3AED]" />
-                <span>
+              <div className="flex items-center gap-2 text-[14px] font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] min-w-0">
+                <Activity className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" aria-hidden="true" />
+                <span className="truncate">
                   {isLeaderMode ? `Log Aktivitas ${leaderContractor || 'Tim'}` : 'Log Aktivitas Lapangan'}
                 </span>
               </div>
-              <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-300 font-bold">
-                Real-time sync
+              <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold shrink-0">
+                Tersinkron
               </span>
             </div>
 
             {scopedRecentActivities.length === 0 ? (
-              <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#cabde8] py-2">
+              <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#CABDE8] py-2">
                 Belum ada log aktivitas lapangan terbaru pada scope ini.
               </p>
             ) : (
@@ -2842,17 +2936,17 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                 {scopedRecentActivities.map(act => (
                   <div
                     key={act.id}
-                    className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs space-y-0.5"
+                    className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[#A380FE]/20 dark:border-[#35105E] text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
-                        {act.performedBy || 'Sistem'} • {act.woNumber || ''}
+                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-[#F5EEFF] truncate">
+                        {act.performedBy || 'Sistem'} · {act.woNumber || ''}
                       </span>
-                      <span className="font-mono text-[10px] text-[var(--theme-text-muted)] shrink-0">
+                      <span className="font-mono text-[11px] text-[var(--theme-text-muted)] shrink-0 tabular-nums">
                         {formatJakartaTimeOnly(act.timestamp)}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-snug line-clamp-2">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-snug line-clamp-2">
                       {act.description}
                     </p>
                   </div>
@@ -2873,10 +2967,10 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
             <button
               type="button"
               onClick={() => setLightboxImage(null)}
-              className="absolute top-2 right-2 z-10 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white text-[var(--theme-text-primary)] border border-[var(--theme-border)] dark:bg-[#27104A] dark:text-white dark:border-[#D8B4FE]/30 hover:bg-rose-600 hover:text-white shadow-lg cursor-pointer"
+              className="absolute top-2 right-2 z-10 w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white text-[var(--theme-text-primary)] border border-[var(--theme-border)] dark:bg-[#27104A] dark:text-white dark:border-[#D8B4FE]/30 hover:bg-rose-600 hover:text-white shadow-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DAB9FF]"
               aria-label="Tutup Lightbox"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
             <img
               src={lightboxImage.url}

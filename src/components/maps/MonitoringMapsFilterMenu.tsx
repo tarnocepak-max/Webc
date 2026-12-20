@@ -55,6 +55,8 @@ export interface MonitoringMapsFilterMenuProps {
   disabled?: boolean;
   /** When true, omits inline active filter chips so parent toolbar can render them in a dedicated full-width row. */
   hideInlineSummary?: boolean;
+  /** When true, renders an icon-only floating tactile trigger (44x44px) for placement inside the map area. */
+  iconOnly?: boolean;
 }
 
 export interface MonitoringMapsActiveFilterBarProps {
@@ -162,7 +164,8 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
   todayWIB,
   formatDateDisplay,
   disabled = false,
-  hideInlineSummary = false
+  hideInlineSummary = false,
+  iconOnly = false
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<MonitoringMapsFilterValues>(appliedFilters);
@@ -743,24 +746,40 @@ export const MonitoringMapsFilterMenu: React.FC<MonitoringMapsFilterMenuProps> =
       : null;
 
   return (
-    <div ref={wrapperRef} className="inline-flex flex-wrap items-center gap-2 shrink-0 max-w-full min-w-0">
+    <div
+      ref={wrapperRef}
+      className={
+        iconOnly
+          ? 'relative inline-flex items-center shrink-0'
+          : 'inline-flex flex-wrap items-center gap-2 shrink-0 max-w-full min-w-0'
+      }
+    >
       {/* Primary MoraJaws Dark Purple Gloss Kebab Filter Button */}
       <button
         ref={triggerRef}
         type="button"
         disabled={disabled}
         aria-label={activeCount > 0 ? `Filter peta, ${activeCount} filter aktif` : 'Filter peta'}
+        title={activeCount > 0 ? `Filter peta (${activeCount} aktif)` : 'Filter peta'}
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={() => setIsOpen(prev => !prev)}
-        className="min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#884BD0] via-[#7135B5] to-[#511E8A] border border-[#A380FE]/70 text-[#F5EEFF] text-[13px] sm:text-sm font-bold tracking-[0.01em] shadow-[inset_0_1px_0_rgba(218,185,255,0.52),0_3px_0_#2D1052,0_8px_22px_rgba(113,53,181,0.38)] hover:from-[#9559DC] hover:to-[#5C249C] hover:border-[#DAB9FF] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(218,185,255,0.28),0_1px_0_#2D1052,0_4px_12px_rgba(113,53,181,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-[background,border-color,transform,box-shadow] duration-150"
+        className={
+          iconOnly
+            ? 'relative w-11 h-11 min-w-[44px] min-h-[44px] p-0 rounded-xl bg-gradient-to-b from-[#884BD0]/95 via-[#7135B5]/95 to-[#511E8A]/95 backdrop-blur-md border border-[#DAB9FF]/70 text-[#F5EEFF] shadow-[inset_0_1px_0_rgba(218,185,255,0.52),0_3px_0_#2D1052,0_6px_18px_rgba(22,13,41,0.4)] hover:from-[#9559DC] hover:to-[#5C249C] hover:border-[#DAB9FF] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(218,185,255,0.28),0_1px_0_#2D1052,0_4px_10px_rgba(22,13,41,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center shrink-0 cursor-pointer transition-[background,border-color,transform,box-shadow] duration-150'
+            : 'min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#884BD0] via-[#7135B5] to-[#511E8A] border border-[#A380FE]/70 text-[#F5EEFF] text-[13px] sm:text-sm font-bold tracking-[0.01em] shadow-[inset_0_1px_0_rgba(218,185,255,0.52),0_3px_0_#2D1052,0_8px_22px_rgba(113,53,181,0.38)] hover:from-[#9559DC] hover:to-[#5C249C] hover:border-[#DAB9FF] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(218,185,255,0.28),0_1px_0_#2D1052,0_4px_12px_rgba(113,53,181,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#58149C] dark:focus-visible:outline-[#DAB9FF] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-[background,border-color,transform,box-shadow] duration-150'
+        }
       >
         <KebabFilterIcon className="w-[18px] h-[18px] text-[#F5EEFF] shrink-0" />
-        <span>Filter</span>
+        {!iconOnly && <span>Filter</span>}
         {activeCount > 0 && (
           <span
             aria-hidden="true"
-            className="min-w-[22px] h-[22px] px-1.5 rounded-md bg-[#160D29]/90 border border-[#DAB9FF]/60 text-[#DAB9FF] font-mono text-[11px] font-bold inline-flex items-center justify-center tabular-nums"
+            className={
+              iconOnly
+                ? 'absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#160D29]/95 border border-[#DAB9FF]/80 text-[#DAB9FF] font-mono text-[10px] font-bold inline-flex items-center justify-center tabular-nums shadow-md pointer-events-none'
+                : 'min-w-[22px] h-[22px] px-1.5 rounded-md bg-[#160D29]/90 border border-[#DAB9FF]/60 text-[#DAB9FF] font-mono text-[11px] font-bold inline-flex items-center justify-center tabular-nums'
+            }
           >
             {activeCount}
           </span>

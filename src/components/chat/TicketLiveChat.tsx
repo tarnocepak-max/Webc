@@ -9,7 +9,12 @@ import { LiveChatMessageStream } from './LiveChatMessageStream';
 import { LiveChatComposer } from './LiveChatComposer';
 import { GeoTagCameraModal } from '../camera/GeoTagCameraModal';
 import { dataUrlToJpegFile } from '../../utils/cameraCrop';
-import { createPreviewUrlRegistry } from './liveChatStateHelpers';
+import {
+  applyDraftAttachmentUpdateForTicket,
+  createPreviewUrlRegistry,
+  isPreviewUrlStillReferencedInComposer,
+  resolveDraftAfterTicketSend
+} from './liveChatStateHelpers';
 
 interface TicketLiveChatProps {
   ticket: Ticket;
@@ -72,6 +77,8 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   const pendingAttachmentsRef = useRef<ChatAttachment[]>(pendingAttachments);
   const isMountedRef = useRef<boolean>(true);
   const previewUrlRegistryRef = useRef(createPreviewUrlRegistry());
+  const zoomImageRef = useRef<string | null>(zoomImage);
+  const prevZoomImageRef = useRef<string | null>(zoomImage);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const prevMsgCountRef = useRef(0);
@@ -127,14 +134,16 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   inputTextRef.current = inputText;
   pendingAttachmentsRef.current = pendingAttachments;
 
+  zoomImageRef.current = zoomImage;
+
   const isPreviewUrlStillReferenced = (url: string, excludeAttachmentIds?: Set<string>): boolean => {
-    const matches = (a: ChatAttachment) =>
-      a.url === url && (!excludeAttachmentIds || !excludeAttachmentIds.has(a.id));
-    if (pendingAttachmentsRef.current.some(matches)) return true;
-    for (const draft of draftsByTicketRef.current.values()) {
-      if (draft.attachments.some(matches)) return true;
-    }
-    return false;
+    return isPreviewUrlStillReferencedInComposer({
+      url,
+      pendingAttachments: pendingAttachmentsRef.current,
+      draftsByTicket: draftsByTicketRef.current,
+      activeLightboxUrl: zoomImageRef.current,
+      excludeAttachmentIds
+    });
   };
 
   const applyDraftAttachmentUpdate = (
@@ -144,25 +153,38 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     if (!isMountedRef.current) return;
     if (currentTicketIdRef.current === targetTicketId) {
       setPendingAttachments(prev => {
-        const next = updater(prev);
-        pendingAttachmentsRef.current = next;
-        const currentDraft = draftsByTicketRef.current.get(targetTicketId);
-        draftsByTicketRef.current.set(targetTicketId, {
-          text: currentDraft?.text ?? inputTextRef.current,
-          attachments: next
+        const result = applyDraftAttachmentUpdateForTicket({
+          targetTicketId,
+          currentTicketId: currentTicketIdRef.current,
+          currentText: inputTextRef.current,
+          currentAttachments: prev,
+          draftsByTicket: draftsByTicketRef.current,
+          updater
         });
-        return next;
+        pendingAttachmentsRef.current = result.nextActiveAttachments;
+        draftsByTicketRef.current = result.draftsByTicket;
+        return result.nextActiveAttachments;
       });
     } else {
-      const existingDraft = draftsByTicketRef.current.get(targetTicketId);
-      if (existingDraft) {
-        draftsByTicketRef.current.set(targetTicketId, {
-          ...existingDraft,
-          attachments: updater(existingDraft.attachments)
-        });
-      }
+      const result = applyDraftAttachmentUpdateForTicket({
+        targetTicketId,
+        currentTicketId: currentTicketIdRef.current,
+        currentText: inputTextRef.current,
+        currentAttachments: pendingAttachmentsRef.current,
+        draftsByTicket: draftsByTicketRef.current,
+        updater
+      });
+      draftsByTicketRef.current = result.draftsByTicket;
     }
   };
+
+  useEffect(() => {
+    const prevUrl = prevZoomImageRef.current;
+    prevZoomImageRef.current = zoomImage;
+    if (prevUrl && prevUrl !== zoomImage) {
+      previewUrlRegistryRef.current.revokeIfUnused(prevUrl, u => isPreviewUrlStillReferenced(u));
+    }
+  }, [zoomImage]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -382,11 +404,14 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     const removed = pendingAttachmentsRef.current.find(att => att.id === id);
     applyDraftAttachmentUpdate(targetTicketId, prev => prev.filter(att => att.id !== id));
     if (removed?.url) {
+      if (zoomImageRef.current === removed.url) {
+        zoomImageRef.current = null;
+        setZoomImage(null);
+      }
       const excludeIds = new Set([id]);
       previewUrlRegistryRef.current.revokeIfUnused(removed.url, u =>
         isPreviewUrlStillReferenced(u, excludeIds)
       );
-      setZoomImage(prev => (prev === removed.url ? null : prev));
     }
   };
 
@@ -457,28 +482,23 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
       );
 
       if (result.success) {
-        if (currentTicketIdRef.current === sendTicketId) {
+        const draftResult = resolveDraftAfterTicketSend({
+          sendTicketId,
+          currentTicketId: currentTicketIdRef.current,
+          sentText,
+          sentAttachmentIds,
+          currentAttachments: pendingAttachmentsRef.current,
+          draftsByTicket: draftsByTicketRef.current
+        });
+        draftsByTicketRef.current = draftResult.draftsByTicket;
+        if (draftResult.shouldClearActiveInput) {
           setInputText('');
           setPendingAttachments(prev => {
             const next = prev.filter(att => !sentAttachmentIds.has(att.id));
             pendingAttachmentsRef.current = next;
             return next;
           });
-          draftsByTicketRef.current.delete(sendTicketId);
           setErrorMessage(null);
-        } else {
-          const otherDraft = draftsByTicketRef.current.get(sendTicketId);
-          if (otherDraft) {
-            const remaining = otherDraft.attachments.filter(att => !sentAttachmentIds.has(att.id));
-            if (otherDraft.text.trim() === sentText && remaining.length === 0) {
-              draftsByTicketRef.current.delete(sendTicketId);
-            } else {
-              draftsByTicketRef.current.set(sendTicketId, {
-                text: otherDraft.text.trim() === sentText ? '' : otherDraft.text,
-                attachments: remaining
-              });
-            }
-          }
         }
         sentAttachments.forEach(att => {
           if (att.url) {

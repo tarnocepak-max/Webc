@@ -38,9 +38,12 @@ import { LiveChatHeader, LiveChatHeaderMenuItem } from '../chat/LiveChatHeader';
 import { LiveChatMessageStream } from '../chat/LiveChatMessageStream';
 import { LiveChatComposer } from '../chat/LiveChatComposer';
 import {
+  applyDraftAttachmentUpdateForTicket,
   createPreviewUrlRegistry,
+  isPreviewUrlStillReferencedInComposer,
   isTicketVisibleInContactCentreQueue,
   matchesContactCentreSearch,
+  resolveDraftAfterTicketSend,
   toSafeMessageTimestampMs
 } from '../chat/liveChatStateHelpers';
 
@@ -177,6 +180,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const pendingAttachmentsRef = useRef<ChatAttachment[]>(pendingAttachments);
   const isMountedRef = useRef<boolean>(true);
   const previewUrlRegistryRef = useRef(createPreviewUrlRegistry());
+  const zoomImageRef = useRef<string | null>(zoomImage);
+  const prevZoomImageRef = useRef<string | null>(zoomImage);
   const typingThrottleRef = useRef<number>(0);
   const typingIdleTimerRef = useRef<number | null>(null);
   const [showNewMessageJump, setShowNewMessageJump] = useState(false);
@@ -386,14 +391,16 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   inputTextRef.current = inputText;
   pendingAttachmentsRef.current = pendingAttachments;
 
+  zoomImageRef.current = zoomImage;
+
   const isPreviewUrlStillReferenced = useCallback((url: string, excludeAttachmentIds?: Set<string>): boolean => {
-    const matches = (a: ChatAttachment) =>
-      a.url === url && (!excludeAttachmentIds || !excludeAttachmentIds.has(a.id));
-    if (pendingAttachmentsRef.current.some(matches)) return true;
-    for (const draft of draftsByTicketRef.current.values()) {
-      if (draft.attachments.some(matches)) return true;
-    }
-    return false;
+    return isPreviewUrlStillReferencedInComposer({
+      url,
+      pendingAttachments: pendingAttachmentsRef.current,
+      draftsByTicket: draftsByTicketRef.current,
+      activeLightboxUrl: zoomImageRef.current,
+      excludeAttachmentIds
+    });
   }, []);
 
   const applyDraftAttachmentUpdate = useCallback(
@@ -401,27 +408,40 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       if (!isMountedRef.current) return;
       if (currentActiveTicketIdRef.current === targetTicketId) {
         setPendingAttachments(prev => {
-          const next = updater(prev);
-          pendingAttachmentsRef.current = next;
-          const currentDraft = draftsByTicketRef.current.get(targetTicketId);
-          draftsByTicketRef.current.set(targetTicketId, {
-            text: currentDraft?.text ?? inputTextRef.current,
-            attachments: next
+          const result = applyDraftAttachmentUpdateForTicket({
+            targetTicketId,
+            currentTicketId: currentActiveTicketIdRef.current,
+            currentText: inputTextRef.current,
+            currentAttachments: prev,
+            draftsByTicket: draftsByTicketRef.current,
+            updater
           });
-          return next;
+          pendingAttachmentsRef.current = result.nextActiveAttachments;
+          draftsByTicketRef.current = result.draftsByTicket;
+          return result.nextActiveAttachments;
         });
       } else {
-        const existingDraft = draftsByTicketRef.current.get(targetTicketId);
-        if (existingDraft) {
-          draftsByTicketRef.current.set(targetTicketId, {
-            ...existingDraft,
-            attachments: updater(existingDraft.attachments)
-          });
-        }
+        const result = applyDraftAttachmentUpdateForTicket({
+          targetTicketId,
+          currentTicketId: currentActiveTicketIdRef.current,
+          currentText: inputTextRef.current,
+          currentAttachments: pendingAttachmentsRef.current,
+          draftsByTicket: draftsByTicketRef.current,
+          updater
+        });
+        draftsByTicketRef.current = result.draftsByTicket;
       }
     },
     []
   );
+
+  useEffect(() => {
+    const prevUrl = prevZoomImageRef.current;
+    prevZoomImageRef.current = zoomImage;
+    if (prevUrl && prevUrl !== zoomImage) {
+      previewUrlRegistryRef.current.revokeIfUnused(prevUrl, u => isPreviewUrlStillReferenced(u));
+    }
+  }, [zoomImage, isPreviewUrlStillReferenced]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -701,11 +721,14 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       const removed = pendingAttachmentsRef.current.find(a => a.id === id);
       applyDraftAttachmentUpdate(targetTicketId, prev => prev.filter(a => a.id !== id));
       if (removed?.url) {
+        if (zoomImageRef.current === removed.url) {
+          zoomImageRef.current = null;
+          setZoomImage(null);
+        }
         const excludeIds = new Set([id]);
         previewUrlRegistryRef.current.revokeIfUnused(removed.url, u =>
           isPreviewUrlStillReferenced(u, excludeIds)
         );
-        setZoomImage(prev => (prev === removed.url ? null : prev));
       }
     },
     [applyDraftAttachmentUpdate, isPreviewUrlStillReferenced]
@@ -776,28 +799,23 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         const res = await sendTicketMessage(sendTicketId, sentText, sentAttachments, chosenCategory);
 
         if (res.success) {
-          if (currentActiveTicketIdRef.current === sendTicketId) {
+          const draftResult = resolveDraftAfterTicketSend({
+            sendTicketId,
+            currentTicketId: currentActiveTicketIdRef.current,
+            sentText,
+            sentAttachmentIds,
+            currentAttachments: pendingAttachmentsRef.current,
+            draftsByTicket: draftsByTicketRef.current
+          });
+          draftsByTicketRef.current = draftResult.draftsByTicket;
+          if (draftResult.shouldClearActiveInput) {
             setInputText('');
             setPendingAttachments(prev => {
               const next = prev.filter(att => !sentAttachmentIds.has(att.id));
               pendingAttachmentsRef.current = next;
               return next;
             });
-            draftsByTicketRef.current.delete(sendTicketId);
             setErrorMessage(null);
-          } else {
-            const otherDraft = draftsByTicketRef.current.get(sendTicketId);
-            if (otherDraft) {
-              const remaining = otherDraft.attachments.filter(att => !sentAttachmentIds.has(att.id));
-              if (otherDraft.text.trim() === sentText && remaining.length === 0) {
-                draftsByTicketRef.current.delete(sendTicketId);
-              } else {
-                draftsByTicketRef.current.set(sendTicketId, {
-                  text: otherDraft.text.trim() === sentText ? '' : otherDraft.text,
-                  attachments: remaining
-                });
-              }
-            }
           }
           sentAttachments.forEach(att => {
             if (att.url) {

@@ -1,15 +1,22 @@
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Ticket, TicketMessage } from '../src/types/index.ts';
+import type { ChatAttachment, Ticket, TicketMessage } from '../src/types/index.ts';
 import {
+  applyDraftAttachmentUpdateForTicket,
   createPreviewUrlRegistry,
+  createProcessedChatMessageLedger,
+  createTicketMessagesSnapshotStore,
   formatMessageMetadataSnippet,
+  isPreviewUrlStillReferencedInComposer,
   isTicketRefreshStillCurrent,
   mergeTicketChatMetadataMonotonic,
   mergeTicketMessagesSafe,
-  syncTicketsMetadataFromMessages
+  reconcileSendTicketMessageMetadata,
+  resolveDraftAfterTicketSend,
+  syncTicketsMetadataFromMessages,
+  type TicketChatCountInfo
 } from '../src/components/chat/liveChatStateHelpers.ts';
 
 const ROOT = process.cwd();
@@ -25,6 +32,7 @@ function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
     customerName: overrides.customerName || 'Pelanggan Test',
     address: overrides.address || 'Jl. Test',
     area: overrides.area || 'JAKARTA',
+    approvalStatus: overrides.approvalStatus || 'BUTUH APPROVAL',
     assignedTo: overrides.assignedTo || 'inst-1',
     installerId: overrides.installerId || 'inst-1',
     installerName: overrides.installerName || 'Teknisi A',
@@ -55,367 +63,844 @@ function makeMessage(overrides: Partial<TicketMessage> = {}): TicketMessage {
   };
 }
 
-// 1. Dua tiket refresh bersamaan
-test('Scenario 1: concurrent refreshes for ticket A and ticket B remain valid per ticket', () => {
-  const seqByTicket = new Map<string, number>();
-  let globalSeq = 0;
-  const sessionEpoch = 1;
+function makeAttachment(overrides: Partial<ChatAttachment> = {}): ChatAttachment {
+  return {
+    id: overrides.id || 'att-1',
+    type: 'image',
+    url: overrides.url || 'blob:http://localhost/att-1',
+    fileName: overrides.fileName || 'foto.jpg',
+    fileSize: overrides.fileSize ?? 1024,
+    mimeType: overrides.mimeType || 'image/jpeg',
+    uploadStatus: overrides.uploadStatus || 'uploaded',
+    ...overrides
+  };
+}
 
-  const reqA = ++globalSeq;
-  seqByTicket.set('tkt-A', reqA);
+// ============================================================================
+// PART 1: PURE HELPER UNIT TESTS
+// ============================================================================
+describe('Unit Tests — Refresh Lifecycle, Deduplication, Metadata, Drafts & Preview URLs', () => {
+  // 1. Dua tiket refresh bersamaan
+  test('Scenario 1: concurrent refreshes for ticket A and ticket B remain valid per ticket', () => {
+    const seqByTicket = new Map<string, number>();
+    let globalSeq = 0;
+    const sessionEpoch = 1;
 
-  const reqB = ++globalSeq;
-  seqByTicket.set('tkt-B', reqB);
+    const reqA = ++globalSeq;
+    seqByTicket.set('tkt-A', reqA);
 
-  // Ticket A finishes after Ticket B started — MUST NOT be treated as aborted
-  assert.equal(
-    isTicketRefreshStillCurrent({
-      signalAborted: false,
-      apiCancelled: false,
-      capturedSessionEpoch: sessionEpoch,
-      currentSessionEpoch: sessionEpoch,
-      latestSeqForTicket: seqByTicket.get('tkt-A'),
-      requestSeq: reqA
-    }),
-    true
-  );
+    const reqB = ++globalSeq;
+    seqByTicket.set('tkt-B', reqB);
 
-  // Ticket B is also current
-  assert.equal(
-    isTicketRefreshStillCurrent({
-      signalAborted: false,
-      apiCancelled: false,
-      capturedSessionEpoch: sessionEpoch,
-      currentSessionEpoch: sessionEpoch,
-      latestSeqForTicket: seqByTicket.get('tkt-B'),
-      requestSeq: reqB
-    }),
-    true
-  );
-
-  // Logout/session reset invalidates both tickets
-  assert.equal(
-    isTicketRefreshStillCurrent({
-      signalAborted: false,
-      apiCancelled: false,
-      capturedSessionEpoch: sessionEpoch,
-      currentSessionEpoch: sessionEpoch + 1,
-      latestSeqForTicket: seqByTicket.get('tkt-A'),
-      requestSeq: reqA
-    }),
-    false
-  );
-});
-
-// 2. Request lama selesai setelah request terbaru (tiket yang sama)
-test('Scenario 2: stale refresh response for the same ticket is rejected', () => {
-  const seqByTicket = new Map<string, number>();
-  let globalSeq = 0;
-  const sessionEpoch = 1;
-
-  const oldReqA = ++globalSeq;
-  seqByTicket.set('tkt-A', oldReqA);
-
-  const newReqA = ++globalSeq;
-  seqByTicket.set('tkt-A', newReqA);
-
-  assert.equal(
-    isTicketRefreshStillCurrent({
-      capturedSessionEpoch: sessionEpoch,
-      currentSessionEpoch: sessionEpoch,
-      latestSeqForTicket: seqByTicket.get('tkt-A'),
-      requestSeq: oldReqA
-    }),
-    false
-  );
-  assert.equal(
-    isTicketRefreshStillCurrent({
-      capturedSessionEpoch: sessionEpoch,
-      currentSessionEpoch: sessionEpoch,
-      latestSeqForTicket: seqByTicket.get('tkt-A'),
-      requestSeq: newReqA
-    }),
-    true
-  );
-});
-
-// 3. Perpindahan tiket saat refresh berlangsung
-test('Scenario 3: AppContext uses per-ticket refresh validity and components terminate loading safely', () => {
-  const appCtx = readSrc('src/context/AppContext.tsx');
-  assert.ok(
-    appCtx.includes('isTicketRefreshStillCurrent({'),
-    'AppContext refreshMessagesForTicket must validate using isTicketRefreshStillCurrent'
-  );
-  assert.ok(
-    appCtx.includes('chatRefreshSeqByTicketRef.current.clear()'),
-    'AppContext reset/logout must clear per-ticket sequence map'
-  );
-  assert.ok(
-    !appCtx.includes('aborted: reqSeq !== chatRefreshGlobalSeqRef.current'),
-    'AppContext must NOT compare per-ticket aborted flag against global sequence'
-  );
-  assert.ok(
-    appCtx.includes('aborted: false,'),
-    'Valid refresh response must explicitly return aborted: false'
-  );
-
-  // Aborted controller rejects in-flight ticket switch refresh
-  assert.equal(
-    isTicketRefreshStillCurrent({
-      signalAborted: true,
-      capturedSessionEpoch: 1,
-      currentSessionEpoch: 1,
-      latestSeqForTicket: 5,
-      requestSeq: 5
-    }),
-    false
-  );
-
-  // TicketLiveChat, ContactCentreView, and InstallerTicketFullview must clear loading before checking res.aborted
-  for (const file of [
-    'src/components/chat/TicketLiveChat.tsx',
-    'src/components/contact/ContactCentreView.tsx',
-    'src/components/portals/InstallerTicketFullview.tsx'
-  ]) {
-    const src = readSrc(file);
-    assert.ok(
-      /setIs(LoadingMessages|LoadingActiveMessages|LoadingChatMessages)\(false\);\s*\n\s*if \(res\.aborted\) return;/.test(
-        src
-      ),
-      `${file} must stop loading spinner before ignoring res.aborted`
+    assert.equal(
+      isTicketRefreshStillCurrent({
+        signalAborted: false,
+        apiCancelled: false,
+        capturedSessionEpoch: sessionEpoch,
+        currentSessionEpoch: sessionEpoch,
+        latestSeqForTicket: seqByTicket.get('tkt-A'),
+        requestSeq: reqA
+      }),
+      true
     );
-  }
-});
 
-// 4. Perpindahan tiket saat pengiriman pesan berlangsung
-test('Scenario 4: switching tickets during sendTicketMessage does not clear or leak into new ticket composer', () => {
-  for (const file of [
-    'src/components/chat/TicketLiveChat.tsx',
-    'src/components/contact/ContactCentreView.tsx',
-    'src/components/portals/InstallerTicketFullview.tsx'
-  ]) {
-    const src = readSrc(file);
-    assert.ok(
-      src.includes('const sendTicketId = '),
-      `${file} must capture sendTicketId before awaiting sendTicketMessage`
+    assert.equal(
+      isTicketRefreshStillCurrent({
+        signalAborted: false,
+        apiCancelled: false,
+        capturedSessionEpoch: sessionEpoch,
+        currentSessionEpoch: sessionEpoch,
+        latestSeqForTicket: seqByTicket.get('tkt-B'),
+        requestSeq: reqB
+      }),
+      true
     );
-    assert.ok(
-      /current(Chat|Active)?TicketIdRef\.current === sendTicketId/.test(src),
-      `${file} must only clear active composer when still viewing sendTicketId`
+
+    assert.equal(
+      isTicketRefreshStillCurrent({
+        signalAborted: false,
+        apiCancelled: false,
+        capturedSessionEpoch: sessionEpoch,
+        currentSessionEpoch: sessionEpoch + 1,
+        latestSeqForTicket: seqByTicket.get('tkt-A'),
+        requestSeq: reqA
+      }),
+      false
     );
-  }
+  });
+
+  // 2. Request lama selesai setelah request terbaru (tiket yang sama)
+  test('Scenario 2: stale refresh response for the same ticket is rejected', () => {
+    const seqByTicket = new Map<string, number>();
+    let globalSeq = 0;
+    const sessionEpoch = 1;
+
+    const oldReqA = ++globalSeq;
+    seqByTicket.set('tkt-A', oldReqA);
+
+    const newReqA = ++globalSeq;
+    seqByTicket.set('tkt-A', newReqA);
+
+    assert.equal(
+      isTicketRefreshStillCurrent({
+        capturedSessionEpoch: sessionEpoch,
+        currentSessionEpoch: sessionEpoch,
+        latestSeqForTicket: seqByTicket.get('tkt-A'),
+        requestSeq: oldReqA
+      }),
+      false
+    );
+    assert.equal(
+      isTicketRefreshStillCurrent({
+        capturedSessionEpoch: sessionEpoch,
+        currentSessionEpoch: sessionEpoch,
+        latestSeqForTicket: seqByTicket.get('tkt-A'),
+        requestSeq: newReqA
+      }),
+      true
+    );
+  });
+
+  // 3. AbortController & reconnect request lifecycle (behavioral simulation without jsdom)
+  test('Scenario 3b: AbortController cancels stale ticket switch request and reconnect starts fresh lifecycle', async () => {
+    const seqByTicket = new Map<string, number>();
+    let globalSeq = 0;
+    const sessionEpoch = 1;
+
+    const runRefreshLifecycle = (
+      ticketId: string,
+      signal: AbortSignal,
+      delayMs: number,
+      outcome: 'ok' | 'error'
+    ): Promise<{ ok: boolean; aborted: boolean; error?: string; ticketId: string }> => {
+      const reqSeq = ++globalSeq;
+      seqByTicket.set(ticketId, reqSeq);
+      return new Promise(resolve => {
+        const timer = setTimeout(() => {
+          const valid = isTicketRefreshStillCurrent({
+            signalAborted: signal.aborted,
+            capturedSessionEpoch: sessionEpoch,
+            currentSessionEpoch: sessionEpoch,
+            latestSeqForTicket: seqByTicket.get(ticketId),
+            requestSeq: reqSeq
+          });
+          if (!valid) {
+            resolve({ ok: false, aborted: true, ticketId });
+            return;
+          }
+          if (outcome === 'error') {
+            resolve({ ok: false, aborted: false, error: 'Server 503', ticketId });
+          } else {
+            resolve({ ok: true, aborted: false, ticketId });
+          }
+        }, delayMs);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve({ ok: false, aborted: true, ticketId });
+          },
+          { once: true }
+        );
+      });
+    };
+
+    const controller1 = new AbortController();
+    const loadingStates: Array<{ label: string; loading: boolean; error: string | null }> = [];
+
+    const req1 = runRefreshLifecycle('tkt-A', controller1.signal, 40, 'ok').then(res => {
+      // Mirrors component guard: stop loading before treating aborted separately from error
+      loadingStates.push({ label: 'req1', loading: false, error: null });
+      if (res.aborted) return res;
+      if (!res.ok) loadingStates.push({ label: 'req1-err', loading: false, error: res.error || null });
+      return res;
+    });
+
+    // Switch / reconnect cancels controller1 and starts controller2
+    controller1.abort();
+    const controller2 = new AbortController();
+    const req2 = runRefreshLifecycle('tkt-A', controller2.signal, 15, 'ok').then(res => {
+      loadingStates.push({ label: 'req2', loading: false, error: null });
+      return res;
+    });
+    const [r1, r2] = await Promise.all([req1, req2]);
+
+    // Subsequent reconnect returns a real server error (must be distinguishable from abort)
+    const controller3 = new AbortController();
+    const r3 = await runRefreshLifecycle('tkt-A', controller3.signal, 25, 'error').then(res => {
+      loadingStates.push({ label: 'req3', loading: false, error: res.aborted ? null : res.error || null });
+      return res;
+    });
+    assert.equal(r1.aborted, true);
+    assert.equal(r1.ok, false);
+    assert.equal(r2.aborted, false);
+    assert.equal(r2.ok, true);
+    assert.equal(r3.aborted, false);
+    assert.equal(r3.ok, false);
+    assert.equal(r3.error, 'Server 503');
+    assert.ok(loadingStates.every(s => s.loading === false));
+    assert.equal(loadingStates.find(s => s.label === 'req1')?.error, null);
+    assert.equal(loadingStates.find(s => s.label === 'req3')?.error, 'Server 503');
+  });
+
+  // 4. Perpindahan tiket saat pengiriman pesan berlangsung (real draft state behavior)
+  test('Scenario 4: switching tickets during sendTicketMessage cleans sent ticket draft without touching active ticket composer', () => {
+    const attA1 = makeAttachment({ id: 'att-a1', url: 'blob:http://localhost/a1' });
+    const attA2 = makeAttachment({ id: 'att-a2', url: 'blob:http://localhost/a2' });
+    const attB1 = makeAttachment({ id: 'att-b1', url: 'blob:http://localhost/b1' });
+
+    const drafts = new Map<string, { text: string; attachments: ChatAttachment[] }>([
+      ['tkt-A', { text: 'Pesan A', attachments: [attA1] }],
+      ['tkt-B', { text: 'Draft B aktif', attachments: [attB1] }]
+    ]);
+
+    // User switched to tkt-B while tkt-A send was in-flight
+    const switchedResult = resolveDraftAfterTicketSend({
+      sendTicketId: 'tkt-A',
+      currentTicketId: 'tkt-B',
+      sentText: 'Pesan A',
+      sentAttachmentIds: new Set(['att-a1']),
+      currentAttachments: [attB1],
+      draftsByTicket: drafts
+    });
+    assert.equal(switchedResult.shouldClearActiveInput, false);
+    assert.deepEqual(switchedResult.nextActiveAttachments, [attB1]);
+    assert.equal(switchedResult.draftsByTicket.has('tkt-A'), false);
+    assert.equal(switchedResult.draftsByTicket.get('tkt-B')?.text, 'Draft B aktif');
+    assert.deepEqual(switchedResult.draftsByTicket.get('tkt-B')?.attachments, [attB1]);
+
+    // If user typed additional text/attachment on tkt-A before HTTP returned, preserve unsent parts
+    const partialDrafts = new Map<string, { text: string; attachments: ChatAttachment[] }>([
+      ['tkt-A', { text: 'Pesan A lanjutan', attachments: [attA1, attA2] }],
+      ['tkt-B', { text: 'Draft B aktif', attachments: [attB1] }]
+    ]);
+    const partialResult = resolveDraftAfterTicketSend({
+      sendTicketId: 'tkt-A',
+      currentTicketId: 'tkt-B',
+      sentText: 'Pesan A',
+      sentAttachmentIds: new Set(['att-a1']),
+      currentAttachments: [attB1],
+      draftsByTicket: partialDrafts
+    });
+    assert.equal(partialResult.shouldClearActiveInput, false);
+    assert.equal(partialResult.draftsByTicket.get('tkt-A')?.text, 'Pesan A lanjutan');
+    assert.deepEqual(partialResult.draftsByTicket.get('tkt-A')?.attachments, [attA2]);
+
+    // When still viewing tkt-A, active composer clears sent attachment only
+    const sameTicketResult = resolveDraftAfterTicketSend({
+      sendTicketId: 'tkt-A',
+      currentTicketId: 'tkt-A',
+      sentText: 'Pesan A',
+      sentAttachmentIds: new Set(['att-a1']),
+      currentAttachments: [attA1, attA2],
+      draftsByTicket: partialDrafts
+    });
+    assert.equal(sameTicketResult.shouldClearActiveInput, true);
+    assert.deepEqual(sameTicketResult.nextActiveAttachments, [attA2]);
+    assert.equal(sameTicketResult.draftsByTicket.has('tkt-A'), false);
+  });
+
+  // 4b. Attachment upload finishing after switching tickets
+  test('Scenario 4b: attachment upload completing after ticket switch updates only targetTicketId draft', () => {
+    const tempA = makeAttachment({ id: 'temp-a', url: 'blob:http://localhost/temp-a', uploadStatus: 'uploading' });
+    const uploadedA = makeAttachment({ id: 'srv-a', url: '/api/storage/a.jpg', uploadStatus: 'uploaded' });
+    const activeB = makeAttachment({ id: 'att-b', url: 'blob:http://localhost/b', uploadStatus: 'uploaded' });
+
+    const drafts = new Map<string, { text: string; attachments: ChatAttachment[] }>([
+      ['tkt-A', { text: 'Draft A', attachments: [tempA] }],
+      ['tkt-B', { text: 'Draft B', attachments: [activeB] }]
+    ]);
+
+    const res = applyDraftAttachmentUpdateForTicket({
+      targetTicketId: 'tkt-A',
+      currentTicketId: 'tkt-B',
+      currentText: 'Draft B',
+      currentAttachments: [activeB],
+      draftsByTicket: drafts,
+      updater: list => list.map(a => (a.id === 'temp-a' ? uploadedA : a))
+    });
+
+    assert.equal(res.updatedActive, false);
+    assert.deepEqual(res.nextActiveAttachments, [activeB]);
+    assert.deepEqual(res.draftsByTicket.get('tkt-B')?.attachments, [activeB]);
+    assert.deepEqual(res.draftsByTicket.get('tkt-A')?.attachments, [uploadedA]);
+    assert.equal(res.draftsByTicket.get('tkt-A')?.text, 'Draft A');
+  });
+
+  // 5. Pengiriman pesan gagal dan retry (idempotensi & clientMessageId stabil)
+  test('Scenario 5: optimistic draft transitions to failed, keeps clientMessageId, and upgrades cleanly on retry', () => {
+    const clientMsgId = 'cmsg_retry_1';
+    const failedDraft = makeMessage({
+      id: `optimistic_${clientMsgId}`,
+      clientMessageId: clientMsgId,
+      text: 'Pesan lapangan retry',
+      deliveryStatus: 'failed',
+      localError: 'Timeout'
+    });
+
+    const afterRefresh = mergeTicketMessagesSafe([failedDraft], [], {
+      replaceTicketIds: new Set(['tkt-1']),
+      replaceWoNumbers: new Set(['WO-1001'])
+    });
+    assert.equal(afterRefresh.length, 1);
+    assert.equal(afterRefresh[0].id, `optimistic_${clientMsgId}`);
+    assert.equal(afterRefresh[0].deliveryStatus, 'failed');
+
+    const persisted = makeMessage({
+      id: 'msg_server_99',
+      clientMessageId: clientMsgId,
+      text: 'Pesan lapangan retry',
+      timestamp: '2026-12-21T02:01:00.000Z',
+      deliveryStatus: 'sent'
+    });
+    const afterRetry = mergeTicketMessagesSafe(afterRefresh, [persisted]);
+    assert.equal(afterRetry.length, 1);
+    assert.equal(afterRetry[0].id, 'msg_server_99');
+    assert.equal(afterRetry[0].clientMessageId, clientMsgId);
+    assert.equal(afterRetry[0].deliveryStatus, 'sent');
+    assert.equal(afterRetry[0].localError, undefined);
+  });
+
+  // 6. SSE dan fetch mengembalikan pesan yang sama
+  test('Scenario 6: duplicate messages from SSE and Delta Sync/fetch deduplicate by id and clientMessageId', () => {
+    const msgA = makeMessage({
+      id: 'msg_100',
+      clientMessageId: 'cmsg_100',
+      text: 'Status ODP aman',
+      timestamp: '2026-12-21T03:00:00.000Z',
+      deliveredTo: ['u1'],
+      readBy: ['u1']
+    });
+    const msgACopy = makeMessage({
+      id: 'msg_100',
+      clientMessageId: 'cmsg_100',
+      text: 'Status ODP aman',
+      timestamp: '2026-12-21T03:00:00.000Z',
+      deliveredTo: ['u1', 'u2'],
+      readBy: ['u1', 'u2']
+    });
+    const merged = mergeTicketMessagesSafe([msgA], [msgACopy]);
+    assert.equal(merged.length, 1);
+    assert.deepEqual(merged[0].deliveredTo, ['u1', 'u2']);
+    assert.deepEqual(merged[0].readBy, ['u1', 'u2']);
+  });
+
+  // PRIORITY 1: SSE vs HTTP response in BOTH orders + retry + partial history (NO DOUBLE INCREMENT)
+  test('Priority 1: SSE before HTTP response never double-increments count (no json.ticket, !deduplicated)', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-1',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Pesan 1'
+    });
+    const msg1 = makeMessage({ id: 'msg-1', timestamp: '2026-12-21T02:00:00.000Z', text: 'Pesan 1' });
+    const optimistic = makeMessage({
+      id: 'optimistic_cmsg-2',
+      clientMessageId: 'cmsg-2',
+      timestamp: '2026-12-21T02:04:50.000Z',
+      text: 'Pesan 2',
+      deliveryStatus: 'sending'
+    });
+    const persisted = makeMessage({
+      id: 'msg-2',
+      clientMessageId: 'cmsg-2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan 2',
+      deliveryStatus: 'sent'
+    });
+
+    const store = createTicketMessagesSnapshotStore([msg1, optimistic]);
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>();
+    let tickets = [baseTicket];
+
+    // Step 1: SSE arrives FIRST
+    const afterSseMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [persisted]));
+    tickets = syncTicketsMetadataFromMessages(tickets, [persisted], afterSseMsgs, {
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(tickets[0].chatMessagesCount, 2);
+    assert.equal(countInfo.get('tkt-1')?.source, 'memory_lower_bound');
+    assert.equal(countInfo.get('tkt-1')?.isExact, false);
+
+    // Step 2: HTTP response arrives SECOND without json.ticket and !deduplicated
+    const afterHttpMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [persisted]));
+    tickets = reconcileSendTicketMessageMetadata({
+      tickets,
+      ticketId: 'tkt-1',
+      savedMessage: persisted,
+      mergedMessages: afterHttpMsgs,
+      serverTicket: null,
+      deduplicated: false,
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(tickets[0].chatMessagesCount, 2, 'Count MUST stay 2 — no double increment');
+
+    // Step 3: Retry of same message with same clientMessageId
+    tickets = reconcileSendTicketMessageMetadata({
+      tickets,
+      ticketId: 'tkt-1',
+      savedMessage: { ...persisted, id: 'msg-2' },
+      mergedMessages: afterHttpMsgs,
+      serverTicket: null,
+      deduplicated: false,
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(tickets[0].chatMessagesCount, 2, 'Retry MUST NOT increment count again');
+    assert.equal(ledger.has('tkt-1', { clientMessageId: 'cmsg-2' }), true);
+    assert.equal(ledger.has('tkt-1', { id: 'msg-2' }), true);
+  });
+
+  test('Priority 1: HTTP response before SSE never double-increments count and handles retry deduplication', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-1',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Pesan 1'
+    });
+    const msg1 = makeMessage({ id: 'msg-1', timestamp: '2026-12-21T02:00:00.000Z', text: 'Pesan 1' });
+    const persisted = makeMessage({
+      id: 'msg-2',
+      clientMessageId: 'cmsg-2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan 2'
+    });
+
+    const store = createTicketMessagesSnapshotStore([msg1]);
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>();
+    let tickets = [baseTicket];
+
+    // Step 1: HTTP response arrives FIRST without json.ticket
+    const afterHttpMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [persisted]));
+    tickets = reconcileSendTicketMessageMetadata({
+      tickets,
+      ticketId: 'tkt-1',
+      savedMessage: persisted,
+      mergedMessages: afterHttpMsgs,
+      serverTicket: null,
+      deduplicated: false,
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(tickets[0].chatMessagesCount, 2);
+    assert.equal(countInfo.get('tkt-1')?.source, 'memory_lower_bound');
+    assert.equal(countInfo.get('tkt-1')?.isExact, false);
+
+    // Step 2: SSE arrives SECOND with the same message
+    const afterSseMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [persisted]));
+    tickets = syncTicketsMetadataFromMessages(tickets, [persisted], afterSseMsgs, {
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(tickets[0].chatMessagesCount, 2, 'SSE after HTTP MUST NOT double increment');
+
+    // Step 3: Retry payload with matching clientMessageId (even if server omitted id match)
+    const retryVariant = makeMessage({
+      id: 'msg-2-dup-id',
+      clientMessageId: 'cmsg-2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan 2'
+    });
+    const afterRetryMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [retryVariant]));
+    tickets = reconcileSendTicketMessageMetadata({
+      tickets,
+      ticketId: 'tkt-1',
+      savedMessage: retryVariant,
+      mergedMessages: afterRetryMsgs,
+      serverTicket: null,
+      deduplicated: false,
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(afterRetryMsgs.length, 2, 'msg-1 + deduplicated msg-2 only');
+    assert.equal(tickets[0].chatMessagesCount, 2);
+  });
+
+  test('Priority 1: HTTP fallback preserves existing server count on partial history instead of guessing +1', () => {
+    const serverTicket = makeTicket({
+      id: 'tkt-partial',
+      chatMessagesCount: 100,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Pesan 100'
+    });
+    const msg100 = makeMessage({
+      id: 'msg-100',
+      ticketId: 'tkt-partial',
+      timestamp: '2026-12-21T02:00:00.000Z',
+      text: 'Pesan 100'
+    });
+    const msg101 = makeMessage({
+      id: 'msg-101',
+      clientMessageId: 'cmsg-101',
+      ticketId: 'tkt-partial',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan 101'
+    });
+
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>();
+    const merged = mergeTicketMessagesSafe([msg100], [msg101]);
+
+    const updated = reconcileSendTicketMessageMetadata({
+      tickets: [serverTicket],
+      ticketId: 'tkt-partial',
+      savedMessage: msg101,
+      mergedMessages: merged,
+      serverTicket: null,
+      deduplicated: false,
+      ledger,
+      countInfoByTicketId: countInfo
+    });
+
+    // Preserves authoritative server count (100) rather than misleading 100+1 or downgrading to 2
+    assert.equal(updated[0].chatMessagesCount, 100);
+    assert.equal(updated[0].lastMessageAt, '2026-12-21T02:05:00.000Z');
+    assert.equal(updated[0].lastMessageSnippet, 'Pesan 101');
+    assert.equal(countInfo.get('tkt-partial')?.observedCount, 2);
+  });
+
+  // PRIORITY 2: Burst SSE / Delta events in the same tick before next React render
+  test('Priority 2: synchronous SSE + Delta burst preserves every message and metadata before next React render', () => {
+    const reactUpdates: TicketMessage[][] = [];
+    const store = createTicketMessagesSnapshotStore([], next => {
+      // Simulates queuing setTicketMessages without React re-rendering yet
+      reactUpdates.push(next);
+    });
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>();
+
+    let tickets = [
+      makeTicket({
+        id: 'tkt-burst',
+        chatMessagesCount: 0,
+        lastMessageAt: undefined,
+        lastMessageSnippet: undefined
+      })
+    ];
+
+    const m1 = makeMessage({
+      id: 'b-1',
+      clientMessageId: 'cb-1',
+      ticketId: 'tkt-burst',
+      timestamp: '2026-12-21T04:00:00.000Z',
+      text: 'Burst 1'
+    });
+    const m2 = makeMessage({
+      id: 'b-2',
+      clientMessageId: 'cb-2',
+      ticketId: 'tkt-burst',
+      timestamp: '2026-12-21T04:01:00.000Z',
+      text: 'Burst 2'
+    });
+    const m3 = makeMessage({
+      id: 'b-3',
+      clientMessageId: 'cb-3',
+      ticketId: 'tkt-burst',
+      timestamp: '2026-12-21T04:02:00.000Z',
+      text: 'Burst 3'
+    });
+
+    // Fire 3 SSE events + duplicate Delta Sync in the exact same tick before any render
+    for (const incoming of [[m1], [m2], [m3], [m1, m2]]) {
+      const snapshot = store.apply(prev => mergeTicketMessagesSafe(prev, incoming));
+      tickets = syncTicketsMetadataFromMessages(tickets, incoming, snapshot, {
+        ledger,
+        countInfoByTicketId: countInfo
+      });
+    }
+
+    assert.equal(store.get().length, 3, 'None of the burst messages may be lost');
+    assert.deepEqual(
+      store.get().map(m => m.id),
+      ['b-1', 'b-2', 'b-3']
+    );
+    assert.equal(tickets[0].chatMessagesCount, 3);
+    assert.equal(tickets[0].lastMessageAt, '2026-12-21T04:02:00.000Z');
+    assert.equal(tickets[0].lastMessageSnippet, 'Burst 3');
+    assert.equal(countInfo.get('tkt-burst')?.source, 'memory_lower_bound');
+    assert.equal(countInfo.get('tkt-burst')?.isExact, false);
+    // All 4 synchronous burst calls composed cleanly against the up-to-date snapshot
+    assert.equal(reactUpdates.length, 4);
+  });
+
+  // 7. Metadata tiket tidak terhitung ganda & tidak mundur ke data lebih lama
+  test('Scenario 7: ticket metadata syncs monotonically without double counting SSE + Delta Sync', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-1',
+      woNumber: 'WO-1001',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Pesan pertama'
+    });
+    const msg1 = makeMessage({
+      id: 'msg-1',
+      timestamp: '2026-12-21T02:00:00.000Z',
+      text: 'Pesan pertama'
+    });
+    const msg2 = makeMessage({
+      id: 'msg-2',
+      clientMessageId: 'cmsg-2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: '',
+      attachments: [
+        { id: 'a1', type: 'image', url: '/img/1.jpg', fileName: 'odp.jpg', fileSize: 1024, mimeType: 'image/jpeg' }
+      ]
+    });
+
+    const mergedAfterSse = mergeTicketMessagesSafe([msg1], [msg2]);
+    const ticketsAfterSse = syncTicketsMetadataFromMessages([baseTicket], [msg2], mergedAfterSse);
+    assert.equal(ticketsAfterSse[0].chatMessagesCount, 2);
+    assert.equal(ticketsAfterSse[0].lastMessageAt, '2026-12-21T02:05:00.000Z');
+    assert.equal(ticketsAfterSse[0].lastMessageSnippet, '[Foto: odp.jpg]');
+
+    const mergedAfterDelta = mergeTicketMessagesSafe(mergedAfterSse, [msg2]);
+    const ticketsAfterDelta = syncTicketsMetadataFromMessages(ticketsAfterSse, [msg2], mergedAfterDelta);
+    assert.equal(ticketsAfterDelta[0].chatMessagesCount, 2);
+    assert.equal(ticketsAfterDelta, ticketsAfterSse);
+
+    const olderMsg = makeMessage({
+      id: 'msg-0',
+      timestamp: '2026-12-21T01:30:00.000Z',
+      text: 'Pesan lama'
+    });
+    const mergedWithOlder = mergeTicketMessagesSafe(mergedAfterDelta, [olderMsg]);
+    const ticketsAfterOlder = syncTicketsMetadataFromMessages(ticketsAfterDelta, [olderMsg], mergedWithOlder);
+    assert.equal(ticketsAfterOlder[0].lastMessageAt, '2026-12-21T02:05:00.000Z');
+    assert.equal(ticketsAfterOlder[0].lastMessageSnippet, '[Foto: odp.jpg]');
+    assert.equal(ticketsAfterOlder[0].chatMessagesCount, 3);
+
+    const paginatedTicket = makeTicket({
+      id: 'tkt-1',
+      chatMessagesCount: 120,
+      lastMessageAt: '2026-12-21T02:10:00.000Z',
+      lastMessageSnippet: 'Terbaru di server'
+    });
+    const afterPaginated = syncTicketsMetadataFromMessages([paginatedTicket], [msg2], mergedWithOlder);
+    assert.equal(afterPaginated[0].chatMessagesCount, 120);
+    assert.equal(afterPaginated[0].lastMessageAt, '2026-12-21T02:10:00.000Z');
+    assert.equal(afterPaginated[0].lastMessageSnippet, 'Terbaru di server');
+
+    const mergedSendTicket = mergeTicketChatMetadataMonotonic(paginatedTicket, {
+      chatMessagesCount: 119,
+      lastMessageAt: '2026-12-21T02:09:00.000Z',
+      lastMessageSnippet: 'Lebih lama'
+    });
+    assert.equal(mergedSendTicket.chatMessagesCount, 120);
+    assert.equal(mergedSendTicket.lastMessageAt, '2026-12-21T02:10:00.000Z');
+    assert.equal(mergedSendTicket.lastMessageSnippet, 'Terbaru di server');
+
+    assert.equal(
+      formatMessageMetadataSnippet({
+        text: '  ',
+        attachments: [{ id: 'x', type: 'image', url: '/x', fileName: '', fileSize: 100, mimeType: 'image/jpeg' }]
+      }),
+      '[Foto]'
+    );
+  });
+
+  // PRIORITY 3: Count semantics, out-of-order timestamps, empty snippets, non-chat field isolation, partial history
+  test('Priority 3: metadata merge enforces count source semantics, ignores empty snippet overwrites, and protects non-chat fields', () => {
+    const countInfo = new Map<string, TicketChatCountInfo>();
+    const existing = makeTicket({
+      id: 'tkt-meta',
+      approvalStatus: 'BUTUH APPROVAL',
+      customerName: 'Budi Santoso',
+      address: 'Jl. Merdeka 10',
+      installerName: 'Andi',
+      reopenCount: 2,
+      updatedAt: '2026-12-21T05:00:00.000Z',
+      chatMessagesCount: 10,
+      lastMessageAt: '2026-12-21T05:00:00.000Z',
+      lastMessageSnippet: 'Snippet valid'
+    });
+
+    // Unrelated non-chat fields and empty snippet on newer timestamp must NOT corrupt ticket
+    const merged = mergeTicketChatMetadataMonotonic(
+      existing,
+      {
+        approvalStatus: 'APPROVED',
+        customerName: 'WRONG NAME',
+        address: 'WRONG ADDRESS',
+        installerName: 'WRONG INSTALLER',
+        reopenCount: 99,
+        updatedAt: '2020-01-01T00:00:00.000Z',
+        chatMessagesCount: 12,
+        lastMessageAt: '2026-12-21T05:05:00.000Z',
+        lastMessageSnippet: '   '
+      },
+      {
+        incomingSource: 'memory_lower_bound',
+        countInfoByTicketId: countInfo
+      }
+    );
+
+    assert.equal(merged.approvalStatus, 'BUTUH APPROVAL');
+    assert.equal(merged.customerName, 'Budi Santoso');
+    assert.equal(merged.address, 'Jl. Merdeka 10');
+    assert.equal(merged.installerName, 'Andi');
+    assert.equal(merged.reopenCount, 2);
+    assert.equal(merged.updatedAt, '2026-12-21T05:00:00.000Z');
+    assert.equal(merged.lastMessageAt, '2026-12-21T05:05:00.000Z');
+    assert.equal(merged.lastMessageSnippet, 'Snippet valid');
+    assert.equal(countInfo.get('tkt-meta')?.source, 'memory_lower_bound');
+    assert.equal(countInfo.get('tkt-meta')?.isExact, false);
+
+    // Authoritative server exact count upgrades metadata source explicitly
+    const afterExact = mergeTicketChatMetadataMonotonic(
+      merged,
+      { chatMessagesCount: 12, lastMessageAt: '2026-12-21T05:05:00.000Z', lastMessageSnippet: 'Dari server' },
+      { incomingSource: 'server_exact', countInfoByTicketId: countInfo }
+    );
+    assert.equal(afterExact.chatMessagesCount, 12);
+    assert.equal(countInfo.get('tkt-meta')?.source, 'server_exact');
+    assert.equal(countInfo.get('tkt-meta')?.isExact, true);
+
+    // Same timestamp with empty snippet in incoming batch prefers non-empty snippet
+    const emptyMsgSameTs = makeMessage({
+      id: 'm-z',
+      ticketId: 'tkt-same',
+      timestamp: '2026-12-21T06:00:00.000Z',
+      text: ''
+    });
+    const validMsgSameTs = makeMessage({
+      id: 'm-a',
+      ticketId: 'tkt-same',
+      timestamp: '2026-12-21T06:00:00.000Z',
+      text: 'Pesan bermakna'
+    });
+    const sameTicket = makeTicket({ id: 'tkt-same', chatMessagesCount: 0 });
+    const syncedSame = syncTicketsMetadataFromMessages(
+      [sameTicket],
+      [emptyMsgSameTs, validMsgSameTs],
+      [emptyMsgSameTs, validMsgSameTs],
+      { partialHistoryTicketIds: new Set(['tkt-same']), countInfoByTicketId: countInfo }
+    );
+    assert.equal(syncedSame[0].lastMessageSnippet, 'Pesan bermakna');
+    // Partial history ticket does NOT expose lower-bound count as exact total
+    assert.equal(syncedSame[0].chatMessagesCount, 0);
+    assert.equal(countInfo.get('tkt-same')?.observedCount, 2);
+    assert.equal(countInfo.get('tkt-same')?.isExact, false);
+  });
+
+  // 10, 11, 12 + Priority 5: Preview URL registry & lightbox active preview safety
+  test('Scenario 10, 11, 12 & Priority 5: PreviewUrlRegistry keeps active lightbox blob URL alive across upload/send and revokes when closed', () => {
+    const revoked: string[] = [];
+    const registry = createPreviewUrlRegistry(url => {
+      revoked.push(url);
+    });
+
+    const blob1 = 'blob:http://localhost/att-1';
+    const blob2 = 'blob:http://localhost/att-2';
+    assert.equal(registry.track('https://example.com/photo.jpg'), null);
+    assert.equal(registry.track(blob1), blob1);
+    assert.equal(registry.track(blob2), blob2);
+    assert.equal(registry.size(), 2);
+
+    // Removed before upload finishes -> revoke immediately, second revoke is a no-op
+    registry.revokeIfUnused(blob1, () => false);
+    registry.revoke(blob1);
+    assert.deepEqual(revoked, [blob1]);
+    assert.equal(registry.has(blob1), false);
+
+    // Upload completes & replaces attachment URL with server URL WHILE lightbox is still displaying blob2
+    const pendingAfterUpload = [makeAttachment({ id: 'temp-2', url: '/api/storage/server-2.jpg' })];
+    const drafts = new Map<string, { text: string; attachments: ChatAttachment[] }>([
+      ['tkt-1', { text: '', attachments: pendingAfterUpload }]
+    ]);
+    const stillInLightbox = isPreviewUrlStillReferencedInComposer({
+      url: blob2,
+      pendingAttachments: pendingAfterUpload,
+      draftsByTicket: drafts,
+      activeLightboxUrl: blob2,
+      excludeAttachmentIds: new Set(['temp-2'])
+    });
+    assert.equal(stillInLightbox, true);
+    registry.revokeIfUnused(blob2, () => stillInLightbox);
+    assert.equal(registry.has(blob2), true, 'Active lightbox URL MUST NOT be revoked on upload replace or send');
+    assert.deepEqual(revoked, [blob1]);
+
+    // User closes lightbox -> blob2 is now unused and MUST be revoked to prevent memory leak
+    const afterLightboxClose = isPreviewUrlStillReferencedInComposer({
+      url: blob2,
+      pendingAttachments: pendingAfterUpload,
+      draftsByTicket: drafts,
+      activeLightboxUrl: null
+    });
+    assert.equal(afterLightboxClose, false);
+    registry.revokeIfUnused(blob2, () => afterLightboxClose);
+    assert.equal(registry.has(blob2), false);
+    assert.deepEqual(revoked, [blob1, blob2]);
+
+    // Unmount revokeAll is idempotent
+    registry.revokeAll();
+    registry.revokeAll();
+    assert.deepEqual(revoked, [blob1, blob2]);
+    assert.equal(registry.size(), 0);
+
+    // Throwing revoke implementation does not crash cleanup
+    const throwingRegistry = createPreviewUrlRegistry(() => {
+      throw new Error('invalid url');
+    });
+    throwingRegistry.track('blob:http://localhost/broken');
+    assert.doesNotThrow(() => throwingRegistry.revokeAll());
+  });
 });
 
-// 5. Pengiriman pesan gagal dan retry (idempotensi & clientMessageId stabil)
-test('Scenario 5: optimistic draft transitions to failed, keeps clientMessageId, and upgrades cleanly on retry', () => {
-  const clientMsgId = 'cmsg_retry_1';
-  const failedDraft = makeMessage({
-    id: `optimistic_${clientMsgId}`,
-    clientMessageId: clientMsgId,
-    text: 'Pesan lapangan retry',
-    deliveryStatus: 'failed',
-    localError: 'Timeout'
+// ============================================================================
+// PART 2: STATIC WIRING / INTEGRATION CONTRACTS
+// (NOT a React DOM render test — jsdom/@testing-library/react not installed)
+// ============================================================================
+describe('Static Wiring Contracts — Source Integration Checks (No React DOM Runtime)', () => {
+  test('Contract A: AppContext wires burst-safe snapshot store, ledger, and per-ticket refresh guards', () => {
+    const appCtx = readSrc('src/context/AppContext.tsx');
+    assert.ok(appCtx.includes('isTicketRefreshStillCurrent({'));
+    assert.ok(appCtx.includes('chatRefreshSeqByTicketRef.current.clear()'));
+    assert.ok(!appCtx.includes('aborted: reqSeq !== chatRefreshGlobalSeqRef.current'));
+    assert.ok(appCtx.includes('aborted: false,'));
+    assert.ok(appCtx.includes('ticketMessagesRef.current.find(m => m.id === localMessageId)'));
+    assert.ok(appCtx.includes('createTicketMessagesSnapshotStore('));
+    assert.ok(appCtx.includes('createProcessedChatMessageLedger()'));
+    assert.ok(appCtx.includes('reconcileSendTicketMessageMetadata({'));
+    assert.ok(appCtx.includes('syncTicketsMetadataFromMessages('));
+    assert.ok(!appCtx.includes('chatMessagesCount: (Number(t.chatMessagesCount) || 0) + 1'));
   });
 
-  // Refresh while failed draft exists must preserve draft
-  const afterRefresh = mergeTicketMessagesSafe([failedDraft], [], {
-    replaceTicketIds: new Set(['tkt-1']),
-    replaceWoNumbers: new Set(['WO-1001'])
+  test('Contract B: all 3 LiveChat UI components wire shared draft, lightbox, and AbortController guards', () => {
+    for (const file of [
+      'src/components/chat/TicketLiveChat.tsx',
+      'src/components/contact/ContactCentreView.tsx',
+      'src/components/portals/InstallerTicketFullview.tsx'
+    ]) {
+      const src = readSrc(file);
+      assert.ok(
+        /setIs(LoadingMessages|LoadingActiveMessages|LoadingChatMessages)\(false\);\s*\n\s*if \(res\.aborted\) return;/.test(
+          src
+        ),
+        `${file} must stop loading spinner before ignoring res.aborted`
+      );
+      assert.ok(src.includes('const sendTicketId = '), `${file} must capture sendTicketId`);
+      assert.ok(src.includes('createPreviewUrlRegistry()'), `${file} must use createPreviewUrlRegistry`);
+      assert.ok(src.includes('revokeAll()'), `${file} must revokeAll preview URLs on unmount`);
+      assert.ok(src.includes('const targetTicketId = '), `${file} must capture targetTicketId`);
+      assert.ok(src.includes('excludeIds'), `${file} must exclude replaced/removed attachment IDs`);
+      assert.ok(src.includes('isPreviewUrlStillReferencedInComposer('), `${file} must guard active lightbox URL`);
+      assert.ok(src.includes('resolveDraftAfterTicketSend('), `${file} must reuse resolveDraftAfterTicketSend`);
+      assert.ok(src.includes('applyDraftAttachmentUpdateForTicket('), `${file} must reuse applyDraftAttachmentUpdateForTicket`);
+    }
+
+    const installerSrc = readSrc('src/components/portals/InstallerTicketFullview.tsx');
+    assert.ok(installerSrc.includes('liveChatReconnectVersion'));
+    assert.ok(installerSrc.includes('new AbortController()'));
+    assert.ok(installerSrc.includes('controller.abort()'));
+    assert.ok(installerSrc.includes('isChatTicketAccessible'));
+    assert.ok(installerSrc.includes('if (res.ok === false)'));
+    assert.ok(installerSrc.includes('if (res.aborted) return;'));
+    assert.ok(installerSrc.includes('isLoadingMessages={isLoadingChatMessages}'));
+    assert.ok(installerSrc.includes('messagesError={chatMessagesLoadError}'));
+    assert.ok(installerSrc.includes('onRetryLoadMessages='));
   });
-  assert.equal(afterRefresh.length, 1);
-  assert.equal(afterRefresh[0].id, `optimistic_${clientMsgId}`);
-  assert.equal(afterRefresh[0].deliveryStatus, 'failed');
-
-  // Retry succeeds and server returns persisted message with same clientMessageId
-  const persisted = makeMessage({
-    id: 'msg_server_99',
-    clientMessageId: clientMsgId,
-    text: 'Pesan lapangan retry',
-    timestamp: '2026-12-21T02:01:00.000Z',
-    deliveryStatus: 'sent'
-  });
-  const afterRetry = mergeTicketMessagesSafe(afterRefresh, [persisted]);
-  assert.equal(afterRetry.length, 1);
-  assert.equal(afterRetry[0].id, 'msg_server_99');
-  assert.equal(afterRetry[0].clientMessageId, clientMsgId);
-  assert.equal(afterRetry[0].deliveryStatus, 'sent');
-  assert.equal(afterRetry[0].localError, undefined);
-
-  const appCtx = readSrc('src/context/AppContext.tsx');
-  assert.ok(
-    appCtx.includes('ticketMessagesRef.current.find(m => m.id === localMessageId)'),
-    'retryTicketMessage fallback should read ticketMessagesRef.current to avoid stale closure'
-  );
-});
-
-// 6. SSE dan fetch mengembalikan pesan yang sama
-test('Scenario 6: duplicate messages from SSE and Delta Sync/fetch deduplicate by id and clientMessageId', () => {
-  const msgA = makeMessage({
-    id: 'msg_100',
-    clientMessageId: 'cmsg_100',
-    text: 'Status ODP aman',
-    timestamp: '2026-12-21T03:00:00.000Z',
-    deliveredTo: ['u1'],
-    readBy: ['u1']
-  });
-  const msgACopy = makeMessage({
-    id: 'msg_100',
-    clientMessageId: 'cmsg_100',
-    text: 'Status ODP aman',
-    timestamp: '2026-12-21T03:00:00.000Z',
-    deliveredTo: ['u1', 'u2'],
-    readBy: ['u1', 'u2']
-  });
-  const merged = mergeTicketMessagesSafe([msgA], [msgACopy]);
-  assert.equal(merged.length, 1);
-  assert.deepEqual(merged[0].deliveredTo, ['u1', 'u2']);
-  assert.deepEqual(merged[0].readBy, ['u1', 'u2']);
-});
-
-// 7. Metadata tiket tidak terhitung ganda & tidak mundur ke data lebih lama
-test('Scenario 7: ticket metadata syncs monotonically without double counting SSE + Delta Sync', () => {
-  const baseTicket = makeTicket({
-    id: 'tkt-1',
-    woNumber: 'WO-1001',
-    chatMessagesCount: 1,
-    lastMessageAt: '2026-12-21T02:00:00.000Z',
-    lastMessageSnippet: 'Pesan pertama'
-  });
-  const msg1 = makeMessage({
-    id: 'msg-1',
-    timestamp: '2026-12-21T02:00:00.000Z',
-    text: 'Pesan pertama'
-  });
-  const msg2 = makeMessage({
-    id: 'msg-2',
-    clientMessageId: 'cmsg-2',
-    timestamp: '2026-12-21T02:05:00.000Z',
-    text: '',
-    attachments: [
-      { id: 'a1', type: 'image', url: '/img/1.jpg', fileName: 'odp.jpg', fileSize: 1024, mimeType: 'image/jpeg' }
-    ]
-  });
-
-  // SSE delivers msg2 (e.g., local JSON mode without work_orders broadcast)
-  const mergedAfterSse = mergeTicketMessagesSafe([msg1], [msg2]);
-  const ticketsAfterSse = syncTicketsMetadataFromMessages([baseTicket], [msg2], mergedAfterSse);
-  assert.equal(ticketsAfterSse[0].chatMessagesCount, 2);
-  assert.equal(ticketsAfterSse[0].lastMessageAt, '2026-12-21T02:05:00.000Z');
-  assert.equal(ticketsAfterSse[0].lastMessageSnippet, '[Foto: odp.jpg]');
-
-  // Delta Sync delivers msg2 again — count MUST stay 2, same reference returned
-  const mergedAfterDelta = mergeTicketMessagesSafe(mergedAfterSse, [msg2]);
-  const ticketsAfterDelta = syncTicketsMetadataFromMessages(ticketsAfterSse, [msg2], mergedAfterDelta);
-  assert.equal(ticketsAfterDelta[0].chatMessagesCount, 2);
-  assert.equal(ticketsAfterDelta, ticketsAfterSse);
-
-  // Older message arrives out-of-order — MUST NOT overwrite newer lastMessageAt/snippet
-  const olderMsg = makeMessage({
-    id: 'msg-0',
-    timestamp: '2026-12-21T01:30:00.000Z',
-    text: 'Pesan lama'
-  });
-  const mergedWithOlder = mergeTicketMessagesSafe(mergedAfterDelta, [olderMsg]);
-  const ticketsAfterOlder = syncTicketsMetadataFromMessages(ticketsAfterDelta, [olderMsg], mergedWithOlder);
-  assert.equal(ticketsAfterOlder[0].lastMessageAt, '2026-12-21T02:05:00.000Z');
-  assert.equal(ticketsAfterOlder[0].lastMessageSnippet, '[Foto: odp.jpg]');
-  assert.equal(ticketsAfterOlder[0].chatMessagesCount, 3);
-
-  // Paginated server ticket with higher chatMessagesCount (120) must NEVER regress to observedCount (3)
-  const paginatedTicket = makeTicket({
-    id: 'tkt-1',
-    chatMessagesCount: 120,
-    lastMessageAt: '2026-12-21T02:10:00.000Z',
-    lastMessageSnippet: 'Terbaru di server'
-  });
-  const afterPaginated = syncTicketsMetadataFromMessages([paginatedTicket], [msg2], mergedWithOlder);
-  assert.equal(afterPaginated[0].chatMessagesCount, 120);
-  assert.equal(afterPaginated[0].lastMessageAt, '2026-12-21T02:10:00.000Z');
-  assert.equal(afterPaginated[0].lastMessageSnippet, 'Terbaru di server');
-
-  // Monotonic sendTicketMessage server ticket merge never regresses newer SSE metadata
-  const mergedSendTicket = mergeTicketChatMetadataMonotonic(paginatedTicket, {
-    chatMessagesCount: 119,
-    lastMessageAt: '2026-12-21T02:09:00.000Z',
-    lastMessageSnippet: 'Lebih lama'
-  });
-  assert.equal(mergedSendTicket.chatMessagesCount, 120);
-  assert.equal(mergedSendTicket.lastMessageAt, '2026-12-21T02:10:00.000Z');
-  assert.equal(mergedSendTicket.lastMessageSnippet, 'Terbaru di server');
-
-  // Snippet helper handles photo without fileName
-  assert.equal(
-    formatMessageMetadataSnippet({
-      text: '  ',
-      attachments: [{ id: 'x', type: 'image', url: '/x', fileName: '', fileSize: 100, mimeType: 'image/jpeg' }]
-    }),
-    '[Foto]'
-  );
-  assert.ok(readSrc('src/context/AppContext.tsx').includes('syncTicketsMetadataFromMessages('));
-  assert.ok(readSrc('src/context/AppContext.tsx').includes('mergeTicketChatMetadataMonotonic('));
-});
-
-// 8 & 9. Installer reconnect, refresh, abort on ticket switch/unmount, error handling
-test('Scenario 8 & 9: InstallerTicketFullview wires AbortController, reconnect version, accessibility guard, and error/aborted handling', () => {
-  const installerSrc = readSrc('src/components/portals/InstallerTicketFullview.tsx');
-  assert.ok(installerSrc.includes('liveChatReconnectVersion'), 'Installer must reconcile on liveChatReconnectVersion');
-  assert.ok(installerSrc.includes('new AbortController()'), 'Installer must abort refresh requests on switch/unmount');
-  assert.ok(installerSrc.includes('controller.abort()'), 'Installer effect cleanup must abort in-flight request');
-  assert.ok(installerSrc.includes('isChatTicketAccessible'), 'Installer must guard refresh to active accessible ticket');
-  assert.ok(installerSrc.includes('if (res.ok === false)'), 'Installer must handle res.ok === false error state');
-  assert.ok(installerSrc.includes('if (res.aborted) return;'), 'Installer must treat aborted separately from error');
-  assert.ok(installerSrc.includes('isLoadingMessages={isLoadingChatMessages}'), 'Installer must forward loading state');
-  assert.ok(installerSrc.includes('messagesError={chatMessagesLoadError}'), 'Installer must forward error state');
-  assert.ok(installerSrc.includes('onRetryLoadMessages='), 'Installer must forward retry handler');
-});
-
-// 10, 11, 12. Attachment preview URL cleanup (removed early, cross-ticket upload, unmount, no double revoke)
-test('Scenario 10, 11, 12: PreviewUrlRegistry safely tracks, revokes on remove/replace/unmount, skips active refs, prevents double revoke', () => {
-  const revoked: string[] = [];
-  const registry = createPreviewUrlRegistry(url => {
-    revoked.push(url);
-  });
-
-  // Track blob URLs and ignore non-blob URLs
-  assert.equal(registry.track('https://example.com/photo.jpg'), null);
-  assert.equal(registry.track('blob:http://localhost/att-1'), 'blob:http://localhost/att-1');
-  assert.equal(registry.track('blob:http://localhost/att-2'), 'blob:http://localhost/att-2');
-  assert.equal(registry.size(), 2);
-
-  // Scenario 10: removed before upload finishes -> revoke immediately, second revoke is a no-op
-  registry.revokeIfUnused('blob:http://localhost/att-1', () => false);
-  registry.revoke('blob:http://localhost/att-1');
-  assert.deepEqual(revoked, ['blob:http://localhost/att-1']);
-  assert.equal(registry.has('blob:http://localhost/att-1'), false);
-
-  // Active reference guard prevents premature revoke
-  registry.revokeIfUnused('blob:http://localhost/att-2', () => true);
-  assert.equal(registry.has('blob:http://localhost/att-2'), true);
-  assert.deepEqual(revoked, ['blob:http://localhost/att-1']);
-
-  // Scenario 12: unmount revokes all remaining tracked URLs exactly once
-  registry.revokeAll();
-  registry.revokeAll();
-  assert.deepEqual(revoked, ['blob:http://localhost/att-1', 'blob:http://localhost/att-2']);
-  assert.equal(registry.size(), 0);
-
-  // Throwing revoke implementation does not crash cleanup
-  const throwingRegistry = createPreviewUrlRegistry(() => {
-    throw new Error('invalid url');
-  });
-  throwingRegistry.track('blob:http://localhost/broken');
-  assert.doesNotThrow(() => throwingRegistry.revokeAll());
-
-  // Scenario 11: verify all 3 UI components track, isolate by targetTicketId, and revoke on unmount
-  for (const file of [
-    'src/components/chat/TicketLiveChat.tsx',
-    'src/components/contact/ContactCentreView.tsx',
-    'src/components/portals/InstallerTicketFullview.tsx'
-  ]) {
-    const src = readSrc(file);
-    assert.ok(src.includes('createPreviewUrlRegistry()'), `${file} must use createPreviewUrlRegistry`);
-    assert.ok(src.includes('revokeAll()'), `${file} must revokeAll preview URLs on unmount`);
-    assert.ok(src.includes('const targetTicketId = '), `${file} must capture targetTicketId for uploads`);
-    assert.ok(src.includes('excludeIds'), `${file} must exclude replaced/removed attachment IDs from ref check`);
-  }
 });

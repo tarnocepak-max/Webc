@@ -349,44 +349,251 @@ export function formatMessageMetadataSnippet(msg: Partial<TicketMessage> | null 
   return '';
 }
 
+export type TicketChatCountSource =
+  | 'server_exact'
+  | 'memory_lower_bound'
+  | 'optimistic'
+  | 'unknown';
+
+export interface TicketChatCountInfo {
+  count: number;
+  source: TicketChatCountSource;
+  isExact: boolean;
+  observedCount: number;
+}
+
+export interface MergeTicketChatMetadataOptions {
+  existingSource?: TicketChatCountSource;
+  incomingSource?: TicketChatCountSource;
+  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
+  observedCount?: number;
+}
+
+export interface ProcessedChatMessageLedger {
+  has: (ticketId: string, msg: Partial<TicketMessage> | null | undefined) => boolean;
+  record: (ticketId: string, msg: Partial<TicketMessage> | null | undefined) => boolean;
+  recordMany: (ticketId: string, msgs: Array<Partial<TicketMessage> | null | undefined>) => number;
+  clear: () => void;
+}
+
+export function createProcessedChatMessageLedger(): ProcessedChatMessageLedger {
+  const keysByTicket = new Map<string, Set<string>>();
+
+  const getTicketKeys = (ticketId: string): Set<string> => {
+    const cleanTicketId = String(ticketId || '').trim() || '__global__';
+    let keys = keysByTicket.get(cleanTicketId);
+    if (!keys) {
+      keys = new Set<string>();
+      keysByTicket.set(cleanTicketId, keys);
+    }
+    return keys;
+  };
+
+  const extractIdentities = (msg: Partial<TicketMessage> | null | undefined): string[] => {
+    if (!msg || isOptimisticDraftMessage(msg)) return [];
+    const ids: string[] = [];
+    const rawId = String(msg.id || '').trim();
+    const rawClientId = String(msg.clientMessageId || '').trim();
+    if (rawId) ids.push(`id:${rawId}`);
+    if (rawClientId) ids.push(`client:${rawClientId}`);
+    return ids;
+  };
+
+  return {
+    has(ticketId, msg) {
+      const identities = extractIdentities(msg);
+      if (identities.length === 0) return false;
+      const keys = keysByTicket.get(String(ticketId || '').trim() || '__global__');
+      if (!keys) return false;
+      return identities.some(k => keys.has(k));
+    },
+    record(ticketId, msg) {
+      const identities = extractIdentities(msg);
+      if (identities.length === 0) return false;
+      const keys = getTicketKeys(ticketId);
+      const alreadySeen = identities.some(k => keys.has(k));
+      for (const k of identities) {
+        keys.add(k);
+      }
+      return !alreadySeen;
+    },
+    recordMany(ticketId, msgs) {
+      let added = 0;
+      for (const m of msgs) {
+        if (this.record(ticketId, m)) added += 1;
+      }
+      return added;
+    },
+    clear() {
+      keysByTicket.clear();
+    }
+  };
+}
+
+/**
+ * Synchronous burst-safe message snapshot store.
+ * Avoids relying on React render timing between rapid SSE / Delta Sync / HTTP events
+ * and never mutates previous state arrays.
+ */
+export interface TicketMessagesSnapshotStore {
+  get: () => TicketMessage[];
+  apply: (updater: (prev: TicketMessage[]) => TicketMessage[]) => TicketMessage[];
+  reset: () => TicketMessage[];
+}
+
+export function createTicketMessagesSnapshotStore(
+  initial: TicketMessage[] = [],
+  onChange?: (next: TicketMessage[]) => void
+): TicketMessagesSnapshotStore {
+  let current = initial;
+  return {
+    get() {
+      return current;
+    },
+    apply(updater) {
+      const next = updater(current);
+      if (next !== current) {
+        current = next;
+        onChange?.(next);
+      }
+      return next;
+    },
+    reset() {
+      if (current.length === 0) return current;
+      current = [];
+      onChange?.(current);
+      return current;
+    }
+  };
+}
+
+function getEffectiveCountSource(
+  ticketId: string,
+  existingCount: number,
+  options?: MergeTicketChatMetadataOptions
+): TicketChatCountSource {
+  if (options?.existingSource) return options.existingSource;
+  const info = ticketId ? options?.countInfoByTicketId?.get(ticketId) : undefined;
+  if (info?.source) return info.source;
+  return existingCount > 0 ? 'server_exact' : 'unknown';
+}
+
 export function mergeTicketChatMetadataMonotonic(
   existing: Ticket,
-  incoming: Partial<Ticket>
+  incoming: Partial<Ticket>,
+  options?: MergeTicketChatMetadataOptions
 ): Ticket {
   const existingCount = Math.max(0, Number(existing.chatMessagesCount) || 0);
-  const incomingCount =
-    incoming.chatMessagesCount !== undefined ? Math.max(0, Number(incoming.chatMessagesCount) || 0) : existingCount;
+  const hasIncomingCount =
+    incoming.chatMessagesCount !== undefined && incoming.chatMessagesCount !== null && Number.isFinite(Number(incoming.chatMessagesCount));
+  const incomingCount = hasIncomingCount ? Math.max(0, Number(incoming.chatMessagesCount) || 0) : existingCount;
+
+  const existingSource = getEffectiveCountSource(existing.id, existingCount, options);
+  const incomingSource: TicketChatCountSource =
+    options?.incomingSource || (hasIncomingCount ? 'server_exact' : 'unknown');
+
+  const nextCount = Math.max(existingCount, incomingCount);
+  let nextSource: TicketChatCountSource = existingSource;
+  if (hasIncomingCount) {
+    if (incomingSource === 'server_exact' && incomingCount >= existingCount) {
+      nextSource = 'server_exact';
+    } else if (incomingCount > existingCount) {
+      // Never promote a lower-bound or optimistic count to server_exact
+      nextSource = incomingSource;
+    } else if (existingSource === 'unknown' && incomingSource !== 'unknown') {
+      nextSource = incomingSource;
+    }
+  }
 
   const existingLastMs = toSafeMessageTimestampMs(existing.lastMessageAt);
   const incomingLastMs = toSafeMessageTimestampMs(incoming.lastMessageAt);
+  const existingSnippetClean = String(existing.lastMessageSnippet || '').trim();
+  const incomingSnippetClean = String(incoming.lastMessageSnippet || '').trim();
 
-  const shouldTakeIncomingLast =
-    incomingLastMs > existingLastMs ||
-    (incomingLastMs === existingLastMs &&
-      incomingLastMs > 0 &&
-      !String(existing.lastMessageSnippet || '').trim() &&
-      Boolean(String(incoming.lastMessageSnippet || '').trim()));
+  const isStrictlyNewer = incomingLastMs > existingLastMs;
+  const isSameTsMissingSnippet =
+    incomingLastMs > 0 &&
+    incomingLastMs === existingLastMs &&
+    !existingSnippetClean &&
+    Boolean(incomingSnippetClean);
 
+  const nextLastMessageAt = isStrictlyNewer
+    ? incoming.lastMessageAt
+    : existing.lastMessageAt;
+
+  // Never let an empty snippet or an older event overwrite a valid existing snippet
+  const nextSnippet = isStrictlyNewer
+    ? incomingSnippetClean
+      ? incoming.lastMessageSnippet
+      : existing.lastMessageSnippet
+    : isSameTsMissingSnippet
+    ? incoming.lastMessageSnippet
+    : existing.lastMessageSnippet;
+
+  const incomingCategoryClean = String(incoming.chatCategory || '').trim();
+  const nextChatCategory =
+    incomingCategoryClean && incomingCategoryClean.toUpperCase() !== 'UNCLASSIFIED'
+      ? incoming.chatCategory
+      : existing.chatCategory;
+
+  if (existing.id && options?.countInfoByTicketId) {
+    const prevInfo = options.countInfoByTicketId.get(existing.id);
+    const observedCount = options.observedCount ?? prevInfo?.observedCount ?? 0;
+    options.countInfoByTicketId.set(existing.id, {
+      count: nextCount,
+      source: nextSource,
+      isExact: nextSource === 'server_exact',
+      observedCount
+    });
+  }
+
+  const changed =
+    nextCount !== existing.chatMessagesCount ||
+    nextLastMessageAt !== existing.lastMessageAt ||
+    nextSnippet !== existing.lastMessageSnippet ||
+    nextChatCategory !== existing.chatCategory;
+
+  if (!changed) return existing;
+
+  // Only update chat metadata fields so unrelated non-chat ticket fields are never overwritten
   return {
     ...existing,
-    ...incoming,
-    chatMessagesCount: Math.max(existingCount, incomingCount),
-    lastMessageAt:
-      incomingLastMs > existingLastMs ? incoming.lastMessageAt : existing.lastMessageAt ?? incoming.lastMessageAt,
-    lastMessageSnippet: shouldTakeIncomingLast
-      ? incoming.lastMessageSnippet ?? existing.lastMessageSnippet
-      : existing.lastMessageSnippet
+    chatMessagesCount: nextCount,
+    lastMessageAt: nextLastMessageAt,
+    lastMessageSnippet: nextSnippet,
+    chatCategory: nextChatCategory
   };
+}
+
+export interface SyncTicketsMetadataOptions {
+  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
+  ledger?: ProcessedChatMessageLedger;
+  /** Tickets known to have only partial history loaded in memory */
+  partialHistoryTicketIds?: Set<string>;
+}
+
+function pickPreferredLatestMessage(a: TicketMessage, b: TicketMessage): TicketMessage {
+  const msA = toSafeMessageTimestampMs(a.timestamp);
+  const msB = toSafeMessageTimestampMs(b.timestamp);
+  if (msB > msA) return b;
+  if (msA > msB) return a;
+  const snippetA = formatMessageMetadataSnippet(a);
+  const snippetB = formatMessageMetadataSnippet(b);
+  if (!snippetA && snippetB) return b;
+  if (snippetA && !snippetB) return a;
+  return String(b.id || '') > String(a.id || '') ? b : a;
 }
 
 /**
  * Synchronizes ticket metadata (lastMessageAt, lastMessageSnippet, chatMessagesCount)
  * from incoming persisted messages without double-counting duplicates or regressing older state.
+ * Preserves existing server counts when memory only holds a partial history lower-bound.
  */
 export function syncTicketsMetadataFromMessages(
   tickets: Ticket[],
   incomingMessages: TicketMessage[],
-  mergedMessages: TicketMessage[]
+  mergedMessages: TicketMessage[],
+  options?: SyncTicketsMetadataOptions
 ): Ticket[] {
   if (!Array.isArray(tickets) || tickets.length === 0) return tickets;
   if (!Array.isArray(incomingMessages) || incomingMessages.length === 0) return tickets;
@@ -411,37 +618,62 @@ export function syncTicketsMetadataFromMessages(
     return -1;
   };
 
-  // Group latest persisted incoming message per ticket index
+  // Group latest persisted incoming message per ticket index and record identities in ledger
   const latestByIdx = new Map<number, TicketMessage>();
   for (const m of persistedIncoming) {
     const idx = resolveIdx(m);
     if (idx < 0) continue;
+    const targetTicket = tickets[idx];
+    if (options?.ledger && targetTicket?.id) {
+      options.ledger.record(targetTicket.id, m);
+    }
     const prevLatest = latestByIdx.get(idx);
-    if (!prevLatest) {
-      latestByIdx.set(idx, m);
-      continue;
-    }
-    const prevMs = toSafeMessageTimestampMs(prevLatest.timestamp);
-    const nextMs = toSafeMessageTimestampMs(m.timestamp);
-    if (nextMs > prevMs || (nextMs === prevMs && String(m.id || '') > String(prevLatest.id || ''))) {
-      latestByIdx.set(idx, m);
-    }
+    latestByIdx.set(idx, prevLatest ? pickPreferredLatestMessage(prevLatest, m) : m);
   }
   if (latestByIdx.size === 0) return tickets;
 
   // Count unique persisted messages per affected ticket index from deduplicated mergedMessages
-  const uniqueKeysByIdx = new Map<number, Set<string>>();
+  // Unify id and clientMessageId via a canonical union map so a message is never counted twice
+  const uniqueCountByIdx = new Map<number, number>();
+  const idSetByIdx = new Map<number, Set<string>>();
+  const clientSetByIdx = new Map<number, Set<string>>();
+  const pairedIdToClientByIdx = new Map<number, Set<string>>();
+
   for (const m of mergedMessages) {
     if (!m || isOptimisticDraftMessage(m)) continue;
     const idx = resolveIdx(m);
     if (idx < 0 || !latestByIdx.has(idx)) continue;
-    let keys = uniqueKeysByIdx.get(idx);
-    if (!keys) {
-      keys = new Set<string>();
-      uniqueKeysByIdx.set(idx, keys);
+    const rawId = String(m.id || '').trim();
+    const rawClient = String(m.clientMessageId || '').trim();
+    if (!rawId && !rawClient) continue;
+
+    let ids = idSetByIdx.get(idx);
+    if (!ids) {
+      ids = new Set<string>();
+      idSetByIdx.set(idx, ids);
     }
-    const dedupeKey = m.id ? `id:${m.id}` : m.clientMessageId ? `client:${m.clientMessageId}` : '';
-    if (dedupeKey) keys.add(dedupeKey);
+    let clients = clientSetByIdx.get(idx);
+    if (!clients) {
+      clients = new Set<string>();
+      clientSetByIdx.set(idx, clients);
+    }
+    let paired = pairedIdToClientByIdx.get(idx);
+    if (!paired) {
+      paired = new Set<string>();
+      pairedIdToClientByIdx.set(idx, paired);
+    }
+
+    const seenId = Boolean(rawId && ids.has(rawId));
+    const seenClient = Boolean(rawClient && clients.has(rawClient));
+    if (rawId) ids.add(rawId);
+    if (rawClient) clients.add(rawClient);
+
+    if (!seenId && !seenClient) {
+      uniqueCountByIdx.set(idx, (uniqueCountByIdx.get(idx) || 0) + 1);
+    }
+    if (rawId && rawClient) {
+      paired.add(`${rawId}::${rawClient}`);
+    }
   }
 
   let nextTickets: Ticket[] | null = null;
@@ -452,9 +684,38 @@ export function syncTicketsMetadataFromMessages(
     const existingLastMs = toSafeMessageTimestampMs(existingTicket.lastMessageAt);
     const incomingLastMs = toSafeMessageTimestampMs(latestMsg.timestamp);
     const snippet = formatMessageMetadataSnippet(latestMsg);
-    const observedCount = uniqueKeysByIdx.get(idx)?.size || 0;
+    const observedCount = uniqueCountByIdx.get(idx) || 0;
     const existingCount = Math.max(0, Number(existingTicket.chatMessagesCount) || 0);
-    const nextCount = Math.max(existingCount, observedCount);
+    const isPartialHistory = Boolean(
+      existingTicket.id && options?.partialHistoryTicketIds?.has(existingTicket.id)
+    );
+    const prevInfo = existingTicket.id ? options?.countInfoByTicketId?.get(existingTicket.id) : undefined;
+    const existingSource: TicketChatCountSource =
+      prevInfo && existingCount <= prevInfo.count
+        ? prevInfo.source
+        : existingCount > 0
+        ? 'server_exact'
+        : 'unknown';
+
+    // Never replace a higher server count with a smaller in-memory lower-bound.
+    // For partial history tickets without a higher count, preserve existing metadata rather than guessing.
+    const nextCount = isPartialHistory
+      ? Math.max(existingCount, 0)
+      : Math.max(existingCount, observedCount);
+
+    const nextSource: TicketChatCountSource =
+      !isPartialHistory && observedCount > existingCount
+        ? 'memory_lower_bound'
+        : existingSource;
+
+    if (existingTicket.id && options?.countInfoByTicketId) {
+      options.countInfoByTicketId.set(existingTicket.id, {
+        count: nextCount,
+        source: nextSource,
+        isExact: nextSource === 'server_exact',
+        observedCount
+      });
+    }
 
     const isStrictlyNewer = incomingLastMs > existingLastMs;
     const isSameTsMissingSnippet =
@@ -490,6 +751,78 @@ export function syncTicketsMetadataFromMessages(
   return nextTickets || tickets;
 }
 
+/**
+ * Reconciles ticket chat metadata after an HTTP sendTicketMessage response.
+ * Guarantees order-independence with SSE, idempotency on retries, and never blindly does count + 1
+ * when the message identity (id or clientMessageId) was already processed or history is partial.
+ */
+export function reconcileSendTicketMessageMetadata(params: {
+  tickets: Ticket[];
+  ticketId: string;
+  savedMessage: TicketMessage;
+  mergedMessages: TicketMessage[];
+  serverTicket?: Partial<Ticket> | null;
+  deduplicated?: boolean;
+  effectiveCategory?: string;
+  ledger: ProcessedChatMessageLedger;
+  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
+  partialHistoryTicketIds?: Set<string>;
+}): Ticket[] {
+  const {
+    tickets,
+    ticketId,
+    savedMessage,
+    mergedMessages,
+    serverTicket,
+    deduplicated,
+    effectiveCategory,
+    ledger,
+    countInfoByTicketId,
+    partialHistoryTicketIds
+  } = params;
+
+  const isNewlyProcessed = ledger.record(ticketId, savedMessage);
+
+  if (serverTicket) {
+    const incomingWithCategory =
+      effectiveCategory && !serverTicket.chatCategory
+        ? { ...serverTicket, chatCategory: effectiveCategory }
+        : serverTicket;
+    return tickets.map(t =>
+      t.id === ticketId
+        ? mergeTicketChatMetadataMonotonic(t, incomingWithCategory, {
+            incomingSource: 'server_exact',
+            countInfoByTicketId
+          })
+        : t
+    );
+  }
+
+  // No authoritative server ticket in response:
+  // Synchronize metadata using deduplicated mergedMessages (lower-bound only, never blind +1).
+  let nextTickets = syncTicketsMetadataFromMessages(tickets, [savedMessage], mergedMessages, {
+    countInfoByTicketId,
+    ledger,
+    partialHistoryTicketIds
+  });
+
+  // If the message was newly processed, not deduplicated, and a valid category was supplied,
+  // merge only chatCategory without touching chatMessagesCount or non-chat fields.
+  if (effectiveCategory && !deduplicated && isNewlyProcessed) {
+    nextTickets = nextTickets.map(t =>
+      t.id === ticketId
+        ? mergeTicketChatMetadataMonotonic(
+            t,
+            { chatCategory: effectiveCategory },
+            { countInfoByTicketId }
+          )
+        : t
+    );
+  }
+
+  return nextTickets;
+}
+
 export interface PreviewUrlRegistry {
   track: (url: string | null | undefined) => string | null;
   revoke: (url: string | null | undefined) => void;
@@ -497,6 +830,134 @@ export interface PreviewUrlRegistry {
   revokeAll: () => void;
   has: (url: string | null | undefined) => boolean;
   size: () => number;
+}
+
+export function isPreviewUrlStillReferencedInComposer(params: {
+  url: string;
+  pendingAttachments: Array<{ id: string; url?: string }>;
+  draftsByTicket: Map<string, { text: string; attachments: Array<{ id: string; url?: string }> }>;
+  activeLightboxUrl?: string | null;
+  excludeAttachmentIds?: Set<string>;
+}): boolean {
+  const { url, pendingAttachments, draftsByTicket, activeLightboxUrl, excludeAttachmentIds } = params;
+  if (!url) return false;
+  if (activeLightboxUrl && activeLightboxUrl === url) return true;
+  const matches = (a: { id: string; url?: string }) =>
+    a.url === url && (!excludeAttachmentIds || !excludeAttachmentIds.has(a.id));
+  if (pendingAttachments.some(matches)) return true;
+  for (const draft of draftsByTicket.values()) {
+    if (draft.attachments.some(matches)) return true;
+  }
+  return false;
+}
+
+export interface TicketComposerDraft {
+  text: string;
+  attachments: Array<{ id: string; url?: string; [key: string]: any }>;
+}
+
+export function resolveDraftAfterTicketSend<T extends { id: string; url?: string }>(params: {
+  sendTicketId: string;
+  currentTicketId: string;
+  sentText: string;
+  sentAttachmentIds: Set<string>;
+  currentAttachments: T[];
+  draftsByTicket: Map<string, { text: string; attachments: T[] }>;
+}): {
+  shouldClearActiveInput: boolean;
+  nextActiveAttachments: T[];
+  draftsByTicket: Map<string, { text: string; attachments: T[] }>;
+} {
+  const {
+    sendTicketId,
+    currentTicketId,
+    sentText,
+    sentAttachmentIds,
+    currentAttachments,
+    draftsByTicket
+  } = params;
+
+  const nextDrafts = new Map(draftsByTicket);
+
+  if (currentTicketId === sendTicketId) {
+    const nextActiveAttachments = currentAttachments.filter(att => !sentAttachmentIds.has(att.id));
+    nextDrafts.delete(sendTicketId);
+    return {
+      shouldClearActiveInput: true,
+      nextActiveAttachments,
+      draftsByTicket: nextDrafts
+    };
+  }
+
+  const otherDraft = nextDrafts.get(sendTicketId);
+  if (otherDraft) {
+    const remaining = otherDraft.attachments.filter(att => !sentAttachmentIds.has(att.id));
+    if (otherDraft.text.trim() === sentText && remaining.length === 0) {
+      nextDrafts.delete(sendTicketId);
+    } else {
+      nextDrafts.set(sendTicketId, {
+        text: otherDraft.text.trim() === sentText ? '' : otherDraft.text,
+        attachments: remaining
+      });
+    }
+  }
+
+  return {
+    shouldClearActiveInput: false,
+    nextActiveAttachments: currentAttachments,
+    draftsByTicket: nextDrafts
+  };
+}
+
+export function applyDraftAttachmentUpdateForTicket<T>(params: {
+  targetTicketId: string;
+  currentTicketId: string;
+  currentText: string;
+  currentAttachments: T[];
+  draftsByTicket: Map<string, { text: string; attachments: T[] }>;
+  updater: (list: T[]) => T[];
+}): {
+  updatedActive: boolean;
+  nextActiveAttachments: T[];
+  draftsByTicket: Map<string, { text: string; attachments: T[] }>;
+} {
+  const {
+    targetTicketId,
+    currentTicketId,
+    currentText,
+    currentAttachments,
+    draftsByTicket,
+    updater
+  } = params;
+  const nextDrafts = new Map(draftsByTicket);
+
+  if (currentTicketId === targetTicketId) {
+    const nextActive = updater(currentAttachments);
+    const existingDraft = nextDrafts.get(targetTicketId);
+    nextDrafts.set(targetTicketId, {
+      text: existingDraft?.text ?? currentText,
+      attachments: nextActive
+    });
+    return {
+      updatedActive: true,
+      nextActiveAttachments: nextActive,
+      draftsByTicket: nextDrafts
+    };
+  }
+
+  const existingDraft = nextDrafts.get(targetTicketId);
+  if (existingDraft) {
+    nextDrafts.set(targetTicketId, {
+      ...existingDraft,
+      attachments: updater(existingDraft.attachments)
+    });
+  }
+
+  return {
+    updatedActive: false,
+    nextActiveAttachments: currentAttachments,
+    draftsByTicket: nextDrafts
+  };
 }
 
 export function createPreviewUrlRegistry(

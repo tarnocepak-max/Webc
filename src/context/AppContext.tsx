@@ -112,10 +112,13 @@ import {
 } from '../services/globalRealtimeSyncService';
 import {
   computeEffectiveUnreadCountsByTicket,
+  createProcessedChatMessageLedger,
+  createTicketMessagesSnapshotStore,
   isTicketRefreshStillCurrent,
-  mergeTicketChatMetadataMonotonic,
   mergeTicketMessagesSafe,
+  reconcileSendTicketMessageMetadata,
   syncTicketsMetadataFromMessages,
+  TicketChatCountInfo,
   toSafeMessageTimestampMs
 } from '../components/chat/liveChatStateHelpers';
 
@@ -1349,7 +1352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveLeaveInfo(null);
       setLeaveAccessVerificationError(errObj);
       setTickets([]);
-      setTicketMessages([]);
+      resetTicketMessages();
       setServerUnreadByTicket(null);
       installerGpsTracker.stopTracking();
       setInstallerAutoGpsStage(null);
@@ -1367,7 +1370,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (nextMode === 'LEAVE_RESTRICTED') {
       setTickets([]);
-      setTicketMessages([]);
+      resetTicketMessages();
       setServerUnreadByTicket(null);
       setKpiSummary(null);
       installerGpsTracker.stopTracking();
@@ -1550,6 +1553,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ticketsRef.current = tickets;
 
   const ticketMessagesRef = React.useRef<TicketMessage[]>([]);
+  const ticketMessagesStoreRef = React.useRef<ReturnType<typeof createTicketMessagesSnapshotStore> | null>(null);
+  if (!ticketMessagesStoreRef.current) {
+    ticketMessagesStoreRef.current = createTicketMessagesSnapshotStore([], next => {
+      ticketMessagesRef.current = next;
+      setTicketMessages(next);
+    });
+  }
+  const commitTicketMessages = React.useCallback(
+    (updater: (prev: TicketMessage[]) => TicketMessage[]): TicketMessage[] => {
+      return ticketMessagesStoreRef.current!.apply(updater);
+    },
+    []
+  );
+  const resetTicketMessages = React.useCallback(() => {
+    ticketMessagesStoreRef.current!.reset();
+  }, []);
+
+  const processedChatMessageLedgerRef = React.useRef(createProcessedChatMessageLedger());
+  const ticketChatCountInfoRef = React.useRef<Map<string, TicketChatCountInfo>>(new Map());
 
   const activeScopedLookupRef = React.useRef<{ byId: Set<string>; woToId: Map<string, string> }>({
     byId: new Set(),
@@ -1796,7 +1818,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (res?.success && res.data?.updatedIds && res.data.updatedIds.length > 0) {
             const ackIds = new Set(res.data.updatedIds);
             const ts = res.data.deliveredAt || new Date().toISOString();
-            setTicketMessages(prev =>
+            commitTicketMessages(prev =>
               prev.map(m => {
                 if (!ackIds.has(m.id)) return m;
                 const dTo = Array.isArray(m.deliveredTo) ? m.deliveredTo : [];
@@ -1952,7 +1974,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const revokedId = String(rec.id);
               const revokedWo = String(rec.woNumber || '').trim().toUpperCase();
               setTickets(prev => prev.filter(t => t.id !== revokedId));
-              setTicketMessages(prev =>
+              commitTicketMessages(prev =>
                 prev.filter(
                   m =>
                     m.ticketId !== revokedId &&
@@ -1966,7 +1988,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 setTickets(prev => prev.map(t => (t.id === rec.id ? { ...t, ...rec } : t)));
               }
               if (rec.isDeleted) {
-                setTicketMessages(prev => prev.filter(m => m.ticketId !== rec.id));
+                commitTicketMessages(prev => prev.filter(m => m.ticketId !== rec.id));
               }
             } else if (payload.eventType === 'UNMAPPED_DISTRIBUTION_ALERT') {
               const role = currentUserRef.current?.role;
@@ -1990,7 +2012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 const prunedId = String(rec.id);
                 const prunedWo = String(rec.woNumber || '').trim().toUpperCase();
                 setTickets(prev => prev.filter(t => t.id !== prunedId));
-                setTicketMessages(prev =>
+                commitTicketMessages(prev =>
                   prev.filter(
                     m =>
                       m.ticketId !== prunedId &&
@@ -2089,7 +2111,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                           knownChatMessageIdsRef.current.add(m.id);
                         }
                       });
-                      setTicketMessages(prev => mergeTicketMessagesSafe(prev, fetchedMsgs));
+                      commitTicketMessages(prev => mergeTicketMessagesSafe(prev, fetchedMsgs));
                       triggerDeliveryReceiptsForMessages(fetchedMsgs);
                       notifyIncomingChatMessages(fetchedMsgs);
                     }
@@ -2113,7 +2135,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const targetTicketId = String(rec.ticketId);
               const updatedIdSet = Array.isArray(rec.updatedIds) ? new Set(rec.updatedIds.map(String)) : null;
               const ts = rec.deliveredAt || payload.timestamp || new Date().toISOString();
-              setTicketMessages(prev =>
+              commitTicketMessages(prev =>
                 prev.map(m => {
                   if (m.ticketId !== targetTicketId) return m;
                   if (updatedIdSet && !updatedIdSet.has(m.id)) return m;
@@ -2133,7 +2155,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const targetTicketId = String(rec.ticketId);
               const updatedIdSet = Array.isArray(rec.updatedIds) ? new Set(rec.updatedIds.map(String)) : null;
               const ts = rec.readAt || payload.timestamp || new Date().toISOString();
-              setTicketMessages(prev =>
+              commitTicketMessages(prev =>
                 prev.map(m => {
                   if (m.ticketId !== targetTicketId) return m;
                   if (updatedIdSet && !updatedIdSet.has(m.id)) return m;
@@ -2160,10 +2182,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               if (incomingMsg.id) {
                 knownChatMessageIdsRef.current.add(incomingMsg.id);
               }
-              const mergedMsgsSnapshot = mergeTicketMessagesSafe(ticketMessagesRef.current, [incomingMsg]);
-              setTicketMessages(prev => mergeTicketMessagesSafe(prev, [incomingMsg]));
+              // Synchronously merge into burst-safe snapshot store before syncing ticket metadata
+              const mergedMsgsSnapshot = commitTicketMessages(prev =>
+                mergeTicketMessagesSafe(prev, [incomingMsg])
+              );
               setTickets(prevTickets =>
-                syncTicketsMetadataFromMessages(prevTickets, [incomingMsg], mergedMsgsSnapshot)
+                syncTicketsMetadataFromMessages(prevTickets, [incomingMsg], mergedMsgsSnapshot, {
+                  countInfoByTicketId: ticketChatCountInfoRef.current,
+                  ledger: processedChatMessageLedgerRef.current
+                })
               );
               // Clear active typing indicator for sender of incoming message
               if (incomingMsg.ticketId && incomingMsg.senderId) {
@@ -2703,7 +2730,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsChangePasswordModalOpen(false);
     setUsers([]);
     setTickets([]);
-    setTicketMessages([]);
+    resetTicketMessages();
     setServerUnreadByTicket(null);
     setUnreadSummaryError(null);
     setStaffNotifications([]);
@@ -2735,6 +2762,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deliveredTriggeredRef.current.clear();
     hasHydratedChatMessagesRef.current = false;
     knownChatMessageIdsRef.current.clear();
+    processedChatMessageLedgerRef.current.clear();
+    ticketChatCountInfoRef.current.clear();
     notifiedChatSoundIdsRef.current.clear();
     notifiedWoEventKeysRef.current.clear();
     failedMessagePayloadsRef.current.clear();
@@ -2870,7 +2899,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (blockOperationalHydration) {
       setTickets([]);
-      setTicketMessages([]);
+      resetTicketMessages();
       setServerUnreadByTicket(null);
       setUnreadSummaryError(null);
     } else if (Array.isArray(data.tickets)) {
@@ -2907,7 +2936,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           hasHydratedChatMessagesRef.current = true;
         }
-        setTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
+        commitTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
         if (resolvedUserId) {
           triggerDeliveryReceiptsForMessages(hydratedMessages, resolvedUserId);
         }
@@ -3203,7 +3232,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           if (prunedTicketIds.length > 0) {
             const prunedSet = new Set(prunedTicketIds);
-            setTicketMessages(prev => prev.filter(m => !prunedSet.has(m.ticketId)));
+            commitTicketMessages(prev => prev.filter(m => !prunedSet.has(m.ticketId)));
           }
           if (updatedTickets.length > 0 || deletedIds.length > 0 || prunedTicketIds.length > 0) {
             scheduleKpiRefreshRef.current?.();
@@ -3230,10 +3259,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deltaMessages.forEach(m => {
             if (m?.id) knownChatMessageIdsRef.current.add(m.id);
           });
-          const mergedDeltaMsgsSnapshot = mergeTicketMessagesSafe(ticketMessagesRef.current, deltaMessages);
-          setTicketMessages(prev => mergeTicketMessagesSafe(prev, deltaMessages));
+          const mergedDeltaMsgsSnapshot = commitTicketMessages(prev =>
+            mergeTicketMessagesSafe(prev, deltaMessages)
+          );
           setTickets(prevTickets =>
-            syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot)
+            syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot, {
+              countInfoByTicketId: ticketChatCountInfoRef.current,
+              ledger: processedChatMessageLedgerRef.current
+            })
           );
           triggerDeliveryReceiptsForMessages(deltaMessages);
           void refreshLiveChatUnreadSummary();
@@ -3453,7 +3486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (hydratedMessages && hydratedMessages.length > 0) {
-          setTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
+          commitTicketMessages(prev => mergeTicketMessagesSafe(prev, hydratedMessages));
         }
 
         return {
@@ -8503,7 +8536,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
       }
       if (res.messageEntry && res.messageEntry.id) {
-        setTicketMessages(prev =>
+        commitTicketMessages(prev =>
           prev.some(m => m.id === res.messageEntry.id) ? prev : [...prev, res.messageEntry]
         );
       }
@@ -8877,7 +8910,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deliveryStatus: 'sending'
     };
 
-    setTicketMessages(prev => {
+    commitTicketMessages(prev => {
       const idx = prev.findIndex(m => m.id === optimisticId || m.clientMessageId === clientMsgId);
       if (idx >= 0) {
         const copy = [...prev];
@@ -8904,7 +8937,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!apiRes.ok || !json?.success || !json?.message) {
         const errCode = apiRes.code || json?.code;
         const errMsg = apiRes.error || json?.error || `Gagal mengirim pesan LiveChat (${apiRes.status})`;
-        setTicketMessages(prev =>
+        commitTicketMessages(prev =>
           prev.map(m =>
             m.id === optimisticId || m.clientMessageId === clientMsgId
               ? { ...m, deliveryStatus: 'failed', localError: errMsg }
@@ -8934,30 +8967,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notifiedChatSoundIdsRef.current.add(savedMessage.id);
       }
 
-      setTicketMessages(prev => mergeTicketMessagesSafe(prev, [savedMessage]));
+      const mergedAfterSend = commitTicketMessages(prev =>
+        mergeTicketMessagesSafe(prev, [savedMessage])
+      );
 
-      if (json.ticket) {
-        setTickets(prev =>
-          prev.map(t => (t.id === ticketId ? mergeTicketChatMetadataMonotonic(t, json.ticket) : t))
-        );
-      } else if (!json.deduplicated) {
-        const now = savedMessage.timestamp || new Date().toISOString();
-        const fallbackSnippet =
-          text.trim() || (attachments.length > 0 ? `[Foto: ${attachments[0].fileName}]` : '');
-        setTickets(prev =>
-          prev.map(t =>
-            t.id === ticketId
-              ? mergeTicketChatMetadataMonotonic(t, {
-                  ...(effectiveCategory ? { chatCategory: effectiveCategory } : {}),
-                  chatMessagesCount: (Number(t.chatMessagesCount) || 0) + 1,
-                  lastMessageAt: now,
-                  lastMessageSnippet: fallbackSnippet,
-                  updatedAt: now
-                })
-              : t
-          )
-        );
-      }
+      setTickets(prev =>
+        reconcileSendTicketMessageMetadata({
+          tickets: prev,
+          ticketId,
+          savedMessage,
+          mergedMessages: mergedAfterSend,
+          serverTicket: json.ticket || null,
+          deduplicated: Boolean(json.deduplicated),
+          effectiveCategory: effectiveCategory || undefined,
+          ledger: processedChatMessageLedgerRef.current,
+          countInfoByTicketId: ticketChatCountInfoRef.current
+        })
+      );
 
       if (attachments.length > 0 && !json.deduplicated) {
         addAuditLog('Chat Attachment Uploaded', 'ticket', ticketId, `${currentUser.name} uploaded ${attachments.length} photo(s) in ticket chat`);
@@ -8966,7 +8992,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, message: savedMessage, hasProgressTrigger: false };
     } catch (err: any) {
       const errMsg = formatApiTransportError(err, 'Koneksi gagal saat mengirim pesan LiveChat.').message;
-      setTicketMessages(prev =>
+      commitTicketMessages(prev =>
         prev.map(m =>
           m.id === optimisticId || m.clientMessageId === clientMsgId
             ? { ...m, deliveryStatus: 'failed', localError: errMsg }
@@ -9033,7 +9059,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         olderMsgs.forEach(m => {
           if (m?.id) knownChatMessageIdsRef.current.add(m.id);
         });
-        setTicketMessages(prev =>
+        commitTicketMessages(prev =>
           mergeTicketMessagesSafe(
             prev,
             olderMsgs.map(m => ({ ...m, deliveryStatus: m.deliveryStatus || 'sent' }))
@@ -9205,7 +9231,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         const replaceTicketIds = new Set<string>([cleanId, canonicalId]);
         const replaceWoNumbers = woUpper ? new Set<string>([woUpper]) : undefined;
-        setTicketMessages(prev =>
+        commitTicketMessages(prev =>
           mergeTicketMessagesSafe(prev, fetchedMsgs, {
             replaceTicketIds,
             replaceWoNumbers
@@ -9266,7 +9292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return unreadCountsByTicket[ticketId] || 0;
   };
 
-  ticketMessagesRef.current = ticketMessages;
+  // ticketMessagesRef is updated synchronously by commitTicketMessages / resetTicketMessages.
 
   const markTicketMessagesAsRead = React.useCallback((ticketId: string) => {
     const currentUserId = String(currentUserRef.current?.id || '').trim();
@@ -9304,7 +9330,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (modifiedMessageIds.length > 0) {
       const targetSet = new Set(modifiedMessageIds);
-      setTicketMessages(prev => {
+      commitTicketMessages(prev => {
         let changed = false;
         const next = prev.map(m => {
           if (!m.id || !targetSet.has(m.id)) return m;
@@ -9339,7 +9365,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!res.success) {
           if (modifiedMessageIds.length > 0) {
             const revertSet = new Set(modifiedMessageIds);
-            setTicketMessages(prev =>
+            commitTicketMessages(prev =>
               prev.map(m => {
                 if (!m.id || !revertSet.has(m.id)) return m;
                 const readers = Array.isArray(m.readBy)

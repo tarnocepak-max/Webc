@@ -25755,11 +25755,15 @@ export async function createExpressApp(options?: {
         });
       }
 
-      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude);
+      const includeAddress = String(req.query.scope || '').trim().toLowerCase() !== 'area';
+      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude, {
+        includeAddress
+      });
       return res.json({
         success: true,
         kecamatan: result.kecamatan,
         daerah: result.daerah,
+        address: result.address,
         cached: result.cached,
         provider: result.provider
       });
@@ -25768,6 +25772,7 @@ export async function createExpressApp(options?: {
         success: true,
         kecamatan: null,
         daerah: null,
+        address: null,
         cached: false,
         provider: String(process.env.GEOCODER_PROVIDER || 'nominatim')
       });

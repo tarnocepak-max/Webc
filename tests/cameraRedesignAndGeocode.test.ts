@@ -5,13 +5,18 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import {
+  buildReverseGeocodeAreaCacheKey,
+  buildReverseGeocodeCacheKey,
   clearServerReverseGeocodeCache,
+  formatNominatimAddress,
   mapNominatimAddressToArea,
   reverseGeocodeCoordinates,
   validateReverseGeocodeCoordinates
 } from '../server/reverseGeocodeService.ts';
 import {
+  buildClientAddressCacheKey,
   clearClientReverseGeocodeCache,
+  resolveAddressFromCoordinates,
   resolveAreaFromCoordinates
 } from '../src/services/reverseGeocodeService.ts';
 import { buildWatermarkLines } from '../src/services/geolocationService.ts';
@@ -23,7 +28,7 @@ import { setupIsolatedLocalDb } from './helpers/isolatedLocalDb.ts';
 const ROOT = process.cwd();
 const read = (relPath: string) => fs.readFileSync(path.join(ROOT, relPath), 'utf8');
 
-test('Reverse geocoder server helper validates bounds, maps Nominatim address, caches 3 decimals, and degrades safely', async () => {
+test('Reverse geocoder server helper validates bounds, formats Indonesian address without duplication, separates 5-decimal address cache from 3-decimal area cache, and degrades safely', async () => {
   clearServerReverseGeocodeCache();
 
   assert.equal(validateReverseGeocodeCoordinates('', '106.6').valid, false);
@@ -36,6 +41,10 @@ test('Reverse geocoder server helper validates bounds, maps Nominatim address, c
     longitude: 106.65231
   });
 
+  // Cache key precision checks
+  assert.equal(buildReverseGeocodeCacheKey(-6.244104, 106.799104), '-6.24410,106.79910');
+  assert.equal(buildReverseGeocodeAreaCacheKey(-6.244104, 106.799104), '-6.244,106.799');
+
   const mapped = mapNominatimAddressToArea({
     suburb: 'Serpong Utara',
     city: 'Kota Tangerang Selatan'
@@ -43,39 +52,116 @@ test('Reverse geocoder server helper validates bounds, maps Nominatim address, c
   assert.equal(mapped.kecamatan, 'Kec. Serpong Utara');
   assert.equal(mapped.daerah, 'Kota Tangerang Selatan');
 
+  // Full Indonesian address formatting with deduplication
+  assert.equal(
+    formatNominatimAddress({
+      house_number: '12',
+      road: 'Jl. Melati',
+      residential: 'Cluster Melati',
+      neighbourhood: 'RW 04',
+      suburb: 'Serpong Utara',
+      city_district: 'Kecamatan Serpong Utara',
+      city: 'Kota Administrasi Tangerang Selatan',
+      county: 'Tangerang Selatan',
+      state: 'Banten',
+      postcode: '15323',
+      country: 'Indonesia'
+    }),
+    'Jl. Melati No. 12, Cluster Melati, RW 04, Serpong Utara, Kota Tangerang Selatan, Banten 15323, Indonesia'
+  );
+
+  // Partial address must NOT fabricate house numbers or missing parts
+  assert.equal(
+    formatNominatimAddress({
+      road: 'Jl. Sudirman',
+      city: 'Jakarta Selatan',
+      state: 'DKI Jakarta'
+    }),
+    'Jl. Sudirman, Jakarta Selatan, DKI Jakarta'
+  );
+
+  // Road already containing house number does not duplicate number
+  assert.equal(
+    formatNominatimAddress({
+      road: 'Jl. Sudirman 10',
+      house_number: '10',
+      city: 'Jakarta Selatan'
+    }),
+    'Jl. Sudirman 10, Jakarta Selatan'
+  );
+
+  // Empty / placeholder provider address returns null
+  assert.equal(formatNominatimAddress(null), null);
+  assert.equal(formatNominatimAddress({}), null);
+  assert.equal(formatNominatimAddress({ road: '-', city: 'N/A' }), null);
+
   let fetchCalls = 0;
-  const mockOkFetcher = async (url: string) => {
+  const mockDynamicFetcher = async (url: string) => {
     fetchCalls += 1;
     assert.ok(url.includes('accept-language=id'));
+    const isSecondSpot = url.includes('lat=-6.244400');
     return {
       ok: true,
       status: 200,
       json: async () => ({
-        address: {
-          city_district: 'Kecamatan Kebayoran Baru',
-          city: 'Kota Administrasi Jakarta Selatan'
-        }
+        address: isSecondSpot
+          ? {
+              road: 'Jl. Senopati',
+              house_number: '8',
+              city_district: 'Kecamatan Kebayoran Baru',
+              city: 'Kota Administrasi Jakarta Selatan',
+              state: 'DKI Jakarta'
+            }
+          : {
+              road: 'Jl. Gunawarman',
+              house_number: '15',
+              city_district: 'Kecamatan Kebayoran Baru',
+              city: 'Kota Administrasi Jakarta Selatan',
+              state: 'DKI Jakarta'
+            }
       })
     };
   };
 
-  const first = await reverseGeocodeCoordinates(-6.2441, 106.7991, {
-    fetcher: mockOkFetcher,
+  const first = await reverseGeocodeCoordinates(-6.244101, 106.799101, {
+    fetcher: mockDynamicFetcher,
     bypassThrottle: true
   });
   assert.equal(first.kecamatan, 'Kec. Kebayoran Baru');
   assert.equal(first.daerah, 'Kota Jakarta Selatan');
+  assert.equal(first.address, 'Jl. Gunawarman No. 15, Kecamatan Kebayoran Baru, Kota Jakarta Selatan, DKI Jakarta');
   assert.equal(first.cached, false);
   assert.equal(fetchCalls, 1);
 
-  // Within same 3-decimal grid cell -> cache hit, 0 network requests
-  const second = await reverseGeocodeCoordinates(-6.2444, 106.7994, {
-    fetcher: mockOkFetcher,
+  // Within same 5-decimal grid cell (~0.4m) -> address cache hit, 0 network requests
+  const sameCell = await reverseGeocodeCoordinates(-6.244104, 106.799104, {
+    fetcher: mockDynamicFetcher,
     bypassThrottle: true
   });
-  assert.equal(second.kecamatan, 'Kec. Kebayoran Baru');
-  assert.equal(second.cached, true);
+  assert.equal(sameCell.address, first.address);
+  assert.equal(sameCell.cached, true);
   assert.equal(fetchCalls, 1);
+
+  // Different street ~35m away (same 3-decimal cell!) MUST miss address cache and NOT return wrong address
+  const nearbyDifferentLocation = await reverseGeocodeCoordinates(-6.2444, 106.7994, {
+    fetcher: mockDynamicFetcher,
+    bypassThrottle: true
+  });
+  assert.equal(nearbyDifferentLocation.cached, false);
+  assert.equal(nearbyDifferentLocation.address, 'Jl. Senopati No. 8, Kecamatan Kebayoran Baru, Kota Jakarta Selatan, DKI Jakarta');
+  assert.equal(fetchCalls, 2);
+
+  // Area-only lookup (includeAddress: false) still reuses the 3-decimal area cache without returning street address
+  const areaCached = await reverseGeocodeCoordinates(-6.2442, 106.7992, {
+    fetcher: mockDynamicFetcher,
+    bypassThrottle: true,
+    includeAddress: false
+  });
+  assert.equal(areaCached.cached, true);
+  assert.equal(areaCached.kecamatan, 'Kec. Kebayoran Baru');
+  assert.equal(areaCached.daerah, 'Kota Jakarta Selatan');
+  assert.equal(areaCached.address, null);
+  assert.equal(fetchCalls, 2);
 
   // Timeout / network failure degrades gracefully without throwing
   clearServerReverseGeocodeCache();
@@ -87,6 +173,7 @@ test('Reverse geocoder server helper validates bounds, maps Nominatim address, c
   });
   assert.equal(degraded.kecamatan, null);
   assert.equal(degraded.daerah, null);
+  assert.equal(degraded.address, null);
   assert.equal(degraded.degraded, true);
 });
 
@@ -97,8 +184,9 @@ test('Client resolveAreaFromCoordinates enforces 50m movement threshold and offl
   assert.deepEqual(invalid, { kecamatan: '-', daerah: '-', resolved: false });
 
   let calls = 0;
-  const mockClientFetch = async () => {
+  const mockClientFetch = async (url: RequestInfo | URL) => {
     calls += 1;
+    assert.ok(String(url).includes('scope=area'));
     return {
       ok: true,
       json: async () => ({
@@ -130,6 +218,118 @@ test('Client resolveAreaFromCoordinates enforces 50m movement threshold and offl
     assert.deepEqual(offline, {
       kecamatan: '-',
       daerah: '-',
+      resolved: false,
+      offline: true
+    });
+  } finally {
+    if (prevNav === undefined) {
+      delete (globalThis as any).navigator;
+    } else {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prevNav
+      });
+    }
+  }
+});
+
+test('Client resolveAddressFromCoordinates enforces 5-decimal cache, empty response, timeout, offline, and abort cancellation', async () => {
+  clearClientReverseGeocodeCache();
+
+  assert.equal(buildClientAddressCacheKey(-6.338901, 106.667728), '-6.33890,106.66773');
+
+  // 1. Invalid coords fail cleanly
+  const bad = await resolveAddressFromCoordinates(0, 0);
+  assert.deepEqual(bad, { address: null, kecamatan: null, daerah: null, resolved: false });
+
+  // 2. Success + 5-decimal cache hit + cache miss on nearby different location (~35m away)
+  let calls = 0;
+  const addrFetcher = async (url: RequestInfo | URL) => {
+    calls += 1;
+    const urlStr = String(url);
+    assert.equal(urlStr.includes('scope=area'), false);
+    const isB = urlStr.includes('lat=-6.339200');
+    return {
+      ok: true,
+      json: async () => ({
+        kecamatan: 'Kec. Setu',
+        daerah: 'Kota Tangerang Selatan',
+        address: isB
+          ? 'Jl. Raya Puspiptek No. 20, Setu, Kota Tangerang Selatan'
+          : 'Jl. Tekno Widya No. 5, Setu, Kota Tangerang Selatan'
+      })
+    } as unknown as Response;
+  };
+
+  const a1 = await resolveAddressFromCoordinates(-6.338901, 106.667728, { fetcher: addrFetcher });
+  assert.equal(a1.resolved, true);
+  assert.equal(a1.address, 'Jl. Tekno Widya No. 5, Setu, Kota Tangerang Selatan');
+  assert.equal(calls, 1);
+
+  // Same 5-decimal cell -> cached
+  const aSame = await resolveAddressFromCoordinates(-6.338904, 106.667726, { fetcher: addrFetcher });
+  assert.equal(aSame.cached, true);
+  assert.equal(aSame.address, a1.address);
+  assert.equal(calls, 1);
+
+  // Nearby different location (~33m away) -> fresh fetch, never stale address
+  const aDifferent = await resolveAddressFromCoordinates(-6.3392, 106.667728, { fetcher: addrFetcher });
+  assert.equal(aDifferent.resolved, true);
+  assert.equal(aDifferent.address, 'Jl. Raya Puspiptek No. 20, Setu, Kota Tangerang Selatan');
+  assert.equal(calls, 2);
+
+  // 3. Empty provider address returns resolved: false without caching empty text
+  const emptyRes = await resolveAddressFromCoordinates(-6.5, 106.9, {
+    fetcher: async () =>
+      ({
+        ok: true,
+        json: async () => ({ kecamatan: null, daerah: null, address: '' })
+      } as unknown as Response)
+  });
+  assert.deepEqual(emptyRes, { address: null, kecamatan: null, daerah: null, resolved: false });
+
+  // 4. Timeout aborts and returns unavailable cleanly without throwing
+  const timeoutRes = await resolveAddressFromCoordinates(-6.6, 106.9, {
+    timeoutMs: 30,
+    fetcher: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('Timeout')));
+      })
+  });
+  assert.deepEqual(timeoutRes, { address: null, kecamatan: null, daerah: null, resolved: false });
+
+  // 5. Caller abort prevents stale request from resolving as valid address
+  const controller = new AbortController();
+  const pendingPromise = resolveAddressFromCoordinates(-6.7, 106.9, {
+    signal: controller.signal,
+    fetcher: () =>
+      new Promise(resolve => {
+        setTimeout(() => {
+          resolve({
+            ok: true,
+            json: async () => ({ address: 'Jl. Lama Terlambat' })
+          } as unknown as Response);
+        }, 40);
+      })
+  });
+  controller.abort();
+  const abortedRes = await pendingPromise;
+  assert.equal(abortedRes.aborted, true);
+  assert.equal(abortedRes.resolved, false);
+  assert.equal(abortedRes.address, null);
+
+  // 6. Offline returns offline: true for uncached coords
+  const prevNav = (globalThis as any).navigator;
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false }
+    });
+    const offline = await resolveAddressFromCoordinates(-6.91, 107.61, { fetcher: addrFetcher });
+    assert.deepEqual(offline, {
+      address: null,
+      kecamatan: null,
+      daerah: null,
       resolved: false,
       offline: true
     });
@@ -357,6 +557,74 @@ test('Express GET /api/geo/reverse enforces authentication, validates coordinate
       headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(oobRes.status, 400);
+
+    // 5. Authenticated valid request returns formatted Indonesian address (mocking Nominatim)
+    clearServerReverseGeocodeCache();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+      if (urlStr.includes('nominatim.openstreetmap.org/reverse')) {
+        return new Response(
+          JSON.stringify({
+            address: {
+              house_number: '12',
+              road: 'Jl. Tekno Widya',
+              suburb: 'Setu',
+              city: 'Kota Tangerang Selatan',
+              state: 'Banten',
+              postcode: '15314',
+              country: 'Indonesia'
+            }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const okRes = await fetch(`${baseUrl}/api/geo/reverse?lat=-6.338900&lng=106.667728`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(okRes.status, 200);
+      const okJson = (await okRes.json()) as any;
+      assert.equal(okJson.success, true);
+      assert.equal(
+        okJson.address,
+        'Jl. Tekno Widya No. 12, Setu, Kota Tangerang Selatan, Banten 15314, Indonesia'
+      );
+      assert.equal(okJson.kecamatan, 'Kec. Setu');
+      assert.equal(okJson.daerah, 'Kota Tangerang Selatan');
+
+      // Area-only scope returns null address from 3-decimal cache
+      const areaRes = await fetch(`${baseUrl}/api/geo/reverse?lat=-6.338950&lng=106.667790&scope=area`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(areaRes.status, 200);
+      const areaJson = (await areaRes.json()) as any;
+      assert.equal(areaJson.success, true);
+      assert.equal(areaJson.address, null);
+      assert.equal(areaJson.cached, true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    // 6. Rate limit (30 requests/minute per user) remains enforced
+    // Already sent 4 authenticated requests (badRes, oobRes, okRes, areaRes)
+    let sawRateLimit = false;
+    for (let i = 0; i < 30; i++) {
+      const r = await fetch(`${baseUrl}/api/geo/reverse?lat=0&lng=0`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (r.status === 429) {
+        const body = (await r.json()) as any;
+        assert.equal(body.code, 'RATE_LIMITED');
+        sawRateLimit = true;
+        break;
+      }
+      assert.equal(r.status, 400);
+    }
+    assert.equal(sawRateLimit, true, 'GET /api/geo/reverse must enforce 30/min rate limit');
   } finally {
     await iso.cleanup({
       server,

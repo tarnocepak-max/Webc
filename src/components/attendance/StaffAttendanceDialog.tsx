@@ -18,6 +18,10 @@ import { acquireCurrentDeviceGps } from '../../services/geolocationService.ts';
 import { installerGpsTracker } from '../../services/installerGpsTrackingService.ts';
 import { isValidCoordinatePair } from '../../services/mapsService.ts';
 import {
+  buildClientAddressCacheKey,
+  resolveAddressFromCoordinates
+} from '../../services/reverseGeocodeService.ts';
+import {
   INITIAL_FACE_STABILITY_STATE,
   computeCanvasCenterLuminance,
   createLocalFaceDetector,
@@ -55,6 +59,18 @@ interface CapturedGpsState {
   sourceLabel: string;
   errorMessage: string | null;
 }
+
+interface ResolvedGpsAddressState {
+  status: 'idle' | 'loading' | 'ready' | 'unavailable';
+  address: string | null;
+  coordKey: string | null;
+}
+
+const INITIAL_GPS_ADDRESS_STATE: ResolvedGpsAddressState = {
+  status: 'idle',
+  address: null,
+  coordKey: null
+};
 
 const ROLE_DISPLAY: Record<string, string> = {
   super_admin: 'Super Admin',
@@ -106,6 +122,8 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
   const hasCapturedRef = useRef(false);
   const submittingRef = useRef(false);
   const submissionAttemptIdRef = useRef<string | null>(null);
+  const addressAbortRef = useRef<AbortController | null>(null);
+  const addressRequestSeqRef = useRef(0);
 
   const [cameraStatus, setCameraStatus] = useState<'initializing' | 'streaming' | 'captured' | 'error'>('initializing');
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -123,6 +141,9 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     sourceLabel: '',
     errorMessage: null
   });
+  const [gpsAddressState, setGpsAddressState] = useState<ResolvedGpsAddressState>(
+    INITIAL_GPS_ADDRESS_STATE
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitPhase, setSubmitPhase] = useState<'submitting' | 'reconciling' | null>(null);
@@ -156,8 +177,18 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     }
   }, []);
 
+  const resetGpsAddressLookup = useCallback(() => {
+    addressRequestSeqRef.current += 1;
+    if (addressAbortRef.current) {
+      addressAbortRef.current.abort();
+      addressAbortRef.current = null;
+    }
+    setGpsAddressState(INITIAL_GPS_ADDRESS_STATE);
+  }, []);
+
   // Acquire one-time GPS (reusing verified Installer snapshot when present so no duplicate GPS session starts)
   const acquireAttendanceGps = useCallback(async () => {
+    resetGpsAddressLookup();
     setGpsState({
       status: 'acquiring',
       latitude: null,
@@ -212,7 +243,84 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
       sourceLabel: 'GPS Perangkat (Check-in 1x)',
       errorMessage: null
     });
-  }, [user.role]);
+  }, [user.role, resetGpsAddressLookup]);
+
+  const gpsAddressCoordKey =
+    !exemptFromCheckIn &&
+    gpsState.status === 'ready' &&
+    isValidCoordinatePair(gpsState.latitude, gpsState.longitude)
+      ? buildClientAddressCacheKey(Number(gpsState.latitude), Number(gpsState.longitude))
+      : null;
+
+  // Non-blocking reverse geocoding for the active GPS coordinate (device GPS or verified Installer snapshot).
+  useEffect(() => {
+    if (!gpsAddressCoordKey || gpsState.latitude === null || gpsState.longitude === null) {
+      addressRequestSeqRef.current += 1;
+      if (addressAbortRef.current) {
+        addressAbortRef.current.abort();
+        addressAbortRef.current = null;
+      }
+      setGpsAddressState(prev => (prev.status === 'idle' && !prev.address && !prev.coordKey ? prev : INITIAL_GPS_ADDRESS_STATE));
+      return;
+    }
+
+    const targetLat = Number(gpsState.latitude);
+    const targetLng = Number(gpsState.longitude);
+    const targetKey = gpsAddressCoordKey;
+
+    if (addressAbortRef.current) {
+      addressAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    addressAbortRef.current = controller;
+    const reqSeq = ++addressRequestSeqRef.current;
+
+    setGpsAddressState({
+      status: 'loading',
+      address: null,
+      coordKey: targetKey
+    });
+
+    resolveAddressFromCoordinates(targetLat, targetLng, {
+      signal: controller.signal
+    })
+      .then(result => {
+        if (!mountedRef.current || controller.signal.aborted || reqSeq !== addressRequestSeqRef.current) {
+          return;
+        }
+        if (result.aborted) return;
+        if (result.resolved && result.address) {
+          setGpsAddressState({
+            status: 'ready',
+            address: result.address,
+            coordKey: targetKey
+          });
+        } else {
+          setGpsAddressState({
+            status: 'unavailable',
+            address: null,
+            coordKey: targetKey
+          });
+        }
+      })
+      .catch(() => {
+        if (!mountedRef.current || controller.signal.aborted || reqSeq !== addressRequestSeqRef.current) {
+          return;
+        }
+        setGpsAddressState({
+          status: 'unavailable',
+          address: null,
+          coordKey: targetKey
+        });
+      });
+
+    return () => {
+      controller.abort();
+      if (addressAbortRef.current === controller) {
+        addressAbortRef.current = null;
+      }
+    };
+  }, [gpsAddressCoordKey]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -222,6 +330,11 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
     }
     return () => {
       mountedRef.current = false;
+      addressRequestSeqRef.current += 1;
+      if (addressAbortRef.current) {
+        addressAbortRef.current.abort();
+        addressAbortRef.current = null;
+      }
       stopCameraTracks();
       closeDetector();
     };
@@ -758,7 +871,8 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
 
           {/* One-Time GPS Verification Row */}
           <div
-            className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 text-xs ${
+            data-testid="attendance-gps-card"
+            className={`px-3 py-2.5 rounded-xl border flex items-start justify-between gap-2.5 text-xs ${
               gpsState.status === 'ready'
                 ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/35 text-emerald-900 dark:text-emerald-200'
                 : gpsState.status === 'error'
@@ -766,18 +880,33 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
                 : 'bg-[var(--theme-surface-soft)] dark:bg-[#1E1138] border-[var(--theme-border)] dark:border-[#4B2985] text-[var(--theme-text-primary)] dark:text-[#E8DDFF]'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <MapPin className="w-4 h-4 shrink-0" />
-              <div className="min-w-0">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <MapPin className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1 space-y-0.5">
                 {gpsState.status === 'acquiring' && (
                   <p className="font-semibold text-[11px] truncate">Mengambil koordinat GPS check-in...</p>
                 )}
                 {gpsState.status === 'ready' && (
                   <>
                     <p className="font-bold text-[11px] truncate">{gpsState.sourceLabel}</p>
-                    <p className="font-mono text-[10px] opacity-85 truncate tabular-nums">
+                    <p
+                      data-testid="attendance-gps-coords"
+                      className="font-mono text-[10px] opacity-85 truncate tabular-nums"
+                    >
                       {gpsState.latitude?.toFixed(6)}, {gpsState.longitude?.toFixed(6)}
                       {gpsState.accuracyMeters !== null ? ` (±${Math.round(gpsState.accuracyMeters)}m)` : ''}
+                    </p>
+                    <p
+                      data-testid="attendance-gps-address"
+                      className="text-[10px] leading-snug text-emerald-800/85 dark:text-emerald-100/80 break-words whitespace-normal"
+                    >
+                      {gpsAddressState.coordKey !== gpsAddressCoordKey ||
+                      gpsAddressState.status === 'idle' ||
+                      gpsAddressState.status === 'loading'
+                        ? 'Mencari alamat...'
+                        : gpsAddressState.status === 'ready' && gpsAddressState.address
+                        ? `Alamat: ${gpsAddressState.address}`
+                        : 'Alamat tidak tersedia'}
                     </p>
                   </>
                 )}
@@ -797,10 +926,10 @@ export const StaffAttendanceDialog: React.FC<StaffAttendanceDialogProps> = ({
               </button>
             )}
             {gpsState.status === 'acquiring' && (
-              <div className="w-4 h-4 border-2 border-current/25 border-t-current rounded-full animate-spin shrink-0" />
+              <div className="w-4 h-4 border-2 border-current/25 border-t-current rounded-full animate-spin shrink-0 mt-0.5" />
             )}
             {gpsState.status === 'ready' && (
-              <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-300 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-300 shrink-0 mt-0.5" />
             )}
           </div>
 

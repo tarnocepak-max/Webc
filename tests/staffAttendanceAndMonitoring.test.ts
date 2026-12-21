@@ -1603,3 +1603,57 @@ test('Attendance resilience across 9 failure, retry, reconciliation, concurrent 
   }
 });
 
+test('StaffAttendanceDialog displays reverse-geocoded address below GPS coords without blocking check-in or altering payload', () => {
+  const dialogPath = path.resolve(process.cwd(), 'src', 'components', 'attendance', 'StaffAttendanceDialog.tsx');
+  const dialogSrc = fs.readFileSync(dialogPath, 'utf8');
+
+  // 1. Address state is strictly separate from CapturedGpsState
+  const capturedGpsBlock = dialogSrc.match(/interface CapturedGpsState \{[\s\S]*?\}/);
+  assert.ok(capturedGpsBlock, 'CapturedGpsState must exist');
+  assert.equal(capturedGpsBlock[0].includes('address'), false, 'CapturedGpsState must remain unchanged');
+  assert.match(dialogSrc, /interface ResolvedGpsAddressState \{/);
+  assert.match(dialogSrc, /useState<ResolvedGpsAddressState>/);
+
+  // 2. Uses shared client reverse geocode helper keyed at 5 decimals for both device GPS & Installer snapshot
+  assert.match(dialogSrc, /installerGpsTracker\.getSnapshot\(\)/);
+  assert.match(dialogSrc, /sourceLabel:\s*'GPS Terverifikasi \(Sesi Installer\)'/);
+  assert.match(dialogSrc, /sourceLabel:\s*'GPS Perangkat \(Check-in 1x\)'/);
+  assert.match(dialogSrc, /buildClientAddressCacheKey\(Number\(gpsState\.latitude\),\s*Number\(gpsState\.longitude\)\)/);
+  assert.match(dialogSrc, /resolveAddressFromCoordinates\(targetLat,\s*targetLng,\s*\{\s*signal:\s*controller\.signal\s*\}\)/);
+  assert.equal(dialogSrc.includes('nominatim.openstreetmap.org'), false, 'Frontend must never call Nominatim directly');
+
+  // 3. Stale request protection, reset on GPS retry, and unmount abort cleanup
+  assert.match(dialogSrc, /addressRequestSeqRef\.current\s*\+=\s*1/);
+  assert.match(dialogSrc, /reqSeq\s*!==\s*addressRequestSeqRef\.current/);
+  assert.match(dialogSrc, /controller\.abort\(\)/);
+  assert.match(dialogSrc, /resetGpsAddressLookup\(\)/);
+
+  // 4. Address renders directly below coordinates inside the same GPS card, wraps long text, supports Light/Dark mode
+  const gpsCardIdx = dialogSrc.indexOf('data-testid="attendance-gps-card"');
+  const coordsIdx = dialogSrc.indexOf('data-testid="attendance-gps-coords"');
+  const addressIdx = dialogSrc.indexOf('data-testid="attendance-gps-address"');
+  const errorBranchIdx = dialogSrc.indexOf("gpsState.status === 'error'", addressIdx);
+  assert.ok(gpsCardIdx !== -1 && coordsIdx > gpsCardIdx && addressIdx > coordsIdx && errorBranchIdx > addressIdx);
+
+  const addressElementSlice = dialogSrc.slice(addressIdx, errorBranchIdx);
+  assert.match(addressElementSlice, /break-words/);
+  assert.match(addressElementSlice, /whitespace-normal/);
+  assert.equal(addressElementSlice.includes('truncate'), false, 'Address row must wrap instead of truncating');
+  assert.match(addressElementSlice, /text-emerald-800/);
+  assert.match(addressElementSlice, /dark:text-emerald-100/);
+  assert.ok(addressElementSlice.includes("'Mencari alamat...'"));
+  assert.ok(addressElementSlice.includes('`Alamat: ${gpsAddressState.address}`'));
+  assert.ok(addressElementSlice.includes("'Alamat tidak tersedia'"));
+  assert.ok(addressElementSlice.includes('gpsAddressState.coordKey !== gpsAddressCoordKey'));
+
+  // 5. Check-in submission neither waits for nor sends reverse-geocoded address
+  const submitCallMatch = dialogSrc.match(/submitAttendanceCheckIn\(\{[\s\S]*?\}\);/);
+  assert.ok(submitCallMatch, 'submitAttendanceCheckIn call must exist');
+  assert.equal(submitCallMatch[0].includes('address'), false, 'Check-in payload must not include address');
+  const autoSubmitMatch = dialogSrc.match(/if\s*\(\s*capturedSelfieUrl\s*&&\s*gpsState\.status === 'ready'[\s\S]*?\)/);
+  assert.ok(autoSubmitMatch, 'Auto check-in guard must exist');
+  assert.equal(autoSubmitMatch[0].includes('gpsAddressState'), false, 'Auto check-in must never wait for address lookup');
+
+  // 6. Legacy att_ prefix guard remains clean
+  assert.doesNotMatch(dialogSrc, /att_/i);
+});

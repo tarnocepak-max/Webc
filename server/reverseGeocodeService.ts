@@ -1,8 +1,13 @@
-import { normalizeDaerahLabel, normalizeKecamatanLabel } from '../src/utils/addressFormatter.ts';
+import {
+  isMeaningfulAddressValue,
+  normalizeDaerahLabel,
+  normalizeKecamatanLabel
+} from '../src/utils/addressFormatter.ts';
 
 export interface ReverseGeocodeResult {
   kecamatan: string | null;
   daerah: string | null;
+  address: string | null;
   cached: boolean;
   provider: string;
   degraded?: boolean;
@@ -22,29 +27,49 @@ export type ReverseGeocodeFetcher = (
   }
 ) => Promise<ReverseGeocodeFetcherResponse>;
 
-const CACHE_TTL_MS = 15 * 60 * 1000;
+export const REVERSE_GEOCODE_CACHE_TTL_MS = 15 * 60 * 1000;
+export const REVERSE_GEOCODE_ADDRESS_PRECISION = 5;
+export const REVERSE_GEOCODE_AREA_PRECISION = 3;
+
+const CACHE_TTL_MS = REVERSE_GEOCODE_CACHE_TTL_MS;
 const MAX_CACHE_ENTRIES = 1000;
 const NOMINATIM_MIN_INTERVAL_MS = 1050;
 const NOMINATIM_TIMEOUT_MS = 4000;
 
-interface CacheEntry {
+interface AreaCacheEntry {
   kecamatan: string | null;
   daerah: string | null;
   provider: string;
   expiresAt: number;
 }
 
-const reverseGeocodeCache = new Map<string, CacheEntry>();
+interface AddressCacheEntry extends AreaCacheEntry {
+  address: string | null;
+}
+
+const reverseGeocodeAreaCache = new Map<string, AreaCacheEntry>();
+const reverseGeocodeAddressCache = new Map<string, AddressCacheEntry>();
 let nominatimThrottleTail: Promise<void> = Promise.resolve();
 let lastNominatimRequestAtMs = 0;
 
 export function clearServerReverseGeocodeCache(): void {
-  reverseGeocodeCache.clear();
+  reverseGeocodeAreaCache.clear();
+  reverseGeocodeAddressCache.clear();
   lastNominatimRequestAtMs = 0;
 }
 
+/**
+ * High-precision cache key (5 decimals, ~1.1m) safe for street/building reverse geocoding.
+ */
 export function buildReverseGeocodeCacheKey(lat: number, lng: number): string {
-  return `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  return `${lat.toFixed(REVERSE_GEOCODE_ADDRESS_PRECISION)},${lng.toFixed(REVERSE_GEOCODE_ADDRESS_PRECISION)}`;
+}
+
+/**
+ * Coarse cache key (3 decimals, ~111m) reserved strictly for kecamatan/daerah area lookups.
+ */
+export function buildReverseGeocodeAreaCacheKey(lat: number, lng: number): string {
+  return `${lat.toFixed(REVERSE_GEOCODE_AREA_PRECISION)},${lng.toFixed(REVERSE_GEOCODE_AREA_PRECISION)}`;
 }
 
 export function validateReverseGeocodeCoordinates(
@@ -75,6 +100,121 @@ export function validateReverseGeocodeCoordinates(
     return { valid: false, error: 'Koordinat (0, 0) tidak valid untuk reverse geocoding.' };
   }
   return { valid: true, latitude, longitude };
+}
+
+function normalizeAdminComparisonKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(
+      /^(?:kelurahan|kel|desa|ds|kecamatan|kec|kota administrasi|kota adm|kotamadya|kodya|kota|kabupaten|kab|provinsi|prov)\s+/i,
+      ''
+    )
+    .trim();
+}
+
+function cleanAddressComponent(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/\s+/g, ' ')
+    .replace(/^[,;\s]+|[,;\s]+$/g, '')
+    .trim();
+  if (!cleaned || !isMeaningfulAddressValue(cleaned)) return '';
+  return cleaned
+    .replace(/^kota\s+administrasi\s+/i, 'Kota ')
+    .replace(/^kota\s+adm\.?\s+/i, 'Kota ');
+}
+
+function pickAddressComponent(address: Record<string, unknown>, key: string): string {
+  return cleanAddressComponent(address[key]);
+}
+
+/**
+ * Formats Nominatim `address` details into a concise Indonesian address string without
+ * fabricating missing components or repeating administrative names.
+ */
+export function formatNominatimAddress(address?: Record<string, unknown> | null): string | null {
+  if (!address || typeof address !== 'object') {
+    return null;
+  }
+
+  const houseNumber = pickAddressComponent(address, 'house_number');
+  const road = pickAddressComponent(address, 'road');
+  const residential = pickAddressComponent(address, 'residential');
+  const neighbourhood = pickAddressComponent(address, 'neighbourhood');
+  const suburb = pickAddressComponent(address, 'suburb');
+  const cityDistrict = pickAddressComponent(address, 'city_district');
+  const city = pickAddressComponent(address, 'city');
+  const county = pickAddressComponent(address, 'county');
+  const state = pickAddressComponent(address, 'state');
+  const postcode = pickAddressComponent(address, 'postcode');
+  const country = pickAddressComponent(address, 'country');
+
+  let streetLine = '';
+  if (road && houseNumber) {
+    const roadNorm = road.toLowerCase();
+    const numNorm = houseNumber.toLowerCase().replace(/^no\.?\s*/i, '').trim();
+    const roadHasHouseNo =
+      numNorm.length > 0 && new RegExp(`(?:^|\\b)${numNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b|$)`).test(roadNorm);
+    if (roadHasHouseNo) {
+      streetLine = road;
+    } else if (/^no\.?\s/i.test(houseNumber)) {
+      streetLine = `${road} ${houseNumber}`;
+    } else {
+      streetLine = `${road} No. ${houseNumber}`;
+    }
+  } else if (road) {
+    streetLine = road;
+  } else if (houseNumber) {
+    streetLine = /^no\.?\s/i.test(houseNumber) ? houseNumber : `No. ${houseNumber}`;
+  }
+
+  const parts: string[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUnique = (rawValue: string) => {
+    const val = rawValue.trim();
+    if (!val) return;
+    const key = normalizeAdminComparisonKey(val);
+    if (!key || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    parts.push(val);
+  };
+
+  pushUnique(streetLine);
+  pushUnique(residential);
+  pushUnique(neighbourhood);
+  pushUnique(suburb);
+  pushUnique(cityDistrict);
+  pushUnique(city);
+  pushUnique(county);
+
+  if (state) {
+    const stateKey = normalizeAdminComparisonKey(state);
+    if (stateKey && !seenKeys.has(stateKey)) {
+      seenKeys.add(stateKey);
+      if (postcode && !seenKeys.has(normalizeAdminComparisonKey(postcode))) {
+        seenKeys.add(normalizeAdminComparisonKey(postcode));
+        parts.push(`${state} ${postcode}`);
+      } else {
+        parts.push(state);
+      }
+    } else if (postcode) {
+      pushUnique(postcode);
+    }
+  } else if (postcode) {
+    pushUnique(postcode);
+  }
+
+  pushUnique(country);
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  return parts.join(', ');
 }
 
 export function mapNominatimAddressToArea(address?: Record<string, unknown> | null): {
@@ -124,14 +264,14 @@ async function waitForNominatimSlot(minIntervalMs: number = NOMINATIM_MIN_INTERV
   }
 }
 
-function setCacheEntry(key: string, entry: CacheEntry): void {
-  if (reverseGeocodeCache.size >= MAX_CACHE_ENTRIES && !reverseGeocodeCache.has(key)) {
-    const oldestKey = reverseGeocodeCache.keys().next().value;
+function setBoundedCacheEntry<T>(cache: Map<string, T>, key: string, entry: T): void {
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    const oldestKey = cache.keys().next().value;
     if (oldestKey !== undefined) {
-      reverseGeocodeCache.delete(oldestKey);
+      cache.delete(oldestKey);
     }
   }
-  reverseGeocodeCache.set(key, entry);
+  cache.set(key, entry);
 }
 
 export async function reverseGeocodeCoordinates(
@@ -143,27 +283,47 @@ export async function reverseGeocodeCoordinates(
     timeoutMs?: number;
     minIntervalMs?: number;
     bypassThrottle?: boolean;
+    includeAddress?: boolean;
   }
 ): Promise<ReverseGeocodeResult> {
   const provider = String(options?.provider || process.env.GEOCODER_PROVIDER || 'nominatim')
     .trim()
     .toLowerCase();
+  const includeAddress = options?.includeAddress !== false;
 
-  const cacheKey = buildReverseGeocodeCacheKey(latitude, longitude);
-  const cachedEntry = reverseGeocodeCache.get(cacheKey);
-  if (cachedEntry && cachedEntry.expiresAt > Date.now() && cachedEntry.provider === provider) {
-    return {
-      kecamatan: cachedEntry.kecamatan,
-      daerah: cachedEntry.daerah,
-      cached: true,
-      provider
-    };
+  const addressCacheKey = buildReverseGeocodeCacheKey(latitude, longitude);
+  const areaCacheKey = buildReverseGeocodeAreaCacheKey(latitude, longitude);
+  const now = Date.now();
+
+  if (includeAddress) {
+    const cachedAddress = reverseGeocodeAddressCache.get(addressCacheKey);
+    if (cachedAddress && cachedAddress.expiresAt > now && cachedAddress.provider === provider) {
+      return {
+        kecamatan: cachedAddress.kecamatan,
+        daerah: cachedAddress.daerah,
+        address: cachedAddress.address,
+        cached: true,
+        provider
+      };
+    }
+  } else {
+    const cachedArea = reverseGeocodeAreaCache.get(areaCacheKey);
+    if (cachedArea && cachedArea.expiresAt > now && cachedArea.provider === provider) {
+      return {
+        kecamatan: cachedArea.kecamatan,
+        daerah: cachedArea.daerah,
+        address: null,
+        cached: true,
+        provider
+      };
+    }
   }
 
   if (provider !== 'nominatim') {
     return {
       kecamatan: null,
       daerah: null,
+      address: null,
       cached: false,
       provider,
       degraded: true
@@ -202,6 +362,7 @@ export async function reverseGeocodeCoordinates(
       return {
         kecamatan: null,
         daerah: null,
+        address: null,
         cached: false,
         provider,
         degraded: true
@@ -210,17 +371,27 @@ export async function reverseGeocodeCoordinates(
 
     const payload = await response.json().catch(() => null);
     const mapped = mapNominatimAddressToArea(payload?.address);
+    const formattedAddress = formatNominatimAddress(payload?.address);
+    const expiresAt = Date.now() + CACHE_TTL_MS;
 
-    setCacheEntry(cacheKey, {
+    setBoundedCacheEntry(reverseGeocodeAreaCache, areaCacheKey, {
       kecamatan: mapped.kecamatan,
       daerah: mapped.daerah,
       provider,
-      expiresAt: Date.now() + CACHE_TTL_MS
+      expiresAt
+    });
+    setBoundedCacheEntry(reverseGeocodeAddressCache, addressCacheKey, {
+      kecamatan: mapped.kecamatan,
+      daerah: mapped.daerah,
+      address: formattedAddress,
+      provider,
+      expiresAt
     });
 
     return {
       kecamatan: mapped.kecamatan,
       daerah: mapped.daerah,
+      address: includeAddress ? formattedAddress : null,
       cached: false,
       provider
     };
@@ -228,6 +399,7 @@ export async function reverseGeocodeCoordinates(
     return {
       kecamatan: null,
       daerah: null,
+      address: null,
       cached: false,
       provider,
       degraded: true

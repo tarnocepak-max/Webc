@@ -6579,6 +6579,191 @@ export async function getTicketMessagesForTicketsFromSupabase(ticketIds: string[
   }
 }
 
+export const DELTA_MESSAGES_CURSOR_PREFIX = 'd1.';
+export const DELTA_MESSAGES_DEFAULT_CHUNK_SIZE = 1000;
+export const DELTA_MESSAGES_DEFAULT_SLICE_SIZE = 150;
+export const DELTA_MESSAGES_DEFAULT_MAX_CHUNKS_PER_REQUEST = 10;
+export const DELTA_MESSAGES_DEFAULT_MAX_EXECUTION_MS = 12_000;
+export const DELTA_MESSAGES_LOOKBACK_HOURS = 24;
+const MAX_DELTA_CURSOR_LENGTH = 2048;
+
+export type DeltaTruncationReason = 'chunk_limit' | 'time_budget' | null;
+
+export interface TicketMessagesDeltaCursorState {
+  v: 1;
+  mode: 'row' | 'next_slice';
+  sl?: string;
+  su: string;
+  t?: string;
+  id?: string;
+  es: string;
+  si: string;
+  wt?: string;
+}
+
+export interface ParsedTicketMessagesDeltaCursorResult {
+  valid: boolean;
+  cursor?: TicketMessagesDeltaCursorState;
+  code?: 'INVALID_DELTA_CURSOR';
+  message?: string;
+}
+
+function compareLex(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+export function encodeTicketMessagesDeltaCursor(
+  state: TicketMessagesDeltaCursorState
+): string | null {
+  if (!state || state.v !== 1) return null;
+  if (state.mode !== 'row' && state.mode !== 'next_slice') return null;
+  if (!isValidTicketMessageCursorId(state.su)) return null;
+  if (!isValidTicketMessageCursorTimestamp(state.es)) return null;
+  if (!isValidTicketMessageCursorTimestamp(state.si)) return null;
+  if (state.wt !== undefined && !isValidTicketMessageCursorTimestamp(state.wt)) return null;
+
+  const cleanPayload: TicketMessagesDeltaCursorState = {
+    v: 1,
+    mode: state.mode,
+    su: state.su,
+    es: state.es,
+    si: state.si,
+    ...(state.wt ? { wt: state.wt } : {})
+  };
+
+  if (state.mode === 'row') {
+    if (
+      !isValidTicketMessageCursorId(state.sl) ||
+      !isValidTicketMessageCursorTimestamp(state.t) ||
+      !isValidTicketMessageCursorId(state.id)
+    ) {
+      return null;
+    }
+    if (compareLex(state.sl, state.su) > 0) return null;
+    cleanPayload.sl = state.sl;
+    cleanPayload.t = state.t;
+    cleanPayload.id = state.id;
+  }
+
+  const encoded = `${DELTA_MESSAGES_CURSOR_PREFIX}${Buffer.from(JSON.stringify(cleanPayload), 'utf8').toString('base64url')}`;
+  if (encoded.length > MAX_DELTA_CURSOR_LENGTH) return null;
+  return encoded;
+}
+
+export function parseTicketMessagesDeltaCursor(
+  rawCursor?: string | null
+): ParsedTicketMessagesDeltaCursorResult {
+  if (rawCursor === undefined || rawCursor === null) {
+    return { valid: true };
+  }
+  const str = String(rawCursor);
+  if (!str.trim()) {
+    return { valid: true };
+  }
+  const trimmed = str.trim();
+  if (
+    trimmed !== str ||
+    trimmed.length > MAX_DELTA_CURSOR_LENGTH ||
+    !trimmed.startsWith(DELTA_MESSAGES_CURSOR_PREFIX)
+  ) {
+    return {
+      valid: false,
+      code: 'INVALID_DELTA_CURSOR',
+      message: 'Format cursor delta pesan tidak valid.'
+    };
+  }
+  const encoded = trimmed.slice(DELTA_MESSAGES_CURSOR_PREFIX.length);
+  if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
+    return {
+      valid: false,
+      code: 'INVALID_DELTA_CURSOR',
+      message: 'Encoding cursor delta pesan tidak valid.'
+    };
+  }
+  try {
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) || decoded.v !== 1) {
+      return {
+        valid: false,
+        code: 'INVALID_DELTA_CURSOR',
+        message: 'Versi cursor delta pesan tidak didukung.'
+      };
+    }
+    if (decoded.mode !== 'row' && decoded.mode !== 'next_slice') {
+      return {
+        valid: false,
+        code: 'INVALID_DELTA_CURSOR',
+        message: 'Mode cursor delta pesan tidak valid.'
+      };
+    }
+    if (
+      !isValidTicketMessageCursorId(decoded.su) ||
+      !isValidTicketMessageCursorTimestamp(decoded.es) ||
+      !isValidTicketMessageCursorTimestamp(decoded.si)
+    ) {
+      return {
+        valid: false,
+        code: 'INVALID_DELTA_CURSOR',
+        message: 'Batas cursor delta pesan tidak valid.'
+      };
+    }
+    if (decoded.wt !== undefined && !isValidTicketMessageCursorTimestamp(decoded.wt)) {
+      return {
+        valid: false,
+        code: 'INVALID_DELTA_CURSOR',
+        message: 'Watermark cursor delta pesan tidak valid.'
+      };
+    }
+    if (decoded.mode === 'row') {
+      if (
+        !isValidTicketMessageCursorId(decoded.sl) ||
+        !isValidTicketMessageCursorTimestamp(decoded.t) ||
+        !isValidTicketMessageCursorId(decoded.id) ||
+        compareLex(decoded.sl, decoded.su) > 0
+      ) {
+        return {
+          valid: false,
+          code: 'INVALID_DELTA_CURSOR',
+          message: 'Koordinat cursor delta pesan tidak valid.'
+        };
+      }
+      return {
+        valid: true,
+        cursor: {
+          v: 1,
+          mode: 'row',
+          sl: decoded.sl,
+          su: decoded.su,
+          t: decoded.t,
+          id: decoded.id,
+          es: decoded.es,
+          si: decoded.si,
+          ...(decoded.wt ? { wt: decoded.wt } : {})
+        }
+      };
+    }
+    return {
+      valid: true,
+      cursor: {
+        v: 1,
+        mode: 'next_slice',
+        su: decoded.su,
+        es: decoded.es,
+        si: decoded.si,
+        ...(decoded.wt ? { wt: decoded.wt } : {})
+      }
+    };
+  } catch {
+    return {
+      valid: false,
+      code: 'INVALID_DELTA_CURSOR',
+      message: 'Cursor delta pesan tidak dapat didekode.'
+    };
+  }
+}
+
 export interface SyncDeltaMessagesMeta {
   durationMs: number;
   rawCount: number;
@@ -6586,8 +6771,39 @@ export interface SyncDeltaMessagesMeta {
   filteredOutCount: number;
   slicesCount: number;
   chunksCount: number;
+  probeCount: number;
   lookbackHours: number;
   filterApplied: boolean;
+  isComplete: boolean;
+  truncated: boolean;
+  hasMore: boolean;
+  nextCursor: string | null;
+  effectiveSince: string;
+  targetSince: string;
+  watermarkCeiling: string | null;
+  resumedFromCursor: boolean;
+  truncationReason: DeltaTruncationReason;
+  memoryRssDeltaBytes: number | null;
+}
+
+export interface TicketMessagesDeltaResult extends SupabaseOpResult<any[]> {
+  isComplete?: boolean;
+  truncated?: boolean;
+  hasMore?: boolean;
+  nextCursor?: string | null;
+  rawCount?: number;
+  returnedCount?: number;
+  meta?: SyncDeltaMessagesMeta;
+}
+
+export interface GetTicketMessagesDeltaOptions {
+  filterChangedSince?: boolean;
+  cursor?: string | null;
+  watermarkCeiling?: string | null;
+  chunkSize?: number;
+  sliceSize?: number;
+  maxChunksPerRequest?: number;
+  maxExecutionMs?: number;
 }
 
 /**
@@ -6620,98 +6836,407 @@ export function filterTicketMessagesDeltaSince(
   });
 }
 
+function getCurrentRssBytes(): number | null {
+  try {
+    if (typeof process !== 'undefined' && typeof process.memoryUsage === 'function') {
+      const rss = process.memoryUsage().rss;
+      return Number.isFinite(rss) ? rss : null;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export async function getTicketMessagesDeltaForTicketsFromSupabase(
   ticketIds: string[],
   sinceIso: string,
-  options?: { filterChangedSince?: boolean }
-): Promise<SupabaseOpResult<any[]> & { meta?: SyncDeltaMessagesMeta }> {
+  options?: GetTicketMessagesDeltaOptions
+): Promise<TicketMessagesDeltaResult> {
   const startedAt = Date.now();
+  const rssBefore = getCurrentRssBytes();
   const client = getSupabaseBackendClient();
   if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  const cleanIds = Array.from(new Set((ticketIds || []).map(x => String(x || '').trim()).filter(Boolean)));
-  if (cleanIds.length === 0) {
     return {
-      success: true,
-      data: [],
-      meta: {
-        durationMs: Date.now() - startedAt,
-        rawCount: 0,
-        returnedCount: 0,
-        filteredOutCount: 0,
-        slicesCount: 0,
-        chunksCount: 0,
-        lookbackHours: 24,
-        filterApplied: options?.filterChangedSince !== false
+      success: false,
+      isComplete: false,
+      truncated: false,
+      hasMore: false,
+      nextCursor: null,
+      error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' }
+    };
+  }
+
+  const parsedCursor = parseTicketMessagesDeltaCursor(options?.cursor);
+  if (!parsedCursor.valid) {
+    return {
+      success: false,
+      isComplete: false,
+      truncated: false,
+      hasMore: false,
+      nextCursor: null,
+      error: {
+        code: parsedCursor.code || 'INVALID_DELTA_CURSOR',
+        message: parsedCursor.message || 'Cursor delta pesan tidak valid.'
       }
     };
   }
+  const resumeCursor = parsedCursor.cursor || null;
+
+  const receiptLookbackMs = startedAt - DELTA_MESSAGES_LOOKBACK_HOURS * 60 * 60 * 1000;
+  const parsedSinceMs = Date.parse(String(sinceIso || ''));
+  const targetSinceIso = resumeCursor
+    ? resumeCursor.si
+    : Number.isFinite(parsedSinceMs)
+    ? new Date(parsedSinceMs).toISOString()
+    : new Date(receiptLookbackMs).toISOString();
+  const effectiveSince = resumeCursor
+    ? resumeCursor.es
+    : Number.isFinite(parsedSinceMs)
+    ? new Date(Math.min(parsedSinceMs, receiptLookbackMs)).toISOString()
+    : new Date(receiptLookbackMs).toISOString();
+  const watermarkCeiling = resumeCursor
+    ? resumeCursor.wt || null
+    : options?.watermarkCeiling && Number.isFinite(Date.parse(String(options.watermarkCeiling)))
+    ? new Date(String(options.watermarkCeiling)).toISOString()
+    : new Date(startedAt).toISOString();
+
+  const shouldFilter = options?.filterChangedSince !== false && Number.isFinite(Date.parse(targetSinceIso));
+
+  const cleanIds = Array.from(
+    new Set((ticketIds || []).map(x => String(x || '').trim()).filter(Boolean))
+  ).sort(compareLex);
+
+  if (cleanIds.length === 0) {
+    const rssAfter = getCurrentRssBytes();
+    const meta: SyncDeltaMessagesMeta = {
+      durationMs: Date.now() - startedAt,
+      rawCount: 0,
+      returnedCount: 0,
+      filteredOutCount: 0,
+      slicesCount: 0,
+      chunksCount: 0,
+      probeCount: 0,
+      lookbackHours: DELTA_MESSAGES_LOOKBACK_HOURS,
+      filterApplied: shouldFilter,
+      isComplete: true,
+      truncated: false,
+      hasMore: false,
+      nextCursor: null,
+      effectiveSince,
+      targetSince: targetSinceIso,
+      watermarkCeiling,
+      resumedFromCursor: Boolean(resumeCursor),
+      truncationReason: null,
+      memoryRssDeltaBytes: rssBefore !== null && rssAfter !== null ? rssAfter - rssBefore : null
+    };
+    return {
+      success: true,
+      data: [],
+      isComplete: true,
+      truncated: false,
+      hasMore: false,
+      nextCursor: null,
+      rawCount: 0,
+      returnedCount: 0,
+      meta
+    };
+  }
+
   try {
-    // Include messages created >= sinceIso AND recent messages in the last 24h on scoped tickets so receipt updates
-    // (which update payload.updatedAt without changing created_at) are never missed before post-map delta filtering.
-    // Query newest-first with deterministic .range() chunk pagination so newest messages are NEVER dropped past 400 rows.
-    const receiptLookbackMs = Date.now() - 24 * 60 * 60 * 1000;
-    const sinceMs = new Date(sinceIso).getTime();
-    const effectiveSince = Number.isNaN(sinceMs)
-      ? new Date(receiptLookbackMs).toISOString()
-      : new Date(Math.min(sinceMs, receiptLookbackMs)).toISOString();
+    // Preserve full 24h DB lookback on `created_at` so receipt updates stored inside JSONB `payload.updatedAt`
+    // (without changing top-level `created_at`) are never missed prior to post-map delta filtering.
+    // Use deterministic composite keyset pagination (created_at DESC, id DESC) with bounded per-request chunk
+    // and execution time budgets plus a 1-row lookahead probe at budget boundaries so exact 10,000-row reads
+    // report isComplete=true while 10,001+ rows emit a strict continuation cursor without silent loss.
+    const chunkSize = Math.max(1, Math.min(DELTA_MESSAGES_DEFAULT_CHUNK_SIZE, Math.floor(Number(options?.chunkSize) || DELTA_MESSAGES_DEFAULT_CHUNK_SIZE)));
+    const sliceSize = Math.max(1, Math.min(DELTA_MESSAGES_DEFAULT_SLICE_SIZE, Math.floor(Number(options?.sliceSize) || DELTA_MESSAGES_DEFAULT_SLICE_SIZE)));
+    const maxChunksPerRequest = Math.max(1, Math.floor(Number(options?.maxChunksPerRequest) || DELTA_MESSAGES_DEFAULT_MAX_CHUNKS_PER_REQUEST));
+    const maxExecutionMs = Math.max(1, Math.floor(Number(options?.maxExecutionMs) || DELTA_MESSAGES_DEFAULT_MAX_EXECUTION_MS));
+
+    interface WorkSlice {
+      ticketIds: string[];
+      sliceLow: string;
+      sliceHigh: string;
+      initialCursor: { createdAt: string; id: string } | null;
+    }
+
+    const workSlices: WorkSlice[] = [];
+    if (resumeCursor) {
+      if (resumeCursor.mode === 'row' && resumeCursor.sl && resumeCursor.t && resumeCursor.id) {
+        const resumedIds = cleanIds.filter(
+          id => compareLex(id, resumeCursor.sl!) >= 0 && compareLex(id, resumeCursor.su) <= 0
+        );
+        if (resumedIds.length > 0) {
+          workSlices.push({
+            ticketIds: resumedIds,
+            sliceLow: resumeCursor.sl,
+            sliceHigh: resumeCursor.su,
+            initialCursor: { createdAt: resumeCursor.t, id: resumeCursor.id }
+          });
+        }
+      }
+      const remainingIds = cleanIds.filter(id => compareLex(id, resumeCursor.su) > 0);
+      for (let i = 0; i < remainingIds.length; i += sliceSize) {
+        const slice = remainingIds.slice(i, i + sliceSize);
+        workSlices.push({
+          ticketIds: slice,
+          sliceLow: slice[0],
+          sliceHigh: slice[slice.length - 1],
+          initialCursor: null
+        });
+      }
+    } else {
+      for (let i = 0; i < cleanIds.length; i += sliceSize) {
+        const slice = cleanIds.slice(i, i + sliceSize);
+        workSlices.push({
+          ticketIds: slice,
+          sliceLow: slice[0],
+          sliceHigh: slice[slice.length - 1],
+          initialCursor: null
+        });
+      }
+    }
 
     const deduped = new Map<string, any>();
-    const sliceSize = 150;
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 10;
     let slicesCount = 0;
     let chunksCount = 0;
-    for (let i = 0; i < cleanIds.length; i += sliceSize) {
+    let probeCount = 0;
+    let rawRowsRead = 0;
+    let isComplete = true;
+    let truncated = false;
+    let hasMore = false;
+    let nextCursor: string | null = null;
+    let truncationReason: DeltaTruncationReason = null;
+
+    for (let sIdx = 0; sIdx < workSlices.length; sIdx++) {
+      const plan = workSlices[sIdx];
+      const elapsedBeforeSlice = Date.now() - startedAt;
+      if (chunksCount >= maxChunksPerRequest || (sIdx > 0 && elapsedBeforeSlice >= maxExecutionMs)) {
+        const prevSliceHigh = sIdx > 0 ? workSlices[sIdx - 1].sliceHigh : '';
+        if (prevSliceHigh) {
+          nextCursor = encodeTicketMessagesDeltaCursor({
+            v: 1,
+            mode: 'next_slice',
+            su: prevSliceHigh,
+            es: effectiveSince,
+            si: targetSinceIso,
+            ...(watermarkCeiling ? { wt: watermarkCeiling } : {})
+          });
+          if (!nextCursor) {
+            return {
+              success: false,
+              isComplete: false,
+              truncated: false,
+              hasMore: false,
+              nextCursor: null,
+              error: {
+                code: 'INVALID_CURSOR_BOUNDARY',
+                message: 'Gagal membentuk cursor kelanjutan slice delta pesan.'
+              }
+            };
+          }
+          isComplete = false;
+          truncated = true;
+          hasMore = true;
+          truncationReason = chunksCount >= maxChunksPerRequest ? 'chunk_limit' : 'time_budget';
+          break;
+        }
+      }
+
       slicesCount += 1;
-      const slice = cleanIds.slice(i, i + sliceSize);
-      for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      let sliceCursor: { createdAt: string; id: string } | null = plan.initialCursor;
+      let sliceExhausted = false;
+
+      while (true) {
         chunksCount += 1;
-        const start = chunkIdx * CHUNK_SIZE;
-        const end = start + CHUNK_SIZE - 1;
-        const { data, error } = await client
+        let query = client
           .from('ticket_messages')
           .select(TICKET_MESSAGE_COLUMNS)
-          .in('ticket_id', slice)
+          .in('ticket_id', plan.ticketIds)
           .gte('created_at', effectiveSince)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
-          .range(start, end);
-        if (error) {
-          return { success: false, error: classifySupabaseError(error) };
+          .limit(chunkSize);
+
+        if (sliceCursor) {
+          query = query.or(
+            buildTicketMessageBeforeFilter({
+              mode: 'composite',
+              createdAt: sliceCursor.createdAt,
+              id: sliceCursor.id
+            })
+          );
         }
+
+        const { data, error } = await query;
+        if (error) {
+          return {
+            success: false,
+            isComplete: false,
+            truncated: false,
+            hasMore: false,
+            nextCursor: null,
+            error: classifySupabaseError(error)
+          };
+        }
+
         const rows = Array.isArray(data) ? data : [];
+        rawRowsRead += rows.length;
         for (const row of rows) {
           const mapped = mapSupabaseMessageToModel(row);
           if (mapped?.id) deduped.set(mapped.id, mapped);
         }
-        if (rows.length < CHUNK_SIZE) {
+
+        if (rows.length < chunkSize) {
+          sliceExhausted = true;
+          break;
+        }
+
+        const boundary: any = rows[rows.length - 1];
+        const nextTs = boundary?.created_at;
+        const nextId = boundary?.id;
+        if (
+          !isValidTicketMessageCursorTimestamp(nextTs) ||
+          !isValidTicketMessageCursorId(nextId) ||
+          (sliceCursor && sliceCursor.createdAt === nextTs && sliceCursor.id === nextId)
+        ) {
+          return {
+            success: false,
+            isComplete: false,
+            truncated: false,
+            hasMore: false,
+            nextCursor: null,
+            error: {
+              code: 'INVALID_CURSOR_BOUNDARY',
+              message: 'Batas cursor delta pesan tidak valid atau macet.'
+            }
+          };
+        }
+        sliceCursor = { createdAt: nextTs, id: nextId };
+
+        const hitChunkBudget = chunksCount >= maxChunksPerRequest;
+        const hitTimeBudget = Date.now() - startedAt >= maxExecutionMs;
+        if (hitChunkBudget || hitTimeBudget) {
+          // 1-row lightweight probe distinguishes exact cap boundary (e.g. 10,000) from 10,001+ rows
+          // without requesting limit(1001), staying safe under PostgREST db-max-rows=1000.
+          probeCount += 1;
+          const probeRes = await client
+            .from('ticket_messages')
+            .select('id')
+            .in('ticket_id', plan.ticketIds)
+            .gte('created_at', effectiveSince)
+            .or(
+              buildTicketMessageBeforeFilter({
+                mode: 'composite',
+                createdAt: sliceCursor.createdAt,
+                id: sliceCursor.id
+              })
+            )
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .limit(1);
+
+          if (probeRes.error) {
+            return {
+              success: false,
+              isComplete: false,
+              truncated: false,
+              hasMore: false,
+              nextCursor: null,
+              error: classifySupabaseError(probeRes.error)
+            };
+          }
+
+          const hasMoreInSlice = Array.isArray(probeRes.data) && probeRes.data.length > 0;
+          if (hasMoreInSlice) {
+            nextCursor = encodeTicketMessagesDeltaCursor({
+              v: 1,
+              mode: 'row',
+              sl: plan.sliceLow,
+              su: plan.sliceHigh,
+              t: sliceCursor.createdAt,
+              id: sliceCursor.id,
+              es: effectiveSince,
+              si: targetSinceIso,
+              ...(watermarkCeiling ? { wt: watermarkCeiling } : {})
+            });
+            if (!nextCursor) {
+              return {
+                success: false,
+                isComplete: false,
+                truncated: false,
+                hasMore: false,
+                nextCursor: null,
+                error: {
+                  code: 'INVALID_CURSOR_BOUNDARY',
+                  message: 'Gagal membentuk cursor kelanjutan delta pesan.'
+                }
+              };
+            }
+            isComplete = false;
+            truncated = true;
+            hasMore = true;
+            truncationReason = hitChunkBudget ? 'chunk_limit' : 'time_budget';
+            sliceExhausted = false;
+          } else {
+            sliceExhausted = true;
+          }
           break;
         }
       }
+
+      if (!sliceExhausted) {
+        break;
+      }
     }
+
     const rawSorted = Array.from(deduped.values()).sort(compareTicketMessagesChronological);
-    const shouldFilter = options?.filterChangedSince !== false && !Number.isNaN(sinceMs);
     const finalMessages = shouldFilter
-      ? filterTicketMessagesDeltaSince(rawSorted, sinceIso)
+      ? filterTicketMessagesDeltaSince(rawSorted, targetSinceIso)
       : rawSorted;
+    const rssAfter = getCurrentRssBytes();
+    const meta: SyncDeltaMessagesMeta = {
+      durationMs: Date.now() - startedAt,
+      rawCount: rawRowsRead,
+      returnedCount: finalMessages.length,
+      filteredOutCount: Math.max(0, rawSorted.length - finalMessages.length),
+      slicesCount,
+      chunksCount,
+      probeCount,
+      lookbackHours: DELTA_MESSAGES_LOOKBACK_HOURS,
+      filterApplied: shouldFilter,
+      isComplete,
+      truncated,
+      hasMore,
+      nextCursor,
+      effectiveSince,
+      targetSince: targetSinceIso,
+      watermarkCeiling,
+      resumedFromCursor: Boolean(resumeCursor),
+      truncationReason,
+      memoryRssDeltaBytes: rssBefore !== null && rssAfter !== null ? rssAfter - rssBefore : null
+    };
     return {
       success: true,
       data: finalMessages,
-      meta: {
-        durationMs: Date.now() - startedAt,
-        rawCount: rawSorted.length,
-        returnedCount: finalMessages.length,
-        filteredOutCount: rawSorted.length - finalMessages.length,
-        slicesCount,
-        chunksCount,
-        lookbackHours: 24,
-        filterApplied: shouldFilter
-      }
+      isComplete,
+      truncated,
+      hasMore,
+      nextCursor,
+      rawCount: rawRowsRead,
+      returnedCount: finalMessages.length,
+      meta
     };
   } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
+    return {
+      success: false,
+      isComplete: false,
+      truncated: false,
+      hasMore: false,
+      nextCursor: null,
+      error: classifySupabaseError(err)
+    };
   }
 }
 

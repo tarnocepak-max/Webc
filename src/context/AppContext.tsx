@@ -1201,6 +1201,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncStage, setSyncStage] = useState<'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete'>('idle');
   const [isProgressiveHydrating, setIsProgressiveHydrating] = useState<boolean>(false);
   const lastDeltaWatermarkRef = useRef<string>(new Date().toISOString());
+  const deltaRecoveryCursorRef = useRef<string | null>(null);
+  const deltaRecoverySinceRef = useRef<string | null>(null);
+  const deltaRecoveryAttemptsRef = useRef<number>(0);
+  const deltaRecoveryStalledRef = useRef<boolean>(false);
   const syncRetryCountRef = useRef<number>(0);
   const consecutiveSyncErrorToastShownRef = useRef<boolean>(false);
   const lastRolePermVersionRef = useRef<number | null>(null);
@@ -2716,8 +2720,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? Math.max(5_000, rtStatus.recommendedPollMs || GLOBAL_AUTO_SYNC_INTERVAL_MS)
         : GLOBAL_AUTO_SYNC_INTERVAL_MS;
       const errStreak = syncRetryCountRef.current;
+      const isContinuingRecovery =
+        Boolean(deltaRecoveryCursorRef.current) &&
+        !deltaRecoveryStalledRef.current &&
+        errStreak === 0;
       const delayMs = errStreak > 0
         ? Math.min(120_000, baseMs * Math.pow(2, Math.min(errStreak - 1, 3))) + Math.floor(Math.random() * 1500)
+        : isContinuingRecovery
+        ? 1_500
         : baseMs;
 
       deltaPollTimer = setTimeout(async () => {
@@ -3002,6 +3012,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearInFlightFetch('sync:delta');
     clearInFlightFetch('central:bootstrap');
     lastDeltaWatermarkRef.current = '';
+    deltaRecoveryCursorRef.current = null;
+    deltaRecoverySinceRef.current = null;
+    deltaRecoveryAttemptsRef.current = 0;
+    deltaRecoveryStalledRef.current = false;
     syncRetryCountRef.current = 0;
     consecutiveSyncErrorToastShownRef.current = false;
     protectedEditNotifiedRef.current.clear();
@@ -3304,7 +3318,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    if (data.serverTime && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)) {
+    if (
+      !deltaRecoveryCursorRef.current &&
+      data.serverTime &&
+      shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)
+    ) {
       lastDeltaWatermarkRef.current = data.serverTime;
     }
 
@@ -3388,14 +3406,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (deltaOpId) {
           updateDataLoadingOperationProgress(deltaOpId, { stage: 'Mengambil data' });
         }
-        // Subtract a 5s safety overlap window so serverless/DB clock skew never skips concurrent writes
+        // Subtract a 5s safety overlap window so serverless/DB clock skew never skips concurrent writes.
+        // While resuming an incomplete delta recovery page, keep `since` pinned and pass `msgCursor`.
+        const activeRecoveryCursor = deltaRecoveryCursorRef.current;
         const rawWatermark = lastDeltaWatermarkRef.current;
         const parsedWatermarkMs = rawWatermark ? Date.parse(rawWatermark) : NaN;
-        const sinceIso = Number.isFinite(parsedWatermarkMs)
+        const baseSinceIso = Number.isFinite(parsedWatermarkMs)
           ? new Date(parsedWatermarkMs - 5_000).toISOString()
           : new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const sinceIso =
+          activeRecoveryCursor && deltaRecoverySinceRef.current
+            ? deltaRecoverySinceRef.current
+            : baseSinceIso;
+        const deltaParams = new URLSearchParams({ since: sinceIso });
+        if (activeRecoveryCursor) {
+          deltaParams.set('msgCursor', activeRecoveryCursor);
+        }
         const res = await authenticatedFetch(
-          `/api/sync/delta?since=${encodeURIComponent(sinceIso)}`,
+          `/api/sync/delta?${deltaParams.toString()}`,
           { signal: controller.signal },
           { timeoutMs: 18_000 }
         );
@@ -3447,6 +3475,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (deltaOpId) removeBackgroundOperation(deltaOpId);
             return;
           }
+          if (res.status === 400 && parsedDelta.data?.code === 'INVALID_DELTA_CURSOR') {
+            deltaRecoveryCursorRef.current = null;
+            deltaRecoverySinceRef.current = null;
+            deltaRecoveryAttemptsRef.current = 0;
+            deltaRecoveryStalledRef.current = true;
+            throw new Error(parsedDelta.error || 'Cursor pemulihan delta tidak valid.');
+          }
           throw new Error(parsedDelta.error || `Delta sync HTTP ${res.status}`);
         }
         const data = parsedDelta.data;
@@ -3474,6 +3509,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isDeltaLeaveSubject && (deltaLeaveMode === 'LEAVE_RESTRICTED' || deltaLeaveFailed);
 
         if (deltaLeaveMode === 'NORMAL' && !deltaLeaveFailed && prevLeaveMode === 'LEAVE_RESTRICTED') {
+          deltaRecoveryCursorRef.current = null;
+          deltaRecoverySinceRef.current = null;
+          deltaRecoveryAttemptsRef.current = 0;
+          deltaRecoveryStalledRef.current = false;
           void loadCentralData({ silent: true });
         }
 
@@ -3685,11 +3724,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setTodayWIB(data.operationalDateWIB);
           setOperationalDateState(data.operationalDateWIB);
         }
-        if (
-          data.serverTime &&
-          shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)
-        ) {
-          lastDeltaWatermarkRef.current = data.serverTime;
+        // Explicit completeness contract (fail-closed):
+        // NEVER advance lastDeltaWatermarkRef if ticket_messages delta is incomplete or truncated.
+        // When finishing a multi-page recovery, advance ONLY to the pinned page-1 watermarkCeiling
+        // so concurrent writes during recovery are caught by the very next poll.
+        const msgMeta =
+          data.ticketMessagesMeta && typeof data.ticketMessagesMeta === 'object'
+            ? data.ticketMessagesMeta
+            : null;
+        const msgIsComplete =
+          data.ticketMessagesComplete === false || data.isComplete === false || msgMeta?.isComplete === false
+            ? false
+            : data.ticketMessagesTruncated === true || data.truncated === true || msgMeta?.truncated === true
+            ? false
+            : data.ticketMessagesHasMore === true || msgMeta?.hasMore === true
+            ? false
+            : true;
+        const nextMsgCursorRaw =
+          typeof data.ticketMessagesNextCursor === 'string' && data.ticketMessagesNextCursor.trim()
+            ? data.ticketMessagesNextCursor.trim()
+            : typeof data.nextCursor === 'string' && data.nextCursor.trim()
+            ? data.nextCursor.trim()
+            : typeof msgMeta?.nextCursor === 'string' && msgMeta.nextCursor.trim()
+            ? msgMeta.nextCursor.trim()
+            : null;
+        const msgWatermarkCeiling =
+          typeof msgMeta?.watermarkCeiling === 'string' && msgMeta.watermarkCeiling.trim()
+            ? msgMeta.watermarkCeiling.trim()
+            : null;
+        const MAX_FAST_RECOVERY_PAGES = 10;
+
+        if (msgIsComplete) {
+          const safeWatermarkCandidate = activeRecoveryCursor
+            ? msgWatermarkCeiling
+            : msgWatermarkCeiling || data.serverTime;
+          if (
+            safeWatermarkCandidate &&
+            shouldAdvanceWatermark(lastDeltaWatermarkRef.current, safeWatermarkCandidate)
+          ) {
+            lastDeltaWatermarkRef.current = safeWatermarkCandidate;
+          }
+          deltaRecoveryCursorRef.current = null;
+          deltaRecoverySinceRef.current = null;
+          deltaRecoveryAttemptsRef.current = 0;
+          deltaRecoveryStalledRef.current = false;
+        } else if (!nextMsgCursorRaw || nextMsgCursorRaw === activeRecoveryCursor) {
+          // Missing or stalled continuation cursor: refuse to advance watermark and stop rapid loop.
+          deltaRecoveryCursorRef.current = null;
+          deltaRecoverySinceRef.current = null;
+          deltaRecoveryAttemptsRef.current = 0;
+          deltaRecoveryStalledRef.current = true;
+          console.warn('[SyncDelta][Incomplete] Respons delta tidak lengkap tanpa cursor kelanjutan valid; watermark ditahan.', {
+            requestId: serverRequestId,
+            stalled: Boolean(nextMsgCursorRaw && nextMsgCursorRaw === activeRecoveryCursor),
+            truncationReason: msgMeta?.truncationReason || null
+          });
+        } else {
+          // Valid progressing continuation cursor: keep watermark pinned and schedule bounded continuation.
+          const nextAttempts = deltaRecoveryAttemptsRef.current + 1;
+          deltaRecoveryCursorRef.current = nextMsgCursorRaw;
+          deltaRecoverySinceRef.current = sinceIso;
+          deltaRecoveryAttemptsRef.current = nextAttempts;
+          deltaRecoveryStalledRef.current = nextAttempts >= MAX_FAST_RECOVERY_PAGES;
         }
         if (deltaOpId) {
           updateDataLoadingOperationProgress(deltaOpId, { stage: 'Menyinkronkan data' });
@@ -3723,7 +3819,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ticketsCount: updatedTickets.length,
             rawMsgCount: deltaRawMsgCount,
             changedMsgCount: deltaChangedMsgCount,
-            newMsgCount: deltaNewMsgCount
+            newMsgCount: deltaNewMsgCount,
+            isComplete: msgIsComplete,
+            truncated: !msgIsComplete,
+            resumedFromCursor: Boolean(activeRecoveryCursor)
           });
         }
       } catch (err: any) {

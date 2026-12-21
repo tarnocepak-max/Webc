@@ -84,6 +84,7 @@ import {
   getTicketMessagesPaginatedFromSupabase,
   getTicketMessagesForTicketsFromSupabase,
   getTicketMessagesDeltaForTicketsFromSupabase,
+  parseTicketMessagesDeltaCursor,
   countTicketMessagesInSupabase,
   updateWorkOrderChatCountMonotonicInSupabase,
   compareTicketMessagesChronological,
@@ -28198,6 +28199,7 @@ export async function createExpressApp(options?: {
   app.get('/api/sync/delta', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const requestId = buildSyncDeltaRequestId();
     const requestStartMs = Date.now();
+    const requestStartedIso = getNow().toISOString();
     res.setHeader('X-Request-Id', requestId);
     const serverless = isServerlessRuntime();
     const transport: 'sse' | 'delta_polling' = serverless ? 'delta_polling' : 'sse';
@@ -28210,8 +28212,18 @@ export async function createExpressApp(options?: {
     let activeScopedCount = 0;
     let rawMsgCount = 0;
     let returnedMsgCount = 0;
+    let msgFilteredOutCount = 0;
     let msgSlicesCount = 0;
     let msgChunksCount = 0;
+    let msgProbeCount = 0;
+    let msgIsComplete = true;
+    let msgTruncated = false;
+    let msgHasMore = false;
+    let msgNextCursor: string | null = null;
+    let msgResumedFromCursor = false;
+    let msgTruncationReason: string | null = null;
+    let msgWatermarkCeiling: string | null = requestStartedIso;
+    let msgMemoryRssDeltaBytes: number | null = null;
     try {
       const sinceRaw = String(req.query.since || '').trim();
       const sinceDate = sinceRaw ? new Date(sinceRaw) : new Date(Date.now() - 5 * 60 * 1000);
@@ -28228,6 +28240,41 @@ export async function createExpressApp(options?: {
           error: 'Parameter since harus berupa timestamp ISO yang valid.',
           code: 'INVALID_SINCE_TIMESTAMP'
         });
+      }
+      const rawMsgCursorParam = req.query.msgCursor;
+      if (rawMsgCursorParam !== undefined && typeof rawMsgCursorParam !== 'string') {
+        logSyncDeltaTiming({
+          requestId,
+          role: user.role,
+          transport,
+          status: 400,
+          timings: { totalMs: Date.now() - requestStartMs, reason: 'invalid_msg_cursor' }
+        });
+        return res.status(400).json({
+          success: false,
+          error: 'Parameter msgCursor harus berupa string tunggal yang valid.',
+          code: 'INVALID_DELTA_CURSOR'
+        });
+      }
+      const rawMsgCursor = typeof rawMsgCursorParam === 'string' ? rawMsgCursorParam : '';
+      const parsedMsgCursor = parseTicketMessagesDeltaCursor(rawMsgCursor || null);
+      if (!parsedMsgCursor.valid) {
+        logSyncDeltaTiming({
+          requestId,
+          role: user.role,
+          transport,
+          status: 400,
+          timings: { totalMs: Date.now() - requestStartMs, reason: 'invalid_msg_cursor' }
+        });
+        return res.status(400).json({
+          success: false,
+          error: parsedMsgCursor.message || 'Cursor delta pesan tidak valid.',
+          code: parsedMsgCursor.code || 'INVALID_DELTA_CURSOR'
+        });
+      }
+      msgResumedFromCursor = Boolean(parsedMsgCursor.cursor);
+      if (parsedMsgCursor.cursor?.wt) {
+        msgWatermarkCeiling = parsedMsgCursor.cursor.wt;
       }
       const sinceIso = sinceDate.toISOString();
       const sinceMs = sinceDate.getTime();
@@ -28271,6 +28318,30 @@ export async function createExpressApp(options?: {
           tickets: [],
           ticketMessages: [],
           deletedIds: [],
+          isComplete: true,
+          truncated: false,
+          nextCursor: null,
+          ticketMessagesComplete: true,
+          ticketMessagesTruncated: false,
+          ticketMessagesHasMore: false,
+          ticketMessagesNextCursor: null,
+          ticketMessagesMeta: {
+            isComplete: true,
+            truncated: false,
+            hasMore: false,
+            nextCursor: null,
+            rawCount: 0,
+            returnedCount: 0,
+            filteredOutCount: 0,
+            slicesCount: 0,
+            chunksCount: 0,
+            probeCount: 0,
+            lookbackHours: 24,
+            durationMs: 0,
+            resumedFromCursor: msgResumedFromCursor,
+            truncationReason: null,
+            watermarkCeiling: msgWatermarkCeiling
+          },
           staffAccessMode: leaveAccess.accessMode,
           activeLeave: leaveAccess.activeLeave,
           leaveAccessVerificationFailed: leaveAccess.verificationFailed,
@@ -28413,20 +28484,52 @@ export async function createExpressApp(options?: {
       if (activeScopedIds.length > 0) {
         const msgStartMs = Date.now();
         if (isSupabaseMode()) {
-          const mDeltaRes = await getTicketMessagesDeltaForTicketsFromSupabase(activeScopedIds, sinceIso);
+          const mDeltaRes = await getTicketMessagesDeltaForTicketsFromSupabase(activeScopedIds, sinceIso, {
+            cursor: rawMsgCursor || null,
+            watermarkCeiling: msgResumedFromCursor ? undefined : requestStartedIso
+          });
           msgQueryMs = Date.now() - msgStartMs;
           if (mDeltaRes.meta) {
             rawMsgCount = mDeltaRes.meta.rawCount;
             returnedMsgCount = mDeltaRes.meta.returnedCount;
+            msgFilteredOutCount = mDeltaRes.meta.filteredOutCount;
             msgSlicesCount = mDeltaRes.meta.slicesCount;
             msgChunksCount = mDeltaRes.meta.chunksCount;
+            msgProbeCount = mDeltaRes.meta.probeCount;
+            msgIsComplete = mDeltaRes.meta.isComplete;
+            msgTruncated = mDeltaRes.meta.truncated;
+            msgHasMore = mDeltaRes.meta.hasMore;
+            msgNextCursor = mDeltaRes.meta.nextCursor;
+            msgResumedFromCursor = mDeltaRes.meta.resumedFromCursor;
+            msgTruncationReason = mDeltaRes.meta.truncationReason;
+            msgWatermarkCeiling = mDeltaRes.meta.watermarkCeiling;
+            msgMemoryRssDeltaBytes = mDeltaRes.meta.memoryRssDeltaBytes;
           }
           if (mDeltaRes.success && Array.isArray(mDeltaRes.data)) {
             deltaMessages = mDeltaRes.data;
             if (!mDeltaRes.meta) {
               returnedMsgCount = deltaMessages.length;
               rawMsgCount = deltaMessages.length;
+              msgIsComplete = mDeltaRes.isComplete !== false;
+              msgTruncated = Boolean(mDeltaRes.truncated);
+              msgHasMore = Boolean(mDeltaRes.hasMore);
+              msgNextCursor = mDeltaRes.nextCursor || null;
             }
+          } else if (mDeltaRes.error?.code === 'INVALID_DELTA_CURSOR') {
+            void rolePermPromise.catch(() => {});
+            void staffNotifPromise.catch(() => {});
+            logSyncDeltaTiming({
+              requestId,
+              role: user.role,
+              transport,
+              status: 400,
+              timings: { leaveAccessMs, woQueriesMs, msgQueryMs, activeScopedCount, totalMs: Date.now() - requestStartMs, reason: 'invalid_msg_cursor' }
+            });
+            return res.status(400).json({
+              success: false,
+              error: mDeltaRes.error.message || 'Cursor delta pesan tidak valid.',
+              code: 'INVALID_DELTA_CURSOR'
+            });
           } else if (!isLocalJsonModeAllowed()) {
             void rolePermPromise.catch(() => {});
             void staffNotifPromise.catch(() => {});
@@ -28506,6 +28609,30 @@ export async function createExpressApp(options?: {
         tickets: scopedUpdated,
         ticketMessages: deltaMessages,
         deletedIds,
+        isComplete: msgIsComplete,
+        truncated: msgTruncated,
+        nextCursor: msgNextCursor,
+        ticketMessagesComplete: msgIsComplete,
+        ticketMessagesTruncated: msgTruncated,
+        ticketMessagesHasMore: msgHasMore,
+        ticketMessagesNextCursor: msgNextCursor,
+        ticketMessagesMeta: {
+          isComplete: msgIsComplete,
+          truncated: msgTruncated,
+          hasMore: msgHasMore,
+          nextCursor: msgNextCursor,
+          rawCount: rawMsgCount,
+          returnedCount: returnedMsgCount,
+          filteredOutCount: msgFilteredOutCount,
+          slicesCount: msgSlicesCount,
+          chunksCount: msgChunksCount,
+          probeCount: msgProbeCount,
+          lookbackHours: 24,
+          durationMs: msgQueryMs,
+          resumedFromCursor: msgResumedFromCursor,
+          truncationReason: msgTruncationReason,
+          watermarkCeiling: msgWatermarkCeiling
+        },
         ...(user.role === 'installer' ? { scopedActiveIds: activeScopedIds } : {}),
         staffNotifications: staffNotifDelta.notifications,
         staffNotificationUnreadCount: staffNotifDelta.unreadCount,
@@ -28537,8 +28664,15 @@ export async function createExpressApp(options?: {
           deletedCount: deletedIds.length,
           rawMsgCount,
           returnedMsgCount,
+          msgFilteredOutCount,
           msgSlicesCount,
           msgChunksCount,
+          msgProbeCount,
+          msgIsComplete,
+          msgTruncated,
+          msgResumedFromCursor,
+          msgTruncationReason,
+          msgMemoryRssDeltaBytes,
           responseBytes: Buffer.byteLength(serialized, 'utf8')
         }
       });

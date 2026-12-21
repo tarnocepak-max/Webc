@@ -47,11 +47,21 @@ function makeMsg(id: string, timestamp: string, overrides: Partial<TicketMessage
   };
 }
 
+function parseCompositeBeforeOr(expr: string): { createdAt: string; id: string } | null {
+  const m = expr.match(
+    /^created_at\.lt\."?([^",)]+)"?,and\(created_at\.eq\."?([^",)]+)"?,id\.lt\."?([^",)]+)"?\)$/
+  );
+  if (!m) return null;
+  return { createdAt: m[1], id: m[3] };
+}
+
 function createMockDeltaSupabaseClient(rows: any[], options?: { failError?: any; queryDelayMs?: number }) {
   const capturedQueries: Array<{
     ticketIds: string[];
     gteCol?: string;
     gteVal?: string;
+    orExpr?: string;
+    limitVal?: number;
     range?: [number, number];
   }> = [];
 
@@ -61,8 +71,10 @@ function createMockDeltaSupabaseClient(rows: any[], options?: { failError?: any;
       let ticketIds: string[] = [];
       let gteCol: string | undefined;
       let gteVal: string | undefined;
+      let orExpr: string | undefined;
+      let limitVal: number | undefined;
       let rangeStart = 0;
-      let rangeEnd = 999;
+      let rangeEnd: number | undefined;
 
       const builder: any = {
         select() { return builder; },
@@ -76,16 +88,34 @@ function createMockDeltaSupabaseClient(rows: any[], options?: { failError?: any;
           gteVal = String(val);
           return builder;
         },
+        or(expr: string) {
+          orExpr = String(expr);
+          return builder;
+        },
         order() { return builder; },
+        limit(n: number) {
+          limitVal = Number(n);
+          return builder;
+        },
         range(start: number, end: number) {
           rangeStart = start;
           rangeEnd = end;
           return execute();
+        },
+        then(resolve: any, reject: any) {
+          return execute().then(resolve, reject);
         }
       };
 
       const execute = async () => {
-        capturedQueries.push({ ticketIds: [...ticketIds], gteCol, gteVal, range: [rangeStart, rangeEnd] });
+        capturedQueries.push({
+          ticketIds: [...ticketIds],
+          gteCol,
+          gteVal,
+          ...(orExpr ? { orExpr } : {}),
+          ...(limitVal !== undefined ? { limitVal } : {}),
+          ...(rangeEnd !== undefined ? { range: [rangeStart, rangeEnd] as [number, number] } : {})
+        });
         if (options?.queryDelayMs && options.queryDelayMs > 0) {
           await new Promise(resolve => setTimeout(resolve, options.queryDelayMs));
         }
@@ -94,18 +124,31 @@ function createMockDeltaSupabaseClient(rows: any[], options?: { failError?: any;
         }
         const idSet = new Set(ticketIds);
         const sinceMs = gteVal ? Date.parse(gteVal) : 0;
+        const before = orExpr ? parseCompositeBeforeOr(orExpr) : null;
+        const beforeMs = before ? Date.parse(before.createdAt) : NaN;
         const matched = rows
           .filter(r => {
             if (!idSet.has(String(r.ticket_id))) return false;
             const cMs = Date.parse(String(r.created_at));
-            return !sinceMs || (Number.isFinite(cMs) && cMs >= sinceMs);
+            if (sinceMs && !(Number.isFinite(cMs) && cMs >= sinceMs)) return false;
+            if (before && Number.isFinite(beforeMs)) {
+              if (cMs < beforeMs) return true;
+              if (cMs === beforeMs && String(r.id) < before.id) return true;
+              return false;
+            }
+            return true;
           })
           .sort((a, b) => {
             const diff = Date.parse(String(b.created_at)) - Date.parse(String(a.created_at));
             if (diff !== 0) return diff;
-            return String(b.id).localeCompare(String(a.id));
+            if (String(a.id) < String(b.id)) return 1;
+            if (String(a.id) > String(b.id)) return -1;
+            return 0;
           });
-        return { data: matched.slice(rangeStart, rangeEnd + 1), error: null };
+        if (rangeEnd !== undefined) {
+          return { data: matched.slice(rangeStart, rangeEnd + 1), error: null };
+        }
+        return { data: limitVal !== undefined ? matched.slice(0, limitVal) : matched, error: null };
       };
 
       return builder;

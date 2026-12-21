@@ -369,53 +369,225 @@ export interface MergeTicketChatMetadataOptions {
   observedCount?: number;
 }
 
+export interface ProcessedChatMessageLedgerOptions {
+  /** Maximum distinct tickets retained in memory (LRU eviction across tickets). */
+  maxTickets?: number;
+  /** Maximum distinct message entries retained per ticket (LRU eviction within ticket). */
+  maxEntriesPerTicket?: number;
+  /** Global safety cap across all tickets (evicts from least-recently-used ticket first). */
+  maxTotalEntries?: number;
+}
+
+export const DEFAULT_LEDGER_MAX_TICKETS = 200;
+export const DEFAULT_LEDGER_MAX_ENTRIES_PER_TICKET = 500;
+export const DEFAULT_LEDGER_MAX_TOTAL_ENTRIES = 20_000;
+
 export interface ProcessedChatMessageLedger {
   has: (ticketId: string, msg: Partial<TicketMessage> | null | undefined) => boolean;
   record: (ticketId: string, msg: Partial<TicketMessage> | null | undefined) => boolean;
   recordMany: (ticketId: string, msgs: Array<Partial<TicketMessage> | null | undefined>) => number;
+  deleteTicket: (ticketId: string) => void;
   clear: () => void;
+  size: () => number;
+  ticketCount: () => number;
 }
 
-export function createProcessedChatMessageLedger(): ProcessedChatMessageLedger {
-  const keysByTicket = new Map<string, Set<string>>();
+interface LedgerEntry {
+  idKey?: string;
+  clientKey?: string;
+}
 
-  const getTicketKeys = (ticketId: string): Set<string> => {
-    const cleanTicketId = String(ticketId || '').trim() || '__global__';
-    let keys = keysByTicket.get(cleanTicketId);
-    if (!keys) {
-      keys = new Set<string>();
-      keysByTicket.set(cleanTicketId, keys);
-    }
-    return keys;
-  };
+interface LedgerTicketBucket {
+  order: Map<number, LedgerEntry>;
+  keyToSeq: Map<string, number>;
+}
 
-  const extractIdentities = (msg: Partial<TicketMessage> | null | undefined): string[] => {
-    if (!msg || isOptimisticDraftMessage(msg)) return [];
-    const ids: string[] = [];
+/**
+ * Bounded, deterministic, per-ticket deduplication ledger for persisted LiveChat messages.
+ *
+ * Retention & eviction contract:
+ * - Each distinct message is stored as a single paired entry linking its `id` and `clientMessageId`,
+ *   so eviction never leaves a half-evicted identity pair behind.
+ * - Both ticket order and per-ticket entry order use LRU semantics (`Map` insertion order),
+ *   so recently seen/retried messages stay protected while older entries are bounded deterministically
+ *   without timers or background cleanup intervals.
+ * - Trade-off: once an entry is evicted (exceeding `maxEntriesPerTicket`, `maxTickets`, or
+ *   `maxTotalEntries`), a very late duplicate/SSE replay of that evicted message may return `false`
+ *   from `has()` and be treated as unseen by the ledger (though `mergeTicketMessagesSafe` still
+ *   deduplicates anything currently resident in memory).
+ */
+export function createProcessedChatMessageLedger(
+  options?: ProcessedChatMessageLedgerOptions
+): ProcessedChatMessageLedger {
+  const maxTickets = Math.max(1, Math.floor(options?.maxTickets ?? DEFAULT_LEDGER_MAX_TICKETS));
+  const maxEntriesPerTicket = Math.max(
+    1,
+    Math.floor(options?.maxEntriesPerTicket ?? DEFAULT_LEDGER_MAX_ENTRIES_PER_TICKET)
+  );
+  const maxTotalEntries = Math.max(
+    maxEntriesPerTicket,
+    Math.floor(options?.maxTotalEntries ?? DEFAULT_LEDGER_MAX_TOTAL_ENTRIES)
+  );
+
+  const bucketsByTicket = new Map<string, LedgerTicketBucket>();
+  let nextSeq = 1;
+  let totalEntries = 0;
+
+  const normalizeTicketKey = (ticketId: string): string =>
+    String(ticketId || '').trim() || '__global__';
+
+  const extractKeys = (
+    msg: Partial<TicketMessage> | null | undefined
+  ): { idKey?: string; clientKey?: string } | null => {
+    if (!msg || isOptimisticDraftMessage(msg)) return null;
     const rawId = String(msg.id || '').trim();
     const rawClientId = String(msg.clientMessageId || '').trim();
-    if (rawId) ids.push(`id:${rawId}`);
-    if (rawClientId) ids.push(`client:${rawClientId}`);
-    return ids;
+    if (!rawId && !rawClientId) return null;
+    return {
+      ...(rawId ? { idKey: `id:${rawId}` } : {}),
+      ...(rawClientId ? { clientKey: `client:${rawClientId}` } : {})
+    };
+  };
+
+  const removeSeqFromBucket = (ticketKey: string, bucket: LedgerTicketBucket, seq: number) => {
+    const entry = bucket.order.get(seq);
+    if (!entry) return;
+    bucket.order.delete(seq);
+    if (entry.idKey && bucket.keyToSeq.get(entry.idKey) === seq) {
+      bucket.keyToSeq.delete(entry.idKey);
+    }
+    if (entry.clientKey && bucket.keyToSeq.get(entry.clientKey) === seq) {
+      bucket.keyToSeq.delete(entry.clientKey);
+    }
+    totalEntries = Math.max(0, totalEntries - 1);
+    if (bucket.order.size === 0) {
+      bucketsByTicket.delete(ticketKey);
+    }
+  };
+
+  const touchTicketBucket = (ticketKey: string, bucket: LedgerTicketBucket) => {
+    bucketsByTicket.delete(ticketKey);
+    bucketsByTicket.set(ticketKey, bucket);
+  };
+
+  const getOrCreateBucket = (ticketKey: string): LedgerTicketBucket => {
+    let bucket = bucketsByTicket.get(ticketKey);
+    if (!bucket) {
+      bucket = { order: new Map<number, LedgerEntry>(), keyToSeq: new Map<string, number>() };
+      bucketsByTicket.set(ticketKey, bucket);
+    } else {
+      touchTicketBucket(ticketKey, bucket);
+    }
+    return bucket;
+  };
+
+  const evictIfNeeded = (activeTicketKey: string) => {
+    const activeBucket = bucketsByTicket.get(activeTicketKey);
+    while (activeBucket && activeBucket.order.size > maxEntriesPerTicket) {
+      const oldestSeq = activeBucket.order.keys().next().value;
+      if (oldestSeq === undefined) break;
+      removeSeqFromBucket(activeTicketKey, activeBucket, oldestSeq);
+    }
+
+    while (bucketsByTicket.size > maxTickets) {
+      const oldestTicketKey = bucketsByTicket.keys().next().value;
+      if (oldestTicketKey === undefined) break;
+      const oldestBucket = bucketsByTicket.get(oldestTicketKey);
+      if (oldestBucket) {
+        totalEntries = Math.max(0, totalEntries - oldestBucket.order.size);
+      }
+      bucketsByTicket.delete(oldestTicketKey);
+    }
+
+    while (totalEntries > maxTotalEntries) {
+      let evicted = false;
+      for (const [candidateKey, candidateBucket] of bucketsByTicket.entries()) {
+        if (candidateKey === activeTicketKey && bucketsByTicket.size > 1) continue;
+        const oldestSeq = candidateBucket.order.keys().next().value;
+        if (oldestSeq !== undefined) {
+          removeSeqFromBucket(candidateKey, candidateBucket, oldestSeq);
+          evicted = true;
+          break;
+        }
+      }
+      if (!evicted) break;
+    }
   };
 
   return {
     has(ticketId, msg) {
-      const identities = extractIdentities(msg);
-      if (identities.length === 0) return false;
-      const keys = keysByTicket.get(String(ticketId || '').trim() || '__global__');
+      const keys = extractKeys(msg);
       if (!keys) return false;
-      return identities.some(k => keys.has(k));
+      const ticketKey = normalizeTicketKey(ticketId);
+      const bucket = bucketsByTicket.get(ticketKey);
+      if (!bucket) return false;
+      const seq =
+        (keys.idKey ? bucket.keyToSeq.get(keys.idKey) : undefined) ??
+        (keys.clientKey ? bucket.keyToSeq.get(keys.clientKey) : undefined);
+      if (seq === undefined) return false;
+      const entry = bucket.order.get(seq);
+      if (entry) {
+        // Refresh recency on read so actively retried entries stay protected
+        bucket.order.delete(seq);
+        bucket.order.set(seq, entry);
+        touchTicketBucket(ticketKey, bucket);
+        return true;
+      }
+      return false;
     },
     record(ticketId, msg) {
-      const identities = extractIdentities(msg);
-      if (identities.length === 0) return false;
-      const keys = getTicketKeys(ticketId);
-      const alreadySeen = identities.some(k => keys.has(k));
-      for (const k of identities) {
-        keys.add(k);
+      const keys = extractKeys(msg);
+      if (!keys) return false;
+      const ticketKey = normalizeTicketKey(ticketId);
+      const bucket = getOrCreateBucket(ticketKey);
+
+      const seqById = keys.idKey ? bucket.keyToSeq.get(keys.idKey) : undefined;
+      const seqByClient = keys.clientKey ? bucket.keyToSeq.get(keys.clientKey) : undefined;
+      const alreadySeen = seqById !== undefined || seqByClient !== undefined;
+
+      if (alreadySeen) {
+        const primarySeq = seqById ?? seqByClient!;
+        const primaryEntry = bucket.order.get(primarySeq) || {};
+
+        // Unify separate prior entries if id and clientMessageId were previously recorded apart
+        if (seqById !== undefined && seqByClient !== undefined && seqById !== seqByClient) {
+          const secondaryEntry = bucket.order.get(seqByClient);
+          if (secondaryEntry?.idKey && !primaryEntry.idKey) primaryEntry.idKey = secondaryEntry.idKey;
+          if (secondaryEntry?.clientKey && !primaryEntry.clientKey) {
+            primaryEntry.clientKey = secondaryEntry.clientKey;
+          }
+          removeSeqFromBucket(ticketKey, bucket, seqByClient);
+        }
+
+        if (keys.idKey) {
+          primaryEntry.idKey = keys.idKey;
+          bucket.keyToSeq.set(keys.idKey, primarySeq);
+        }
+        if (keys.clientKey) {
+          primaryEntry.clientKey = keys.clientKey;
+          bucket.keyToSeq.set(keys.clientKey, primarySeq);
+        }
+
+        bucket.order.delete(primarySeq);
+        bucket.order.set(primarySeq, primaryEntry);
+        evictIfNeeded(ticketKey);
+        return false;
       }
-      return !alreadySeen;
+
+      const seq = nextSeq++;
+      const entry: LedgerEntry = {};
+      if (keys.idKey) {
+        entry.idKey = keys.idKey;
+        bucket.keyToSeq.set(keys.idKey, seq);
+      }
+      if (keys.clientKey) {
+        entry.clientKey = keys.clientKey;
+        bucket.keyToSeq.set(keys.clientKey, seq);
+      }
+      bucket.order.set(seq, entry);
+      totalEntries += 1;
+      evictIfNeeded(ticketKey);
+      return true;
     },
     recordMany(ticketId, msgs) {
       let added = 0;
@@ -424,8 +596,22 @@ export function createProcessedChatMessageLedger(): ProcessedChatMessageLedger {
       }
       return added;
     },
+    deleteTicket(ticketId) {
+      const ticketKey = normalizeTicketKey(ticketId);
+      const bucket = bucketsByTicket.get(ticketKey);
+      if (!bucket) return;
+      totalEntries = Math.max(0, totalEntries - bucket.order.size);
+      bucketsByTicket.delete(ticketKey);
+    },
     clear() {
-      keysByTicket.clear();
+      bucketsByTicket.clear();
+      totalEntries = 0;
+    },
+    size() {
+      return totalEntries;
+    },
+    ticketCount() {
+      return bucketsByTicket.size;
     }
   };
 }
@@ -469,13 +655,29 @@ export function createTicketMessagesSnapshotStore(
 
 function getEffectiveCountSource(
   ticketId: string,
-  existingCount: number,
+  _existingCount: number,
   options?: MergeTicketChatMetadataOptions
 ): TicketChatCountSource {
   if (options?.existingSource) return options.existingSource;
   const info = ticketId ? options?.countInfoByTicketId?.get(ticketId) : undefined;
   if (info?.source) return info.source;
-  return existingCount > 0 ? 'server_exact' : 'unknown';
+  // Never assume an untracked chatMessagesCount is authoritative `server_exact`.
+  return 'unknown';
+}
+
+/**
+ * Returns the ticket's message count ONLY when tracked as an authoritative `server_exact` value.
+ * Lower-bound, optimistic, and unknown counts return `null` so consumers never display them as exact totals.
+ */
+export function getAuthoritativeChatMessageCount(
+  ticket: Pick<Ticket, 'id' | 'chatMessagesCount'> | null | undefined,
+  countInfoByTicketId?: Map<string, TicketChatCountInfo>
+): number | null {
+  if (!ticket?.id || !countInfoByTicketId) return null;
+  const info = countInfoByTicketId.get(ticket.id);
+  if (!info || !info.isExact || info.source !== 'server_exact') return null;
+  const count = Number(info.count);
+  return Number.isFinite(count) && count >= 0 ? count : null;
 }
 
 export function mergeTicketChatMetadataMonotonic(
@@ -490,7 +692,7 @@ export function mergeTicketChatMetadataMonotonic(
 
   const existingSource = getEffectiveCountSource(existing.id, existingCount, options);
   const incomingSource: TicketChatCountSource =
-    options?.incomingSource || (hasIncomingCount ? 'server_exact' : 'unknown');
+    options?.incomingSource || 'unknown';
 
   const nextCount = Math.max(existingCount, incomingCount);
   let nextSource: TicketChatCountSource = existingSource;
@@ -570,6 +772,12 @@ export interface SyncTicketsMetadataOptions {
   ledger?: ProcessedChatMessageLedger;
   /** Tickets known to have only partial history loaded in memory */
   partialHistoryTicketIds?: Set<string>;
+  /**
+   * Tickets confirmed to have complete history loaded in memory (e.g., server returned `hasMore: false`).
+   * When provided, any ticket NOT present in this set is treated as incomplete/unknown rather than
+   * assuming completeness just because `partialHistoryTicketIds` is empty.
+   */
+  completeHistoryTicketIds?: Set<string>;
 }
 
 function pickPreferredLatestMessage(a: TicketMessage, b: TicketMessage): TicketMessage {
@@ -686,27 +894,40 @@ export function syncTicketsMetadataFromMessages(
     const snippet = formatMessageMetadataSnippet(latestMsg);
     const observedCount = uniqueCountByIdx.get(idx) || 0;
     const existingCount = Math.max(0, Number(existingTicket.chatMessagesCount) || 0);
-    const isPartialHistory = Boolean(
+    const isExplicitlyPartial = Boolean(
       existingTicket.id && options?.partialHistoryTicketIds?.has(existingTicket.id)
     );
+    const isConfirmedComplete = options?.completeHistoryTicketIds
+      ? Boolean(existingTicket.id && options.completeHistoryTicketIds.has(existingTicket.id))
+      : !isExplicitlyPartial;
+    const isPartialHistory = isExplicitlyPartial || !isConfirmedComplete;
     const prevInfo = existingTicket.id ? options?.countInfoByTicketId?.get(existingTicket.id) : undefined;
     const existingSource: TicketChatCountSource =
       prevInfo && existingCount <= prevInfo.count
         ? prevInfo.source
-        : existingCount > 0
-        ? 'server_exact'
         : 'unknown';
 
+    const isStrictlyNewer = incomingLastMs > existingLastMs;
+    const hasNewEvidenceBeyondExactSnapshot =
+      isStrictlyNewer || (existingLastMs === 0 && existingCount > 0 && observedCount > 0);
+
     // Never replace a higher server count with a smaller in-memory lower-bound.
-    // For partial history tickets without a higher count, preserve existing metadata rather than guessing.
+    // For partial/unverified history tickets, keep the existing count rather than guessing +1,
+    // and downgrade any prior `server_exact` marker when proven newer messages arrive.
     const nextCount = isPartialHistory
       ? Math.max(existingCount, 0)
       : Math.max(existingCount, observedCount);
 
-    const nextSource: TicketChatCountSource =
-      !isPartialHistory && observedCount > existingCount
-        ? 'memory_lower_bound'
-        : existingSource;
+    let nextSource: TicketChatCountSource = existingSource;
+    if (!isPartialHistory && observedCount > existingCount) {
+      nextSource = 'memory_lower_bound';
+    } else if (
+      isPartialHistory &&
+      existingSource === 'server_exact' &&
+      hasNewEvidenceBeyondExactSnapshot
+    ) {
+      nextSource = 'memory_lower_bound';
+    }
 
     if (existingTicket.id && options?.countInfoByTicketId) {
       options.countInfoByTicketId.set(existingTicket.id, {
@@ -717,7 +938,6 @@ export function syncTicketsMetadataFromMessages(
       });
     }
 
-    const isStrictlyNewer = incomingLastMs > existingLastMs;
     const isSameTsMissingSnippet =
       incomingLastMs > 0 &&
       incomingLastMs === existingLastMs &&
@@ -767,6 +987,7 @@ export function reconcileSendTicketMessageMetadata(params: {
   ledger: ProcessedChatMessageLedger;
   countInfoByTicketId?: Map<string, TicketChatCountInfo>;
   partialHistoryTicketIds?: Set<string>;
+  completeHistoryTicketIds?: Set<string>;
 }): Ticket[] {
   const {
     tickets,
@@ -778,7 +999,8 @@ export function reconcileSendTicketMessageMetadata(params: {
     effectiveCategory,
     ledger,
     countInfoByTicketId,
-    partialHistoryTicketIds
+    partialHistoryTicketIds,
+    completeHistoryTicketIds
   } = params;
 
   const isNewlyProcessed = ledger.record(ticketId, savedMessage);
@@ -803,7 +1025,8 @@ export function reconcileSendTicketMessageMetadata(params: {
   let nextTickets = syncTicketsMetadataFromMessages(tickets, [savedMessage], mergedMessages, {
     countInfoByTicketId,
     ledger,
-    partialHistoryTicketIds
+    partialHistoryTicketIds,
+    completeHistoryTicketIds
   });
 
   // If the message was newly processed, not deduplicated, and a valid category was supplied,
@@ -818,6 +1041,97 @@ export function reconcileSendTicketMessageMetadata(params: {
           )
         : t
     );
+  }
+
+  return nextTickets;
+}
+
+/**
+ * Reconciles ticket state and chat metadata after a successful `POST /api/tickets/:id/kendala-report`.
+ *
+ * The backend updates `work_orders` BEFORE inserting the LiveChat `#ISSUE` message, so `serverTicket`
+ * updates non-chat workflow fields while chat metadata (`chatMessagesCount`, `lastMessageAt`,
+ * `lastMessageSnippet`, `chatCategory`) is merged monotonically and NEVER falsely promoted to `server_exact`.
+ */
+export function reconcileKendalaReportMetadata(params: {
+  tickets: Ticket[];
+  ticketId: string;
+  serverTicket?: Partial<Ticket> | null;
+  messageEntry?: TicketMessage | null;
+  mergedMessages?: TicketMessage[];
+  ledger: ProcessedChatMessageLedger;
+  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
+  partialHistoryTicketIds?: Set<string>;
+  completeHistoryTicketIds?: Set<string>;
+}): Ticket[] {
+  const {
+    tickets,
+    ticketId,
+    serverTicket,
+    messageEntry,
+    mergedMessages,
+    ledger,
+    countInfoByTicketId,
+    partialHistoryTicketIds,
+    completeHistoryTicketIds
+  } = params;
+
+  let nextTickets = tickets;
+
+  if (serverTicket && serverTicket.id) {
+    nextTickets = nextTickets.map(t => {
+      if (t.id !== ticketId) return t;
+      const mergedChat = mergeTicketChatMetadataMonotonic(t, serverTicket, {
+        incomingSource: 'unknown',
+        countInfoByTicketId
+      });
+      return {
+        ...t,
+        ...serverTicket,
+        chatMessagesCount: mergedChat.chatMessagesCount,
+        lastMessageAt: mergedChat.lastMessageAt,
+        lastMessageSnippet: mergedChat.lastMessageSnippet,
+        chatCategory: mergedChat.chatCategory
+      };
+    });
+  }
+
+  const hasValidMsgIdentity = Boolean(
+    messageEntry &&
+      !isOptimisticDraftMessage(messageEntry) &&
+      (String(messageEntry.id || '').trim() || String(messageEntry.clientMessageId || '').trim())
+  );
+
+  if (hasValidMsgIdentity && messageEntry) {
+    const normalizedMsg: TicketMessage = {
+      ...messageEntry,
+      deliveryStatus: messageEntry.deliveryStatus || 'sent'
+    };
+    const isNewlyProcessed = ledger.record(ticketId, normalizedMsg);
+    nextTickets = syncTicketsMetadataFromMessages(
+      nextTickets,
+      [normalizedMsg],
+      mergedMessages || [normalizedMsg],
+      {
+        countInfoByTicketId,
+        ledger,
+        partialHistoryTicketIds,
+        completeHistoryTicketIds
+      }
+    );
+
+    const msgCategory = String(normalizedMsg.category || '').trim();
+    if (msgCategory && isNewlyProcessed) {
+      nextTickets = nextTickets.map(t =>
+        t.id === ticketId
+          ? mergeTicketChatMetadataMonotonic(
+              t,
+              { chatCategory: msgCategory },
+              { countInfoByTicketId }
+            )
+          : t
+      );
+    }
   }
 
   return nextTickets;

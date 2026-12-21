@@ -116,6 +116,7 @@ import {
   createTicketMessagesSnapshotStore,
   isTicketRefreshStillCurrent,
   mergeTicketMessagesSafe,
+  reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
   syncTicketsMetadataFromMessages,
   TicketChatCountInfo,
@@ -1353,6 +1354,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLeaveAccessVerificationError(errObj);
       setTickets([]);
       resetTicketMessages();
+      processedChatMessageLedgerRef.current.clear();
+      ticketChatCountInfoRef.current.clear();
+      partialHistoryTicketIdsRef.current.clear();
+      completeHistoryTicketIdsRef.current.clear();
       setServerUnreadByTicket(null);
       installerGpsTracker.stopTracking();
       setInstallerAutoGpsStage(null);
@@ -1371,6 +1376,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (nextMode === 'LEAVE_RESTRICTED') {
       setTickets([]);
       resetTicketMessages();
+      processedChatMessageLedgerRef.current.clear();
+      ticketChatCountInfoRef.current.clear();
+      partialHistoryTicketIdsRef.current.clear();
+      completeHistoryTicketIdsRef.current.clear();
       setServerUnreadByTicket(null);
       setKpiSummary(null);
       installerGpsTracker.stopTracking();
@@ -1572,6 +1581,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const processedChatMessageLedgerRef = React.useRef(createProcessedChatMessageLedger());
   const ticketChatCountInfoRef = React.useRef<Map<string, TicketChatCountInfo>>(new Map());
+  const partialHistoryTicketIdsRef = React.useRef<Set<string>>(new Set());
+  const completeHistoryTicketIdsRef = React.useRef<Set<string>>(new Set());
+
+  const clearTicketChatState = React.useCallback((ticketId: string) => {
+    const cleanId = String(ticketId || '').trim();
+    if (!cleanId) return;
+    processedChatMessageLedgerRef.current.deleteTicket(cleanId);
+    ticketChatCountInfoRef.current.delete(cleanId);
+    partialHistoryTicketIdsRef.current.delete(cleanId);
+    completeHistoryTicketIdsRef.current.delete(cleanId);
+  }, []);
 
   const activeScopedLookupRef = React.useRef<{ byId: Set<string>; woToId: Map<string, string> }>({
     byId: new Set(),
@@ -1981,6 +2001,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     (!revokedWo || String(m.woNumber || '').trim().toUpperCase() !== revokedWo)
                 )
               );
+              clearTicketChatState(revokedId);
               return;
             }
             if (payload.eventType === 'DELETE' && rec?.id) {
@@ -1989,6 +2010,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               if (rec.isDeleted) {
                 commitTicketMessages(prev => prev.filter(m => m.ticketId !== rec.id));
+                clearTicketChatState(String(rec.id));
               }
             } else if (payload.eventType === 'UNMAPPED_DISTRIBUTION_ALERT') {
               const role = currentUserRef.current?.role;
@@ -2019,6 +2041,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                       (!prunedWo || String(m.woNumber || '').trim().toUpperCase() !== prunedWo)
                   )
                 );
+                clearTicketChatState(prunedId);
                 scheduleKpiRefreshRef.current?.();
                 return;
               }
@@ -2103,6 +2126,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   .then(data => {
                     if (!isCancelled && data?.success && Array.isArray(data.messages)) {
                       const fetchedMsgs: TicketMessage[] = data.messages;
+                      const recId = String(rec.id);
+                      if (data.hasMore === true) {
+                        partialHistoryTicketIdsRef.current.add(recId);
+                        completeHistoryTicketIdsRef.current.delete(recId);
+                      } else if (data.hasMore === false) {
+                        completeHistoryTicketIdsRef.current.add(recId);
+                        partialHistoryTicketIdsRef.current.delete(recId);
+                      } else {
+                        completeHistoryTicketIdsRef.current.delete(recId);
+                      }
                       const staleCutoff = Date.now() - 5 * 60 * 1000;
                       fetchedMsgs.forEach(m => {
                         if (!m?.id) return;
@@ -2189,7 +2222,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setTickets(prevTickets =>
                 syncTicketsMetadataFromMessages(prevTickets, [incomingMsg], mergedMsgsSnapshot, {
                   countInfoByTicketId: ticketChatCountInfoRef.current,
-                  ledger: processedChatMessageLedgerRef.current
+                  ledger: processedChatMessageLedgerRef.current,
+                  partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+                  completeHistoryTicketIds: completeHistoryTicketIdsRef.current
                 })
               );
               // Clear active typing indicator for sender of incoming message
@@ -2764,6 +2799,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     knownChatMessageIdsRef.current.clear();
     processedChatMessageLedgerRef.current.clear();
     ticketChatCountInfoRef.current.clear();
+    partialHistoryTicketIdsRef.current.clear();
+    completeHistoryTicketIdsRef.current.clear();
     notifiedChatSoundIdsRef.current.clear();
     notifiedWoEventKeysRef.current.clear();
     failedMessagePayloadsRef.current.clear();
@@ -3233,6 +3270,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (prunedTicketIds.length > 0) {
             const prunedSet = new Set(prunedTicketIds);
             commitTicketMessages(prev => prev.filter(m => !prunedSet.has(m.ticketId)));
+            prunedTicketIds.forEach(id => clearTicketChatState(id));
           }
           if (updatedTickets.length > 0 || deletedIds.length > 0 || prunedTicketIds.length > 0) {
             scheduleKpiRefreshRef.current?.();
@@ -3265,7 +3303,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setTickets(prevTickets =>
             syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot, {
               countInfoByTicketId: ticketChatCountInfoRef.current,
-              ledger: processedChatMessageLedgerRef.current
+              ledger: processedChatMessageLedgerRef.current,
+              partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+              completeHistoryTicketIds: completeHistoryTicketIdsRef.current
             })
           );
           triggerDeliveryReceiptsForMessages(deltaMessages);
@@ -8532,12 +8572,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notifyGpsVerificationRequiredIfNeeded(errCode, msg);
         return { success: false, code: errCode, error: msg };
       }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      const incomingMsg: TicketMessage | null =
+        res.messageEntry && (res.messageEntry.id || res.messageEntry.clientMessageId)
+          ? {
+              ...res.messageEntry,
+              deliveryStatus: res.messageEntry.deliveryStatus || 'sent'
+            }
+          : null;
+      let mergedAfterKendala: TicketMessage[] | undefined;
+      if (incomingMsg) {
+        if (incomingMsg.id) {
+          knownChatMessageIdsRef.current.add(incomingMsg.id);
+          notifiedChatSoundIdsRef.current.add(incomingMsg.id);
+        }
+        mergedAfterKendala = commitTicketMessages(prev =>
+          mergeTicketMessagesSafe(prev, [incomingMsg])
+        );
       }
-      if (res.messageEntry && res.messageEntry.id) {
-        commitTicketMessages(prev =>
-          prev.some(m => m.id === res.messageEntry.id) ? prev : [...prev, res.messageEntry]
+      if ((res.data && res.data.id) || incomingMsg) {
+        setTickets(prev =>
+          reconcileKendalaReportMetadata({
+            tickets: prev,
+            ticketId,
+            serverTicket: res.data || null,
+            messageEntry: incomingMsg,
+            mergedMessages: mergedAfterKendala,
+            ledger: processedChatMessageLedgerRef.current,
+            countInfoByTicketId: ticketChatCountInfoRef.current,
+            partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+            completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+          })
         );
       }
       setSyncStatus('SAVED');
@@ -8981,7 +9045,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deduplicated: Boolean(json.deduplicated),
           effectiveCategory: effectiveCategory || undefined,
           ledger: processedChatMessageLedgerRef.current,
-          countInfoByTicketId: ticketChatCountInfoRef.current
+          countInfoByTicketId: ticketChatCountInfoRef.current,
+          partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+          completeHistoryTicketIds: completeHistoryTicketIdsRef.current
         })
       );
 
@@ -9053,6 +9119,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await supabaseDb.getTicketMessagesPaginated(cleanId, { limit, before: beforeCursor });
       if (!res.success) {
         return { messages: [], hasMore: false, nextCursor: null };
+      }
+      if (res.hasMore) {
+        const matched = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
+        const canonicalId = matched?.id || cleanId;
+        partialHistoryTicketIdsRef.current.add(canonicalId);
+        completeHistoryTicketIdsRef.current.delete(canonicalId);
+        if (cleanId !== canonicalId) {
+          partialHistoryTicketIdsRef.current.add(cleanId);
+          completeHistoryTicketIdsRef.current.delete(cleanId);
+        }
       }
       const olderMsgs = res.messages || [];
       if (olderMsgs.length > 0) {
@@ -9220,6 +9296,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const fetchedMsgs: TicketMessage[] = data.messages;
+        if (data.hasMore === true) {
+          partialHistoryTicketIdsRef.current.add(canonicalId);
+          completeHistoryTicketIdsRef.current.delete(canonicalId);
+          if (cleanId !== canonicalId) {
+            partialHistoryTicketIdsRef.current.add(cleanId);
+            completeHistoryTicketIdsRef.current.delete(cleanId);
+          }
+        } else if (data.hasMore === false) {
+          completeHistoryTicketIdsRef.current.add(canonicalId);
+          partialHistoryTicketIdsRef.current.delete(canonicalId);
+          if (cleanId !== canonicalId) {
+            completeHistoryTicketIdsRef.current.add(cleanId);
+            partialHistoryTicketIdsRef.current.delete(cleanId);
+          }
+        } else {
+          completeHistoryTicketIdsRef.current.delete(canonicalId);
+          if (cleanId !== canonicalId) {
+            completeHistoryTicketIdsRef.current.delete(cleanId);
+          }
+        }
         const staleCutoff = Date.now() - 5 * 60 * 1000;
         fetchedMsgs.forEach(m => {
           if (!m?.id) return;
@@ -11009,6 +11105,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setWoCache('wo:full', remaining, new Date().toISOString());
         return remaining;
       });
+      clearTicketChatState(ticketId);
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();

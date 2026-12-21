@@ -8,11 +8,16 @@ import {
   createPreviewUrlRegistry,
   createProcessedChatMessageLedger,
   createTicketMessagesSnapshotStore,
+  DEFAULT_LEDGER_MAX_ENTRIES_PER_TICKET,
+  DEFAULT_LEDGER_MAX_TICKETS,
+  DEFAULT_LEDGER_MAX_TOTAL_ENTRIES,
   formatMessageMetadataSnippet,
+  getAuthoritativeChatMessageCount,
   isPreviewUrlStillReferencedInComposer,
   isTicketRefreshStillCurrent,
   mergeTicketChatMetadataMonotonic,
   mergeTicketMessagesSafe,
+  reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
   resolveDraftAfterTicketSend,
   syncTicketsMetadataFromMessages,
@@ -902,5 +907,348 @@ describe('Static Wiring Contracts — Source Integration Checks (No React DOM Ru
     assert.ok(installerSrc.includes('isLoadingMessages={isLoadingChatMessages}'));
     assert.ok(installerSrc.includes('messagesError={chatMessagesLoadError}'));
     assert.ok(installerSrc.includes('onRetryLoadMessages='));
+  });
+});
+
+// ============================================================================
+// PART 3: LIVECHAT-02B1R4 TARGETED DEFECT CORRECTION TESTS
+// ============================================================================
+describe('B1R4 Priority 1 — Bounded Processed Message Ledger Lifecycle', () => {
+  test('deduplicates by id, clientMessageId, late HTTP response, and delayed SSE with ticket isolation', () => {
+    const ledger = createProcessedChatMessageLedger({
+      maxTickets: 5,
+      maxEntriesPerTicket: 10,
+      maxTotalEntries: 50
+    });
+
+    // First record via optimistic-upgraded persisted message (id + clientMessageId)
+    assert.equal(ledger.record('tkt-A', { id: 'm1', clientMessageId: 'c1' }), true);
+    assert.equal(ledger.size(), 1);
+    assert.equal(ledger.ticketCount(), 1);
+
+    // Duplicate ID
+    assert.equal(ledger.has('tkt-A', { id: 'm1' }), true);
+    assert.equal(ledger.record('tkt-A', { id: 'm1' }), false);
+
+    // Duplicate clientMessageId (retry after late HTTP response with different server id)
+    assert.equal(ledger.has('tkt-A', { clientMessageId: 'c1' }), true);
+    assert.equal(ledger.record('tkt-A', { id: 'm1-retry', clientMessageId: 'c1' }), false);
+    assert.equal(ledger.size(), 1, 'Retry with matching clientMessageId must unify onto 1 entry');
+
+    // Delayed SSE replay carrying original id
+    assert.equal(ledger.has('tkt-A', { id: 'm1' }), true);
+    assert.equal(ledger.record('tkt-A', { id: 'm1', clientMessageId: 'c1' }), false);
+
+    // Ticket isolation: same id/clientMessageId on different ticket is distinct
+    assert.equal(ledger.has('tkt-B', { id: 'm1', clientMessageId: 'c1' }), false);
+    assert.equal(ledger.record('tkt-B', { id: 'm1', clientMessageId: 'c1' }), true);
+    assert.equal(ledger.size(), 2);
+    assert.equal(ledger.ticketCount(), 2);
+
+    // Optimistic drafts are ignored
+    assert.equal(ledger.record('tkt-A', { id: 'optimistic_c9', clientMessageId: 'c9', deliveryStatus: 'sending' }), false);
+    assert.equal(ledger.size(), 2);
+
+    // deleteTicket removes ONLY target ticket
+    ledger.deleteTicket('tkt-A');
+    assert.equal(ledger.has('tkt-A', { id: 'm1' }), false);
+    assert.equal(ledger.has('tkt-B', { id: 'm1' }), true);
+    assert.equal(ledger.size(), 1);
+    assert.equal(ledger.ticketCount(), 1);
+
+    // clear() simulates logout/session reset
+    ledger.clear();
+    assert.equal(ledger.size(), 0);
+    assert.equal(ledger.ticketCount(), 0);
+    assert.equal(ledger.has('tkt-B', { id: 'm1' }), false);
+  });
+
+  test('enforces maxEntriesPerTicket, maxTickets, maxTotalEntries, and protects retained entries with LRU', () => {
+    assert.ok(DEFAULT_LEDGER_MAX_TICKETS > 0);
+    assert.ok(DEFAULT_LEDGER_MAX_ENTRIES_PER_TICKET > 0);
+    assert.ok(DEFAULT_LEDGER_MAX_TOTAL_ENTRIES >= DEFAULT_LEDGER_MAX_ENTRIES_PER_TICKET);
+
+    const perTicketLedger = createProcessedChatMessageLedger({
+      maxTickets: 3,
+      maxEntriesPerTicket: 3,
+      maxTotalEntries: 10
+    });
+
+    perTicketLedger.record('tkt-A', { id: 'a1', clientMessageId: 'ca1' });
+    perTicketLedger.record('tkt-A', { id: 'a2', clientMessageId: 'ca2' });
+    // Keep tkt-B isolated while filling tkt-A beyond cap
+    perTicketLedger.record('tkt-B', { id: 'b1', clientMessageId: 'cb1' });
+    // Touch a1 so a2 becomes the oldest in tkt-A
+    assert.equal(perTicketLedger.has('tkt-A', { id: 'a1' }), true);
+    perTicketLedger.record('tkt-A', { id: 'a3', clientMessageId: 'ca3' });
+    perTicketLedger.record('tkt-A', { id: 'a4', clientMessageId: 'ca4' });
+
+    // a2 evicted atomically (both id and clientMessageId gone), while retained a1/a3/a4 stay deduplicated
+    assert.equal(perTicketLedger.has('tkt-A', { id: 'a2' }), false);
+    assert.equal(perTicketLedger.has('tkt-A', { clientMessageId: 'ca2' }), false);
+    assert.equal(perTicketLedger.has('tkt-A', { id: 'a1' }), true);
+    assert.equal(perTicketLedger.has('tkt-A', { clientMessageId: 'ca3' }), true);
+    assert.equal(perTicketLedger.has('tkt-A', { id: 'a4' }), true);
+    // tkt-B unaffected
+    assert.equal(perTicketLedger.has('tkt-B', { id: 'b1' }), true);
+
+    // maxTickets eviction removes oldest ticket (tkt-B was refreshed by has() above, so tkt-A is oldest)
+    perTicketLedger.record('tkt-C', { id: 'c1' });
+    perTicketLedger.record('tkt-D', { id: 'd1' });
+    assert.equal(perTicketLedger.ticketCount(), 3);
+    assert.equal(perTicketLedger.has('tkt-A', { id: 'a4' }), false);
+    assert.equal(perTicketLedger.has('tkt-B', { id: 'b1' }), true);
+    assert.equal(perTicketLedger.has('tkt-C', { id: 'c1' }), true);
+    assert.equal(perTicketLedger.has('tkt-D', { id: 'd1' }), true);
+
+    // maxTotalEntries global cap evicts oldest from LRU ticket without exceeding cap
+    const globalCapLedger = createProcessedChatMessageLedger({
+      maxTickets: 10,
+      maxEntriesPerTicket: 3,
+      maxTotalEntries: 4
+    });
+    globalCapLedger.record('t1', { id: 'm1' });
+    globalCapLedger.record('t1', { id: 'm2' });
+    globalCapLedger.record('t2', { id: 'm3' });
+    globalCapLedger.record('t2', { id: 'm4' });
+    globalCapLedger.record('t3', { id: 'm5' });
+    assert.equal(globalCapLedger.size(), 4);
+    assert.equal(globalCapLedger.has('t1', { id: 'm1' }), false);
+    assert.equal(globalCapLedger.has('t3', { id: 'm5' }), true);
+  });
+});
+
+describe('B1R4 Priority 2 — submitKendalaReport Consistency', () => {
+  test('HTTP before SSE and SSE before HTTP deduplicate by id/clientMessageId without double-counting', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-k',
+      statusWOInstaller: 'In Progress',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Check-in'
+    });
+    const m1 = makeMessage({ id: 'm1', ticketId: 'tkt-k', timestamp: '2026-12-21T02:00:00.000Z', text: 'Check-in' });
+    const kendalaMsg = makeMessage({
+      id: 'msg_k1',
+      clientMessageId: 'ck_1',
+      ticketId: 'tkt-k',
+      category: 'ISSUE',
+      timestamp: '2026-12-21T02:10:00.000Z',
+      text: '[LAPORAN KENDALA — Pelanggan Tidak Ada] Rumah kosong'
+    });
+    const serverTicketStaleChat: Partial<Ticket> = {
+      id: 'tkt-k',
+      statusWOInstaller: 'Pending Technical',
+      remarksWOInstaller: '[Pelanggan Tidak Ada] Rumah kosong',
+      kendalaReports: [
+        {
+          id: 'kr-1',
+          ticketId: 'tkt-k',
+          woNumber: 'WO-1001',
+          installerId: 'inst-1',
+          installerName: 'Teknisi A',
+          reasonLabel: 'Pelanggan Tidak Ada',
+          description: 'Rumah kosong',
+          photoUrl: '/api/storage/k1.jpg',
+          status: 'Pending Technical',
+          createdAt: '2026-12-21T02:10:00.000Z'
+        }
+      ],
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Check-in'
+    };
+
+    // Order A: HTTP response arrives BEFORE SSE
+    {
+      const store = createTicketMessagesSnapshotStore([m1]);
+      const ledger = createProcessedChatMessageLedger();
+      const countInfo = new Map<string, TicketChatCountInfo>();
+      const complete = new Set(['tkt-k']);
+      let tickets = [baseTicket];
+
+      const afterHttpMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [kendalaMsg]));
+      tickets = reconcileKendalaReportMetadata({
+        tickets,
+        ticketId: 'tkt-k',
+        serverTicket: serverTicketStaleChat,
+        messageEntry: kendalaMsg,
+        mergedMessages: afterHttpMsgs,
+        ledger,
+        countInfoByTicketId: countInfo,
+        completeHistoryTicketIds: complete
+      });
+      assert.equal(afterHttpMsgs.length, 2);
+      assert.equal(tickets[0].statusWOInstaller, 'Pending Technical');
+      assert.equal(tickets[0].remarksWOInstaller, '[Pelanggan Tidak Ada] Rumah kosong');
+      assert.equal(tickets[0].kendalaReports?.length, 1);
+      assert.equal(tickets[0].chatMessagesCount, 2);
+      assert.equal(tickets[0].lastMessageSnippet, '[LAPORAN KENDALA — Pelanggan Tidak Ada] Rumah kosong');
+      assert.equal(tickets[0].chatCategory, 'ISSUE');
+      assert.equal(countInfo.get('tkt-k')?.isExact, false);
+
+      // Delayed SSE with same message
+      const afterSseMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [kendalaMsg]));
+      tickets = syncTicketsMetadataFromMessages(tickets, [kendalaMsg], afterSseMsgs, {
+        ledger,
+        countInfoByTicketId: countInfo,
+        completeHistoryTicketIds: complete
+      });
+      assert.equal(afterSseMsgs.length, 2);
+      assert.equal(tickets[0].chatMessagesCount, 2);
+    }
+
+    // Order B: SSE arrives BEFORE HTTP response (plus retry with different server id & same clientMessageId)
+    {
+      const store = createTicketMessagesSnapshotStore([m1]);
+      const ledger = createProcessedChatMessageLedger();
+      const countInfo = new Map<string, TicketChatCountInfo>();
+      const complete = new Set(['tkt-k']);
+      let tickets = [baseTicket];
+
+      const afterSseMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [kendalaMsg]));
+      tickets = syncTicketsMetadataFromMessages(tickets, [kendalaMsg], afterSseMsgs, {
+        ledger,
+        countInfoByTicketId: countInfo,
+        completeHistoryTicketIds: complete
+      });
+      assert.equal(afterSseMsgs.length, 2);
+      assert.equal(tickets[0].chatMessagesCount, 2);
+
+      // HTTP returns stale ticket metadata + duplicate clientMessageId with different server id
+      const kendalaVariant = makeMessage({ ...kendalaMsg, id: 'msg_k1_alt', clientMessageId: 'ck_1' });
+      const afterHttpMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [kendalaVariant]));
+      tickets = reconcileKendalaReportMetadata({
+        tickets,
+        ticketId: 'tkt-k',
+        serverTicket: serverTicketStaleChat,
+        messageEntry: kendalaVariant,
+        mergedMessages: afterHttpMsgs,
+        ledger,
+        countInfoByTicketId: countInfo,
+        completeHistoryTicketIds: complete
+      });
+      assert.equal(afterHttpMsgs.length, 2, 'Duplicate clientMessageId with different server id must collapse to 1');
+      assert.equal(tickets[0].statusWOInstaller, 'Pending Technical');
+      assert.equal(tickets[0].remarksWOInstaller, '[Pelanggan Tidak Ada] Rumah kosong');
+      assert.equal(tickets[0].kendalaReports?.length, 1);
+      assert.equal(tickets[0].chatMessagesCount, 2, 'Stale HTTP ticket must not regress or double count');
+      assert.equal(tickets[0].lastMessageAt, '2026-12-21T02:10:00.000Z');
+      assert.equal(tickets[0].lastMessageSnippet, '[LAPORAN KENDALA — Pelanggan Tidak Ada] Rumah kosong');
+    }
+  });
+});
+
+describe('B1R4 Priority 3 — Partial History & isExact Count Semantics', () => {
+  test('never assumes untracked or partial history counts are server_exact and downgrades on new partial message', () => {
+    const countInfo = new Map<string, TicketChatCountInfo>();
+    const ticket = makeTicket({
+      id: 'tkt-exact',
+      chatMessagesCount: 50,
+      lastMessageAt: '2026-12-21T05:00:00.000Z',
+      lastMessageSnippet: 'Pesan 50'
+    });
+
+    // Untracked count is NOT authoritative exact
+    assert.equal(getAuthoritativeChatMessageCount(ticket, countInfo), null);
+
+    // Explicitly authoritative server_exact count IS returned by getAuthoritativeChatMessageCount
+    const exactTicket = mergeTicketChatMetadataMonotonic(
+      ticket,
+      { chatMessagesCount: 50, lastMessageAt: '2026-12-21T05:00:00.000Z', lastMessageSnippet: 'Pesan 50' },
+      { incomingSource: 'server_exact', countInfoByTicketId: countInfo }
+    );
+    assert.equal(getAuthoritativeChatMessageCount(exactTicket, countInfo), 50);
+
+    // Partial history + same/older message keeps count 50 & exact status
+    const msg50 = makeMessage({
+      id: 'm50',
+      ticketId: 'tkt-exact',
+      timestamp: '2026-12-21T05:00:00.000Z',
+      text: 'Pesan 50'
+    });
+    const afterSame = syncTicketsMetadataFromMessages([exactTicket], [msg50], [msg50], {
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(['tkt-exact']),
+      completeHistoryTicketIds: new Set()
+    });
+    assert.equal(afterSame[0].chatMessagesCount, 50);
+    assert.equal(getAuthoritativeChatMessageCount(afterSame[0], countInfo), 50);
+
+    // Strictly newer message arriving while history is partial preserves 50 (no drop, no blind +1)
+    // and HONESTLY downgrades server_exact -> memory_lower_bound (isExact: false)
+    const msg51 = makeMessage({
+      id: 'm51',
+      ticketId: 'tkt-exact',
+      timestamp: '2026-12-21T05:05:00.000Z',
+      text: 'Pesan 51'
+    });
+    const afterNew = syncTicketsMetadataFromMessages(afterSame, [msg51], [msg50, msg51], {
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(['tkt-exact']),
+      completeHistoryTicketIds: new Set()
+    });
+    assert.equal(afterNew[0].chatMessagesCount, 50);
+    assert.equal(afterNew[0].lastMessageAt, '2026-12-21T05:05:00.000Z');
+    assert.equal(afterNew[0].lastMessageSnippet, 'Pesan 51');
+    assert.equal(countInfo.get('tkt-exact')?.source, 'memory_lower_bound');
+    assert.equal(countInfo.get('tkt-exact')?.isExact, false);
+    assert.equal(getAuthoritativeChatMessageCount(afterNew[0], countInfo), null);
+
+    // Empty partialHistoryTicketIds with empty completeHistoryTicketIds MUST NOT assume completeness
+    const unknownTicket = makeTicket({ id: 'tkt-unknown', chatMessagesCount: 0 });
+    const afterUnknown = syncTicketsMetadataFromMessages([unknownTicket], [msg51], [msg51], {
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(),
+      completeHistoryTicketIds: new Set()
+    });
+    assert.equal(afterUnknown[0].chatMessagesCount, 0);
+    assert.equal(countInfo.get('tkt-unknown')?.isExact, false);
+    assert.equal(getAuthoritativeChatMessageCount(afterUnknown[0], countInfo), null);
+
+    // Optimistic count never becomes server_exact
+    const optTicket = mergeTicketChatMetadataMonotonic(
+      unknownTicket,
+      { chatMessagesCount: 5 },
+      { incomingSource: 'optimistic', countInfoByTicketId: countInfo }
+    );
+    assert.equal(countInfo.get('tkt-unknown')?.source, 'optimistic');
+    assert.equal(countInfo.get('tkt-unknown')?.isExact, false);
+    assert.equal(getAuthoritativeChatMessageCount(optTicket, countInfo), null);
+
+    // Older timestamp & empty snippet do not overwrite valid metadata
+    const afterOlderEmpty = mergeTicketChatMetadataMonotonic(
+      afterNew[0],
+      { chatMessagesCount: 10, lastMessageAt: '2026-12-21T04:00:00.000Z', lastMessageSnippet: '' },
+      { incomingSource: 'memory_lower_bound', countInfoByTicketId: countInfo }
+    );
+    assert.equal(afterOlderEmpty.chatMessagesCount, 50);
+    assert.equal(afterOlderEmpty.lastMessageAt, '2026-12-21T05:05:00.000Z');
+    assert.equal(afterOlderEmpty.lastMessageSnippet, 'Pesan 51');
+  });
+});
+
+describe('B1R4 Static Wiring Contracts', () => {
+  test('AppContext wires ledger cleanup, completeness sets, and kendala reconciliation', () => {
+    const appCtx = readSrc('src/context/AppContext.tsx');
+    assert.ok(appCtx.includes('partialHistoryTicketIdsRef'));
+    assert.ok(appCtx.includes('completeHistoryTicketIdsRef'));
+    assert.ok(appCtx.includes('clearTicketChatState('));
+    assert.ok(appCtx.includes('processedChatMessageLedgerRef.current.deleteTicket('));
+    assert.ok(appCtx.includes('reconcileKendalaReportMetadata({'));
+    assert.ok(appCtx.includes('partialHistoryTicketIds: partialHistoryTicketIdsRef.current'));
+    assert.ok(appCtx.includes('completeHistoryTicketIds: completeHistoryTicketIdsRef.current'));
+    assert.ok(
+      !appCtx.includes('prev.some(m => m.id === res.messageEntry.id) ? prev : [...prev, res.messageEntry]'),
+      'submitKendalaReport must not bypass mergeTicketMessagesSafe'
+    );
+  });
+
+  test('TicketLiveChat eliminates state updater side effects and outer-variable mutation', () => {
+    const chatSrc = readSrc('src/components/chat/TicketLiveChat.tsx');
+    assert.ok(!chatSrc.includes('replacedRemovedOrUploaded'));
+    assert.ok(!/setPendingAttachments\(prev => \{[\s\S]*?\.current =/.test(chatSrc));
+    assert.ok(chatSrc.includes('if (res.attachment.url !== localPreviewUrl)'));
+    assert.ok(chatSrc.includes('previewUrlRegistryRef.current.revokeAll()'));
   });
 });

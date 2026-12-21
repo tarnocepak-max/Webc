@@ -2328,6 +2328,35 @@ export function logLiveChatTiming(entry: {
   }
 }
 
+export function buildSyncDeltaRequestId(): string {
+  return `sd_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export function logSyncDeltaTiming(entry: {
+  requestId: string;
+  role?: string;
+  status: number;
+  transport: 'sse' | 'delta_polling';
+  timings: Record<string, number | boolean | string | null | undefined>;
+}): void {
+  if (process.env.LIVECHAT_TIMING_LOGS === 'false') return;
+  try {
+    console.info(
+      '[SyncDelta][Timing]',
+      JSON.stringify({
+        requestId: entry.requestId,
+        route: 'GET /api/sync/delta',
+        role: entry.role || 'unknown',
+        transport: entry.transport,
+        status: entry.status,
+        ...entry.timings
+      })
+    );
+  } catch {
+    // Timing logging must never break delta sync requests
+  }
+}
+
 /**
  * Decouples critical LiveChat message delivery (SSE INSERT broadcast) from secondary
  * Work Order metadata and exact-count maintenance WITHOUT using fire-and-forget promises
@@ -28167,10 +28196,33 @@ export async function createExpressApp(options?: {
   // DELTA DATABASE SYNCHRONIZATION (Single Source of Truth Watermark Sync)
   // ============================================================================
   app.get('/api/sync/delta', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const requestId = buildSyncDeltaRequestId();
+    const requestStartMs = Date.now();
+    res.setHeader('X-Request-Id', requestId);
+    const serverless = isServerlessRuntime();
+    const transport: 'sse' | 'delta_polling' = serverless ? 'delta_polling' : 'sse';
+    const user = req.user!;
+    let leaveAccessMs = 0;
+    let woQueriesMs = 0;
+    let msgQueryMs = 0;
+    let rolePermMs = 0;
+    let notifMs = 0;
+    let activeScopedCount = 0;
+    let rawMsgCount = 0;
+    let returnedMsgCount = 0;
+    let msgSlicesCount = 0;
+    let msgChunksCount = 0;
     try {
       const sinceRaw = String(req.query.since || '').trim();
       const sinceDate = sinceRaw ? new Date(sinceRaw) : new Date(Date.now() - 5 * 60 * 1000);
       if (Number.isNaN(sinceDate.getTime())) {
+        logSyncDeltaTiming({
+          requestId,
+          role: user.role,
+          transport,
+          status: 400,
+          timings: { totalMs: Date.now() - requestStartMs, reason: 'invalid_since' }
+        });
         return res.status(400).json({
           success: false,
           error: 'Parameter since harus berupa timestamp ISO yang valid.',
@@ -28179,31 +28231,41 @@ export async function createExpressApp(options?: {
       }
       const sinceIso = sinceDate.toISOString();
       const sinceMs = sinceDate.getTime();
-      const user = req.user!;
       const todayWIB = getJakartaDateStringServer(getNow());
-      const serverless = isServerlessRuntime();
+      const leaveStartMs = Date.now();
       const leaveAccess = await resolveRequestLeaveAccess(req);
+      leaveAccessMs = Date.now() - leaveStartMs;
 
       if (leaveAccess.isRestricted || leaveAccess.verificationFailed) {
         const [rolePermBundle, staffNotifDelta] = await Promise.all([
-          getEffectiveRolePermissions().catch(() => null),
-          getStaffNotificationsDelta(
-            {
-              isSupabaseMode: isSupabaseMode(),
-              isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-              localNotifications: (db.staffNotifications ||= [])
-            },
-            user.id,
-            sinceIso
-          ).catch(() => ({ notifications: [], unreadCount: 0, schemaMissing: false }))
+          (() => {
+            const s = Date.now();
+            return getEffectiveRolePermissions()
+              .catch(() => null)
+              .finally(() => { rolePermMs = Date.now() - s; });
+          })(),
+          (() => {
+            const s = Date.now();
+            return getStaffNotificationsDelta(
+              {
+                isSupabaseMode: isSupabaseMode(),
+                isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+                localNotifications: (db.staffNotifications ||= [])
+              },
+              user.id,
+              sinceIso
+            )
+              .catch(() => ({ notifications: [], unreadCount: 0, schemaMissing: false }))
+              .finally(() => { notifMs = Date.now() - s; });
+          })()
         ]);
         const latestGlobalConfigVer = Array.isArray(db.globalConfigVersions) && db.globalConfigVersions.length > 0
           ? db.globalConfigVersions[0]?.versionNumber || null
           : null;
-        return res.json({
+        const payload = {
           success: true,
           since: sinceIso,
-          realtimeTransport: serverless ? 'delta_polling' : 'sse',
+          realtimeTransport: transport,
           sseSupported: !serverless,
           recommendedPollMs: 10000,
           tickets: [],
@@ -28226,22 +28288,76 @@ export async function createExpressApp(options?: {
           globalConfigVersion: latestGlobalConfigVer,
           operationalDateWIB: todayWIB,
           serverTime: getNow().toISOString()
+        };
+        logSyncDeltaTiming({
+          requestId,
+          role: user.role,
+          transport,
+          status: 200,
+          timings: {
+            restricted: true,
+            leaveAccessMs,
+            rolePermMs,
+            notifMs,
+            totalMs: Date.now() - requestStartMs
+          }
         });
+        return res.json(payload);
       }
+
+      // Start independent metadata queries (role permissions & staff notifications) in parallel
+      // with Work Order delta/scope queries to eliminate sequential Supabase round-trips on Vercel.
+      const rolePermPromise = (() => {
+        const s = Date.now();
+        return getEffectiveRolePermissions().finally(() => {
+          rolePermMs = Date.now() - s;
+        });
+      })();
+      const staffNotifPromise = (() => {
+        const s = Date.now();
+        return getStaffNotificationsDelta(
+          {
+            isSupabaseMode: isSupabaseMode(),
+            isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+            localNotifications: (db.staffNotifications ||= [])
+          },
+          user.id,
+          sinceIso
+        )
+          .catch((notifErr: any) => {
+            console.warn('[SyncDelta][Fail-Open] Gagal memuat delta staff_notifications; sync WO tetap dilanjutkan:', notifErr?.message || notifErr);
+            return { notifications: [], unreadCount: 0, schemaMissing: false };
+          })
+          .finally(() => {
+            notifMs = Date.now() - s;
+          });
+      })();
 
       let changedRaw: any[] = [];
       let deletedIds: string[] = [];
       let scopedHeads: any[] = [];
 
+      const woStartMs = Date.now();
       if (isSupabaseMode()) {
         const [deltaRes, deletedRes, headsRes] = await Promise.all([
           getWorkOrdersUpdatedSinceFromSupabase(sinceIso),
           getDeletedWorkOrderIdsSinceFromSupabase(sinceIso),
           getScopedActiveWorkOrderHeadsFromSupabase()
         ]);
+        woQueriesMs = Date.now() - woStartMs;
         if (deltaRes.success && Array.isArray(deltaRes.data)) {
           changedRaw = deltaRes.data;
         } else if (!isLocalJsonModeAllowed()) {
+          // Ensure sibling promises never trigger unhandledRejection
+          void rolePermPromise.catch(() => {});
+          void staffNotifPromise.catch(() => {});
+          logSyncDeltaTiming({
+            requestId,
+            role: user.role,
+            transport,
+            status: 503,
+            timings: { leaveAccessMs, woQueriesMs, totalMs: Date.now() - requestStartMs, reason: 'wo_delta_unavailable' }
+          });
           return res.status(503).json({
             success: false,
             error: 'Database authoritative Supabase tidak tersedia saat delta sync.',
@@ -28268,6 +28384,7 @@ export async function createExpressApp(options?: {
           user,
           todayWIB
         );
+        woQueriesMs = Date.now() - woStartMs;
       }
 
       // Include any soft-deleted items appearing in changedRaw too
@@ -28291,13 +28408,35 @@ export async function createExpressApp(options?: {
           ...scopedUpdated.filter((t: any) => !t.isArchived).map((t: any) => String(t.id))
         ])
       ).filter(Boolean);
+      activeScopedCount = activeScopedIds.length;
 
       if (activeScopedIds.length > 0) {
+        const msgStartMs = Date.now();
         if (isSupabaseMode()) {
           const mDeltaRes = await getTicketMessagesDeltaForTicketsFromSupabase(activeScopedIds, sinceIso);
+          msgQueryMs = Date.now() - msgStartMs;
+          if (mDeltaRes.meta) {
+            rawMsgCount = mDeltaRes.meta.rawCount;
+            returnedMsgCount = mDeltaRes.meta.returnedCount;
+            msgSlicesCount = mDeltaRes.meta.slicesCount;
+            msgChunksCount = mDeltaRes.meta.chunksCount;
+          }
           if (mDeltaRes.success && Array.isArray(mDeltaRes.data)) {
             deltaMessages = mDeltaRes.data;
+            if (!mDeltaRes.meta) {
+              returnedMsgCount = deltaMessages.length;
+              rawMsgCount = deltaMessages.length;
+            }
           } else if (!isLocalJsonModeAllowed()) {
+            void rolePermPromise.catch(() => {});
+            void staffNotifPromise.catch(() => {});
+            logSyncDeltaTiming({
+              requestId,
+              role: user.role,
+              transport,
+              status: 503,
+              timings: { leaveAccessMs, woQueriesMs, msgQueryMs, activeScopedCount, totalMs: Date.now() - requestStartMs, reason: 'msg_delta_unavailable' }
+            });
             return res.status(503).json({
               success: false,
               error: 'Gagal mengambil delta pesan LiveChat dari Supabase.',
@@ -28319,6 +28458,8 @@ export async function createExpressApp(options?: {
               const ts = new Date(m.updatedAt || m.timestamp || 0).getTime();
               return !Number.isNaN(ts) && ts >= sinceMs;
             });
+            rawMsgCount = deltaMessages.length;
+            returnedMsgCount = deltaMessages.length;
           }
         } else {
           const activeIdSet = new Set(activeScopedIds);
@@ -28336,36 +28477,30 @@ export async function createExpressApp(options?: {
             const ts = new Date(m.updatedAt || m.timestamp || 0).getTime();
             return !Number.isNaN(ts) && ts >= sinceMs;
           });
+          msgQueryMs = Date.now() - msgStartMs;
+          rawMsgCount = deltaMessages.length;
+          returnedMsgCount = deltaMessages.length;
         }
       }
 
-      const rolePermBundle = await getEffectiveRolePermissions();
+      const [rolePermBundle, staffNotifDelta] = await Promise.all([
+        rolePermPromise,
+        staffNotifPromise
+      ]);
       const latestGlobalConfigVer = Array.isArray(db.globalConfigVersions) && db.globalConfigVersions.length > 0
         ? db.globalConfigVersions[0]?.versionNumber || null
         : null;
 
-      const staffNotifDelta = await getStaffNotificationsDelta(
-        {
-          isSupabaseMode: isSupabaseMode(),
-          isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-          localNotifications: (db.staffNotifications ||= [])
-        },
-        user.id,
-        sinceIso
-      ).catch((notifErr: any) => {
-        console.warn('[SyncDelta][Fail-Open] Gagal memuat delta staff_notifications; sync WO tetap dilanjutkan:', notifErr?.message || notifErr);
-        return { notifications: [], unreadCount: 0, schemaMissing: false };
-      });
       if ((staffNotifDelta as any).schemaMissing) {
         console.warn('[SyncDelta][Fail-Open] Tabel staff_notifications (Migrasi 026) belum tersedia; delta notifikasi dikosongkan dan /api/sync/delta tetap 200 OK.', {
           userId: user.id
         });
       }
 
-      return res.json({
+      const responseBody = {
         success: true,
         since: sinceIso,
-        realtimeTransport: serverless ? 'delta_polling' : 'sse',
+        realtimeTransport: transport,
         sseSupported: !serverless,
         recommendedPollMs: 10000,
         tickets: scopedUpdated,
@@ -28383,8 +28518,49 @@ export async function createExpressApp(options?: {
         globalConfigVersion: latestGlobalConfigVer,
         operationalDateWIB: todayWIB,
         serverTime: getNow().toISOString()
+      };
+      const serialized = JSON.stringify(responseBody);
+      logSyncDeltaTiming({
+        requestId,
+        role: user.role,
+        transport,
+        status: 200,
+        timings: {
+          leaveAccessMs,
+          woQueriesMs,
+          msgQueryMs,
+          rolePermMs,
+          notifMs,
+          totalMs: Date.now() - requestStartMs,
+          activeScopedCount,
+          ticketsCount: scopedUpdated.length,
+          deletedCount: deletedIds.length,
+          rawMsgCount,
+          returnedMsgCount,
+          msgSlicesCount,
+          msgChunksCount,
+          responseBytes: Buffer.byteLength(serialized, 'utf8')
+        }
       });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(serialized);
     } catch (err: any) {
+      logSyncDeltaTiming({
+        requestId,
+        role: user.role,
+        transport,
+        status: 500,
+        timings: {
+          leaveAccessMs,
+          woQueriesMs,
+          msgQueryMs,
+          rolePermMs,
+          notifMs,
+          totalMs: Date.now() - requestStartMs,
+          activeScopedCount,
+          reason: 'delta_sync_error'
+        }
+      });
       return res.status(500).json({
         success: false,
         error: err?.message || 'Gagal menjalankan delta sync.',

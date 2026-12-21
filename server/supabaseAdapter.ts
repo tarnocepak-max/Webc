@@ -6579,20 +6579,77 @@ export async function getTicketMessagesForTicketsFromSupabase(ticketIds: string[
   }
 }
 
+export interface SyncDeltaMessagesMeta {
+  durationMs: number;
+  rawCount: number;
+  returnedCount: number;
+  filteredOutCount: number;
+  slicesCount: number;
+  chunksCount: number;
+  lookbackHours: number;
+  filterApplied: boolean;
+}
+
+/**
+ * Filters a mapped list of ticket_messages rows down to entries created OR updated
+ * (e.g. receipt updates setting payload.updatedAt) at or after `sinceIso`.
+ * Fails open (returns all rows) if `sinceIso` is missing or unparseable, or if a
+ * specific row has no parseable timestamps, so zero messages/receipts are dropped.
+ */
+export function filterTicketMessagesDeltaSince(
+  messages: any[],
+  sinceIso?: string | null
+): any[] {
+  if (!Array.isArray(messages) || messages.length === 0) return [];
+  const sinceMs = sinceIso ? Date.parse(String(sinceIso)) : NaN;
+  if (!Number.isFinite(sinceMs)) return messages;
+
+  return messages.filter((msg) => {
+    if (!msg) return false;
+    const createdRaw = msg.timestamp ?? msg.created_at;
+    const updatedRaw = msg.updatedAt ?? msg.updated_at ?? msg.payload?.updatedAt;
+    const createdMs = createdRaw ? Date.parse(String(createdRaw)) : NaN;
+    const updatedMs = updatedRaw ? Date.parse(String(updatedRaw)) : NaN;
+    if (!Number.isFinite(createdMs) && !Number.isFinite(updatedMs)) {
+      return true;
+    }
+    return (
+      (Number.isFinite(createdMs) && createdMs >= sinceMs) ||
+      (Number.isFinite(updatedMs) && updatedMs >= sinceMs)
+    );
+  });
+}
+
 export async function getTicketMessagesDeltaForTicketsFromSupabase(
   ticketIds: string[],
-  sinceIso: string
-): Promise<SupabaseOpResult<any[]>> {
+  sinceIso: string,
+  options?: { filterChangedSince?: boolean }
+): Promise<SupabaseOpResult<any[]> & { meta?: SyncDeltaMessagesMeta }> {
+  const startedAt = Date.now();
   const client = getSupabaseBackendClient();
   if (!client) {
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
   const cleanIds = Array.from(new Set((ticketIds || []).map(x => String(x || '').trim()).filter(Boolean)));
   if (cleanIds.length === 0) {
-    return { success: true, data: [] };
+    return {
+      success: true,
+      data: [],
+      meta: {
+        durationMs: Date.now() - startedAt,
+        rawCount: 0,
+        returnedCount: 0,
+        filteredOutCount: 0,
+        slicesCount: 0,
+        chunksCount: 0,
+        lookbackHours: 24,
+        filterApplied: options?.filterChangedSince !== false
+      }
+    };
   }
   try {
-    // Include messages created >= sinceIso AND recent messages in the last 24h on scoped tickets so receipt updates are also synchronized.
+    // Include messages created >= sinceIso AND recent messages in the last 24h on scoped tickets so receipt updates
+    // (which update payload.updatedAt without changing created_at) are never missed before post-map delta filtering.
     // Query newest-first with deterministic .range() chunk pagination so newest messages are NEVER dropped past 400 rows.
     const receiptLookbackMs = Date.now() - 24 * 60 * 60 * 1000;
     const sinceMs = new Date(sinceIso).getTime();
@@ -6604,9 +6661,13 @@ export async function getTicketMessagesDeltaForTicketsFromSupabase(
     const sliceSize = 150;
     const CHUNK_SIZE = 1000;
     const MAX_CHUNKS = 10;
+    let slicesCount = 0;
+    let chunksCount = 0;
     for (let i = 0; i < cleanIds.length; i += sliceSize) {
+      slicesCount += 1;
       const slice = cleanIds.slice(i, i + sliceSize);
       for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+        chunksCount += 1;
         const start = chunkIdx * CHUNK_SIZE;
         const end = start + CHUNK_SIZE - 1;
         const { data, error } = await client
@@ -6630,9 +6691,24 @@ export async function getTicketMessagesDeltaForTicketsFromSupabase(
         }
       }
     }
+    const rawSorted = Array.from(deduped.values()).sort(compareTicketMessagesChronological);
+    const shouldFilter = options?.filterChangedSince !== false && !Number.isNaN(sinceMs);
+    const finalMessages = shouldFilter
+      ? filterTicketMessagesDeltaSince(rawSorted, sinceIso)
+      : rawSorted;
     return {
       success: true,
-      data: Array.from(deduped.values()).sort(compareTicketMessagesChronological)
+      data: finalMessages,
+      meta: {
+        durationMs: Date.now() - startedAt,
+        rawCount: rawSorted.length,
+        returnedCount: finalMessages.length,
+        filteredOutCount: rawSorted.length - finalMessages.length,
+        slicesCount,
+        chunksCount,
+        lookbackHours: 24,
+        filterApplied: shouldFilter
+      }
     };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };

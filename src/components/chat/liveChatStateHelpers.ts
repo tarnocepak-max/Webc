@@ -183,6 +183,112 @@ export function mergeTicketMessagesSafe(
   });
 }
 
+export interface DeltaMessagesDiffResult {
+  newMessages: TicketMessage[];
+  changedMessages: TicketMessage[];
+  allChanged: TicketMessage[];
+}
+
+function areStringArraysEqualAsSet(a?: string[] | null, b?: string[] | null): boolean {
+  const listA = Array.isArray(a) ? a : [];
+  const listB = Array.isArray(b) ? b : [];
+  if (listA.length === 0 && listB.length === 0) return true;
+  const setA = new Set(listA.map(String));
+  const setB = new Set(listB.map(String));
+  if (setA.size !== setB.size) return false;
+  for (const item of setA) {
+    if (!setB.has(item)) return false;
+  }
+  return true;
+}
+
+/**
+ * Classifies incoming delta messages against the current in-memory message list so
+ * idle polls returning already-synced messages skip redundant full sorts, React re-renders,
+ * unread summary refetches, and duplicate realtime fan-out events.
+ */
+export function diffChangedDeltaTicketMessages(
+  existing: TicketMessage[],
+  incoming: TicketMessage[]
+): DeltaMessagesDiffResult {
+  if (!Array.isArray(incoming) || incoming.length === 0) {
+    return { newMessages: [], changedMessages: [], allChanged: [] };
+  }
+  const byId = new Map<string, TicketMessage>();
+  const byClientId = new Map<string, TicketMessage>();
+  if (Array.isArray(existing)) {
+    for (const m of existing) {
+      if (!m) continue;
+      const id = String(m.id || '').trim();
+      const cid = String(m.clientMessageId || '').trim();
+      if (id) byId.set(id, m);
+      if (cid) byClientId.set(cid, m);
+    }
+  }
+
+  const newMessages: TicketMessage[] = [];
+  const changedMessages: TicketMessage[] = [];
+  const allChanged: TicketMessage[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const msg of incoming) {
+    if (!msg) continue;
+    const rawId = String(msg.id || '').trim();
+    const rawCid = String(msg.clientMessageId || '').trim();
+    if (!rawId && !rawCid) continue;
+    const dedupeKey = rawId || `client:${rawCid}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const prev = (rawId ? byId.get(rawId) : undefined) || (rawCid ? byClientId.get(rawCid) : undefined);
+    if (!prev) {
+      newMessages.push(msg);
+      allChanged.push(msg);
+      continue;
+    }
+
+    const prevId = String(prev.id || '').trim();
+    const prevIsOptimistic = isOptimisticDraftMessage(prev);
+    const nextIsOptimistic = isOptimisticDraftMessage(msg);
+    const upgradedFromOptimistic = prevIsOptimistic && !nextIsOptimistic;
+    const idChanged = Boolean(rawId && prevId && rawId !== prevId && !nextIsOptimistic);
+    const textChanged = String(prev.text ?? '') !== String(msg.text ?? '');
+    const categoryChanged =
+      String(msg.category || '').trim().length > 0 &&
+      String(msg.category || '').trim().toUpperCase() !== 'UNCLASSIFIED' &&
+      String(prev.category || '').trim().toUpperCase() !== String(msg.category || '').trim().toUpperCase();
+    const deliveredChanged = !areStringArraysEqualAsSet(prev.deliveredTo, msg.deliveredTo);
+    const readChanged = !areStringArraysEqualAsSet(prev.readBy, msg.readBy);
+    const prevAttLen = Array.isArray(prev.attachments) ? prev.attachments.length : 0;
+    const nextAttLen = Array.isArray(msg.attachments) ? msg.attachments.length : 0;
+    const attachmentsChanged = prevAttLen !== nextAttLen;
+    const updatedAtChanged =
+      Boolean(msg.updatedAt) &&
+      String(msg.updatedAt) !== String(prev.updatedAt || '');
+    const statusChanged =
+      Boolean(msg.deliveryStatus) &&
+      msg.deliveryStatus !== prev.deliveryStatus &&
+      !prevIsOptimistic;
+
+    if (
+      upgradedFromOptimistic ||
+      idChanged ||
+      textChanged ||
+      categoryChanged ||
+      deliveredChanged ||
+      readChanged ||
+      attachmentsChanged ||
+      updatedAtChanged ||
+      statusChanged
+    ) {
+      changedMessages.push(msg);
+      allChanged.push(msg);
+    }
+  }
+
+  return { newMessages, changedMessages, allChanged };
+}
+
 export function hasTicketInstallerAssignment(ticket: Ticket | null | undefined): boolean {
   if (!ticket) return false;
   const anyTicket = ticket as any;

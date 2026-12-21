@@ -2833,6 +2833,7 @@ export class SupabaseRepository {
     eventType: string;
     record: any;
     timestamp?: string;
+    source?: string;
   }) {
     if (!eventPayload) return;
     this.sseLastEventAt = eventPayload.timestamp || new Date().toISOString();

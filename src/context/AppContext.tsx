@@ -121,6 +121,7 @@ import {
   computeTicketChatMetadataMonotonic,
   createProcessedChatMessageLedger,
   createTicketMessagesSnapshotStore,
+  diffChangedDeltaTicketMessages,
   getAuthoritativeChatMessageCount,
   isTicketRefreshStillCurrent,
   mergeTicketMessagesSafe,
@@ -1208,6 +1209,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const centralBootAbortRef = useRef<AbortController | null>(null);
   const deltaSyncAbortRef = useRef<AbortController | null>(null);
   const deltaSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deltaSyncInFlightRef = useRef<boolean>(false);
+  const scheduleNextDeltaPollRef = useRef<(() => void) | null>(null);
   const phase3IdleTimerRef = useRef<number | null>(null);
   const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
   const explicitDataReloadRef = useRef<boolean>(false);
@@ -1853,7 +1856,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubReconnect = supabaseDb.subscribeReconnect(() => {
       if (!isLoggedInRef.current || currentUserRef.current?.mustChangePassword) return;
       setLiveChatReconnectVersion(v => v + 1);
-      runDeltaSync({ force: true, silent: true }).catch(() => {});
+      // Coalesce with handleOnline via dedupedFetch('sync:delta') so reconnect never aborts & doubles requests
+      runDeltaSync({ silent: true }).catch(() => {});
       void refreshLiveChatUnreadSummary({ force: true });
       scheduleKpiRefreshRef.current?.();
       authenticatedFetch('/api/livechat/presence')
@@ -1891,7 +1895,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isLoggedIn, currentUser?.id]);
 
   const notifyIncomingChatMessages = React.useCallback(
-    (msgs: TicketMessage[], options?: { fromSse?: boolean }) => {
+    (msgs: TicketMessage[], options?: { fromSse?: boolean; fromDelta?: boolean }) => {
       const uid = String(currentUserRef.current?.id || '').trim();
       const role = currentUserRef.current?.role;
       if (!isLoggedInRef.current || !uid || !Array.isArray(msgs) || msgs.length === 0) return;
@@ -1899,6 +1903,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const lookup = activeScopedLookupRef.current;
       const freshIncoming: Array<{ message: TicketMessage; ticketId: string }> = [];
       const recencyCutoffMs = Date.now() - 5 * 60 * 1000;
+      const isBackendScoped = Boolean(options?.fromSse || options?.fromDelta);
 
       for (const m of msgs) {
         if (!m || !m.id) continue;
@@ -1927,14 +1932,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               knownChatMessageIdsRef.current.add(m.id);
               continue;
             }
-            if (options?.fromSse && (role === 'dispatch' || role === 'super_admin')) {
+            if (isBackendScoped && (role === 'dispatch' || role === 'super_admin' || options?.fromDelta)) {
               resolvedId = matchedTicket.id;
             } else {
               knownChatMessageIdsRef.current.add(m.id);
               continue;
             }
-          } else if (options?.fromSse && m.ticketId) {
-            // Backend SSE stream already enforced strict RBAC via checkTicketAccess
+          } else if (isBackendScoped && m.ticketId) {
+            // Backend SSE stream and /api/sync/delta already enforced strict RBAC via checkOperationalTicketAccess
             resolvedId = m.ticketId;
           } else {
             continue;
@@ -2071,11 +2076,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('SYNCING');
       setDatabaseStatus('connecting');
       if (ticketsRef.current.length > 0) {
-        runDeltaSync({ force: true, silent: true }).catch(() => {});
+        // Non-force call coalesces with supabaseDb online reconnect subscriber via dedupedFetch('sync:delta')
+        runDeltaSync({ silent: true }).catch(() => {});
         scheduleKpiRefreshRef.current?.();
       } else {
         refreshDatabaseData({ userInitiated: false, silent: true }).catch(() => {});
       }
+      scheduleNextDeltaPollRef.current?.();
     };
     const handleOffline = () => {
       setIsBrowserOnline(false);
@@ -2084,6 +2091,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deltaSyncAbortRef.current.abort();
         deltaSyncAbortRef.current = null;
       }
+      deltaSyncInFlightRef.current = false;
       setSyncStatus('OFFLINE');
       setDatabaseStatus('offline');
     };
@@ -2094,6 +2102,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession() || !navigator.onLine) return;
       if (currentUserRef.current?.mustChangePassword) return;
+      scheduleNextDeltaPollRef.current?.();
       if (shouldThrottleViewRevalidation('window:focus', GLOBAL_AUTO_SYNC_INTERVAL_MS)) return;
       if (ticketsRef.current.length > 0) {
         runDeltaSync({ silent: true }).catch(() => {});
@@ -2380,6 +2389,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'ticket_messages',
           onPayload: (payload) => {
             if (isCancelled || !payload) return;
+            // Messages emitted from runDeltaSync were already diffed, merged, and notified once as a batch
+            if (payload.source === 'delta_sync') return;
             const rec = payload.record || payload.new || payload;
             if (payload.eventType === 'DELIVERY_RECEIPT' && rec?.ticketId && rec?.userId) {
               const receiverId = String(rec.userId);
@@ -2685,9 +2696,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Global Auto-Sync Coordinator (10-second base interval):
+    // Single-Owner Global Auto-Sync Coordinator (10-second base interval):
     // - Keeps SSE as primary realtime push and runs lightweight incremental Delta Sync every 10s as periodic catch-up & fallback.
-    // - Applies bounded exponential backoff on failures so background polling never loops aggressively.
+    // - Enforces strict single-flight per session (never overlaps an in-flight delta request).
+    // - Uses a single bounded exponential backoff on failures (no competing retry timers).
     // - Pauses automatically when offline, hidden, or logged out, and cleans up on unmount/logout.
     let deltaPollTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNextDeltaPoll = () => {
@@ -2696,6 +2708,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearTimeout(deltaPollTimer);
         deltaPollTimer = null;
       }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
       const rtStatus = supabaseDb.getRealtimeStatus();
       const baseMs = rtStatus.transport === 'delta_polling'
         ? Math.max(5_000, rtStatus.recommendedPollMs || GLOBAL_AUTO_SYNC_INTERVAL_MS)
@@ -2712,7 +2727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           (typeof navigator === 'undefined' || navigator.onLine) &&
           (typeof document === 'undefined' || document.visibilityState === 'visible') &&
           !currentUserRef.current?.mustChangePassword &&
-          !deltaSyncRetryTimerRef.current;
+          !deltaSyncInFlightRef.current;
 
         if (canPoll) {
           try {
@@ -2723,13 +2738,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           } catch {}
         }
-        scheduleNextDeltaPoll();
+        // Only schedule if an active request didn't already defer scheduling to its finally block
+        if (!deltaSyncInFlightRef.current) {
+          scheduleNextDeltaPoll();
+        }
       }, delayMs);
     };
+    scheduleNextDeltaPollRef.current = scheduleNextDeltaPoll;
     scheduleNextDeltaPoll();
 
     return () => {
       isCancelled = true;
+      scheduleNextDeltaPollRef.current = null;
+      deltaSyncInFlightRef.current = false;
       domainCoordinator.dispose();
       cancelPendingDeltaRetry();
       if (deltaPollTimer) {
@@ -2974,6 +2995,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     autoGpsAttemptKeyRef.current = '';
     lastGpsDialogErrorKeyRef.current = '';
     cancelPendingDeltaRetry();
+    scheduleNextDeltaPollRef.current = null;
+    deltaSyncInFlightRef.current = false;
     syncSeqGuardRef.current.reset();
     resetWoSyncEngineState();
     clearInFlightFetch('sync:delta');
@@ -3319,6 +3342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deltaSyncAbortRef.current.abort();
         deltaSyncAbortRef.current = null;
       }
+      deltaSyncInFlightRef.current = false;
       clearInFlightFetch('sync:delta');
     }
 
@@ -3350,7 +3374,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           })
         : null;
+      const clientFetchStartMs = Date.now();
+      let serverRequestId: string | null = null;
+      let clientResponseMs = 0;
+      let clientMergeMs = 0;
+      let deltaRawMsgCount = 0;
+      let deltaChangedMsgCount = 0;
+      let deltaNewMsgCount = 0;
       try {
+        deltaSyncInFlightRef.current = true;
         cancelPendingDeltaRetry();
         setSyncStatus('SYNCING');
         if (deltaOpId) {
@@ -3367,7 +3399,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           { signal: controller.signal },
           { timeoutMs: 18_000 }
         );
+        serverRequestId = res.headers?.get?.('x-request-id') || null;
         const parsedDelta = await parseSafeApiResponse<any>(res, '/api/sync/delta');
+        clientResponseMs = Date.now() - clientFetchStartMs;
         if (
           controller.signal.aborted ||
           !isLoggedInRef.current ||
@@ -3538,57 +3572,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
+        deltaRawMsgCount = deltaMessages.length;
         if (deltaMessages.length > 0) {
-          deltaMessages.forEach(m => {
-            if (m?.id) knownChatMessageIdsRef.current.add(m.id);
-          });
-          const mergedDeltaMsgsSnapshot = commitTicketMessages(prev =>
-            mergeTicketMessagesSafe(prev, deltaMessages)
-          );
-          // Record ledger & compute countInfo/category outcomes strictly OUTSIDE setTickets (StrictMode purity)
-          const deltaMessageOutcomes = recordMessagesWithCategoryOutcomes(
-            processedChatMessageLedgerRef.current,
-            ticketsRef.current,
+          const mergeStartMs = Date.now();
+          const { newMessages, changedMessages, allChanged } = diffChangedDeltaTicketMessages(
+            ticketMessagesRef.current,
             deltaMessages
           );
-          const metaSnapshot = captureChatMetadataSnapshot({
-            countInfoByTicketId: ticketChatCountInfoRef.current,
-            partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
-            completeHistoryTicketIds: completeHistoryTicketIdsRef.current
-          });
-          const deltaBaselineTickets = buildChatBaselineTickets(deltaMessages);
-          const deltaReconciled = computeSyncedTicketsMetadataFromMessages(
-            deltaBaselineTickets,
-            deltaMessages,
-            mergedDeltaMsgsSnapshot,
-            {
-              ...metaSnapshot,
-              messageOutcomes: deltaMessageOutcomes
+          deltaNewMsgCount = newMessages.length;
+          deltaChangedMsgCount = allChanged.length;
+
+          if (allChanged.length > 0) {
+            // Mark already-known modified messages (e.g. receipt updates) before notifying strictly new messages
+            changedMessages.forEach(m => {
+              if (m?.id) knownChatMessageIdsRef.current.add(m.id);
+            });
+            const mergedDeltaMsgsSnapshot = commitTicketMessages(prev =>
+              mergeTicketMessagesSafe(prev, allChanged)
+            );
+            // Record ledger & compute countInfo/category outcomes strictly OUTSIDE setTickets (StrictMode purity)
+            const deltaMessageOutcomes = recordMessagesWithCategoryOutcomes(
+              processedChatMessageLedgerRef.current,
+              ticketsRef.current,
+              allChanged
+            );
+            const metaSnapshot = captureChatMetadataSnapshot({
+              countInfoByTicketId: ticketChatCountInfoRef.current,
+              partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+              completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+            });
+            const deltaBaselineTickets = buildChatBaselineTickets(allChanged);
+            const deltaReconciled = computeSyncedTicketsMetadataFromMessages(
+              deltaBaselineTickets,
+              allChanged,
+              mergedDeltaMsgsSnapshot,
+              {
+                ...metaSnapshot,
+                messageOutcomes: deltaMessageOutcomes
+              }
+            );
+            commitChatMetadataUpdates(
+              deltaReconciled.countInfoUpdates,
+              deltaReconciled.chatMetaUpdates
+            );
+            setTickets(prevTickets =>
+              syncTicketsMetadataFromMessages(prevTickets, allChanged, mergedDeltaMsgsSnapshot, {
+                countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+                messageOutcomes: deltaMessageOutcomes,
+                partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
+                completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
+                mutateCountInfo: false
+              })
+            );
+            triggerDeliveryReceiptsForMessages(allChanged);
+            void refreshLiveChatUnreadSummary();
+            if (newMessages.length > 0) {
+              // Notify ALL genuinely new incoming messages (never truncated to slice(-10))
+              notifyIncomingChatMessages(newMessages, { fromDelta: true });
             }
-          );
-          commitChatMetadataUpdates(
-            deltaReconciled.countInfoUpdates,
-            deltaReconciled.chatMetaUpdates
-          );
-          setTickets(prevTickets =>
-            syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot, {
-              countInfoByTicketId: metaSnapshot.countInfoByTicketId,
-              messageOutcomes: deltaMessageOutcomes,
-              partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
-              completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
-              mutateCountInfo: false
-            })
-          );
-          triggerDeliveryReceiptsForMessages(deltaMessages);
-          void refreshLiveChatUnreadSummary();
-          deltaMessages.slice(-10).forEach(dm => {
+            const latestEvtMsg = newMessages.length > 0 ? newMessages[newMessages.length - 1] : allChanged[allChanged.length - 1];
             supabaseDb.dispatchExternalRealtimeEvent({
               table: 'ticket_messages',
-              eventType: 'INSERT',
-              record: dm,
-              timestamp: data.serverTime
+              eventType: newMessages.length > 0 ? 'INSERT' : 'UPDATE',
+              record: latestEvtMsg,
+              timestamp: data.serverTime,
+              source: 'delta_sync'
             });
-          });
+          } else if (unreadSummaryErrorRef.current) {
+            void refreshLiveChatUnreadSummary();
+          }
+          clientMergeMs = Date.now() - mergeStartMs;
         } else if (unreadSummaryErrorRef.current) {
           void refreshLiveChatUnreadSummary();
         }
@@ -3658,6 +3711,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             totalCount: null
           });
         }
+        if (
+          typeof window !== 'undefined' &&
+          (window as any).__LIVECHAT_TIMING_DEBUG__ === true
+        ) {
+          console.debug('[SyncDelta][ClientTiming]', {
+            requestId: serverRequestId,
+            fetchMs: clientResponseMs,
+            mergeMs: clientMergeMs,
+            totalMs: Date.now() - clientFetchStartMs,
+            ticketsCount: updatedTickets.length,
+            rawMsgCount: deltaRawMsgCount,
+            changedMsgCount: deltaChangedMsgCount,
+            newMsgCount: deltaNewMsgCount
+          });
+        }
       } catch (err: any) {
         if (err?.name === 'AbortError') {
           if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
@@ -3679,28 +3747,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         supabaseDb.setDeltaPollingSyncOutcome(false, { error: errMsg, attempt: syncRetryCountRef.current });
         setSyncStatus('ERROR');
         setSyncError(errMsg);
-
-        if (
-          navigator.onLine &&
-          document.visibilityState === 'visible' &&
-          hasActiveAuthSession() &&
-          !currentUserRef.current?.mustChangePassword
-        ) {
-          const cappedExponent = Math.min(syncRetryCountRef.current - 1, 5);
-          const baseBackoff = Math.min(120_000, 4_000 * Math.pow(2, cappedExponent));
-          const jitter = Math.floor(Math.random() * 1500);
-          const retryDelayMs = baseBackoff + jitter;
-          cancelPendingDeltaRetry();
-          deltaSyncRetryTimerRef.current = setTimeout(() => {
-            deltaSyncRetryTimerRef.current = null;
-            if (navigator.onLine && document.visibilityState === 'visible' && hasActiveAuthSession()) {
-              void runDeltaSync({ silent: true });
-            }
-          }, retryDelayMs);
-        }
+        // Single backoff owner: clear any legacy retry timer and let scheduleNextDeltaPoll apply bounded exponential backoff
+        cancelPendingDeltaRetry();
       } finally {
-        if (deltaSyncAbortRef.current === controller) {
+        const isOwner = deltaSyncAbortRef.current === controller;
+        if (isOwner) {
           deltaSyncAbortRef.current = null;
+          deltaSyncInFlightRef.current = false;
+          if (
+            isLoggedInRef.current &&
+            hasActiveAuthSession() &&
+            (typeof navigator === 'undefined' || navigator.onLine) &&
+            (typeof document === 'undefined' || document.visibilityState === 'visible')
+          ) {
+            scheduleNextDeltaPollRef.current?.();
+          }
         }
       }
     });

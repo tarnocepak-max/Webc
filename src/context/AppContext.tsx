@@ -111,15 +111,22 @@ import {
   shouldAdvanceWatermark
 } from '../services/globalRealtimeSyncService';
 import {
+  applyPendingChatMetaOverlay,
+  captureChatMetadataSnapshot,
   computeEffectiveUnreadCountsByTicket,
+  computeKendalaReportReconciliation,
+  computeSendTicketMessageReconciliation,
+  computeSyncedTicketsMetadataFromMessages,
   createProcessedChatMessageLedger,
   createTicketMessagesSnapshotStore,
   isTicketRefreshStillCurrent,
   mergeTicketMessagesSafe,
   reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
+  recordMessagesInProcessedLedger,
   syncTicketsMetadataFromMessages,
   TicketChatCountInfo,
+  TicketChatMetadataFields,
   toSafeMessageTimestampMs
 } from '../components/chat/liveChatStateHelpers';
 
@@ -1356,6 +1363,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetTicketMessages();
       processedChatMessageLedgerRef.current.clear();
       ticketChatCountInfoRef.current.clear();
+      pendingTicketChatMetaRef.current.clear();
       partialHistoryTicketIdsRef.current.clear();
       completeHistoryTicketIdsRef.current.clear();
       setServerUnreadByTicket(null);
@@ -1378,6 +1386,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetTicketMessages();
       processedChatMessageLedgerRef.current.clear();
       ticketChatCountInfoRef.current.clear();
+      pendingTicketChatMetaRef.current.clear();
       partialHistoryTicketIdsRef.current.clear();
       completeHistoryTicketIdsRef.current.clear();
       setServerUnreadByTicket(null);
@@ -1581,6 +1590,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const processedChatMessageLedgerRef = React.useRef(createProcessedChatMessageLedger());
   const ticketChatCountInfoRef = React.useRef<Map<string, TicketChatCountInfo>>(new Map());
+  const pendingTicketChatMetaRef = React.useRef<Map<string, TicketChatMetadataFields>>(new Map());
   const partialHistoryTicketIdsRef = React.useRef<Set<string>>(new Set());
   const completeHistoryTicketIdsRef = React.useRef<Set<string>>(new Set());
 
@@ -1589,9 +1599,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!cleanId) return;
     processedChatMessageLedgerRef.current.deleteTicket(cleanId);
     ticketChatCountInfoRef.current.delete(cleanId);
+    pendingTicketChatMetaRef.current.delete(cleanId);
     partialHistoryTicketIdsRef.current.delete(cleanId);
     completeHistoryTicketIdsRef.current.delete(cleanId);
   }, []);
+
+  // Prune monotonic same-tick chat metadata overlays once React has committed them to `tickets`
+  useEffect(() => {
+    const pending = pendingTicketChatMetaRef.current;
+    if (pending.size === 0 || tickets.length === 0) return;
+    const byId = new Map<string, Ticket>();
+    for (const t of tickets) {
+      if (t?.id) byId.set(t.id, t);
+    }
+    for (const [id, meta] of Array.from(pending.entries())) {
+      const committed = byId.get(id);
+      if (!committed) {
+        pending.delete(id);
+        continue;
+      }
+      const committedCount = Math.max(0, Number(committed.chatMessagesCount) || 0);
+      const pendingCount = Math.max(0, Number(meta.chatMessagesCount) || 0);
+      const committedTs = toSafeMessageTimestampMs(committed.lastMessageAt);
+      const pendingTs = toSafeMessageTimestampMs(meta.lastMessageAt);
+      const metaCategoryClean = String(meta.chatCategory || '').trim();
+      const committedCategoryClean = String(committed.chatCategory || '').trim();
+      const categoryCommitted =
+        !metaCategoryClean ||
+        metaCategoryClean.toUpperCase() === 'UNCLASSIFIED' ||
+        committedCategoryClean === metaCategoryClean;
+      if (committedCount >= pendingCount && committedTs >= pendingTs && categoryCommitted) {
+        pending.delete(id);
+      }
+    }
+  }, [tickets]);
+
+  const buildChatBaselineTickets = React.useCallback(
+    (incomingMessages: TicketMessage[], explicitTicketId?: string): Ticket[] => {
+      const targetIds = new Set<string>();
+      const targetWos = new Set<string>();
+      if (explicitTicketId) targetIds.add(String(explicitTicketId));
+      for (const m of incomingMessages) {
+        if (!m) continue;
+        if (m.ticketId) targetIds.add(String(m.ticketId));
+        const woUpper = String(m.woNumber || '').trim().toUpperCase();
+        if (woUpper) targetWos.add(woUpper);
+      }
+      const matched: Ticket[] = [];
+      for (const t of ticketsRef.current) {
+        if (!t) continue;
+        const woUpper = String(t.woNumber || '').trim().toUpperCase();
+        if ((t.id && targetIds.has(String(t.id))) || (woUpper && targetWos.has(woUpper))) {
+          matched.push(applyPendingChatMetaOverlay(t, pendingTicketChatMetaRef.current.get(t.id)));
+        }
+      }
+      return matched;
+    },
+    []
+  );
+
+  const commitChatMetadataUpdates = React.useCallback(
+    (
+      countInfoUpdates: ReadonlyMap<string, TicketChatCountInfo>,
+      chatMetaUpdates: ReadonlyMap<string, TicketChatMetadataFields>
+    ) => {
+      for (const [id, info] of countInfoUpdates.entries()) {
+        ticketChatCountInfoRef.current.set(id, info);
+      }
+      for (const [id, meta] of chatMetaUpdates.entries()) {
+        pendingTicketChatMetaRef.current.set(id, meta);
+      }
+    },
+    []
+  );
 
   const activeScopedLookupRef = React.useRef<{ byId: Set<string>; woToId: Map<string, string> }>({
     byId: new Set(),
@@ -2219,12 +2299,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const mergedMsgsSnapshot = commitTicketMessages(prev =>
                 mergeTicketMessagesSafe(prev, [incomingMsg])
               );
+              // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
+              recordMessagesInProcessedLedger(
+                processedChatMessageLedgerRef.current,
+                ticketsRef.current,
+                [incomingMsg]
+              );
+              const metaSnapshot = captureChatMetadataSnapshot({
+                countInfoByTicketId: ticketChatCountInfoRef.current,
+                partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+                completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+              });
+              const sseBaselineTickets = buildChatBaselineTickets([incomingMsg]);
+              const sseReconciled = computeSyncedTicketsMetadataFromMessages(
+                sseBaselineTickets,
+                [incomingMsg],
+                mergedMsgsSnapshot,
+                metaSnapshot
+              );
+              commitChatMetadataUpdates(
+                sseReconciled.countInfoUpdates,
+                sseReconciled.chatMetaUpdates
+              );
               setTickets(prevTickets =>
                 syncTicketsMetadataFromMessages(prevTickets, [incomingMsg], mergedMsgsSnapshot, {
-                  countInfoByTicketId: ticketChatCountInfoRef.current,
-                  ledger: processedChatMessageLedgerRef.current,
-                  partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
-                  completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+                  countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+                  partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
+                  completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
+                  mutateCountInfo: false
                 })
               );
               // Clear active typing indicator for sender of incoming message
@@ -2799,6 +2901,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     knownChatMessageIdsRef.current.clear();
     processedChatMessageLedgerRef.current.clear();
     ticketChatCountInfoRef.current.clear();
+    pendingTicketChatMetaRef.current.clear();
     partialHistoryTicketIdsRef.current.clear();
     completeHistoryTicketIdsRef.current.clear();
     notifiedChatSoundIdsRef.current.clear();
@@ -3300,12 +3403,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const mergedDeltaMsgsSnapshot = commitTicketMessages(prev =>
             mergeTicketMessagesSafe(prev, deltaMessages)
           );
+          // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
+          recordMessagesInProcessedLedger(
+            processedChatMessageLedgerRef.current,
+            ticketsRef.current,
+            deltaMessages
+          );
+          const metaSnapshot = captureChatMetadataSnapshot({
+            countInfoByTicketId: ticketChatCountInfoRef.current,
+            partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+            completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+          });
+          const deltaBaselineTickets = buildChatBaselineTickets(deltaMessages);
+          const deltaReconciled = computeSyncedTicketsMetadataFromMessages(
+            deltaBaselineTickets,
+            deltaMessages,
+            mergedDeltaMsgsSnapshot,
+            metaSnapshot
+          );
+          commitChatMetadataUpdates(
+            deltaReconciled.countInfoUpdates,
+            deltaReconciled.chatMetaUpdates
+          );
           setTickets(prevTickets =>
             syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot, {
-              countInfoByTicketId: ticketChatCountInfoRef.current,
-              ledger: processedChatMessageLedgerRef.current,
-              partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
-              completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+              countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+              partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
+              completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
+              mutateCountInfo: false
             })
           );
           triggerDeliveryReceiptsForMessages(deltaMessages);
@@ -8590,6 +8715,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
       if ((res.data && res.data.id) || incomingMsg) {
+        // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
+        const isNewlyProcessed = incomingMsg
+          ? processedChatMessageLedgerRef.current.record(ticketId, incomingMsg)
+          : false;
+        const metaSnapshot = captureChatMetadataSnapshot({
+          countInfoByTicketId: ticketChatCountInfoRef.current,
+          partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+          completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+        });
+        const kendalaBaselineTickets = buildChatBaselineTickets(
+          incomingMsg ? [incomingMsg] : [],
+          ticketId
+        );
+        const kendalaReconciled = computeKendalaReportReconciliation({
+          tickets: kendalaBaselineTickets,
+          ticketId,
+          serverTicket: res.data || null,
+          messageEntry: incomingMsg,
+          mergedMessages: mergedAfterKendala,
+          isNewlyProcessed,
+          ...metaSnapshot
+        });
+        commitChatMetadataUpdates(
+          kendalaReconciled.countInfoUpdates,
+          kendalaReconciled.chatMetaUpdates
+        );
         setTickets(prev =>
           reconcileKendalaReportMetadata({
             tickets: prev,
@@ -8597,10 +8748,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             serverTicket: res.data || null,
             messageEntry: incomingMsg,
             mergedMessages: mergedAfterKendala,
-            ledger: processedChatMessageLedgerRef.current,
-            countInfoByTicketId: ticketChatCountInfoRef.current,
-            partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
-            completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+            isNewlyProcessed,
+            countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+            partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
+            completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
+            mutateCountInfo: false
           })
         );
       }
@@ -9035,6 +9187,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         mergeTicketMessagesSafe(prev, [savedMessage])
       );
 
+      // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
+      const isNewlyProcessed = processedChatMessageLedgerRef.current.record(ticketId, savedMessage);
+      const metaSnapshot = captureChatMetadataSnapshot({
+        countInfoByTicketId: ticketChatCountInfoRef.current,
+        partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+        completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+      });
+      const sendBaselineTickets = buildChatBaselineTickets([savedMessage], ticketId);
+      const sendReconciled = computeSendTicketMessageReconciliation({
+        tickets: sendBaselineTickets,
+        ticketId,
+        savedMessage,
+        mergedMessages: mergedAfterSend,
+        serverTicket: json.ticket || null,
+        deduplicated: Boolean(json.deduplicated),
+        effectiveCategory: effectiveCategory || undefined,
+        isNewlyProcessed,
+        ...metaSnapshot
+      });
+      commitChatMetadataUpdates(
+        sendReconciled.countInfoUpdates,
+        sendReconciled.chatMetaUpdates
+      );
+
       setTickets(prev =>
         reconcileSendTicketMessageMetadata({
           tickets: prev,
@@ -9044,10 +9220,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           serverTicket: json.ticket || null,
           deduplicated: Boolean(json.deduplicated),
           effectiveCategory: effectiveCategory || undefined,
-          ledger: processedChatMessageLedgerRef.current,
-          countInfoByTicketId: ticketChatCountInfoRef.current,
-          partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
-          completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+          isNewlyProcessed,
+          countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+          partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
+          completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
+          mutateCountInfo: false
         })
       );
 

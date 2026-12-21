@@ -406,30 +406,18 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const applyDraftAttachmentUpdate = useCallback(
     (targetTicketId: string, updater: (list: ChatAttachment[]) => ChatAttachment[]) => {
       if (!isMountedRef.current) return;
-      if (currentActiveTicketIdRef.current === targetTicketId) {
-        setPendingAttachments(prev => {
-          const result = applyDraftAttachmentUpdateForTicket({
-            targetTicketId,
-            currentTicketId: currentActiveTicketIdRef.current,
-            currentText: inputTextRef.current,
-            currentAttachments: prev,
-            draftsByTicket: draftsByTicketRef.current,
-            updater
-          });
-          pendingAttachmentsRef.current = result.nextActiveAttachments;
-          draftsByTicketRef.current = result.draftsByTicket;
-          return result.nextActiveAttachments;
-        });
-      } else {
-        const result = applyDraftAttachmentUpdateForTicket({
-          targetTicketId,
-          currentTicketId: currentActiveTicketIdRef.current,
-          currentText: inputTextRef.current,
-          currentAttachments: pendingAttachmentsRef.current,
-          draftsByTicket: draftsByTicketRef.current,
-          updater
-        });
-        draftsByTicketRef.current = result.draftsByTicket;
+      const result = applyDraftAttachmentUpdateForTicket({
+        targetTicketId,
+        currentTicketId: currentActiveTicketIdRef.current,
+        currentText: inputTextRef.current,
+        currentAttachments: pendingAttachmentsRef.current,
+        draftsByTicket: draftsByTicketRef.current,
+        updater
+      });
+      draftsByTicketRef.current = result.draftsByTicket;
+      if (result.updatedActive) {
+        pendingAttachmentsRef.current = result.nextActiveAttachments;
+        setPendingAttachments(result.nextActiveAttachments);
       }
     },
     []
@@ -810,11 +798,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           draftsByTicketRef.current = draftResult.draftsByTicket;
           if (draftResult.shouldClearActiveInput) {
             setInputText('');
-            setPendingAttachments(prev => {
-              const next = prev.filter(att => !sentAttachmentIds.has(att.id));
-              pendingAttachmentsRef.current = next;
-              return next;
-            });
+            pendingAttachmentsRef.current = draftResult.nextActiveAttachments;
+            setPendingAttachments(draftResult.nextActiveAttachments);
             setErrorMessage(null);
           }
           sentAttachments.forEach(att => {

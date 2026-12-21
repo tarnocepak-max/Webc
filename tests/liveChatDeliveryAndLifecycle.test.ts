@@ -5,6 +5,12 @@ import path from 'node:path';
 import type { ChatAttachment, Ticket, TicketMessage } from '../src/types/index.ts';
 import {
   applyDraftAttachmentUpdateForTicket,
+  applyPendingChatMetaOverlay,
+  captureChatMetadataSnapshot,
+  computeKendalaReportReconciliation,
+  computeSendTicketMessageReconciliation,
+  computeSyncedTicketsMetadataFromMessages,
+  computeTicketChatMetadataMonotonic,
   createPreviewUrlRegistry,
   createProcessedChatMessageLedger,
   createTicketMessagesSnapshotStore,
@@ -19,9 +25,11 @@ import {
   mergeTicketMessagesSafe,
   reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
+  recordMessagesInProcessedLedger,
   resolveDraftAfterTicketSend,
   syncTicketsMetadataFromMessages,
-  type TicketChatCountInfo
+  type TicketChatCountInfo,
+  type TicketChatMetadataFields
 } from '../src/components/chat/liveChatStateHelpers.ts';
 
 const ROOT = process.cwd();
@@ -1252,3 +1260,545 @@ describe('B1R4 Static Wiring Contracts', () => {
     assert.ok(chatSrc.includes('previewUrlRegistryRef.current.revokeAll()'));
   });
 });
+
+// ============================================================================
+// PART 4: LIVECHAT-02B1R6 — REACT STATE PURITY & STRICTMODE SAFETY
+// NOTE: Runtime React DOM / Browser StrictMode tests are NOT TESTED in this
+// environment because jsdom, happy-dom, @testing-library/react, playwright,
+// puppeteer, and Chromium binaries are not installed.
+// ============================================================================
+describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotency', () => {
+  test('Scenario 1: pure reconciliation helpers produce identical output and zero mutations when called twice', () => {
+    const baseTicket = Object.freeze(
+      makeTicket({
+        id: 'tkt-pure',
+        chatMessagesCount: 1,
+        lastMessageAt: '2026-12-21T02:00:00.000Z',
+        lastMessageSnippet: 'Awal',
+        chatCategory: undefined
+      })
+    );
+    const m1 = Object.freeze(
+      makeMessage({
+        id: 'm1',
+        ticketId: 'tkt-pure',
+        timestamp: '2026-12-21T02:00:00.000Z',
+        text: 'Awal'
+      })
+    );
+    const m2 = Object.freeze(
+      makeMessage({
+        id: 'm2',
+        clientMessageId: 'cm2',
+        ticketId: 'tkt-pure',
+        category: 'ISSUE',
+        timestamp: '2026-12-21T02:05:00.000Z',
+        text: 'Ada kendala'
+      })
+    );
+    const frozenTickets = Object.freeze([baseTicket]) as unknown as Ticket[];
+    const frozenMerged = Object.freeze([m1, m2]) as unknown as TicketMessage[];
+    const baseCountInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-pure', { count: 1, source: 'server_exact', isExact: true, observedCount: 1 }]
+    ]);
+    const snapshot = captureChatMetadataSnapshot({
+      countInfoByTicketId: baseCountInfo,
+      partialHistoryTicketIds: new Set<string>(),
+      completeHistoryTicketIds: new Set<string>(['tkt-pure'])
+    });
+    // Record ONCE outside the updater (mirroring AppContext)
+    const ledger = createProcessedChatMessageLedger();
+    const isNewlyProcessed = ledger.record('tkt-pure', m2);
+    assert.equal(isNewlyProcessed, true);
+
+    const ledgerSizeBefore = ledger.size();
+    const snapshotEntriesBefore = Array.from(snapshot.countInfoByTicketId.entries());
+
+    // Simulate React StrictMode invoking setTickets updater TWICE for sendTicketMessage
+    const sendRun1 = reconcileSendTicketMessageMetadata({
+      tickets: frozenTickets,
+      ticketId: 'tkt-pure',
+      savedMessage: m2,
+      mergedMessages: frozenMerged,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed,
+      countInfoByTicketId: snapshot.countInfoByTicketId,
+      partialHistoryTicketIds: snapshot.partialHistoryTicketIds,
+      completeHistoryTicketIds: snapshot.completeHistoryTicketIds,
+      mutateCountInfo: false
+    });
+    const sendRun2 = reconcileSendTicketMessageMetadata({
+      tickets: frozenTickets,
+      ticketId: 'tkt-pure',
+      savedMessage: m2,
+      mergedMessages: frozenMerged,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed,
+      countInfoByTicketId: snapshot.countInfoByTicketId,
+      partialHistoryTicketIds: snapshot.partialHistoryTicketIds,
+      completeHistoryTicketIds: snapshot.completeHistoryTicketIds,
+      mutateCountInfo: false
+    });
+    assert.deepEqual(sendRun1, sendRun2);
+    assert.equal(sendRun1[0].chatCategory, 'ISSUE', 'chatCategory must NOT be lost on 1st call');
+    assert.equal(sendRun2[0].chatCategory, 'ISSUE', 'chatCategory must NOT be lost on 2nd StrictMode call');
+    assert.equal(sendRun2[0].chatMessagesCount, 2);
+
+    // Same double-invocation check for submitKendalaReport
+    const kendalaRun1 = reconcileKendalaReportMetadata({
+      tickets: frozenTickets,
+      ticketId: 'tkt-pure',
+      serverTicket: { id: 'tkt-pure', statusWOInstaller: 'Pending Technical' },
+      messageEntry: m2,
+      mergedMessages: frozenMerged,
+      isNewlyProcessed,
+      countInfoByTicketId: snapshot.countInfoByTicketId,
+      partialHistoryTicketIds: snapshot.partialHistoryTicketIds,
+      completeHistoryTicketIds: snapshot.completeHistoryTicketIds,
+      mutateCountInfo: false
+    });
+    const kendalaRun2 = reconcileKendalaReportMetadata({
+      tickets: frozenTickets,
+      ticketId: 'tkt-pure',
+      serverTicket: { id: 'tkt-pure', statusWOInstaller: 'Pending Technical' },
+      messageEntry: m2,
+      mergedMessages: frozenMerged,
+      isNewlyProcessed,
+      countInfoByTicketId: snapshot.countInfoByTicketId,
+      partialHistoryTicketIds: snapshot.partialHistoryTicketIds,
+      completeHistoryTicketIds: snapshot.completeHistoryTicketIds,
+      mutateCountInfo: false
+    });
+    assert.deepEqual(kendalaRun1, kendalaRun2);
+    assert.equal(kendalaRun2[0].chatCategory, 'ISSUE', 'kendala chatCategory must survive double invocation');
+    assert.equal(kendalaRun2[0].statusWOInstaller, 'Pending Technical');
+
+    // Same double-invocation check for computeSyncedTicketsMetadataFromMessages (SSE / Delta)
+    const syncRun1 = computeSyncedTicketsMetadataFromMessages(frozenTickets, [m2], frozenMerged, snapshot);
+    const syncRun2 = computeSyncedTicketsMetadataFromMessages(frozenTickets, [m2], frozenMerged, snapshot);
+    assert.deepEqual(syncRun1.tickets, syncRun2.tickets);
+    assert.deepEqual(
+      Array.from(syncRun1.countInfoUpdates.entries()),
+      Array.from(syncRun2.countInfoUpdates.entries())
+    );
+
+    // Verify ZERO mutation of snapshot or ledger across all updater invocations
+    assert.equal(ledger.size(), ledgerSizeBefore);
+    assert.deepEqual(Array.from(snapshot.countInfoByTicketId.entries()), snapshotEntriesBefore);
+    assert.equal(baseCountInfo.get('tkt-pure')?.count, 1);
+  });
+
+  test('Scenario 2, 3 & 4: HTTP/SSE reordering, old replay, and same clientMessageId with different server id stay consistent under double-invocation', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-order',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Pesan 1',
+      chatCategory: 'PROGRESS'
+    });
+    const m1 = makeMessage({
+      id: 'm1',
+      ticketId: 'tkt-order',
+      timestamp: '2026-12-21T02:00:00.000Z',
+      text: 'Pesan 1'
+    });
+    const m2Http = makeMessage({
+      id: 'm2-http',
+      clientMessageId: 'cm-2',
+      ticketId: 'tkt-order',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan 2',
+      category: 'ISSUE'
+    });
+    const m2SseAltId = makeMessage({
+      id: 'm2-sse-alt',
+      clientMessageId: 'cm-2',
+      ticketId: 'tkt-order',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan 2'
+    });
+    const oldReplay = makeMessage({
+      id: 'm0-old',
+      ticketId: 'tkt-order',
+      timestamp: '2026-12-21T01:00:00.000Z',
+      text: 'Replay sangat lama',
+      category: 'ESCALATION'
+    });
+
+    const runOrder = (httpFirst: boolean) => {
+      const store = createTicketMessagesSnapshotStore([m1]);
+      const ledger = createProcessedChatMessageLedger();
+      const countInfo = new Map<string, TicketChatCountInfo>([
+        ['tkt-order', { count: 1, source: 'memory_lower_bound', isExact: false, observedCount: 1 }]
+      ]);
+      const complete = new Set(['tkt-order']);
+      let tickets = [baseTicket];
+
+      const applyUpdaterDoubleInvoked = (fn: (prev: Ticket[]) => Ticket[]) => {
+        const first = fn(tickets);
+        const second = fn(tickets);
+        assert.deepEqual(first, second, 'Updater must be deterministic across StrictMode double invocation');
+        tickets = second;
+      };
+
+      const stepHttp = () => {
+        const merged = store.apply(prev => mergeTicketMessagesSafe(prev, [m2Http]));
+        const isNew = ledger.record('tkt-order', m2Http);
+        const snap = captureChatMetadataSnapshot({
+          countInfoByTicketId: countInfo,
+          partialHistoryTicketIds: new Set(),
+          completeHistoryTicketIds: complete
+        });
+        const pre = computeSendTicketMessageReconciliation({
+          tickets,
+          ticketId: 'tkt-order',
+          savedMessage: m2Http,
+          mergedMessages: merged,
+          effectiveCategory: 'ISSUE',
+          isNewlyProcessed: isNew,
+          ...snap
+        });
+        for (const [id, info] of pre.countInfoUpdates.entries()) countInfo.set(id, info);
+        applyUpdaterDoubleInvoked(prev =>
+          reconcileSendTicketMessageMetadata({
+            tickets: prev,
+            ticketId: 'tkt-order',
+            savedMessage: m2Http,
+            mergedMessages: merged,
+            effectiveCategory: 'ISSUE',
+            isNewlyProcessed: isNew,
+            ...snap,
+            mutateCountInfo: false
+          })
+        );
+      };
+
+      const stepSse = () => {
+        const merged = store.apply(prev => mergeTicketMessagesSafe(prev, [m2SseAltId]));
+        recordMessagesInProcessedLedger(ledger, tickets, [m2SseAltId]);
+        const snap = captureChatMetadataSnapshot({
+          countInfoByTicketId: countInfo,
+          partialHistoryTicketIds: new Set(),
+          completeHistoryTicketIds: complete
+        });
+        const pre = computeSyncedTicketsMetadataFromMessages(tickets, [m2SseAltId], merged, snap);
+        for (const [id, info] of pre.countInfoUpdates.entries()) countInfo.set(id, info);
+        applyUpdaterDoubleInvoked(prev =>
+          syncTicketsMetadataFromMessages(prev, [m2SseAltId], merged, {
+            ...snap,
+            mutateCountInfo: false
+          })
+        );
+      };
+
+      if (httpFirst) {
+        stepHttp();
+        stepSse();
+      } else {
+        stepSse();
+        stepHttp();
+      }
+
+      // Old replay arriving AFTER newer message must NOT overwrite snippet, timestamp, or chatCategory
+      const mergedReplay = store.apply(prev => mergeTicketMessagesSafe(prev, [oldReplay]));
+      const replayNew = ledger.record('tkt-order', oldReplay);
+      const replaySnap = captureChatMetadataSnapshot({
+        countInfoByTicketId: countInfo,
+        partialHistoryTicketIds: new Set(),
+        completeHistoryTicketIds: complete
+      });
+      applyUpdaterDoubleInvoked(prev =>
+        reconcileSendTicketMessageMetadata({
+          tickets: prev,
+          ticketId: 'tkt-order',
+          savedMessage: oldReplay,
+          mergedMessages: mergedReplay,
+          effectiveCategory: 'ESCALATION',
+          isNewlyProcessed: replayNew,
+          ...replaySnap,
+          mutateCountInfo: false
+        })
+      );
+
+      return {
+        messageCountInStore: store.get().length,
+        ticket: tickets[0],
+        ledgerSize: ledger.size()
+      };
+    };
+
+    const httpFirstResult = runOrder(true);
+    const sseFirstResult = runOrder(false);
+
+    // Same clientMessageId with different server IDs collapsed cleanly
+    assert.equal(httpFirstResult.messageCountInStore, 3); // m1 + m2 (collapsed) + m0-old
+    assert.equal(sseFirstResult.messageCountInStore, 3);
+    assert.equal(httpFirstResult.ticket.lastMessageAt, '2026-12-21T02:05:00.000Z');
+    assert.equal(sseFirstResult.ticket.lastMessageAt, '2026-12-21T02:05:00.000Z');
+    assert.equal(httpFirstResult.ticket.lastMessageSnippet, 'Pesan 2');
+    assert.equal(sseFirstResult.ticket.lastMessageSnippet, 'Pesan 2');
+    // HTTP-first sets ISSUE and old replay ESCALATION must NOT overwrite it
+    assert.equal(httpFirstResult.ticket.chatCategory, 'ISSUE');
+    // SSE-first had no category on SSE, so when HTTP recorded the same clientMessageId first via SSE,
+    // existing category PROGRESS stays intact and old replay ESCALATION must NOT overwrite it!
+    assert.equal(sseFirstResult.ticket.chatCategory, 'PROGRESS');
+    assert.equal(httpFirstResult.ledgerSize, 2); // cm-2 unified + m0-old
+    assert.equal(sseFirstResult.ledgerSize, 2);
+  });
+
+  test('Scenario 5: newer chatCategory is never overwritten by older replay across monotonic, send, and kendala helpers', () => {
+    const existing = makeTicket({
+      id: 'tkt-cat',
+      chatMessagesCount: 5,
+      lastMessageAt: '2026-12-21T05:00:00.000Z',
+      lastMessageSnippet: 'Latest',
+      chatCategory: 'ISSUE'
+    });
+    const countInfo = new Map<string, TicketChatCountInfo>();
+
+    const monoOlder = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'PROGRESS', lastMessageAt: '2026-12-21T04:00:00.000Z', lastMessageSnippet: 'Old' },
+      { countInfoByTicketId: countInfo }
+    );
+    assert.equal(monoOlder.ticket.chatCategory, 'ISSUE');
+    assert.equal(monoOlder.ticket.lastMessageSnippet, 'Latest');
+    assert.equal(countInfo.size, 0, 'computeTicketChatMetadataMonotonic must not mutate input map');
+
+    const olderSendMsg = makeMessage({
+      id: 'm-old',
+      ticketId: 'tkt-cat',
+      timestamp: '2026-12-21T04:00:00.000Z',
+      category: 'PROGRESS',
+      text: 'Old'
+    });
+    const sendOlder = computeSendTicketMessageReconciliation({
+      tickets: [existing],
+      ticketId: 'tkt-cat',
+      savedMessage: olderSendMsg,
+      mergedMessages: [olderSendMsg],
+      effectiveCategory: 'PROGRESS',
+      isNewlyProcessed: true,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(sendOlder.tickets[0].chatCategory, 'ISSUE');
+
+    const kendalaOlder = computeKendalaReportReconciliation({
+      tickets: [existing],
+      ticketId: 'tkt-cat',
+      serverTicket: { id: 'tkt-cat', chatCategory: 'PROGRESS', lastMessageAt: '2026-12-21T04:00:00.000Z' },
+      messageEntry: olderSendMsg,
+      mergedMessages: [olderSendMsg],
+      isNewlyProcessed: true,
+      countInfoByTicketId: countInfo
+    });
+    assert.equal(kendalaOlder.tickets[0].chatCategory, 'ISSUE');
+
+    // Strictly newer category DOES update cleanly
+    const newerMono = computeTicketChatMetadataMonotonic(existing, {
+      chatCategory: 'RESOLVED',
+      lastMessageAt: '2026-12-21T06:00:00.000Z',
+      lastMessageSnippet: 'Selesai'
+    });
+    assert.equal(newerMono.ticket.chatCategory, 'RESOLVED');
+  });
+
+  test('Scenario 6, 7, 8 & 9: draft isolation, post-switch upload update, lightbox URL retention, and unmount cleanup', () => {
+    const attA = makeAttachment({ id: 'att-a', url: 'blob:http://localhost/a', uploadStatus: 'uploading' });
+    const attAUploaded = makeAttachment({ id: 'srv-a', url: '/api/storage/a.jpg', uploadStatus: 'uploaded' });
+    const attB = makeAttachment({ id: 'att-b', url: 'blob:http://localhost/b', uploadStatus: 'uploaded' });
+
+    const originalDrafts = new Map<string, { text: string; attachments: ChatAttachment[] }>([
+      ['tkt-A', { text: 'Draft A', attachments: [attA] }],
+      ['tkt-B', { text: 'Draft B', attachments: [attB] }]
+    ]);
+
+    // Upload for ticket A completes after user switched to ticket B
+    const res1 = applyDraftAttachmentUpdateForTicket({
+      targetTicketId: 'tkt-A',
+      currentTicketId: 'tkt-B',
+      currentText: 'Draft B',
+      currentAttachments: [attB],
+      draftsByTicket: originalDrafts,
+      updater: list => list.map(a => (a.id === 'att-a' ? attAUploaded : a))
+    });
+    const res2 = applyDraftAttachmentUpdateForTicket({
+      targetTicketId: 'tkt-A',
+      currentTicketId: 'tkt-B',
+      currentText: 'Draft B',
+      currentAttachments: [attB],
+      draftsByTicket: originalDrafts,
+      updater: list => list.map(a => (a.id === 'att-a' ? attAUploaded : a))
+    });
+
+    assert.deepEqual(res1, res2, 'Draft helper must be deterministic across repeated calls');
+    assert.deepEqual(originalDrafts.get('tkt-A')?.attachments, [attA], 'Original drafts map must not be mutated');
+    assert.deepEqual(res1.draftsByTicket.get('tkt-A')?.attachments, [attAUploaded]);
+    assert.deepEqual(res1.draftsByTicket.get('tkt-B')?.attachments, [attB]);
+    assert.deepEqual(res1.nextActiveAttachments, [attB]);
+    assert.equal(res1.updatedActive, false);
+
+    // Lightbox retains blob URL even after upload replacement, then unmount revokes all remaining URLs
+    const revoked: string[] = [];
+    const registry = createPreviewUrlRegistry(u => revoked.push(u));
+    registry.track(attA.url);
+    registry.track(attB.url);
+
+    const stillOpenInLightbox = isPreviewUrlStillReferencedInComposer({
+      url: attA.url,
+      pendingAttachments: res1.nextActiveAttachments,
+      draftsByTicket: res1.draftsByTicket,
+      activeLightboxUrl: attA.url,
+      excludeAttachmentIds: new Set(['att-a'])
+    });
+    assert.equal(stillOpenInLightbox, true);
+    registry.revokeIfUnused(attA.url, () => stillOpenInLightbox);
+    assert.equal(registry.has(attA.url), true, 'URL actively shown in lightbox must remain alive');
+
+    registry.revokeAll();
+    assert.deepEqual(revoked.sort(), [attA.url, attB.url].sort());
+    assert.equal(registry.size(), 0);
+  });
+
+  test('Scenario 10 (updater queue simulation — NOT React DOM): same-tick burst preserves server_exact downgrade and metadata overlay', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-burst-exact',
+      chatMessagesCount: 50,
+      lastMessageAt: '2026-12-21T05:00:00.000Z',
+      lastMessageSnippet: 'P50'
+    });
+    const m50 = makeMessage({ id: 'm50', ticketId: 'tkt-burst-exact', timestamp: '2026-12-21T05:00:00.000Z', text: 'P50' });
+    const m51 = makeMessage({ id: 'm51', ticketId: 'tkt-burst-exact', timestamp: '2026-12-21T05:01:00.000Z', text: 'P51' });
+    const m52 = makeMessage({ id: 'm52', ticketId: 'tkt-burst-exact', timestamp: '2026-12-21T05:02:00.000Z', text: 'P52' });
+
+    const countInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-burst-exact', { count: 50, source: 'server_exact', isExact: true, observedCount: 1 }]
+    ]);
+    const pendingOverlay = new Map<string, TicketChatMetadataFields>();
+    const partial = new Set(['tkt-burst-exact']);
+    const complete = new Set<string>();
+    const queuedUpdaters: Array<(prev: Ticket[]) => Ticket[]> = [];
+
+    // Event 1: HTTP send returns server_exact count 51 (before React renders)
+    const snap1 = captureChatMetadataSnapshot({
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: partial,
+      completeHistoryTicketIds: complete
+    });
+    const pre1 = computeSendTicketMessageReconciliation({
+      tickets: [applyPendingChatMetaOverlay(baseTicket, pendingOverlay.get(baseTicket.id))],
+      ticketId: 'tkt-burst-exact',
+      savedMessage: m51,
+      mergedMessages: [m50, m51],
+      serverTicket: { chatMessagesCount: 51, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+      isNewlyProcessed: true,
+      ...snap1
+    });
+    for (const [id, info] of pre1.countInfoUpdates.entries()) countInfo.set(id, info);
+    for (const [id, meta] of pre1.chatMetaUpdates.entries()) pendingOverlay.set(id, meta);
+    queuedUpdaters.push(prev =>
+      reconcileSendTicketMessageMetadata({
+        tickets: prev,
+        ticketId: 'tkt-burst-exact',
+        savedMessage: m51,
+        mergedMessages: [m50, m51],
+        serverTicket: { chatMessagesCount: 51, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+        isNewlyProcessed: true,
+        ...snap1,
+        mutateCountInfo: false
+      })
+    );
+
+    // Event 2: Partial SSE m52 arrives in the SAME tick before React renders
+    const snap2 = captureChatMetadataSnapshot({
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: partial,
+      completeHistoryTicketIds: complete
+    });
+    const pre2 = computeSyncedTicketsMetadataFromMessages(
+      [applyPendingChatMetaOverlay(baseTicket, pendingOverlay.get(baseTicket.id))],
+      [m52],
+      [m50, m51, m52],
+      snap2
+    );
+    for (const [id, info] of pre2.countInfoUpdates.entries()) countInfo.set(id, info);
+    for (const [id, meta] of pre2.chatMetaUpdates.entries()) pendingOverlay.set(id, meta);
+    queuedUpdaters.push(prev =>
+      syncTicketsMetadataFromMessages(prev, [m52], [m50, m51, m52], {
+        ...snap2,
+        mutateCountInfo: false
+      })
+    );
+
+    // Flush queue with StrictMode double invocation on every updater
+    let state = [baseTicket];
+    for (const updater of queuedUpdaters) {
+      const a = updater(state);
+      const b = updater(state);
+      assert.deepEqual(a, b);
+      state = b;
+    }
+
+    assert.equal(state[0].chatMessagesCount, 51, 'Must preserve exact 51 instead of guessing 52 or dropping');
+    assert.equal(state[0].lastMessageAt, '2026-12-21T05:02:00.000Z');
+    assert.equal(state[0].lastMessageSnippet, 'P52');
+    assert.equal(countInfo.get('tkt-burst-exact')?.count, 51);
+    assert.equal(countInfo.get('tkt-burst-exact')?.source, 'memory_lower_bound');
+    assert.equal(countInfo.get('tkt-burst-exact')?.isExact, false);
+  });
+});
+
+describe('B1R6 Static Wiring Contracts — State Updater Purity', () => {
+  test('AppContext keeps all 4 LiveChat setTickets updaters free of ledger and countInfo mutations', () => {
+    const appCtx = readSrc('src/context/AppContext.tsx');
+    assert.ok(appCtx.includes('captureChatMetadataSnapshot({'));
+    assert.ok(appCtx.includes('recordMessagesInProcessedLedger('));
+    assert.ok(appCtx.includes('pendingTicketChatMetaRef'));
+    assert.ok(appCtx.includes('computeSyncedTicketsMetadataFromMessages('));
+    assert.ok(appCtx.includes('computeKendalaReportReconciliation({'));
+    assert.ok(appCtx.includes('computeSendTicketMessageReconciliation({'));
+
+    const mutateFalseMatches = appCtx.match(/mutateCountInfo:\s*false/g) || [];
+    assert.equal(
+      mutateFalseMatches.length,
+      4,
+      'All 4 setTickets reconciliation paths (SSE, Delta Sync, submitKendalaReport, sendTicketMessage) must pass mutateCountInfo: false'
+    );
+
+    assert.ok(
+      !/ledger:\s*processedChatMessageLedgerRef\.current/.test(appCtx),
+      'AppContext must never pass mutable processedChatMessageLedgerRef into reconciliation calls inside setTickets'
+    );
+    assert.ok(
+      !/countInfoByTicketId:\s*ticketChatCountInfoRef\.current\s*,[\s\S]{0,120}mutateCountInfo/.test(appCtx),
+      'AppContext must pass snapshotted countInfoByTicketId, not live ticketChatCountInfoRef, to setTickets updaters'
+    );
+    assert.ok(appCtx.includes('pendingTicketChatMetaRef.current.delete(cleanId);'));
+    assert.ok((appCtx.match(/pendingTicketChatMetaRef\.current\.clear\(\);/g) || []).length >= 3);
+  });
+
+  test('ContactCentreView, InstallerTicketFullview, and TicketLiveChat have zero ref mutations inside attachment state updaters', () => {
+    for (const file of [
+      'src/components/contact/ContactCentreView.tsx',
+      'src/components/portals/InstallerTicketFullview.tsx',
+      'src/components/chat/TicketLiveChat.tsx'
+    ]) {
+      const src = readSrc(file);
+      assert.ok(
+        !/set(?:PendingAttachments|ChatAttachments)\(\s*\w+\s*=>\s*\{[\s\S]*?\.current\s*=/.test(src),
+        `${file} must not mutate any ref inside setPendingAttachments/setChatAttachments updater`
+      );
+      assert.ok(
+        !/set(?:PendingAttachments|ChatAttachments)\(\s*\w+\s*=>\s*\{[\s\S]*?applyDraftAttachmentUpdateForTicket/.test(
+          src
+        ),
+        `${file} must compute applyDraftAttachmentUpdateForTicket outside state updater`
+      );
+    }
+  });
+});
+

@@ -1336,30 +1336,18 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     updater: (list: ChatAttachment[]) => ChatAttachment[]
   ) => {
     if (!isChatMountedRef.current) return;
-    if (currentChatTicketIdRef.current === targetTicketId) {
-      setChatAttachments(prev => {
-        const result = applyDraftAttachmentUpdateForTicket({
-          targetTicketId,
-          currentTicketId: currentChatTicketIdRef.current,
-          currentText: chatInputTextRef.current,
-          currentAttachments: prev,
-          draftsByTicket: chatDraftsByTicketRef.current,
-          updater
-        });
-        chatAttachmentsRef.current = result.nextActiveAttachments;
-        chatDraftsByTicketRef.current = result.draftsByTicket;
-        return result.nextActiveAttachments;
-      });
-    } else {
-      const result = applyDraftAttachmentUpdateForTicket({
-        targetTicketId,
-        currentTicketId: currentChatTicketIdRef.current,
-        currentText: chatInputTextRef.current,
-        currentAttachments: chatAttachmentsRef.current,
-        draftsByTicket: chatDraftsByTicketRef.current,
-        updater
-      });
-      chatDraftsByTicketRef.current = result.draftsByTicket;
+    const result = applyDraftAttachmentUpdateForTicket({
+      targetTicketId,
+      currentTicketId: currentChatTicketIdRef.current,
+      currentText: chatInputTextRef.current,
+      currentAttachments: chatAttachmentsRef.current,
+      draftsByTicket: chatDraftsByTicketRef.current,
+      updater
+    });
+    chatDraftsByTicketRef.current = result.draftsByTicket;
+    if (result.updatedActive) {
+      chatAttachmentsRef.current = result.nextActiveAttachments;
+      setChatAttachments(result.nextActiveAttachments);
     }
   };
 
@@ -1648,11 +1636,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         chatDraftsByTicketRef.current = draftResult.draftsByTicket;
         if (draftResult.shouldClearActiveInput) {
           setChatInputText('');
-          setChatAttachments(prev => {
-            const next = prev.filter(a => !sentAttachmentIds.has(a.id));
-            chatAttachmentsRef.current = next;
-            return next;
-          });
+          chatAttachmentsRef.current = draftResult.nextActiveAttachments;
+          setChatAttachments(draftResult.nextActiveAttachments);
         }
         readyAttachments.forEach(a => {
           if (a.url) {

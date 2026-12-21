@@ -365,8 +365,113 @@ export interface TicketChatCountInfo {
 export interface MergeTicketChatMetadataOptions {
   existingSource?: TicketChatCountSource;
   incomingSource?: TicketChatCountSource;
-  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
+  countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
   observedCount?: number;
+  /**
+   * When false, `countInfoByTicketId` is treated as read-only and never mutated.
+   * Always set to `false` inside React state updaters (StrictMode safety).
+   */
+  mutateCountInfo?: boolean;
+}
+
+export type TicketChatMetadataFields = Pick<
+  Ticket,
+  'chatMessagesCount' | 'lastMessageAt' | 'lastMessageSnippet' | 'chatCategory'
+>;
+
+export interface ImmutableChatMetadataSnapshot {
+  countInfoByTicketId: ReadonlyMap<string, TicketChatCountInfo>;
+  partialHistoryTicketIds: ReadonlySet<string>;
+  completeHistoryTicketIds: ReadonlySet<string>;
+}
+
+/**
+ * Captures immutable snapshots of chat metadata refs BEFORE queuing a React `setTickets(prev => ...)`
+ * updater so the updater never reads or mutates live refs across StrictMode double-invocations.
+ */
+export function captureChatMetadataSnapshot(params: {
+  countInfoByTicketId: ReadonlyMap<string, TicketChatCountInfo>;
+  partialHistoryTicketIds: ReadonlySet<string>;
+  completeHistoryTicketIds: ReadonlySet<string>;
+}): ImmutableChatMetadataSnapshot {
+  return {
+    countInfoByTicketId: new Map(params.countInfoByTicketId),
+    partialHistoryTicketIds: new Set(params.partialHistoryTicketIds),
+    completeHistoryTicketIds: new Set(params.completeHistoryTicketIds)
+  };
+}
+
+/**
+ * Resolves the canonical ticket index matching `msg` by ticketId first, then case-insensitive woNumber.
+ */
+function buildTicketIndexLookups(tickets: ReadonlyArray<Ticket>): {
+  idToIdx: Map<string, number>;
+  woToIdx: Map<string, number>;
+} {
+  const idToIdx = new Map<string, number>();
+  const woToIdx = new Map<string, number>();
+  tickets.forEach((t, idx) => {
+    if (!t) return;
+    if (t.id) idToIdx.set(String(t.id), idx);
+    const woUpper = String(t.woNumber || '').trim().toUpperCase();
+    if (woUpper) woToIdx.set(woUpper, idx);
+  });
+  return { idToIdx, woToIdx };
+}
+
+function resolveTicketIndexForMessage(
+  msg: Partial<TicketMessage>,
+  idToIdx: Map<string, number>,
+  woToIdx: Map<string, number>
+): number {
+  if (msg.ticketId && idToIdx.has(String(msg.ticketId))) return idToIdx.get(String(msg.ticketId))!;
+  const woUpper = String(msg.woNumber || '').trim().toUpperCase();
+  if (woUpper && woToIdx.has(woUpper)) return woToIdx.get(woUpper)!;
+  return -1;
+}
+
+/**
+ * Records persisted incoming messages into the deduplication ledger OUTSIDE React state updaters.
+ * Returns the number of newly recorded distinct message identities.
+ */
+export function recordMessagesInProcessedLedger(
+  ledger: ProcessedChatMessageLedger,
+  tickets: ReadonlyArray<Ticket>,
+  incomingMessages: ReadonlyArray<TicketMessage>
+): number {
+  if (!Array.isArray(incomingMessages) || incomingMessages.length === 0) return 0;
+  const { idToIdx, woToIdx } = buildTicketIndexLookups(tickets);
+  let added = 0;
+  for (const m of incomingMessages) {
+    if (!m || isOptimisticDraftMessage(m)) continue;
+    const idx = resolveTicketIndexForMessage(m, idToIdx, woToIdx);
+    const canonicalTicketId =
+      idx >= 0 && tickets[idx]?.id ? String(tickets[idx].id) : String(m.ticketId || '').trim();
+    if (!canonicalTicketId) continue;
+    if (ledger.record(canonicalTicketId, m)) added += 1;
+  }
+  return added;
+}
+
+/**
+ * Overlays same-tick monotonic chat metadata computed prior to the next React render onto a ticket
+ * without mutating `ticketsRef.current` or any non-chat ticket fields.
+ */
+export function applyPendingChatMetaOverlay(
+  ticket: Ticket,
+  pending: Partial<TicketChatMetadataFields> | undefined
+): Ticket {
+  if (!pending) return ticket;
+  return computeTicketChatMetadataMonotonic(ticket, pending).ticket;
+}
+
+function toChatMetaFields(ticket: Ticket): TicketChatMetadataFields {
+  return {
+    chatMessagesCount: ticket.chatMessagesCount,
+    lastMessageAt: ticket.lastMessageAt,
+    lastMessageSnippet: ticket.lastMessageSnippet,
+    chatCategory: ticket.chatCategory
+  };
 }
 
 export interface ProcessedChatMessageLedgerOptions {
@@ -680,19 +785,27 @@ export function getAuthoritativeChatMessageCount(
   return Number.isFinite(count) && count >= 0 ? count : null;
 }
 
-export function mergeTicketChatMetadataMonotonic(
+/**
+ * Pure monotonic merge for ticket chat metadata (`chatMessagesCount`, `lastMessageAt`,
+ * `lastMessageSnippet`, `chatCategory`).
+ * NEVER mutates `existing`, `incoming`, or `options.countInfoByTicketId`.
+ */
+export function computeTicketChatMetadataMonotonic(
   existing: Ticket,
   incoming: Partial<Ticket>,
   options?: MergeTicketChatMetadataOptions
-): Ticket {
+): { ticket: Ticket; countInfo?: TicketChatCountInfo } {
   const existingCount = Math.max(0, Number(existing.chatMessagesCount) || 0);
   const hasIncomingCount =
-    incoming.chatMessagesCount !== undefined && incoming.chatMessagesCount !== null && Number.isFinite(Number(incoming.chatMessagesCount));
-  const incomingCount = hasIncomingCount ? Math.max(0, Number(incoming.chatMessagesCount) || 0) : existingCount;
+    incoming.chatMessagesCount !== undefined &&
+    incoming.chatMessagesCount !== null &&
+    Number.isFinite(Number(incoming.chatMessagesCount));
+  const incomingCount = hasIncomingCount
+    ? Math.max(0, Number(incoming.chatMessagesCount) || 0)
+    : existingCount;
 
   const existingSource = getEffectiveCountSource(existing.id, existingCount, options);
-  const incomingSource: TicketChatCountSource =
-    options?.incomingSource || 'unknown';
+  const incomingSource: TicketChatCountSource = options?.incomingSource || 'unknown';
 
   const nextCount = Math.max(existingCount, incomingCount);
   let nextSource: TicketChatCountSource = existingSource;
@@ -719,9 +832,7 @@ export function mergeTicketChatMetadataMonotonic(
     !existingSnippetClean &&
     Boolean(incomingSnippetClean);
 
-  const nextLastMessageAt = isStrictlyNewer
-    ? incoming.lastMessageAt
-    : existing.lastMessageAt;
+  const nextLastMessageAt = isStrictlyNewer ? incoming.lastMessageAt : existing.lastMessageAt;
 
   // Never let an empty snippet or an older event overwrite a valid existing snippet
   const nextSnippet = isStrictlyNewer
@@ -732,21 +843,33 @@ export function mergeTicketChatMetadataMonotonic(
     ? incoming.lastMessageSnippet
     : existing.lastMessageSnippet;
 
+  const existingCategoryClean = String(existing.chatCategory || '').trim();
   const incomingCategoryClean = String(incoming.chatCategory || '').trim();
-  const nextChatCategory =
+  const hasValidExistingCategory = Boolean(
+    existingCategoryClean && existingCategoryClean.toUpperCase() !== 'UNCLASSIFIED'
+  );
+  const hasValidIncomingCategory = Boolean(
     incomingCategoryClean && incomingCategoryClean.toUpperCase() !== 'UNCLASSIFIED'
+  );
+  const isIncomingOlderThanExisting =
+    incomingLastMs > 0 && existingLastMs > 0 && incomingLastMs < existingLastMs;
+
+  // Never let an older replay overwrite a newer valid chatCategory
+  const nextChatCategory =
+    hasValidIncomingCategory && (!hasValidExistingCategory || !isIncomingOlderThanExisting)
       ? incoming.chatCategory
       : existing.chatCategory;
 
+  let countInfo: TicketChatCountInfo | undefined;
   if (existing.id && options?.countInfoByTicketId) {
     const prevInfo = options.countInfoByTicketId.get(existing.id);
     const observedCount = options.observedCount ?? prevInfo?.observedCount ?? 0;
-    options.countInfoByTicketId.set(existing.id, {
+    countInfo = {
       count: nextCount,
       source: nextSource,
       isExact: nextSource === 'server_exact',
       observedCount
-    });
+    };
   }
 
   const changed =
@@ -755,29 +878,59 @@ export function mergeTicketChatMetadataMonotonic(
     nextSnippet !== existing.lastMessageSnippet ||
     nextChatCategory !== existing.chatCategory;
 
-  if (!changed) return existing;
+  const ticket = changed
+    ? {
+        ...existing,
+        chatMessagesCount: nextCount,
+        lastMessageAt: nextLastMessageAt,
+        lastMessageSnippet: nextSnippet,
+        chatCategory: nextChatCategory
+      }
+    : existing;
 
-  // Only update chat metadata fields so unrelated non-chat ticket fields are never overwritten
-  return {
-    ...existing,
-    chatMessagesCount: nextCount,
-    lastMessageAt: nextLastMessageAt,
-    lastMessageSnippet: nextSnippet,
-    chatCategory: nextChatCategory
-  };
+  return { ticket, countInfo };
+}
+
+export function mergeTicketChatMetadataMonotonic(
+  existing: Ticket,
+  incoming: Partial<Ticket>,
+  options?: MergeTicketChatMetadataOptions
+): Ticket {
+  const { ticket, countInfo } = computeTicketChatMetadataMonotonic(existing, incoming, options);
+  if (
+    existing.id &&
+    countInfo &&
+    options?.countInfoByTicketId &&
+    options.mutateCountInfo !== false &&
+    options.countInfoByTicketId instanceof Map
+  ) {
+    (options.countInfoByTicketId as Map<string, TicketChatCountInfo>).set(existing.id, countInfo);
+  }
+  return ticket;
 }
 
 export interface SyncTicketsMetadataOptions {
-  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
+  countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
   ledger?: ProcessedChatMessageLedger;
   /** Tickets known to have only partial history loaded in memory */
-  partialHistoryTicketIds?: Set<string>;
+  partialHistoryTicketIds?: ReadonlySet<string>;
   /**
    * Tickets confirmed to have complete history loaded in memory (e.g., server returned `hasMore: false`).
    * When provided, any ticket NOT present in this set is treated as incomplete/unknown rather than
    * assuming completeness just because `partialHistoryTicketIds` is empty.
    */
-  completeHistoryTicketIds?: Set<string>;
+  completeHistoryTicketIds?: ReadonlySet<string>;
+  /**
+   * When false, `countInfoByTicketId` is treated as read-only and never mutated.
+   * Always set to `false` inside React state updaters (StrictMode safety).
+   */
+  mutateCountInfo?: boolean;
+}
+
+export interface TicketMetadataReconciliationResult {
+  tickets: Ticket[];
+  countInfoUpdates: Map<string, TicketChatCountInfo>;
+  chatMetaUpdates: Map<string, TicketChatMetadataFields>;
 }
 
 function pickPreferredLatestMessage(a: TicketMessage, b: TicketMessage): TicketMessage {
@@ -793,63 +946,53 @@ function pickPreferredLatestMessage(a: TicketMessage, b: TicketMessage): TicketM
 }
 
 /**
- * Synchronizes ticket metadata (lastMessageAt, lastMessageSnippet, chatMessagesCount)
- * from incoming persisted messages without double-counting duplicates or regressing older state.
- * Preserves existing server counts when memory only holds a partial history lower-bound.
+ * Pure computation of synchronized ticket metadata from incoming persisted messages.
+ * NEVER mutates `tickets`, `options.countInfoByTicketId`, or any ledger.
  */
-export function syncTicketsMetadataFromMessages(
+export function computeSyncedTicketsMetadataFromMessages(
   tickets: Ticket[],
   incomingMessages: TicketMessage[],
   mergedMessages: TicketMessage[],
-  options?: SyncTicketsMetadataOptions
-): Ticket[] {
-  if (!Array.isArray(tickets) || tickets.length === 0) return tickets;
-  if (!Array.isArray(incomingMessages) || incomingMessages.length === 0) return tickets;
+  options?: Omit<SyncTicketsMetadataOptions, 'ledger' | 'mutateCountInfo'>
+): TicketMetadataReconciliationResult {
+  const countInfoUpdates = new Map<string, TicketChatCountInfo>();
+  const chatMetaUpdates = new Map<string, TicketChatMetadataFields>();
+
+  if (!Array.isArray(tickets) || tickets.length === 0) {
+    return { tickets, countInfoUpdates, chatMetaUpdates };
+  }
+  if (!Array.isArray(incomingMessages) || incomingMessages.length === 0) {
+    return { tickets, countInfoUpdates, chatMetaUpdates };
+  }
 
   const persistedIncoming = incomingMessages.filter(m => m && !isOptimisticDraftMessage(m));
-  if (persistedIncoming.length === 0) return tickets;
+  if (persistedIncoming.length === 0) {
+    return { tickets, countInfoUpdates, chatMetaUpdates };
+  }
 
-  // Map canonical ticket id and WO number -> ticket index
-  const idToIdx = new Map<string, number>();
-  const woToIdx = new Map<string, number>();
-  tickets.forEach((t, idx) => {
-    if (!t) return;
-    if (t.id) idToIdx.set(String(t.id), idx);
-    const woUpper = String(t.woNumber || '').trim().toUpperCase();
-    if (woUpper) woToIdx.set(woUpper, idx);
-  });
+  const { idToIdx, woToIdx } = buildTicketIndexLookups(tickets);
 
-  const resolveIdx = (m: TicketMessage): number => {
-    if (m.ticketId && idToIdx.has(String(m.ticketId))) return idToIdx.get(String(m.ticketId))!;
-    const woUpper = String(m.woNumber || '').trim().toUpperCase();
-    if (woUpper && woToIdx.has(woUpper)) return woToIdx.get(woUpper)!;
-    return -1;
-  };
-
-  // Group latest persisted incoming message per ticket index and record identities in ledger
+  // Group latest persisted incoming message per ticket index (pure — no ledger mutation)
   const latestByIdx = new Map<number, TicketMessage>();
   for (const m of persistedIncoming) {
-    const idx = resolveIdx(m);
+    const idx = resolveTicketIndexForMessage(m, idToIdx, woToIdx);
     if (idx < 0) continue;
-    const targetTicket = tickets[idx];
-    if (options?.ledger && targetTicket?.id) {
-      options.ledger.record(targetTicket.id, m);
-    }
     const prevLatest = latestByIdx.get(idx);
     latestByIdx.set(idx, prevLatest ? pickPreferredLatestMessage(prevLatest, m) : m);
   }
-  if (latestByIdx.size === 0) return tickets;
+  if (latestByIdx.size === 0) {
+    return { tickets, countInfoUpdates, chatMetaUpdates };
+  }
 
   // Count unique persisted messages per affected ticket index from deduplicated mergedMessages
   // Unify id and clientMessageId via a canonical union map so a message is never counted twice
   const uniqueCountByIdx = new Map<number, number>();
   const idSetByIdx = new Map<number, Set<string>>();
   const clientSetByIdx = new Map<number, Set<string>>();
-  const pairedIdToClientByIdx = new Map<number, Set<string>>();
 
   for (const m of mergedMessages) {
     if (!m || isOptimisticDraftMessage(m)) continue;
-    const idx = resolveIdx(m);
+    const idx = resolveTicketIndexForMessage(m, idToIdx, woToIdx);
     if (idx < 0 || !latestByIdx.has(idx)) continue;
     const rawId = String(m.id || '').trim();
     const rawClient = String(m.clientMessageId || '').trim();
@@ -865,11 +1008,6 @@ export function syncTicketsMetadataFromMessages(
       clients = new Set<string>();
       clientSetByIdx.set(idx, clients);
     }
-    let paired = pairedIdToClientByIdx.get(idx);
-    if (!paired) {
-      paired = new Set<string>();
-      pairedIdToClientByIdx.set(idx, paired);
-    }
 
     const seenId = Boolean(rawId && ids.has(rawId));
     const seenClient = Boolean(rawClient && clients.has(rawClient));
@@ -878,9 +1016,6 @@ export function syncTicketsMetadataFromMessages(
 
     if (!seenId && !seenClient) {
       uniqueCountByIdx.set(idx, (uniqueCountByIdx.get(idx) || 0) + 1);
-    }
-    if (rawId && rawClient) {
-      paired.add(`${rawId}::${rawClient}`);
     }
   }
 
@@ -901,11 +1036,11 @@ export function syncTicketsMetadataFromMessages(
       ? Boolean(existingTicket.id && options.completeHistoryTicketIds.has(existingTicket.id))
       : !isExplicitlyPartial;
     const isPartialHistory = isExplicitlyPartial || !isConfirmedComplete;
-    const prevInfo = existingTicket.id ? options?.countInfoByTicketId?.get(existingTicket.id) : undefined;
+    const prevInfo = existingTicket.id
+      ? options?.countInfoByTicketId?.get(existingTicket.id)
+      : undefined;
     const existingSource: TicketChatCountSource =
-      prevInfo && existingCount <= prevInfo.count
-        ? prevInfo.source
-        : 'unknown';
+      prevInfo && existingCount <= prevInfo.count ? prevInfo.source : 'unknown';
 
     const isStrictlyNewer = incomingLastMs > existingLastMs;
     const hasNewEvidenceBeyondExactSnapshot =
@@ -930,7 +1065,7 @@ export function syncTicketsMetadataFromMessages(
     }
 
     if (existingTicket.id && options?.countInfoByTicketId) {
-      options.countInfoByTicketId.set(existingTicket.id, {
+      countInfoUpdates.set(existingTicket.id, {
         count: nextCount,
         source: nextSource,
         isExact: nextSource === 'server_exact',
@@ -959,24 +1094,58 @@ export function syncTicketsMetadataFromMessages(
 
     if (changed) {
       if (!nextTickets) nextTickets = [...tickets];
-      nextTickets[idx] = {
+      const updatedTicket: Ticket = {
         ...existingTicket,
         chatMessagesCount: nextCount,
         lastMessageAt: nextLastMessageAt,
         lastMessageSnippet: nextSnippet
       };
+      nextTickets[idx] = updatedTicket;
+      if (existingTicket.id) {
+        chatMetaUpdates.set(existingTicket.id, toChatMetaFields(updatedTicket));
+      }
     }
   }
 
-  return nextTickets || tickets;
+  return { tickets: nextTickets || tickets, countInfoUpdates, chatMetaUpdates };
 }
 
 /**
- * Reconciles ticket chat metadata after an HTTP sendTicketMessage response.
- * Guarantees order-independence with SSE, idempotency on retries, and never blindly does count + 1
- * when the message identity (id or clientMessageId) was already processed or history is partial.
+ * Synchronizes ticket metadata (lastMessageAt, lastMessageSnippet, chatMessagesCount)
+ * from incoming persisted messages without double-counting duplicates or regressing older state.
+ * Preserves existing server counts when memory only holds a partial history lower-bound.
+ *
+ * For React StrictMode safety inside `setTickets(prev => ...)`, omit `ledger` and set
+ * `mutateCountInfo: false` (record into the ledger and commit countInfo outside the updater).
  */
-export function reconcileSendTicketMessageMetadata(params: {
+export function syncTicketsMetadataFromMessages(
+  tickets: Ticket[],
+  incomingMessages: TicketMessage[],
+  mergedMessages: TicketMessage[],
+  options?: SyncTicketsMetadataOptions
+): Ticket[] {
+  if (options?.ledger) {
+    recordMessagesInProcessedLedger(options.ledger, tickets, incomingMessages);
+  }
+  const result = computeSyncedTicketsMetadataFromMessages(tickets, incomingMessages, mergedMessages, {
+    countInfoByTicketId: options?.countInfoByTicketId,
+    partialHistoryTicketIds: options?.partialHistoryTicketIds,
+    completeHistoryTicketIds: options?.completeHistoryTicketIds
+  });
+  if (
+    options?.countInfoByTicketId &&
+    options.mutateCountInfo !== false &&
+    options.countInfoByTicketId instanceof Map
+  ) {
+    const targetMap = options.countInfoByTicketId as Map<string, TicketChatCountInfo>;
+    for (const [id, info] of result.countInfoUpdates.entries()) {
+      targetMap.set(id, info);
+    }
+  }
+  return result.tickets;
+}
+
+export interface ReconcileSendTicketMessageParams {
   tickets: Ticket[];
   ticketId: string;
   savedMessage: TicketMessage;
@@ -984,11 +1153,31 @@ export function reconcileSendTicketMessageMetadata(params: {
   serverTicket?: Partial<Ticket> | null;
   deduplicated?: boolean;
   effectiveCategory?: string;
-  ledger: ProcessedChatMessageLedger;
-  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
-  partialHistoryTicketIds?: Set<string>;
-  completeHistoryTicketIds?: Set<string>;
-}): Ticket[] {
+  /**
+   * Precomputed deduplication result captured from `ledger.record(...)` OUTSIDE React state updaters.
+   * When provided, the helper never touches `ledger` and remains 100% pure across StrictMode replays.
+   */
+  isNewlyProcessed?: boolean;
+  ledger?: ProcessedChatMessageLedger;
+  countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
+  partialHistoryTicketIds?: ReadonlySet<string>;
+  completeHistoryTicketIds?: ReadonlySet<string>;
+  /**
+   * When false, `countInfoByTicketId` is treated as read-only and never mutated.
+   * Always set to `false` inside React state updaters (StrictMode safety).
+   */
+  mutateCountInfo?: boolean;
+}
+
+/**
+ * Pure reconciliation of ticket chat metadata after an HTTP `sendTicketMessage` response.
+ * NEVER mutates `tickets`, `countInfoByTicketId`, or any ledger.
+ */
+export function computeSendTicketMessageReconciliation(
+  params: Omit<ReconcileSendTicketMessageParams, 'ledger' | 'mutateCountInfo'> & {
+    isNewlyProcessed: boolean;
+  }
+): TicketMetadataReconciliationResult {
   const {
     tickets,
     ticketId,
@@ -997,95 +1186,201 @@ export function reconcileSendTicketMessageMetadata(params: {
     serverTicket,
     deduplicated,
     effectiveCategory,
-    ledger,
+    isNewlyProcessed,
     countInfoByTicketId,
     partialHistoryTicketIds,
     completeHistoryTicketIds
   } = params;
 
-  const isNewlyProcessed = ledger.record(ticketId, savedMessage);
+  const countInfoUpdates = new Map<string, TicketChatCountInfo>();
+  const chatMetaUpdates = new Map<string, TicketChatMetadataFields>();
+  const workingCountInfo = countInfoByTicketId ? new Map(countInfoByTicketId) : undefined;
 
   if (serverTicket) {
     const incomingWithCategory =
       effectiveCategory && !serverTicket.chatCategory
         ? { ...serverTicket, chatCategory: effectiveCategory }
         : serverTicket;
-    return tickets.map(t =>
-      t.id === ticketId
-        ? mergeTicketChatMetadataMonotonic(t, incomingWithCategory, {
-            incomingSource: 'server_exact',
-            countInfoByTicketId
-          })
-        : t
-    );
+    const nextTickets = tickets.map(t => {
+      if (t.id !== ticketId) return t;
+      const { ticket: updated, countInfo } = computeTicketChatMetadataMonotonic(
+        t,
+        incomingWithCategory,
+        {
+          incomingSource: 'server_exact',
+          countInfoByTicketId: workingCountInfo
+        }
+      );
+      if (countInfo) {
+        countInfoUpdates.set(ticketId, countInfo);
+      }
+      if (updated !== t) {
+        chatMetaUpdates.set(ticketId, toChatMetaFields(updated));
+      }
+      return updated;
+    });
+    return { tickets: nextTickets, countInfoUpdates, chatMetaUpdates };
   }
 
   // No authoritative server ticket in response:
   // Synchronize metadata using deduplicated mergedMessages (lower-bound only, never blind +1).
-  let nextTickets = syncTicketsMetadataFromMessages(tickets, [savedMessage], mergedMessages, {
-    countInfoByTicketId,
-    ledger,
-    partialHistoryTicketIds,
-    completeHistoryTicketIds
-  });
-
-  // If the message was newly processed, not deduplicated, and a valid category was supplied,
-  // merge only chatCategory without touching chatMessagesCount or non-chat fields.
-  if (effectiveCategory && !deduplicated && isNewlyProcessed) {
-    nextTickets = nextTickets.map(t =>
-      t.id === ticketId
-        ? mergeTicketChatMetadataMonotonic(
-            t,
-            { chatCategory: effectiveCategory },
-            { countInfoByTicketId }
-          )
-        : t
-    );
+  const syncResult = computeSyncedTicketsMetadataFromMessages(
+    tickets,
+    [savedMessage],
+    mergedMessages,
+    {
+      countInfoByTicketId: workingCountInfo,
+      partialHistoryTicketIds,
+      completeHistoryTicketIds
+    }
+  );
+  let nextTickets = syncResult.tickets;
+  for (const [id, info] of syncResult.countInfoUpdates.entries()) {
+    countInfoUpdates.set(id, info);
+    workingCountInfo?.set(id, info);
+  }
+  for (const [id, meta] of syncResult.chatMetaUpdates.entries()) {
+    chatMetaUpdates.set(id, meta);
   }
 
-  return nextTickets;
+  // If the message was newly processed, not deduplicated, and a valid category was supplied,
+  // merge only chatCategory (guarded by message timestamp) without touching chatMessagesCount or non-chat fields.
+  if (effectiveCategory && !deduplicated && isNewlyProcessed) {
+    nextTickets = nextTickets.map(t => {
+      if (t.id !== ticketId) return t;
+      const { ticket: updated, countInfo } = computeTicketChatMetadataMonotonic(
+        t,
+        {
+          chatCategory: effectiveCategory,
+          ...(savedMessage.timestamp ? { lastMessageAt: savedMessage.timestamp } : {})
+        },
+        { countInfoByTicketId: workingCountInfo }
+      );
+      if (countInfo) {
+        countInfoUpdates.set(ticketId, countInfo);
+      }
+      if (updated !== t) {
+        chatMetaUpdates.set(ticketId, toChatMetaFields(updated));
+      }
+      return updated;
+    });
+  }
+
+  return { tickets: nextTickets, countInfoUpdates, chatMetaUpdates };
 }
 
 /**
- * Reconciles ticket state and chat metadata after a successful `POST /api/tickets/:id/kendala-report`.
+ * Reconciles ticket chat metadata after an HTTP sendTicketMessage response.
+ * Guarantees order-independence with SSE, idempotency on retries, and never blindly does count + 1
+ * when the message identity (id or clientMessageId) was already processed or history is partial.
  *
- * The backend updates `work_orders` BEFORE inserting the LiveChat `#ISSUE` message, so `serverTicket`
- * updates non-chat workflow fields while chat metadata (`chatMessagesCount`, `lastMessageAt`,
- * `lastMessageSnippet`, `chatCategory`) is merged monotonically and NEVER falsely promoted to `server_exact`.
+ * For React StrictMode safety inside `setTickets(prev => ...)`, pass precomputed `isNewlyProcessed`,
+ * omit `ledger`, and set `mutateCountInfo: false`.
  */
-export function reconcileKendalaReportMetadata(params: {
+export function reconcileSendTicketMessageMetadata(
+  params: ReconcileSendTicketMessageParams
+): Ticket[] {
+  const isNewlyProcessed =
+    params.isNewlyProcessed !== undefined
+      ? params.isNewlyProcessed
+      : params.ledger
+      ? params.ledger.record(params.ticketId, params.savedMessage)
+      : false;
+
+  const result = computeSendTicketMessageReconciliation({
+    tickets: params.tickets,
+    ticketId: params.ticketId,
+    savedMessage: params.savedMessage,
+    mergedMessages: params.mergedMessages,
+    serverTicket: params.serverTicket,
+    deduplicated: params.deduplicated,
+    effectiveCategory: params.effectiveCategory,
+    isNewlyProcessed,
+    countInfoByTicketId: params.countInfoByTicketId,
+    partialHistoryTicketIds: params.partialHistoryTicketIds,
+    completeHistoryTicketIds: params.completeHistoryTicketIds
+  });
+
+  if (
+    params.countInfoByTicketId &&
+    params.mutateCountInfo !== false &&
+    params.countInfoByTicketId instanceof Map
+  ) {
+    const targetMap = params.countInfoByTicketId as Map<string, TicketChatCountInfo>;
+    for (const [id, info] of result.countInfoUpdates.entries()) {
+      targetMap.set(id, info);
+    }
+  }
+
+  return result.tickets;
+}
+
+export interface ReconcileKendalaReportParams {
   tickets: Ticket[];
   ticketId: string;
   serverTicket?: Partial<Ticket> | null;
   messageEntry?: TicketMessage | null;
   mergedMessages?: TicketMessage[];
-  ledger: ProcessedChatMessageLedger;
-  countInfoByTicketId?: Map<string, TicketChatCountInfo>;
-  partialHistoryTicketIds?: Set<string>;
-  completeHistoryTicketIds?: Set<string>;
-}): Ticket[] {
+  /**
+   * Precomputed deduplication result captured from `ledger.record(...)` OUTSIDE React state updaters.
+   * When provided, the helper never touches `ledger` and remains 100% pure across StrictMode replays.
+   */
+  isNewlyProcessed?: boolean;
+  ledger?: ProcessedChatMessageLedger;
+  countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
+  partialHistoryTicketIds?: ReadonlySet<string>;
+  completeHistoryTicketIds?: ReadonlySet<string>;
+  /**
+   * When false, `countInfoByTicketId` is treated as read-only and never mutated.
+   * Always set to `false` inside React state updaters (StrictMode safety).
+   */
+  mutateCountInfo?: boolean;
+}
+
+/**
+ * Pure reconciliation of ticket state and chat metadata after a successful
+ * `POST /api/tickets/:id/kendala-report`.
+ * NEVER mutates `tickets`, `countInfoByTicketId`, or any ledger.
+ */
+export function computeKendalaReportReconciliation(
+  params: Omit<ReconcileKendalaReportParams, 'ledger' | 'mutateCountInfo'> & {
+    isNewlyProcessed: boolean;
+  }
+): TicketMetadataReconciliationResult {
   const {
     tickets,
     ticketId,
     serverTicket,
     messageEntry,
     mergedMessages,
-    ledger,
+    isNewlyProcessed,
     countInfoByTicketId,
     partialHistoryTicketIds,
     completeHistoryTicketIds
   } = params;
+
+  const countInfoUpdates = new Map<string, TicketChatCountInfo>();
+  const chatMetaUpdates = new Map<string, TicketChatMetadataFields>();
+  const workingCountInfo = countInfoByTicketId ? new Map(countInfoByTicketId) : undefined;
 
   let nextTickets = tickets;
 
   if (serverTicket && serverTicket.id) {
     nextTickets = nextTickets.map(t => {
       if (t.id !== ticketId) return t;
-      const mergedChat = mergeTicketChatMetadataMonotonic(t, serverTicket, {
-        incomingSource: 'unknown',
-        countInfoByTicketId
-      });
-      return {
+      const { ticket: mergedChat, countInfo } = computeTicketChatMetadataMonotonic(
+        t,
+        serverTicket,
+        {
+          incomingSource: 'unknown',
+          countInfoByTicketId: workingCountInfo
+        }
+      );
+      if (countInfo) {
+        countInfoUpdates.set(ticketId, countInfo);
+        workingCountInfo?.set(ticketId, countInfo);
+      }
+      const updatedTicket: Ticket = {
         ...t,
         ...serverTicket,
         chatMessagesCount: mergedChat.chatMessagesCount,
@@ -1093,6 +1388,8 @@ export function reconcileKendalaReportMetadata(params: {
         lastMessageSnippet: mergedChat.lastMessageSnippet,
         chatCategory: mergedChat.chatCategory
       };
+      chatMetaUpdates.set(ticketId, toChatMetaFields(updatedTicket));
+      return updatedTicket;
     });
   }
 
@@ -1107,34 +1404,109 @@ export function reconcileKendalaReportMetadata(params: {
       ...messageEntry,
       deliveryStatus: messageEntry.deliveryStatus || 'sent'
     };
-    const isNewlyProcessed = ledger.record(ticketId, normalizedMsg);
-    nextTickets = syncTicketsMetadataFromMessages(
+    const syncResult = computeSyncedTicketsMetadataFromMessages(
       nextTickets,
       [normalizedMsg],
       mergedMessages || [normalizedMsg],
       {
-        countInfoByTicketId,
-        ledger,
+        countInfoByTicketId: workingCountInfo,
         partialHistoryTicketIds,
         completeHistoryTicketIds
       }
     );
+    nextTickets = syncResult.tickets;
+    for (const [id, info] of syncResult.countInfoUpdates.entries()) {
+      countInfoUpdates.set(id, info);
+      workingCountInfo?.set(id, info);
+    }
+    for (const [id, meta] of syncResult.chatMetaUpdates.entries()) {
+      chatMetaUpdates.set(id, meta);
+    }
 
     const msgCategory = String(normalizedMsg.category || '').trim();
     if (msgCategory && isNewlyProcessed) {
-      nextTickets = nextTickets.map(t =>
-        t.id === ticketId
-          ? mergeTicketChatMetadataMonotonic(
-              t,
-              { chatCategory: msgCategory },
-              { countInfoByTicketId }
-            )
-          : t
-      );
+      nextTickets = nextTickets.map(t => {
+        if (t.id !== ticketId) return t;
+        const { ticket: updated, countInfo } = computeTicketChatMetadataMonotonic(
+          t,
+          {
+            chatCategory: msgCategory,
+            ...(normalizedMsg.timestamp ? { lastMessageAt: normalizedMsg.timestamp } : {})
+          },
+          { countInfoByTicketId: workingCountInfo }
+        );
+        if (countInfo) {
+          countInfoUpdates.set(ticketId, countInfo);
+        }
+        if (updated !== t) {
+          chatMetaUpdates.set(ticketId, toChatMetaFields(updated));
+        }
+        return updated;
+      });
     }
   }
 
-  return nextTickets;
+  return { tickets: nextTickets, countInfoUpdates, chatMetaUpdates };
+}
+
+/**
+ * Reconciles ticket state and chat metadata after a successful `POST /api/tickets/:id/kendala-report`.
+ *
+ * The backend updates `work_orders` BEFORE inserting the LiveChat `#ISSUE` message, so `serverTicket`
+ * updates non-chat workflow fields while chat metadata (`chatMessagesCount`, `lastMessageAt`,
+ * `lastMessageSnippet`, `chatCategory`) is merged monotonically and NEVER falsely promoted to `server_exact`.
+ *
+ * For React StrictMode safety inside `setTickets(prev => ...)`, pass precomputed `isNewlyProcessed`,
+ * omit `ledger`, and set `mutateCountInfo: false`.
+ */
+export function reconcileKendalaReportMetadata(
+  params: ReconcileKendalaReportParams
+): Ticket[] {
+  const hasValidMsgIdentity = Boolean(
+    params.messageEntry &&
+      !isOptimisticDraftMessage(params.messageEntry) &&
+      (String(params.messageEntry.id || '').trim() ||
+        String(params.messageEntry.clientMessageId || '').trim())
+  );
+  const normalizedMsg =
+    hasValidMsgIdentity && params.messageEntry
+      ? {
+          ...params.messageEntry,
+          deliveryStatus: params.messageEntry.deliveryStatus || 'sent'
+        }
+      : null;
+
+  const isNewlyProcessed =
+    params.isNewlyProcessed !== undefined
+      ? params.isNewlyProcessed
+      : normalizedMsg && params.ledger
+      ? params.ledger.record(params.ticketId, normalizedMsg)
+      : false;
+
+  const result = computeKendalaReportReconciliation({
+    tickets: params.tickets,
+    ticketId: params.ticketId,
+    serverTicket: params.serverTicket,
+    messageEntry: params.messageEntry,
+    mergedMessages: params.mergedMessages,
+    isNewlyProcessed,
+    countInfoByTicketId: params.countInfoByTicketId,
+    partialHistoryTicketIds: params.partialHistoryTicketIds,
+    completeHistoryTicketIds: params.completeHistoryTicketIds
+  });
+
+  if (
+    params.countInfoByTicketId &&
+    params.mutateCountInfo !== false &&
+    params.countInfoByTicketId instanceof Map
+  ) {
+    const targetMap = params.countInfoByTicketId as Map<string, TicketChatCountInfo>;
+    for (const [id, info] of result.countInfoUpdates.entries()) {
+      targetMap.set(id, info);
+    }
+  }
+
+  return result.tickets;
 }
 
 export interface PreviewUrlRegistry {

@@ -113,17 +113,21 @@ import {
 import {
   applyPendingChatMetaOverlay,
   captureChatMetadataSnapshot,
+  classifyHistoryResponseCompleteness,
   computeEffectiveUnreadCountsByTicket,
   computeKendalaReportReconciliation,
   computeSendTicketMessageReconciliation,
   computeSyncedTicketsMetadataFromMessages,
+  computeTicketChatMetadataMonotonic,
   createProcessedChatMessageLedger,
   createTicketMessagesSnapshotStore,
+  getAuthoritativeChatMessageCount,
   isTicketRefreshStillCurrent,
   mergeTicketMessagesSafe,
   reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
   recordMessagesWithCategoryOutcomes,
+  resolvePaginationBeforeTarget,
   syncTicketsMetadataFromMessages,
   TicketChatCountInfo,
   TicketChatMetadataFields,
@@ -821,7 +825,7 @@ interface AppContextType {
   sendTicketMessage: (ticketId: string, text: string, attachments?: ChatAttachment[], category?: string, options?: { clientMessageId?: string }) => Promise<{ success: boolean; error?: string; code?: string; message?: TicketMessage; hasProgressTrigger?: boolean }>;
   retryTicketMessage: (localMessageId: string) => Promise<{ success: boolean; error?: string; message?: TicketMessage; hasProgressTrigger?: boolean }>;
   sendTypingIndicator: (ticketId: string, isTyping: boolean) => Promise<void>;
-  loadOlderTicketMessages: (ticketId: string, beforeCursor?: string, limit?: number) => Promise<{ messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null }>;
+  loadOlderTicketMessages: (ticketId: string, beforeCursor?: string, limit?: number, beforeId?: string) => Promise<{ messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null; nextCursorCreatedAt?: string | null; nextCursorId?: string | null; isComplete?: boolean; truncated?: boolean; error?: string }>;
   uploadChatAttachment: (ticketId: string, file: File) => Promise<{ success: boolean; attachment?: ChatAttachment; error?: string }>;
   getMessagesForTicket: (ticketId: string) => TicketMessage[];
   refreshMessagesForTicket: (
@@ -830,6 +834,7 @@ interface AppContextType {
   ) => Promise<{ ok?: boolean; messages: TicketMessage[]; hasProgressTrigger: boolean; error?: string; aborted?: boolean }>;
   markTicketMessagesAsRead: (ticketId: string) => void;
   getTicketUnreadCount: (ticketId: string) => number;
+  getTicketAuthoritativeChatCount: (ticketId: string) => number | null;
 
   // Contact Center Chat Categories
   chatCategories: ChatCategoryConfig[];
@@ -1673,6 +1678,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const reconcileAuthoritativeTicketCount = React.useCallback(
+    (
+      ticketId: string,
+      response: { totalMessagesCount?: number | null; countSource?: string; countIsExact?: boolean },
+      observedCount?: number
+    ) => {
+      if (
+        response.countIsExact !== true ||
+        response.countSource !== 'server_exact' ||
+        typeof response.totalMessagesCount !== 'number' ||
+        !Number.isFinite(response.totalMessagesCount) ||
+        response.totalMessagesCount < 0
+      ) {
+        return;
+      }
+      const exactCount = Math.floor(response.totalMessagesCount);
+      const metaSnap = captureChatMetadataSnapshot({
+        countInfoByTicketId: ticketChatCountInfoRef.current,
+        partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
+        completeHistoryTicketIds: completeHistoryTicketIdsRef.current
+      });
+      const baseline = buildChatBaselineTickets([], ticketId);
+      const countInfoUpdates = new Map<string, TicketChatCountInfo>();
+      const chatMetaUpdates = new Map<string, TicketChatMetadataFields>();
+      for (const t of baseline) {
+        if (t.id !== ticketId) continue;
+        const { ticket: updated, countInfo } = computeTicketChatMetadataMonotonic(
+          t,
+          { chatMessagesCount: exactCount },
+          {
+            incomingSource: 'server_exact',
+            countInfoByTicketId: metaSnap.countInfoByTicketId,
+            ...(observedCount !== undefined ? { observedCount } : {})
+          }
+        );
+        if (countInfo) countInfoUpdates.set(ticketId, countInfo);
+        if (updated !== t) {
+          chatMetaUpdates.set(ticketId, {
+            chatMessagesCount: updated.chatMessagesCount,
+            lastMessageAt: updated.lastMessageAt,
+            lastMessageSnippet: updated.lastMessageSnippet,
+            chatCategory: updated.chatCategory
+          });
+        }
+      }
+      commitChatMetadataUpdates(countInfoUpdates, chatMetaUpdates);
+      const countInfoSnap = metaSnap.countInfoByTicketId;
+      setTickets(prev =>
+        prev.map(t =>
+          t.id === ticketId
+            ? computeTicketChatMetadataMonotonic(
+                t,
+                { chatMessagesCount: exactCount },
+                {
+                  incomingSource: 'server_exact',
+                  countInfoByTicketId: countInfoSnap,
+                  ...(observedCount !== undefined ? { observedCount } : {})
+                }
+              ).ticket
+            : t
+        )
+      );
+    },
+    [buildChatBaselineTickets, commitChatMetadataUpdates]
+  );
+
   const activeScopedLookupRef = React.useRef<{ byId: Set<string>; woToId: Map<string, string> }>({
     byId: new Set(),
     woToId: new Map()
@@ -2207,10 +2278,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     if (!isCancelled && data?.success && Array.isArray(data.messages)) {
                       const fetchedMsgs: TicketMessage[] = data.messages;
                       const recId = String(rec.id);
-                      if (data.hasMore === true) {
+                      const completeness = classifyHistoryResponseCompleteness(data);
+                      if (completeness === 'partial') {
                         partialHistoryTicketIdsRef.current.add(recId);
                         completeHistoryTicketIdsRef.current.delete(recId);
-                      } else if (data.hasMore === false) {
+                      } else if (completeness === 'complete') {
                         completeHistoryTicketIdsRef.current.add(recId);
                         partialHistoryTicketIdsRef.current.delete(recId);
                       } else {
@@ -2225,6 +2297,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         }
                       });
                       commitTicketMessages(prev => mergeTicketMessagesSafe(prev, fetchedMsgs));
+                      reconcileAuthoritativeTicketCount(recId, data, fetchedMsgs.length);
                       triggerDeliveryReceiptsForMessages(fetchedMsgs);
                       notifyIncomingChatMessages(fetchedMsgs);
                     }
@@ -9218,6 +9291,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isNewlyProcessed: sendOutcome.isNewlyProcessed,
         isCategoryEnrichment: sendOutcome.isCategoryEnrichment,
         hadPriorValidCategory: sendOutcome.hadPriorValidCategory,
+        serverCountSource: json.chatMessagesCountSource,
+        serverCountIsExact: json.chatMessagesCountIsExact,
+        serverAuthoritativeCount: json.chatMessagesCount,
         ...metaSnapshot
       });
       commitChatMetadataUpdates(
@@ -9237,6 +9313,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isNewlyProcessed: sendOutcome.isNewlyProcessed,
           isCategoryEnrichment: sendOutcome.isCategoryEnrichment,
           hadPriorValidCategory: sendOutcome.hadPriorValidCategory,
+          serverCountSource: json.chatMessagesCountSource,
+          serverCountIsExact: json.chatMessagesCountIsExact,
+          serverAuthoritativeCount: json.chatMessagesCount,
           countInfoByTicketId: metaSnapshot.countInfoByTicketId,
           partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
           completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
@@ -9305,17 +9384,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (
       ticketId: string,
       beforeCursor?: string,
-      limit: number = 50
-    ): Promise<{ messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null }> => {
+      limit: number = 50,
+      beforeId?: string
+    ): Promise<{
+      messages: TicketMessage[];
+      hasMore: boolean;
+      nextCursor: string | null;
+      nextCursorCreatedAt?: string | null;
+      nextCursorId?: string | null;
+      isComplete?: boolean;
+      truncated?: boolean;
+      error?: string;
+    }> => {
       const cleanId = String(ticketId || '').trim();
-      if (!cleanId) return { messages: [], hasMore: false, nextCursor: null };
-      const res = await supabaseDb.getTicketMessagesPaginated(cleanId, { limit, before: beforeCursor });
+      if (!cleanId) return { messages: [], hasMore: false, nextCursor: null, isComplete: false, truncated: false };
+      const matched = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
+      const canonicalId = matched?.id || cleanId;
+      const resolvedBoundary = resolvePaginationBeforeTarget({
+        messages: ticketMessagesRef.current,
+        ticketId: canonicalId,
+        woNumber: matched?.woNumber,
+        beforeCursor,
+        beforeId
+      });
+      const res = await supabaseDb.getTicketMessagesPaginated(cleanId, {
+        limit,
+        before: resolvedBoundary.before,
+        beforeId: resolvedBoundary.beforeId
+      });
       if (!res.success) {
-        return { messages: [], hasMore: false, nextCursor: null };
+        return {
+          messages: [],
+          hasMore: false,
+          nextCursor: null,
+          isComplete: false,
+          truncated: false,
+          error: res.error
+        };
       }
-      if (res.hasMore) {
-        const matched = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
-        const canonicalId = matched?.id || cleanId;
+      const cursorStalled = Boolean(
+        res.hasMore &&
+          res.nextCursor &&
+          resolvedBoundary.before &&
+          res.nextCursor === resolvedBoundary.before
+      );
+      const completeness = classifyHistoryResponseCompleteness(res);
+      if (completeness === 'partial' || cursorStalled) {
         partialHistoryTicketIdsRef.current.add(canonicalId);
         completeHistoryTicketIdsRef.current.delete(canonicalId);
         if (cleanId !== canonicalId) {
@@ -9323,6 +9437,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           completeHistoryTicketIdsRef.current.delete(cleanId);
         }
       }
+      // Note: Do NOT promote a partial ticket to `completeHistoryTicketIdsRef` purely because
+      // an older-page query returned `hasMore: false` — only a confirmed full-head response may do so.
       const olderMsgs = res.messages || [];
       if (olderMsgs.length > 0) {
         olderMsgs.forEach(m => {
@@ -9335,10 +9451,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           )
         );
       }
+      reconcileAuthoritativeTicketCount(canonicalId, res);
       return {
         messages: olderMsgs,
-        hasMore: res.hasMore,
-        nextCursor: res.nextCursor
+        hasMore: cursorStalled ? false : res.hasMore,
+        nextCursor: cursorStalled ? null : res.nextCursor,
+        nextCursorCreatedAt: cursorStalled ? null : res.nextCursorCreatedAt,
+        nextCursorId: cursorStalled ? null : res.nextCursorId,
+        isComplete: cursorStalled ? false : res.isComplete === true,
+        truncated: res.truncated === true
       };
     },
     []
@@ -9489,14 +9610,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const fetchedMsgs: TicketMessage[] = data.messages;
-        if (data.hasMore === true) {
+        const completeness = classifyHistoryResponseCompleteness(data);
+        if (completeness === 'partial') {
           partialHistoryTicketIdsRef.current.add(canonicalId);
           completeHistoryTicketIdsRef.current.delete(canonicalId);
           if (cleanId !== canonicalId) {
             partialHistoryTicketIdsRef.current.add(cleanId);
             completeHistoryTicketIdsRef.current.delete(cleanId);
           }
-        } else if (data.hasMore === false) {
+        } else if (completeness === 'complete') {
           completeHistoryTicketIdsRef.current.add(canonicalId);
           partialHistoryTicketIdsRef.current.delete(canonicalId);
           if (cleanId !== canonicalId) {
@@ -9526,6 +9648,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             replaceWoNumbers
           })
         );
+
+        reconcileAuthoritativeTicketCount(canonicalId, data, fetchedMsgs.length);
 
         triggerDeliveryReceiptsForMessages(fetchedMsgs);
         return {
@@ -9580,6 +9704,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const getTicketUnreadCount = (ticketId: string): number => {
     return unreadCountsByTicket[ticketId] || 0;
   };
+
+  const getTicketAuthoritativeChatCount = React.useCallback((ticketId: string): number | null => {
+    const cleanId = String(ticketId || '').trim();
+    if (!cleanId) return null;
+    const ticket = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
+    return getAuthoritativeChatMessageCount(ticket || null, ticketChatCountInfoRef.current);
+  }, []);
 
   // ticketMessagesRef is updated synchronously by commitTicketMessages / resetTicketMessages.
 
@@ -13162,6 +13293,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshMessagesForTicket,
         markTicketMessagesAsRead,
         getTicketUnreadCount,
+        getTicketAuthoritativeChatCount,
         templates,
         createTemplate,
         updateTemplate,

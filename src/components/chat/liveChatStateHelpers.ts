@@ -933,13 +933,77 @@ function getEffectiveCountSource(
  */
 export function getAuthoritativeChatMessageCount(
   ticket: Pick<Ticket, 'id' | 'chatMessagesCount'> | null | undefined,
-  countInfoByTicketId?: Map<string, TicketChatCountInfo>
+  countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>
 ): number | null {
   if (!ticket?.id || !countInfoByTicketId) return null;
   const info = countInfoByTicketId.get(ticket.id);
   if (!info || !info.isExact || info.source !== 'server_exact') return null;
   const count = Number(info.count);
   return Number.isFinite(count) && count >= 0 ? count : null;
+}
+
+export type HistoryCompletenessClassification = 'complete' | 'partial' | 'unknown';
+
+/**
+ * Classifies whether a message-history API response PROVES full history completeness.
+ * - `truncated: true` or `hasMore: true` is always `'partial'`.
+ * - `'complete'` requires explicit `hasMore === false`, `isComplete === true`, and `truncated !== true`.
+ * - Missing or ambiguous fields default conservatively to `'unknown'` (never promoted to complete).
+ */
+export function classifyHistoryResponseCompleteness(response: {
+  hasMore?: boolean | null;
+  isComplete?: boolean | null;
+  truncated?: boolean | null;
+} | null | undefined): HistoryCompletenessClassification {
+  if (!response || typeof response !== 'object') return 'unknown';
+  if (response.truncated === true || response.hasMore === true) return 'partial';
+  if (response.hasMore === false && response.isComplete === true) {
+    return 'complete';
+  }
+  return 'unknown';
+}
+
+/**
+ * Resolves a deterministic `(before, beforeId)` pagination boundary from already-loaded persisted
+ * messages so callers that only pass `oldest.timestamp` still issue a composite cursor query and
+ * never skip messages sharing an identical timestamp.
+ */
+export function resolvePaginationBeforeTarget(params: {
+  messages: TicketMessage[];
+  ticketId: string;
+  woNumber?: string;
+  beforeCursor?: string;
+  beforeId?: string;
+}): { before?: string; beforeId?: string } {
+  const rawBefore = String(params.beforeCursor || '').trim();
+  const rawBeforeId = String(params.beforeId || '').trim();
+  if (!rawBefore) return {};
+  if (rawBefore.startsWith('c1.')) {
+    return { before: rawBefore, ...(rawBeforeId ? { beforeId: rawBeforeId } : {}) };
+  }
+  if (rawBeforeId) {
+    return { before: rawBefore, beforeId: rawBeforeId };
+  }
+
+  const woUpper = String(params.woNumber || '').trim().toUpperCase();
+  let smallestId = '';
+  for (const m of params.messages || []) {
+    if (!m || isOptimisticDraftMessage(m)) continue;
+    const matchesTicket =
+      (m.ticketId && m.ticketId === params.ticketId) ||
+      (woUpper && m.woNumber && m.woNumber.trim().toUpperCase() === woUpper);
+    if (!matchesTicket) continue;
+    if (String(m.timestamp || '').trim() !== rawBefore) continue;
+    const mId = String(m.id || '').trim();
+    if (!mId) continue;
+    if (!smallestId || mId < smallestId) {
+      smallestId = mId;
+    }
+  }
+  return {
+    before: rawBefore,
+    ...(smallestId ? { beforeId: smallestId } : {})
+  };
 }
 
 /**
@@ -964,25 +1028,38 @@ export function computeTicketChatMetadataMonotonic(
   const existingSource = getEffectiveCountSource(existing.id, existingCount, options);
   const incomingSource: TicketChatCountSource = options?.incomingSource || 'unknown';
 
-  const nextCount = Math.max(existingCount, incomingCount);
-  let nextSource: TicketChatCountSource = existingSource;
-  if (hasIncomingCount) {
-    if (incomingSource === 'server_exact' && incomingCount >= existingCount) {
-      nextSource = 'server_exact';
-    } else if (incomingCount > existingCount) {
-      // Never promote a lower-bound or optimistic count to server_exact
-      nextSource = incomingSource;
-    } else if (existingSource === 'unknown' && incomingSource !== 'unknown') {
-      nextSource = incomingSource;
-    }
-  }
-
   const existingLastMs = toSafeMessageTimestampMs(existing.lastMessageAt);
   const incomingLastMs = toSafeMessageTimestampMs(incoming.lastMessageAt);
   const existingSnippetClean = String(existing.lastMessageSnippet || '').trim();
   const incomingSnippetClean = String(incoming.lastMessageSnippet || '').trim();
 
   const isStrictlyNewer = incomingLastMs > existingLastMs;
+
+  const nextCount = Math.max(existingCount, incomingCount);
+  let nextSource: TicketChatCountSource = existingSource;
+  if (hasIncomingCount) {
+    if (incomingSource === 'server_exact' && incomingCount >= existingCount) {
+      nextSource = 'server_exact';
+    } else if (incomingCount > existingCount) {
+      // Never promote a lower-bound, optimistic, or unknown count to server_exact
+      nextSource = incomingSource;
+    } else if (
+      existingSource === 'server_exact' &&
+      incomingSource !== 'server_exact' &&
+      isStrictlyNewer
+    ) {
+      // A strictly newer event without an authoritative exact count invalidates the prior exact marker
+      nextSource = incomingSource === 'optimistic' ? 'optimistic' : 'memory_lower_bound';
+    } else if (existingSource === 'unknown' && incomingSource !== 'unknown') {
+      nextSource = incomingSource;
+    }
+  } else if (
+    existingSource === 'server_exact' &&
+    incomingSource !== 'server_exact' &&
+    isStrictlyNewer
+  ) {
+    nextSource = incomingSource === 'optimistic' ? 'optimistic' : 'memory_lower_bound';
+  }
   const isSameTsMissingSnippet =
     incomingLastMs > 0 &&
     incomingLastMs === existingLastMs &&
@@ -1432,6 +1509,15 @@ export interface ReconcileSendTicketMessageParams {
   partialHistoryTicketIds?: ReadonlySet<string>;
   completeHistoryTicketIds?: ReadonlySet<string>;
   /**
+   * Explicit provenance of `serverTicket.chatMessagesCount` (from backend response metadata).
+   * `server_exact` is ONLY accepted when `serverCountSource === 'server_exact'` AND
+   * `serverCountIsExact === true`. Missing or unverified metadata defaults to `'unknown'`.
+   */
+  serverCountSource?: TicketChatCountSource;
+  serverCountIsExact?: boolean;
+  /** Optional authoritative count returned explicitly by the backend endpoint. */
+  serverAuthoritativeCount?: number | null;
+  /**
    * When false, `countInfoByTicketId` is treated as read-only and never mutated.
    * Always set to `false` inside React state updaters (StrictMode safety).
    */
@@ -1458,6 +1544,9 @@ export function computeSendTicketMessageReconciliation(
     isNewlyProcessed,
     isCategoryEnrichment,
     hadPriorValidCategory,
+    serverCountSource,
+    serverCountIsExact,
+    serverAuthoritativeCount,
     countInfoByTicketId,
     partialHistoryTicketIds,
     completeHistoryTicketIds
@@ -1495,18 +1584,36 @@ export function computeSendTicketMessageReconciliation(
   };
 
   if (serverTicket) {
+    const isAuthoritativeServerCount =
+      serverCountSource === 'server_exact' && serverCountIsExact === true;
+    const resolvedIncomingCountSource: TicketChatCountSource = isAuthoritativeServerCount
+      ? 'server_exact'
+      : serverCountSource === 'memory_lower_bound' || serverCountSource === 'optimistic'
+      ? serverCountSource
+      : 'unknown';
+    const hasExplicitAuthoritativeCount =
+      isAuthoritativeServerCount &&
+      typeof serverAuthoritativeCount === 'number' &&
+      Number.isFinite(serverAuthoritativeCount) &&
+      serverAuthoritativeCount >= 0;
+
     const serverHasValidCategory = Boolean(normalizeValidChatCategory(serverTicket.chatCategory));
-    const incomingWithCategory =
-      resolvedIncomingCategory && !serverHasValidCategory
-        ? { ...serverTicket, chatCategory: resolvedIncomingCategory }
-        : serverTicket;
+    const incomingWithMeta: Partial<Ticket> = {
+      ...serverTicket,
+      ...(resolvedIncomingCategory && !serverHasValidCategory
+        ? { chatCategory: resolvedIncomingCategory }
+        : {}),
+      ...(hasExplicitAuthoritativeCount
+        ? { chatMessagesCount: Math.floor(serverAuthoritativeCount as number) }
+        : {})
+    };
     const nextTickets = tickets.map(t => {
       if (t.id !== ticketId) return t;
       const { ticket: updated, countInfo } = computeTicketChatMetadataMonotonic(
         t,
-        incomingWithCategory,
+        incomingWithMeta,
         {
-          incomingSource: 'server_exact',
+          incomingSource: resolvedIncomingCountSource,
           countInfoByTicketId: workingCountInfo,
           categoryContext
         }
@@ -1629,6 +1736,9 @@ export function reconcileSendTicketMessageMetadata(
     isNewlyProcessed,
     isCategoryEnrichment,
     hadPriorValidCategory,
+    serverCountSource: params.serverCountSource,
+    serverCountIsExact: params.serverCountIsExact,
+    serverAuthoritativeCount: params.serverAuthoritativeCount,
     countInfoByTicketId: params.countInfoByTicketId,
     partialHistoryTicketIds: params.partialHistoryTicketIds,
     completeHistoryTicketIds: params.completeHistoryTicketIds

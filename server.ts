@@ -84,6 +84,10 @@ import {
   getTicketMessagesPaginatedFromSupabase,
   getTicketMessagesForTicketsFromSupabase,
   getTicketMessagesDeltaForTicketsFromSupabase,
+  countTicketMessagesInSupabase,
+  compareTicketMessagesChronological,
+  parseTicketMessageCursor,
+  buildTicketMessageNextCursor,
   insertTicketMessageToSupabase,
   markTicketMessagesDeliveredInSupabase,
   markTicketMessagesReadInSupabase,
@@ -26943,8 +26947,17 @@ export async function createExpressApp(options?: {
   app.get('/api/tickets/:id/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const rawLimit = req.query.limit ? Number(req.query.limit) : undefined;
-    const rawBefore = req.query.before ? String(req.query.before).trim() : undefined;
-    const usePagination = (typeof rawLimit === 'number' && !Number.isNaN(rawLimit) && rawLimit > 0) || Boolean(rawBefore);
+    const rawBefore = req.query.before !== undefined ? String(req.query.before).trim() : undefined;
+    const rawBeforeId = req.query.beforeId !== undefined ? String(req.query.beforeId).trim() : undefined;
+    const rawIncludeCount = req.query.includeCount;
+    const includeCount =
+      rawIncludeCount === undefined
+        ? undefined
+        : String(rawIncludeCount).trim().toLowerCase() === 'true' || String(rawIncludeCount).trim() === '1';
+    const usePagination =
+      (typeof rawLimit === 'number' && !Number.isNaN(rawLimit) && rawLimit > 0) ||
+      Boolean(rawBefore) ||
+      Boolean(rawBeforeId);
     const todayWIB = getJakartaDateStringServer(getNow());
 
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
@@ -26993,7 +27006,9 @@ export async function createExpressApp(options?: {
             if (usePagination) {
               const pageRes = await getTicketMessagesPaginatedFromSupabase(lookupKey, {
                 limit: rawLimit || 50,
-                before: rawBefore
+                before: rawBefore,
+                beforeId: rawBeforeId,
+                ...(includeCount !== undefined ? { includeCount } : {})
               });
               if (pageRes.success && pageRes.data) {
                 return res.json({
@@ -27001,13 +27016,66 @@ export async function createExpressApp(options?: {
                   messages: pageRes.data.messages,
                   hasMore: pageRes.data.hasMore,
                   nextCursor: pageRes.data.nextCursor,
+                  nextCursorCreatedAt: pageRes.data.nextCursorCreatedAt,
+                  nextCursorId: pageRes.data.nextCursorId,
+                  isComplete: pageRes.data.isComplete,
+                  truncated: pageRes.data.truncated,
+                  ...(pageRes.data.totalMessagesCount !== undefined
+                    ? {
+                        totalMessagesCount: pageRes.data.totalMessagesCount,
+                        countSource: pageRes.data.countSource || 'unknown',
+                        countIsExact: Boolean(pageRes.data.countIsExact)
+                      }
+                    : {}),
                   hasProgressTrigger: false
+                });
+              }
+              if (!pageRes.success && pageRes.error?.code === 'INVALID_CURSOR') {
+                return res.status(400).json({
+                  success: false,
+                  code: 'INVALID_CURSOR',
+                  error: pageRes.error.message,
+                  messages: [],
+                  hasMore: false,
+                  nextCursor: null,
+                  isComplete: false,
+                  truncated: false
+                });
+              }
+              if (
+                !pageRes.success &&
+                (pageRes.error?.code === 'CURSOR_STALLED' || pageRes.error?.code === 'INVALID_CURSOR_BOUNDARY')
+              ) {
+                return res.status(422).json({
+                  success: false,
+                  code: pageRes.error.code,
+                  error: pageRes.error.message,
+                  messages: [],
+                  hasMore: false,
+                  nextCursor: null,
+                  isComplete: false,
+                  truncated: false
                 });
               }
             } else {
               const msgRes = await getTicketMessagesFromSupabase(lookupKey);
               if (msgRes.success && msgRes.data) {
-                return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: false });
+                return res.json({
+                  success: true,
+                  messages: msgRes.data,
+                  hasMore: Boolean(msgRes.hasMore),
+                  nextCursor: msgRes.nextCursor || null,
+                  nextCursorCreatedAt: msgRes.nextCursorCreatedAt || null,
+                  nextCursorId: msgRes.nextCursorId || null,
+                  isComplete: msgRes.isComplete === true,
+                  truncated: msgRes.truncated === true,
+                  ...(typeof msgRes.readLimit === 'number' ? { readLimit: msgRes.readLimit } : {}),
+                  totalMessagesCount:
+                    typeof msgRes.totalMessagesCount === 'number' ? msgRes.totalMessagesCount : null,
+                  countSource: msgRes.countSource || 'unknown',
+                  countIsExact: msgRes.countIsExact === true,
+                  hasProgressTrigger: false
+                });
               }
             }
             if (!isLocalJsonModeAllowed()) {
@@ -27049,26 +27117,74 @@ export async function createExpressApp(options?: {
       });
     }
 
-    let msgs = db.ticketMessages
-      .filter(m => m.ticketId === ticket.id || (ticket.woNumber && m.woNumber === ticket.woNumber))
-      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    const dedupedLocal = new Map<string, any>();
+    for (const m of db.ticketMessages || []) {
+      if (!m) continue;
+      if (m.ticketId === ticket.id || (ticket.woNumber && m.woNumber === ticket.woNumber)) {
+        const key = String(m.id || '');
+        if (key) dedupedLocal.set(key, m);
+      }
+    }
+    const allLocalMsgs = Array.from(dedupedLocal.values()).sort(compareTicketMessagesChronological);
+    const totalLocalCount = allLocalMsgs.length;
+    let msgs = allLocalMsgs;
 
     let hasMore = false;
     let nextCursor: string | null = null;
+    let nextCursorCreatedAt: string | null = null;
+    let nextCursorId: string | null = null;
+    let isComplete = true;
+
     if (usePagination) {
-      const limit = Math.min(Math.max(rawLimit || 50, 1), 200);
-      if (rawBefore) {
-        const beforeMs = new Date(rawBefore).getTime();
-        msgs = msgs.filter(m => new Date(m.timestamp).getTime() < beforeMs);
+      const parsedCursor = parseTicketMessageCursor(rawBefore, rawBeforeId);
+      if (!parsedCursor.valid) {
+        return res.status(400).json({
+          success: false,
+          code: parsedCursor.code,
+          error: parsedCursor.message,
+          messages: [],
+          hasMore: false,
+          nextCursor: null,
+          isComplete: false,
+          truncated: false
+        });
+      }
+      const limit = Math.min(Math.max(Math.floor(rawLimit || 50), 1), 200);
+      if (parsedCursor.mode === 'composite') {
+        const boundary = { timestamp: parsedCursor.createdAt, id: parsedCursor.id };
+        msgs = msgs.filter(m => compareTicketMessagesChronological(m, boundary) < 0);
+      } else if (parsedCursor.mode === 'timestamp_only') {
+        const beforeMs = Date.parse(parsedCursor.createdAt);
+        msgs = msgs.filter(m => {
+          const tsMs = Date.parse(m.timestamp);
+          return Number.isFinite(tsMs) && tsMs < beforeMs;
+        });
       }
       if (msgs.length > limit) {
         hasMore = true;
         msgs = msgs.slice(msgs.length - limit);
-        nextCursor = msgs[0]?.timestamp || null;
+        const cursorMeta = buildTicketMessageNextCursor(msgs[0]);
+        nextCursor = cursorMeta.nextCursor;
+        nextCursorCreatedAt = cursorMeta.nextCursorCreatedAt;
+        nextCursorId = cursorMeta.nextCursorId;
       }
+      isComplete = !hasMore && parsedCursor.mode === 'none';
     }
 
-    res.json({ success: true, messages: msgs, hasMore, nextCursor, hasProgressTrigger: false });
+    res.json({
+      success: true,
+      messages: msgs,
+      hasMore,
+      nextCursor,
+      nextCursorCreatedAt,
+      nextCursorId,
+      isComplete,
+      truncated: false,
+      totalMessagesCount: totalLocalCount,
+      countSource: 'server_exact',
+      countIsExact: true,
+      hasProgressTrigger: false
+    });
   });
 
   app.post('/api/tickets/:id/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -27233,11 +27349,23 @@ export async function createExpressApp(options?: {
             clearTypingEntryForUser(String(ticketData.id), user.id, true);
 
             const ticketUpdates: Record<string, any> = {};
+            let chatMessagesCountSource: 'server_exact' | 'unknown' = 'unknown';
+            let chatMessagesCountIsExact = false;
+            let authoritativeCount: number | null = null;
+
             if (!isDeduplicated) {
               if (selectedCategory) {
                 ticketUpdates.chatCategory = selectedCategory;
               }
-              ticketUpdates.chatMessagesCount = (Number(ticketData.chatMessagesCount) || 0) + 1;
+              if (insertRes.success) {
+                const countRes = await countTicketMessagesInSupabase(ticketData.id);
+                if (countRes.success && countRes.data) {
+                  ticketUpdates.chatMessagesCount = countRes.data.count;
+                  authoritativeCount = countRes.data.count;
+                  chatMessagesCountSource = 'server_exact';
+                  chatMessagesCountIsExact = true;
+                }
+              }
               ticketUpdates.lastMessageAt = nowIso;
               ticketUpdates.lastMessageSnippet = msgSnippet;
               ticketUpdates.updatedAt = nowIso;
@@ -27279,6 +27407,9 @@ export async function createExpressApp(options?: {
                 deduplicated: isDeduplicated,
                 message: newMsg,
                 ticket: ticketData,
+                chatMessagesCount: authoritativeCount,
+                chatMessagesCountSource,
+                chatMessagesCountIsExact,
                 checkInTriggered: false,
                 checkedIn: false,
                 hasProgressTrigger: false
@@ -27348,7 +27479,6 @@ export async function createExpressApp(options?: {
     if (selectedCategory) {
       ticket.chatCategory = selectedCategory;
     }
-    ticket.chatMessagesCount = (Number(ticket.chatMessagesCount) || 0) + 1;
     ticket.lastMessageAt = nowIso;
     ticket.lastMessageSnippet = msgSnippet;
     ticket.updatedAt = nowIso;
@@ -27374,6 +27504,22 @@ export async function createExpressApp(options?: {
     };
 
     db.ticketMessages.push(newMsg);
+    const localIds = new Set<string>();
+    const localClients = new Set<string>();
+    let authoritativeLocalCount = 0;
+    for (const m of db.ticketMessages) {
+      if (!m) continue;
+      if (m.ticketId !== ticket.id && !(ticket.woNumber && m.woNumber === ticket.woNumber)) continue;
+      const mId = String(m.id || '').trim();
+      const cId = String(m.clientMessageId || '').trim();
+      if (!mId && !cId) continue;
+      const seenId = Boolean(mId && localIds.has(mId));
+      const seenClient = Boolean(cId && localClients.has(cId));
+      if (mId) localIds.add(mId);
+      if (cId) localClients.add(cId);
+      if (!seenId && !seenClient) authoritativeLocalCount += 1;
+    }
+    ticket.chatMessagesCount = authoritativeLocalCount;
     saveDatabaseToDisk();
     broadcastSupabaseChange('ticket_messages', 'INSERT', newMsg, { scopeTicket: ticket });
 
@@ -27382,6 +27528,9 @@ export async function createExpressApp(options?: {
       deduplicated: false,
       message: newMsg,
       ticket,
+      chatMessagesCount: authoritativeLocalCount,
+      chatMessagesCountSource: 'server_exact',
+      chatMessagesCountIsExact: true,
       checkInTriggered: false,
       checkedIn: false,
       hasProgressTrigger: false

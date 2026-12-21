@@ -3295,11 +3295,28 @@ export class SupabaseRepository {
 
   async getTicketMessagesPaginated(
     ticketIdOrWo: string,
-    options?: { limit?: number; before?: string }
-  ): Promise<{ success: boolean; messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null; hasProgressTrigger?: boolean; error?: string }> {
+    options?: { limit?: number; before?: string; beforeId?: string; includeCount?: boolean }
+  ): Promise<{
+    success: boolean;
+    messages: TicketMessage[];
+    hasMore: boolean;
+    nextCursor: string | null;
+    nextCursorCreatedAt?: string | null;
+    nextCursorId?: string | null;
+    isComplete?: boolean;
+    truncated?: boolean;
+    totalMessagesCount?: number | null;
+    countSource?: 'server_exact' | 'unknown';
+    countIsExact?: boolean;
+    hasProgressTrigger?: boolean;
+    code?: string;
+    error?: string;
+  }> {
     const qs = new URLSearchParams();
     if (options?.limit) qs.set('limit', String(options.limit));
     if (options?.before) qs.set('before', String(options.before));
+    if (options?.beforeId) qs.set('beforeId', String(options.beforeId));
+    if (options?.includeCount !== undefined) qs.set('includeCount', options.includeCount ? 'true' : 'false');
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     const { ok, status, json, networkError } = await fetchJsonSafe(
       `/api/tickets/${encodeURIComponent(ticketIdOrWo)}/messages${suffix}`,
@@ -3313,6 +3330,8 @@ export class SupabaseRepository {
         messages: [],
         hasMore: false,
         nextCursor: null,
+        isComplete: false,
+        truncated: false,
         error: networkError
       };
     }
@@ -3322,6 +3341,9 @@ export class SupabaseRepository {
         messages: [],
         hasMore: false,
         nextCursor: null,
+        isComplete: false,
+        truncated: false,
+        code: json?.code,
         error: json?.error || `Gagal mengambil pesan (${status})`
       };
     }
@@ -3330,6 +3352,18 @@ export class SupabaseRepository {
       messages: Array.isArray(json.messages) ? json.messages : [],
       hasMore: Boolean(json.hasMore),
       nextCursor: json.nextCursor || null,
+      nextCursorCreatedAt: json.nextCursorCreatedAt || null,
+      nextCursorId: json.nextCursorId || null,
+      isComplete: json.isComplete === true,
+      truncated: json.truncated === true,
+      ...(json.totalMessagesCount !== undefined
+        ? {
+            totalMessagesCount:
+              typeof json.totalMessagesCount === 'number' ? json.totalMessagesCount : null,
+            countSource: json.countSource === 'server_exact' ? 'server_exact' : 'unknown',
+            countIsExact: json.countIsExact === true
+          }
+        : {}),
       hasProgressTrigger: Boolean(json.hasProgressTrigger)
     };
   }

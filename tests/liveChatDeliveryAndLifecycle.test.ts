@@ -7,6 +7,7 @@ import {
   applyDraftAttachmentUpdateForTicket,
   applyPendingChatMetaOverlay,
   captureChatMetadataSnapshot,
+  classifyHistoryResponseCompleteness,
   computeKendalaReportReconciliation,
   computeSendTicketMessageReconciliation,
   computeSyncedTicketsMetadataFromMessages,
@@ -28,6 +29,7 @@ import {
   recordMessagesInProcessedLedger,
   recordMessagesWithCategoryOutcomes,
   resolveDraftAfterTicketSend,
+  resolvePaginationBeforeTarget,
   syncTicketsMetadataFromMessages,
   type TicketChatCountInfo,
   type TicketChatMetadataFields
@@ -1706,6 +1708,8 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
       savedMessage: m51,
       mergedMessages: [m50, m51],
       serverTicket: { chatMessagesCount: 51, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+      serverCountSource: 'server_exact',
+      serverCountIsExact: true,
       isNewlyProcessed: true,
       ...snap1
     });
@@ -1718,6 +1722,8 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
         savedMessage: m51,
         mergedMessages: [m50, m51],
         serverTicket: { chatMessagesCount: 51, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+        serverCountSource: 'server_exact',
+        serverCountIsExact: true,
         isNewlyProcessed: true,
         ...snap1,
         mutateCountInfo: false
@@ -2507,5 +2513,201 @@ describe('B1R6R1 Unit Tests — Category Conflict Rules & SSE/HTTP Ordering (API
     assert.deepEqual(Array.from(snapshot.completeHistoryTicketIds.values()), snapshotCompleteBefore);
   });
 });
+
+// ============================================================================
+// B1R7 — AUTHORITATIVE MESSAGE COUNT, COMPLETENESS & COMPOSITE CURSOR HELPERS
+// ============================================================================
+describe('B1R7 Unit Tests — Authoritative Count Semantics & Completeness Helpers', () => {
+  test('never promotes unverified serverTicket (+1 legacy payload) to server_exact', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-b1r7-1',
+      chatMessagesCount: 50,
+      lastMessageAt: '2026-12-21T05:00:00.000Z',
+      lastMessageSnippet: 'P50'
+    });
+    const m51 = makeMessage({
+      id: 'm51',
+      clientMessageId: 'cm51',
+      ticketId: 'tkt-b1r7-1',
+      timestamp: '2026-12-21T05:01:00.000Z',
+      text: 'P51'
+    });
+
+    const countInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-b1r7-1', { count: 50, source: 'server_exact', isExact: true, observedCount: 1 }]
+    ]);
+
+    // Missing serverCountSource / serverCountIsExact MUST NOT claim server_exact
+    const unverified = computeSendTicketMessageReconciliation({
+      tickets: [baseTicket],
+      ticketId: 'tkt-b1r7-1',
+      savedMessage: m51,
+      mergedMessages: [m51],
+      serverTicket: { chatMessagesCount: 51, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+      isNewlyProcessed: true,
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(['tkt-b1r7-1']),
+      completeHistoryTicketIds: new Set()
+    });
+    assert.equal(unverified.tickets[0].chatMessagesCount, 51);
+    assert.equal(unverified.countInfoUpdates.get('tkt-b1r7-1')?.source, 'unknown');
+    assert.equal(unverified.countInfoUpdates.get('tkt-b1r7-1')?.isExact, false);
+    assert.equal(getAuthoritativeChatMessageCount(unverified.tickets[0], unverified.countInfoUpdates), null);
+
+    // Explicitly authoritative source+isExact=true IS accepted as server_exact
+    const verified = computeSendTicketMessageReconciliation({
+      tickets: [baseTicket],
+      ticketId: 'tkt-b1r7-1',
+      savedMessage: m51,
+      mergedMessages: [m51],
+      serverTicket: { chatMessagesCount: 50, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+      serverCountSource: 'server_exact',
+      serverCountIsExact: true,
+      serverAuthoritativeCount: 52,
+      isNewlyProcessed: true,
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(['tkt-b1r7-1']),
+      completeHistoryTicketIds: new Set()
+    });
+    assert.equal(verified.tickets[0].chatMessagesCount, 52);
+    assert.equal(verified.countInfoUpdates.get('tkt-b1r7-1')?.source, 'server_exact');
+    assert.equal(verified.countInfoUpdates.get('tkt-b1r7-1')?.isExact, true);
+    assert.equal(getAuthoritativeChatMessageCount(verified.tickets[0], verified.countInfoUpdates), 52);
+
+    // Claiming server_exact with isExact=false MUST be rejected
+    const inconsistent = computeSendTicketMessageReconciliation({
+      tickets: [baseTicket],
+      ticketId: 'tkt-b1r7-1',
+      savedMessage: m51,
+      mergedMessages: [m51],
+      serverTicket: { chatMessagesCount: 51, lastMessageAt: m51.timestamp, lastMessageSnippet: 'P51' },
+      serverCountSource: 'server_exact',
+      serverCountIsExact: false,
+      isNewlyProcessed: true,
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(['tkt-b1r7-1']),
+      completeHistoryTicketIds: new Set()
+    });
+    assert.equal(inconsistent.countInfoUpdates.get('tkt-b1r7-1')?.source, 'unknown');
+    assert.equal(inconsistent.countInfoUpdates.get('tkt-b1r7-1')?.isExact, false);
+    assert.equal(getAuthoritativeChatMessageCount(inconsistent.tickets[0], inconsistent.countInfoUpdates), null);
+  });
+
+  test('downgrades server_exact on strictly newer non-authoritative event without changing higher count', () => {
+    const countInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-b1r7-2', { count: 25, source: 'server_exact', isExact: true, observedCount: 25 }]
+    ]);
+    const exactTicket = makeTicket({
+      id: 'tkt-b1r7-2',
+      chatMessagesCount: 25,
+      lastMessageAt: '2026-12-21T05:00:00.000Z',
+      lastMessageSnippet: 'P25'
+    });
+    const { ticket, countInfo: updatedInfo } = computeTicketChatMetadataMonotonic(
+      exactTicket,
+      { lastMessageAt: '2026-12-21T05:02:00.000Z', lastMessageSnippet: 'P26' },
+      { incomingSource: 'unknown', countInfoByTicketId: countInfo }
+    );
+    assert.equal(ticket.chatMessagesCount, 25);
+    assert.equal(ticket.lastMessageSnippet, 'P26');
+    assert.equal(updatedInfo?.source, 'memory_lower_bound');
+    assert.equal(updatedInfo?.isExact, false);
+    const mapAfter = new Map<string, TicketChatCountInfo>(updatedInfo ? [['tkt-b1r7-2', updatedInfo]] : []);
+    assert.equal(getAuthoritativeChatMessageCount(ticket, mapAfter), null);
+  });
+
+  test('classifyHistoryResponseCompleteness strictly distinguishes complete, partial, and unknown', () => {
+    assert.equal(classifyHistoryResponseCompleteness({ hasMore: false, isComplete: true, truncated: false }), 'complete');
+    assert.equal(classifyHistoryResponseCompleteness({ hasMore: true, isComplete: false, truncated: false }), 'partial');
+    assert.equal(classifyHistoryResponseCompleteness({ hasMore: false, isComplete: false, truncated: true }), 'partial');
+    assert.equal(classifyHistoryResponseCompleteness({ hasMore: true, isComplete: true, truncated: false }), 'partial');
+    // Missing isComplete MUST NOT promote partial/legacy responses to complete
+    assert.equal(classifyHistoryResponseCompleteness({ hasMore: false }), 'unknown');
+    assert.equal(classifyHistoryResponseCompleteness({ hasMore: false, isComplete: false }), 'unknown');
+    assert.equal(classifyHistoryResponseCompleteness(null), 'unknown');
+    assert.equal(classifyHistoryResponseCompleteness({}), 'unknown');
+  });
+
+  test('resolvePaginationBeforeTarget derives smallest persisted id for identical timestamps and ignores optimistic drafts', () => {
+    const ts = '2026-12-21T06:00:00.000Z';
+    const msgs: TicketMessage[] = [
+      makeMessage({ id: 'optimistic_000', ticketId: 'tkt-b1r7-cur', timestamp: ts, deliveryStatus: 'sending' }),
+      makeMessage({ id: 'msg_020', ticketId: 'tkt-b1r7-cur', timestamp: ts }),
+      makeMessage({ id: 'msg_015', ticketId: 'tkt-b1r7-cur', timestamp: ts }),
+      makeMessage({ id: 'msg_001', ticketId: 'other-tkt', timestamp: ts }),
+      makeMessage({ id: 'msg_099', ticketId: 'tkt-b1r7-cur', timestamp: '2026-12-21T06:01:00.000Z' })
+    ];
+
+    assert.deepEqual(
+      resolvePaginationBeforeTarget({
+        messages: msgs,
+        ticketId: 'tkt-b1r7-cur',
+        beforeCursor: ts
+      }),
+      { before: ts, beforeId: 'msg_015' }
+    );
+
+    // Explicit beforeId wins
+    assert.deepEqual(
+      resolvePaginationBeforeTarget({
+        messages: msgs,
+        ticketId: 'tkt-b1r7-cur',
+        beforeCursor: ts,
+        beforeId: 'msg_012'
+      }),
+      { before: ts, beforeId: 'msg_012' }
+    );
+
+    // Composite c1. cursor is passed through intact
+    assert.deepEqual(
+      resolvePaginationBeforeTarget({
+        messages: msgs,
+        ticketId: 'tkt-b1r7-cur',
+        beforeCursor: 'c1.eyJ0IjoiMjAyNi0xMi0yMVQwNjowMDowMC4wMDBaIiwiaWQiOiJtc2dfMDE1In0'
+      }),
+      { before: 'c1.eyJ0IjoiMjAyNi0xMi0yMVQwNjowMDowMC4wMDBaIiwiaWQiOiJtc2dfMDE1In0' }
+    );
+  });
+});
+
+describe('B1R7 Static Wiring Contracts — Authoritative Count & Composite Cursor', () => {
+  test('server.ts eliminates +1 count writes and wires composite cursor + exact count metadata', () => {
+    const serverSrc = readSrc('server.ts');
+    assert.ok(!serverSrc.includes('(Number(ticketData.chatMessagesCount) || 0) + 1'));
+    assert.ok(!serverSrc.includes('(Number(ticket.chatMessagesCount) || 0) + 1'));
+    assert.ok(serverSrc.includes('countTicketMessagesInSupabase('));
+    assert.ok(serverSrc.includes('parseTicketMessageCursor('));
+    assert.ok(serverSrc.includes('compareTicketMessagesChronological'));
+    assert.ok(serverSrc.includes('chatMessagesCountSource'));
+    assert.ok(serverSrc.includes('chatMessagesCountIsExact'));
+    assert.ok(serverSrc.includes('isComplete:'));
+    assert.ok(serverSrc.includes('truncated:'));
+    // Ensure kendala report route stays untouched (no clientMessageId injection added in B1R7)
+    const kendalaStart = serverSrc.indexOf("app.post('/api/tickets/:id/kendala-report'");
+    const kendalaEnd = serverSrc.indexOf("app.get('/api/tickets/:id/kendala-reports'", kendalaStart);
+    assert.ok(kendalaStart > 0 && kendalaEnd > kendalaStart, 'kendala-report route must remain intact');
+    const kendalaSection = serverSrc.slice(kendalaStart, kendalaEnd);
+    assert.ok(!kendalaSection.includes('clientMessageId'), 'kendala-report must not gain clientMessageId in B1R7');
+  });
+
+  test('AppContext and supabaseDb wire strict completeness, composite cursor target, and getAuthoritativeChatMessageCount', () => {
+    const appCtx = readSrc('src/context/AppContext.tsx');
+    const dbSrc = readSrc('src/services/supabaseDb.ts');
+    assert.ok(appCtx.includes('classifyHistoryResponseCompleteness(data)'));
+    assert.ok(appCtx.includes('classifyHistoryResponseCompleteness(res)'));
+    assert.ok(appCtx.includes('resolvePaginationBeforeTarget({'));
+    assert.ok(appCtx.includes('getAuthoritativeChatMessageCount('));
+    assert.ok(appCtx.includes('getTicketAuthoritativeChatCount'));
+    assert.ok(appCtx.includes('serverCountSource: json.chatMessagesCountSource'));
+    assert.ok(appCtx.includes('serverCountIsExact: json.chatMessagesCountIsExact'));
+    assert.ok(dbSrc.includes("qs.set('beforeId'"));
+    assert.ok(dbSrc.includes('totalMessagesCount'));
+    assert.ok(dbSrc.includes('countSource'));
+    assert.ok(dbSrc.includes('countIsExact'));
+    assert.ok(dbSrc.includes('isComplete: json.isComplete === true'));
+    assert.ok(dbSrc.includes('truncated: json.truncated === true'));
+  });
+});
+
 
 

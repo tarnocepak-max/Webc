@@ -5862,47 +5862,408 @@ const TICKET_MESSAGE_COLUMNS = [
   'created_at'
 ].join(', ');
 
-export async function getTicketMessagesFromSupabase(ticketIdOrWo: string): Promise<SupabaseOpResult<any[]>> {
+export const TICKET_MESSAGES_NON_PAGINATED_CHUNK_SIZE = 500;
+export const TICKET_MESSAGES_NON_PAGINATED_MAX_CHUNKS = 40;
+export const TICKET_MESSAGES_NON_PAGINATED_LIMIT =
+  TICKET_MESSAGES_NON_PAGINATED_CHUNK_SIZE * TICKET_MESSAGES_NON_PAGINATED_MAX_CHUNKS;
+
+const TICKET_MESSAGE_CURSOR_PREFIX = 'c1.';
+const TICKET_MESSAGE_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+const FORBIDDEN_CURSOR_CHARS_RE = /[\r\n\0"\\]/;
+const MAX_CURSOR_ID_LENGTH = 200;
+
+export interface TicketMessageCursor {
+  createdAt: string;
+  id: string;
+}
+
+export interface ParsedTicketMessageCursorResult {
+  valid: boolean;
+  mode?: 'none' | 'composite' | 'timestamp_only';
+  createdAt?: string;
+  id?: string;
+  code?: 'INVALID_CURSOR';
+  message?: string;
+}
+
+export interface TicketMessagesReadResult extends SupabaseOpResult<any[]> {
+  hasMore?: boolean;
+  nextCursor?: string | null;
+  nextCursorCreatedAt?: string | null;
+  nextCursorId?: string | null;
+  isComplete?: boolean;
+  truncated?: boolean;
+  readLimit?: number;
+  totalMessagesCount?: number | null;
+  countSource?: 'server_exact' | 'unknown';
+  countIsExact?: boolean;
+}
+
+export interface TicketMessagesPaginatedData {
+  messages: any[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  nextCursorCreatedAt: string | null;
+  nextCursorId: string | null;
+  isComplete: boolean;
+  truncated: boolean;
+  cursorMode: 'none' | 'composite' | 'timestamp_only';
+  totalMessagesCount?: number | null;
+  countSource?: 'server_exact' | 'unknown';
+  countIsExact?: boolean;
+}
+
+function parseTimestampEpochWithSubMs(raw?: string | null): { ms: number; subMs: number; valid: boolean } {
+  const s = String(raw ?? '').trim();
+  if (!s) return { ms: 0, subMs: 0, valid: false };
+  const parsed = Date.parse(s);
+  if (!Number.isFinite(parsed)) return { ms: 0, subMs: 0, valid: false };
+  const fracMatch = s.match(/\.(\d+)/);
+  const subMs = fracMatch ? Number((fracMatch[1] + '000000000').slice(3, 9)) : 0;
+  return { ms: parsed, subMs: Number.isFinite(subMs) ? subMs : 0, valid: true };
+}
+
+export function compareTicketMessagesChronological(a: any, b: any): number {
+  const ta = parseTimestampEpochWithSubMs(a?.timestamp ?? a?.created_at);
+  const tb = parseTimestampEpochWithSubMs(b?.timestamp ?? b?.created_at);
+  if (ta.ms !== tb.ms) return ta.ms - tb.ms;
+  if (ta.subMs !== tb.subMs) return ta.subMs - tb.subMs;
+  const ia = String(a?.id ?? '');
+  const ib = String(b?.id ?? '');
+  if (ia < ib) return -1;
+  if (ia > ib) return 1;
+  return 0;
+}
+
+export function isValidTicketMessageCursorTimestamp(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed !== raw || FORBIDDEN_CURSOR_CHARS_RE.test(trimmed)) return false;
+  if (!TICKET_MESSAGE_TIMESTAMP_RE.test(trimmed)) return false;
+  const parsed = Date.parse(trimmed);
+  return Number.isFinite(parsed);
+}
+
+export function isValidTicketMessageCursorId(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed !== raw) return false;
+  if (trimmed.length > MAX_CURSOR_ID_LENGTH) return false;
+  if (FORBIDDEN_CURSOR_CHARS_RE.test(trimmed)) return false;
+  return true;
+}
+
+export function encodeTicketMessageCursor(createdAt: string, id: string): string | null {
+  if (!isValidTicketMessageCursorTimestamp(createdAt) || !isValidTicketMessageCursorId(id)) {
+    return null;
+  }
+  const payload = JSON.stringify({ t: createdAt, id });
+  return `${TICKET_MESSAGE_CURSOR_PREFIX}${Buffer.from(payload, 'utf8').toString('base64url')}`;
+}
+
+export function parseTicketMessageCursor(
+  rawBefore?: string | null,
+  rawBeforeId?: string | null
+): ParsedTicketMessageCursorResult {
+  const beforeStr = rawBefore === undefined || rawBefore === null ? '' : String(rawBefore);
+  const beforeIdStr = rawBeforeId === undefined || rawBeforeId === null ? '' : String(rawBeforeId);
+
+  if (!beforeStr.trim() && !beforeIdStr.trim()) {
+    return { valid: true, mode: 'none' };
+  }
+
+  if (!beforeStr.trim() && beforeIdStr.trim()) {
+    return {
+      valid: false,
+      code: 'INVALID_CURSOR',
+      message: 'Cursor pagination tidak valid: beforeId memerlukan timestamp before.'
+    };
+  }
+
+  const trimmedBefore = beforeStr.trim();
+  const trimmedBeforeId = beforeIdStr.trim();
+
+  if (trimmedBefore.startsWith(TICKET_MESSAGE_CURSOR_PREFIX)) {
+    const encoded = trimmedBefore.slice(TICKET_MESSAGE_CURSOR_PREFIX.length);
+    if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
+      return {
+        valid: false,
+        code: 'INVALID_CURSOR',
+        message: 'Format cursor pagination tidak valid.'
+      };
+    }
+    try {
+      const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+      if (
+        !decoded ||
+        typeof decoded !== 'object' ||
+        Array.isArray(decoded) ||
+        !isValidTicketMessageCursorTimestamp(decoded.t) ||
+        !isValidTicketMessageCursorId(decoded.id)
+      ) {
+        return {
+          valid: false,
+          code: 'INVALID_CURSOR',
+          message: 'Isi cursor pagination tidak valid.'
+        };
+      }
+      if (trimmedBeforeId && !isValidTicketMessageCursorId(trimmedBeforeId)) {
+        return {
+          valid: false,
+          code: 'INVALID_CURSOR',
+          message: 'ID cursor pagination tidak valid.'
+        };
+      }
+      return {
+        valid: true,
+        mode: 'composite',
+        createdAt: decoded.t,
+        id: trimmedBeforeId || decoded.id
+      };
+    } catch {
+      return {
+        valid: false,
+        code: 'INVALID_CURSOR',
+        message: 'Cursor pagination tidak dapat didekode.'
+      };
+    }
+  }
+
+  if (!isValidTicketMessageCursorTimestamp(trimmedBefore)) {
+    return {
+      valid: false,
+      code: 'INVALID_CURSOR',
+      message: 'Timestamp cursor pagination tidak valid.'
+    };
+  }
+
+  if (trimmedBeforeId) {
+    if (!isValidTicketMessageCursorId(trimmedBeforeId)) {
+      return {
+        valid: false,
+        code: 'INVALID_CURSOR',
+        message: 'ID cursor pagination tidak valid.'
+      };
+    }
+    return {
+      valid: true,
+      mode: 'composite',
+      createdAt: trimmedBefore,
+      id: trimmedBeforeId
+    };
+  }
+
+  return {
+    valid: true,
+    mode: 'timestamp_only',
+    createdAt: trimmedBefore
+  };
+}
+
+export function buildTicketMessageBeforeFilter(
+  cursor: { mode?: 'composite' | 'timestamp_only'; createdAt?: string; id?: string }
+): string {
+  const safeTs = sanitizePostgrestQuotedValue(cursor.createdAt || '');
+  if (cursor.mode === 'composite') {
+    const safeId = sanitizePostgrestQuotedValue(cursor.id || '');
+    return `created_at.lt.${safeTs},and(created_at.eq.${safeTs},id.lt.${safeId})`;
+  }
+  return `created_at.lt.${safeTs}`;
+}
+
+export function buildTicketMessageNextCursor(oldestRow: any): {
+  nextCursor: string | null;
+  nextCursorCreatedAt: string | null;
+  nextCursorId: string | null;
+} {
+  const createdAt = oldestRow?.timestamp ?? oldestRow?.created_at;
+  const id = oldestRow?.id;
+  if (!isValidTicketMessageCursorTimestamp(createdAt) || !isValidTicketMessageCursorId(id)) {
+    return {
+      nextCursor: null,
+      nextCursorCreatedAt: null,
+      nextCursorId: null
+    };
+  }
+  const encoded = encodeTicketMessageCursor(createdAt, id);
+  return {
+    nextCursor: encoded,
+    nextCursorCreatedAt: createdAt,
+    nextCursorId: id
+  };
+}
+
+export async function countTicketMessagesInSupabase(
+  ticketIdOrWo: string
+): Promise<SupabaseOpResult<{ count: number; source: 'server_exact'; isExact: true }>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const cleanTarget = String(ticketIdOrWo || '').trim();
+  if (!cleanTarget) {
+    return { success: false, error: { code: 'INVALID_INPUT', message: 'Target tiket tidak valid.' } };
+  }
+  const safeTarget = sanitizePostgrestQuotedValue(cleanTarget);
+  try {
+    const { count, error } = await client
+      .from('ticket_messages')
+      .select('id', { count: 'exact', head: true })
+      .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`);
+    if (error) {
+      return { success: false, error: classifySupabaseError(error) };
+    }
+    if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) {
+      return {
+        success: false,
+        error: { code: 'COUNT_UNAVAILABLE', message: 'Hasil count authoritative dari Supabase tidak tersedia.' }
+      };
+    }
+    return {
+      success: true,
+      data: {
+        count: Math.floor(count),
+        source: 'server_exact',
+        isExact: true
+      }
+    };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+
+export async function getTicketMessagesFromSupabase(
+  ticketIdOrWo: string,
+  options?: { chunkSize?: number; maxChunks?: number }
+): Promise<TicketMessagesReadResult> {
   const client = getSupabaseBackendClient();
   if (!client) {
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
   const safeTarget = sanitizePostgrestQuotedValue(ticketIdOrWo);
   try {
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 20;
+    // Use chunkSize <= 500 so lookahead (+1) stays strictly below PostgREST's default 1,000-row cap.
+    const chunkSize = Math.min(
+      Math.max(Math.floor(Number(options?.chunkSize) || TICKET_MESSAGES_NON_PAGINATED_CHUNK_SIZE), 1),
+      500
+    );
+    const maxChunks = Math.min(
+      Math.max(Math.floor(Number(options?.maxChunks) || TICKET_MESSAGES_NON_PAGINATED_MAX_CHUNKS), 1),
+      TICKET_MESSAGES_NON_PAGINATED_MAX_CHUNKS
+    );
+    const readLimit = chunkSize * maxChunks;
+
     const allRows: any[] = [];
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-      const { data, error } = await client
+    let hasMore = false;
+    let truncated = false;
+    let isComplete = false;
+    let cursor: { createdAt: string; id: string } | null = null;
+    let chunksUsed = 0;
+
+    for (let chunkIdx = 0; chunkIdx < maxChunks; chunkIdx++) {
+      chunksUsed += 1;
+      let query = client
         .from('ticket_messages')
         .select(TICKET_MESSAGE_COLUMNS)
         .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
-        .order('created_at', { ascending: true })
-        .order('id', { ascending: true })
-        .range(start, end);
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(chunkSize + 1);
+      if (cursor) {
+        query = query.or(
+          buildTicketMessageBeforeFilter({
+            mode: 'composite',
+            createdAt: cursor.createdAt,
+            id: cursor.id
+          })
+        );
+      }
+      const { data, error } = await query;
       if (error) {
         return { success: false, error: classifySupabaseError(error) };
       }
       const rows = Array.isArray(data) ? data : [];
-      allRows.push(...rows);
-      if (rows.length < CHUNK_SIZE) {
+      if (rows.length <= chunkSize) {
+        allRows.push(...rows);
+        hasMore = false;
+        truncated = false;
+        isComplete = true;
         break;
       }
+
+      const pageRows = rows.slice(0, chunkSize);
+      allRows.push(...pageRows);
+
+      if (chunkIdx === maxChunks - 1) {
+        hasMore = true;
+        truncated = true;
+        isComplete = false;
+        break;
+      }
+
+      const boundary: any = pageRows[pageRows.length - 1];
+      const nextTs = boundary?.created_at;
+      const nextId = boundary?.id;
+      if (
+        !isValidTicketMessageCursorTimestamp(nextTs) ||
+        !isValidTicketMessageCursorId(nextId) ||
+        (cursor && cursor.createdAt === nextTs && cursor.id === nextId)
+      ) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_CURSOR_BOUNDARY',
+            message: 'Batas cursor pesan tidak valid saat membaca riwayat penuh.'
+          }
+        };
+      }
+      cursor = { createdAt: nextTs, id: nextId };
     }
+
     const deduped = new Map<string, any>();
     for (const row of allRows) {
       const mapped = mapSupabaseMessageToModel(row);
       if (mapped?.id) deduped.set(mapped.id, mapped);
     }
+    const messages = Array.from(deduped.values()).sort(compareTicketMessagesChronological);
+    const cursorMeta =
+      hasMore && messages.length > 0
+        ? buildTicketMessageNextCursor(messages[0])
+        : { nextCursor: null, nextCursorCreatedAt: null, nextCursorId: null };
+
+    // A single non-truncated query is atomic, so deduped.size is exact without an extra HEAD query.
+    // For multi-chunk or truncated reads, fetch an authoritative HEAD exact count.
+    let totalMessagesCount: number | null = null;
+    let countSource: 'server_exact' | 'unknown' = 'unknown';
+    let countIsExact = false;
+
+    if (!truncated && isComplete && chunksUsed === 1) {
+      totalMessagesCount = messages.length;
+      countSource = 'server_exact';
+      countIsExact = true;
+    } else {
+      const countRes = await countTicketMessagesInSupabase(ticketIdOrWo);
+      if (countRes.success && countRes.data) {
+        totalMessagesCount = countRes.data.count;
+        countSource = 'server_exact';
+        countIsExact = true;
+      }
+    }
+
     return {
       success: true,
-      data: Array.from(deduped.values()).sort((a, b) => {
-        const ta = Date.parse(a.timestamp);
-        const tb = Date.parse(b.timestamp);
-        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
-      })
+      data: messages,
+      hasMore,
+      nextCursor: cursorMeta.nextCursor,
+      nextCursorCreatedAt: cursorMeta.nextCursorCreatedAt,
+      nextCursorId: cursorMeta.nextCursorId,
+      isComplete,
+      truncated,
+      readLimit,
+      totalMessagesCount,
+      countSource,
+      countIsExact
     };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
@@ -5911,16 +6272,25 @@ export async function getTicketMessagesFromSupabase(ticketIdOrWo: string): Promi
 
 export async function getTicketMessagesPaginatedFromSupabase(
   ticketIdOrWo: string,
-  options?: { limit?: number; before?: string }
-): Promise<SupabaseOpResult<{ messages: any[]; hasMore: boolean; nextCursor: string | null }>> {
+  options?: { limit?: number; before?: string; beforeId?: string; includeCount?: boolean }
+): Promise<SupabaseOpResult<TicketMessagesPaginatedData>> {
   const client = getSupabaseBackendClient();
   if (!client) {
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
+  const parsedCursor = parseTicketMessageCursor(options?.before, options?.beforeId);
+  if (!parsedCursor.valid) {
+    return {
+      success: false,
+      error: { code: parsedCursor.code, message: parsedCursor.message }
+    };
+  }
   const safeTarget = sanitizePostgrestQuotedValue(ticketIdOrWo);
   try {
-    const limit = Math.min(Math.max(Number(options?.limit) || 50, 1), 200);
-    const before = options?.before ? String(options.before).trim() : '';
+    const limit = Math.min(Math.max(Math.floor(Number(options?.limit) || 50), 1), 200);
+    const shouldFetchCount =
+      options?.includeCount === true || (options?.includeCount !== false && parsedCursor.mode === 'none');
+
     let query = client
       .from('ticket_messages')
       .select(TICKET_MESSAGE_COLUMNS)
@@ -5928,24 +6298,114 @@ export async function getTicketMessagesPaginatedFromSupabase(
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .limit(limit + 1);
-    if (before) {
-      query = query.lt('created_at', before);
+
+    if (parsedCursor.mode === 'composite') {
+      query = query.or(buildTicketMessageBeforeFilter({
+        mode: 'composite',
+        createdAt: parsedCursor.createdAt,
+        id: parsedCursor.id
+      }));
+    } else if (parsedCursor.mode === 'timestamp_only') {
+      query = query.lt('created_at', parsedCursor.createdAt || '');
     }
-    const { data, error } = await query;
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
+
+    const [pageRes, countRes] = await Promise.all([
+      query,
+      shouldFetchCount ? countTicketMessagesInSupabase(ticketIdOrWo) : Promise.resolve(null)
+    ]);
+
+    if (pageRes.error) {
+      return { success: false, error: classifySupabaseError(pageRes.error) };
     }
-    const rows = Array.isArray(data) ? data : [];
+    const rows = Array.isArray(pageRes.data) ? pageRes.data : [];
     const hasMore = rows.length > limit;
     const sliced = hasMore ? rows.slice(0, limit) : rows;
     const chronological = sliced.reverse().map(mapSupabaseMessageToModel);
-    const nextCursor = hasMore && chronological.length > 0 ? chronological[0].timestamp : null;
+
+    if (hasMore && chronological.length > 0) {
+      const oldest = chronological[0];
+      const cursorMeta = buildTicketMessageNextCursor(oldest);
+      if (!cursorMeta.nextCursor) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_CURSOR_BOUNDARY',
+            message: 'Tidak dapat membentuk cursor lanjutan yang deterministik.'
+          }
+        };
+      }
+      if (
+        parsedCursor.mode === 'composite' &&
+        cursorMeta.nextCursorCreatedAt === parsedCursor.createdAt &&
+        cursorMeta.nextCursorId === parsedCursor.id
+      ) {
+        return {
+          success: false,
+          error: {
+            code: 'CURSOR_STALLED',
+            message: 'Pagination dihentikan karena cursor tidak bergerak maju.'
+          }
+        };
+      }
+      return {
+        success: true,
+        data: {
+          messages: chronological,
+          hasMore: true,
+          nextCursor: cursorMeta.nextCursor,
+          nextCursorCreatedAt: cursorMeta.nextCursorCreatedAt,
+          nextCursorId: cursorMeta.nextCursorId,
+          isComplete: false,
+          truncated: false,
+          cursorMode: parsedCursor.mode,
+          ...(countRes && countRes.success && countRes.data
+            ? {
+                totalMessagesCount: countRes.data.count,
+                countSource: 'server_exact' as const,
+                countIsExact: true
+              }
+            : shouldFetchCount
+            ? {
+                totalMessagesCount: null,
+                countSource: 'unknown' as const,
+                countIsExact: false
+              }
+            : {})
+        }
+      };
+    }
+
+    const isComplete = !hasMore && parsedCursor.mode === 'none';
     return {
       success: true,
       data: {
         messages: chronological,
-        hasMore,
-        nextCursor
+        hasMore: false,
+        nextCursor: null,
+        nextCursorCreatedAt: null,
+        nextCursorId: null,
+        isComplete,
+        truncated: false,
+        cursorMode: parsedCursor.mode,
+        ...(countRes && countRes.success && countRes.data
+          ? {
+              totalMessagesCount: countRes.data.count,
+              countSource: 'server_exact' as const,
+              countIsExact: true
+            }
+          : isComplete
+          ? {
+              totalMessagesCount: chronological.length,
+              countSource: 'server_exact' as const,
+              countIsExact: true
+            }
+          : shouldFetchCount
+          ? {
+              totalMessagesCount: null,
+              countSource: 'unknown' as const,
+              countIsExact: false
+            }
+          : {})
       }
     };
   } catch (err: any) {
@@ -5994,11 +6454,7 @@ export async function getTicketMessagesForTicketsFromSupabase(ticketIds: string[
     }
     return {
       success: true,
-      data: Array.from(deduped.values()).sort((a, b) => {
-        const ta = Date.parse(a.timestamp);
-        const tb = Date.parse(b.timestamp);
-        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
-      })
+      data: Array.from(deduped.values()).sort(compareTicketMessagesChronological)
     };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
@@ -6058,11 +6514,7 @@ export async function getTicketMessagesDeltaForTicketsFromSupabase(
     }
     return {
       success: true,
-      data: Array.from(deduped.values()).sort((a, b) => {
-        const ta = Date.parse(a.timestamp);
-        const tb = Date.parse(b.timestamp);
-        return (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
-      })
+      data: Array.from(deduped.values()).sort(compareTicketMessagesChronological)
     };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };

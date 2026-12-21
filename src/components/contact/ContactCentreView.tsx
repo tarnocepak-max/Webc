@@ -40,6 +40,7 @@ import { LiveChatComposer } from '../chat/LiveChatComposer';
 import {
   applyDraftAttachmentUpdateForTicket,
   createPreviewUrlRegistry,
+  isOptimisticDraftMessage,
   isPreviewUrlStillReferencedInComposer,
   isTicketVisibleInContactCentreQueue,
   matchesContactCentreSearch,
@@ -186,6 +187,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const typingIdleTimerRef = useRef<number | null>(null);
   const [showNewMessageJump, setShowNewMessageJump] = useState(false);
   const [hasOlderByTicket, setHasOlderByTicket] = useState<Record<string, boolean>>({});
+  const nextCursorByTicketRef = useRef<
+    Map<string, { nextCursor: string | null; nextCursorCreatedAt: string | null; nextCursorId: string | null }>
+  >(new Map());
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [isLoadingActiveMessages, setIsLoadingActiveMessages] = useState(false);
   const [activeMessagesError, setActiveMessagesError] = useState<string | null>(null);
@@ -461,6 +465,17 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         setActiveMessagesError(res.error || 'Gagal memuat percakapan dari server.');
       } else {
         setActiveMessagesError(null);
+        if (res.hasMore && (res.nextCursor || (res.nextCursorCreatedAt && res.nextCursorId))) {
+          setHasOlderByTicket(prev => ({ ...prev, [targetId]: true }));
+          nextCursorByTicketRef.current.set(targetId, {
+            nextCursor: res.nextCursor || null,
+            nextCursorCreatedAt: res.nextCursorCreatedAt || null,
+            nextCursorId: res.nextCursorId || null
+          });
+        } else if (res.isComplete || res.hasMore === false) {
+          setHasOlderByTicket(prev => ({ ...prev, [targetId]: false }));
+          nextCursorByTicketRef.current.delete(targetId);
+        }
       }
     });
 
@@ -577,10 +592,32 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     const el = chatStreamRef.current;
     const prevHeight = el?.scrollHeight || 0;
     const prevTop = el?.scrollTop || 0;
+    const persisted = activeMessages.filter(m => m && !isOptimisticDraftMessage(m));
+    const oldestPersisted = persisted.reduce<typeof activeMessages[number] | undefined>((oldest, cur) => {
+      if (!oldest) return cur;
+      const diff = toSafeMessageTimestampMs(cur.timestamp) - toSafeMessageTimestampMs(oldest.timestamp);
+      if (diff !== 0) return diff < 0 ? cur : oldest;
+      return String(cur.id || '') < String(oldest.id || '') ? cur : oldest;
+    }, undefined);
+    const storedCursor = nextCursorByTicketRef.current.get(activeTicket.id) || null;
+    const beforeCursor =
+      storedCursor?.nextCursor || storedCursor?.nextCursorCreatedAt || oldestPersisted?.timestamp;
+    const beforeId = storedCursor?.nextCursor
+      ? undefined
+      : storedCursor?.nextCursorId || oldestPersisted?.id;
     setIsLoadingOlder(true);
     try {
-      const res = await loadOlderTicketMessages(activeTicket.id, activeMessages[0]?.timestamp, 50);
+      const res = await loadOlderTicketMessages(activeTicket.id, beforeCursor, 50, beforeId);
       setHasOlderByTicket(prev => ({ ...prev, [activeTicket.id]: res.hasMore }));
+      if (res.hasMore && (res.nextCursor || (res.nextCursorCreatedAt && res.nextCursorId))) {
+        nextCursorByTicketRef.current.set(activeTicket.id, {
+          nextCursor: res.nextCursor || null,
+          nextCursorCreatedAt: res.nextCursorCreatedAt || null,
+          nextCursorId: res.nextCursorId || null
+        });
+      } else {
+        nextCursorByTicketRef.current.delete(activeTicket.id);
+      }
       if (el && res.messages.length > 0) {
         window.requestAnimationFrame(() => {
           el.scrollTop = prevTop + (el.scrollHeight - prevHeight);

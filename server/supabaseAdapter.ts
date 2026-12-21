@@ -3480,6 +3480,7 @@ export async function updateWorkOrderInSupabase(
     const updateRow: Record<string, any> = {
       updated_at: new Date().toISOString()
     };
+    let pendingMonotonicChatCount: number | null = null;
 
     if (updates.appointmentDate !== undefined || updates.appointment_date !== undefined) {
       const rawVal = updates.appointmentDate !== undefined ? updates.appointmentDate : updates.appointment_date;
@@ -3810,8 +3811,14 @@ export async function updateWorkOrderInSupabase(
     }
 
     // Chat stats, sessions, technical report
+    // Never write chat_messages_count unconditionally inside updateRow; route through conditional monotonic guard below.
     if (updates.chatMessagesCount !== undefined || updates.chat_messages_count !== undefined) {
-      updateRow.chat_messages_count = updates.chatMessagesCount ?? updates.chat_messages_count;
+      const rawCount =
+        updates.chatMessagesCount !== undefined ? updates.chatMessagesCount : updates.chat_messages_count;
+      const parsedCount = Number(rawCount);
+      if (rawCount !== null && rawCount !== '' && Number.isFinite(parsedCount) && parsedCount >= 0) {
+        pendingMonotonicChatCount = Math.floor(parsedCount);
+      }
     }
     if (updates.lastMessageAt !== undefined || updates.last_message_at !== undefined) {
       updateRow.last_message_at = updates.lastMessageAt ?? updates.last_message_at;
@@ -4013,6 +4020,19 @@ export async function updateWorkOrderInSupabase(
       const classified = classifySupabaseError(error, { table: 'work_orders', operation: 'UPDATE' });
       console.error('[Supabase DAL] updateWorkOrder error:', classified.code, classified.message);
       return { success: false, error: classified };
+    }
+
+    if (pendingMonotonicChatCount !== null) {
+      const monoRes = await updateWorkOrderChatCountMonotonicInSupabase(cleanId, pendingMonotonicChatCount);
+      if (monoRes.success && monoRes.data && typeof monoRes.data.currentCount === 'number') {
+        data = { ...data, chat_messages_count: monoRes.data.currentCount };
+      } else if (!monoRes.success) {
+        console.warn(
+          `[Supabase DAL] updateWorkOrder(${cleanId}) monotonic chat_messages_count update skipped:`,
+          monoRes.error?.code || 'ERR',
+          monoRes.error?.message || ''
+        );
+      }
     }
 
     return { success: true, data: postgresRowToTicket(data) };
@@ -6130,6 +6150,104 @@ export async function countTicketMessagesInSupabase(
     };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
+  }
+}
+
+/**
+ * Conditional monotonic write for `work_orders.chat_messages_count` without schema migration or SQL RPC.
+ * Issues a single-statement conditional update:
+ *   UPDATE public.work_orders SET chat_messages_count = $next
+ *   WHERE id = $id AND chat_messages_count < $next
+ *   RETURNING id, chat_messages_count
+ * Under PostgreSQL READ COMMITTED, a slower concurrent request carrying a lower stale count updates 0 rows
+ * and cannot regress a higher count committed by a faster request.
+ * Note: This guarantees row-level monotonic non-regression per UPDATE statement, NOT multi-statement
+ * INSERT+COUNT+UPDATE transaction atomicity (which would require a SQL RPC/trigger migration).
+ */
+export async function updateWorkOrderChatCountMonotonicInSupabase(
+  id: string,
+  candidateCount: number
+): Promise<SupabaseOpResult<{ updated: boolean; count: number; currentCount: number | null }>> {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) {
+    return { success: false, error: { code: 'INVALID_ID', message: 'ID Work Order wajib diisi.' } };
+  }
+  if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
+    return {
+      success: false,
+      error: {
+        code: 'PROTECTED_RECORD',
+        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah atau dihapus.'
+      }
+    };
+  }
+  if (typeof candidateCount !== 'number' || !Number.isFinite(candidateCount) || candidateCount < 0) {
+    return {
+      success: false,
+      error: { code: 'INVALID_COUNT', message: 'Nilai chat_messages_count harus berupa angka >= 0.' }
+    };
+  }
+
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+
+  const normalizedCount = Math.floor(candidateCount);
+  try {
+    const { data: updatedRows, error: updateError } = await client
+      .from('work_orders')
+      .update({ chat_messages_count: normalizedCount })
+      .eq('id', cleanId)
+      .lt('chat_messages_count', normalizedCount)
+      .select('id, chat_messages_count');
+
+    if (updateError) {
+      return { success: false, error: classifySupabaseError(updateError, { table: 'work_orders', operation: 'UPDATE' }) };
+    }
+
+    if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+      const persisted = Number((updatedRows[0] as any)?.chat_messages_count);
+      const effective = Number.isFinite(persisted) && persisted >= 0 ? Math.floor(persisted) : normalizedCount;
+      return {
+        success: true,
+        data: { updated: true, count: effective, currentCount: effective }
+      };
+    }
+
+    // 0 rows updated: either DB already holds >= normalizedCount (newer write won) or row does not exist.
+    const { data: currentRow, error: readError } = await client
+      .from('work_orders')
+      .select('id, chat_messages_count')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (readError) {
+      return { success: false, error: classifySupabaseError(readError, { table: 'work_orders', operation: 'SELECT' }) };
+    }
+    if (!currentRow) {
+      return {
+        success: false,
+        error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
+      };
+    }
+
+    const rawCurrent = (currentRow as any).chat_messages_count;
+    const currentCount =
+      typeof rawCurrent === 'number' && Number.isFinite(rawCurrent) && rawCurrent >= 0
+        ? Math.floor(rawCurrent)
+        : null;
+
+    return {
+      success: true,
+      data: {
+        updated: false,
+        count: currentCount !== null ? currentCount : normalizedCount,
+        currentCount
+      }
+    };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'UPDATE' }) };
   }
 }
 

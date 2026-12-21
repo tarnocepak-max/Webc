@@ -12,8 +12,10 @@ import { dataUrlToJpegFile } from '../../utils/cameraCrop';
 import {
   applyDraftAttachmentUpdateForTicket,
   createPreviewUrlRegistry,
+  isOptimisticDraftMessage,
   isPreviewUrlStillReferencedInComposer,
-  resolveDraftAfterTicketSend
+  resolveDraftAfterTicketSend,
+  toSafeMessageTimestampMs
 } from './liveChatStateHelpers';
 
 interface TicketLiveChatProps {
@@ -69,6 +71,11 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   const [messagesLoadError, setMessagesLoadError] = useState<string | null>(null);
   const [chatRetryNonce, setChatRetryNonce] = useState(0);
   const fetchSeqRef = useRef<number>(0);
+  const nextCursorRef = useRef<{
+    nextCursor: string | null;
+    nextCursorCreatedAt: string | null;
+    nextCursorId: string | null;
+  } | null>(null);
 
   const draftsByTicketRef = useRef<Map<string, { text: string; attachments: ChatAttachment[] }>>(new Map());
   const prevTicketIdRef = useRef<string>(ticket.id);
@@ -194,6 +201,7 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
       setInputText(restored?.text || '');
       setPendingAttachments(restored?.attachments || []);
       setHasOlderMessages(true);
+      nextCursorRef.current = null;
       setShowNewMessageJump(false);
       isNearBottomRef.current = true;
     }
@@ -220,6 +228,17 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         setMessagesLoadError(res.error || 'Gagal memuat percakapan dari server.');
       } else {
         setMessagesLoadError(null);
+        if (res.hasMore && (res.nextCursor || (res.nextCursorCreatedAt && res.nextCursorId))) {
+          setHasOlderMessages(true);
+          nextCursorRef.current = {
+            nextCursor: res.nextCursor || null,
+            nextCursorCreatedAt: res.nextCursorCreatedAt || null,
+            nextCursorId: res.nextCursorId || null
+          };
+        } else if (res.isComplete || res.hasMore === false) {
+          setHasOlderMessages(false);
+          nextCursorRef.current = null;
+        }
       }
     });
 
@@ -282,11 +301,31 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     const el = scrollContainerRef.current;
     const prevScrollHeight = el?.scrollHeight || 0;
     const prevScrollTop = el?.scrollTop || 0;
-    const oldest = messages[0]?.timestamp;
+    const persisted = messages.filter(m => m && !isOptimisticDraftMessage(m));
+    const oldestPersisted = persisted.reduce<typeof messages[number] | undefined>((oldest, cur) => {
+      if (!oldest) return cur;
+      const diff = toSafeMessageTimestampMs(cur.timestamp) - toSafeMessageTimestampMs(oldest.timestamp);
+      if (diff !== 0) return diff < 0 ? cur : oldest;
+      return String(cur.id || '') < String(oldest.id || '') ? cur : oldest;
+    }, undefined);
+    const storedCursor = nextCursorRef.current;
+    const beforeCursor =
+      storedCursor?.nextCursor || storedCursor?.nextCursorCreatedAt || oldestPersisted?.timestamp;
+    const beforeId = storedCursor?.nextCursor
+      ? undefined
+      : storedCursor?.nextCursorId || oldestPersisted?.id;
     setIsLoadingOlder(true);
     try {
-      const res = await loadOlderTicketMessages(ticket.id, oldest, 50);
+      const res = await loadOlderTicketMessages(ticket.id, beforeCursor, 50, beforeId);
       setHasOlderMessages(res.hasMore);
+      nextCursorRef.current =
+        res.hasMore && (res.nextCursor || (res.nextCursorCreatedAt && res.nextCursorId))
+          ? {
+              nextCursor: res.nextCursor || null,
+              nextCursorCreatedAt: res.nextCursorCreatedAt || null,
+              nextCursorId: res.nextCursorId || null
+            }
+          : null;
       if (el && res.messages.length > 0) {
         window.requestAnimationFrame(() => {
           const newScrollHeight = el.scrollHeight;

@@ -12,6 +12,7 @@ import { LiveChatMessageStream } from '../../chat/LiveChatMessageStream';
 import { LiveChatComposer } from '../../chat/LiveChatComposer';
 import { GeoTagCameraModal } from '../../camera/GeoTagCameraModal';
 import { dataUrlToJpegFile } from '../../../utils/cameraCrop';
+import { isOptimisticDraftMessage, toSafeMessageTimestampMs } from '../../chat/liveChatStateHelpers';
 
 interface FullviewLiveChatSectionProps {
   chatSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -77,7 +78,8 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
     presenceByUserId,
     typingByTicketId,
     retryTicketMessage,
-    loadOlderTicketMessages
+    loadOlderTicketMessages,
+    getTicketPaginationCursor
   } = useApp();
 
   const streamRef = useRef<HTMLDivElement>(null);
@@ -86,6 +88,11 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
   const prevCountRef = useRef(messages.length);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(true);
+  const nextCursorRef = useRef<{
+    nextCursor: string | null;
+    nextCursorCreatedAt: string | null;
+    nextCursorId: string | null;
+  } | null>(null);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [showContextStrip, setShowContextStrip] = useState(false);
   const [showLiveCamera, setShowLiveCamera] = useState(false);
@@ -95,9 +102,26 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
 
   useEffect(() => {
     setHasOlderMessages(true);
+    nextCursorRef.current = null;
     setShowJumpToLatest(false);
     isNearBottomRef.current = true;
   }, [activeTicket.id]);
+
+  // Synchronize initial bounded-history composite cursor & hasMore from AppContext after refresh completes
+  useEffect(() => {
+    if (isLoadingMessages) return;
+    const cached = getTicketPaginationCursor?.(activeTicket.id) || null;
+    if (!cached) return;
+    setHasOlderMessages(cached.hasMore);
+    nextCursorRef.current =
+      cached.hasMore && (cached.nextCursor || (cached.nextCursorCreatedAt && cached.nextCursorId))
+        ? {
+            nextCursor: cached.nextCursor || null,
+            nextCursorCreatedAt: cached.nextCursorCreatedAt || null,
+            nextCursorId: cached.nextCursorId || null
+          }
+        : null;
+  }, [activeTicket.id, isLoadingMessages, messages.length, getTicketPaginationCursor]);
 
   useEffect(() => {
     const prevCount = prevCountRef.current;
@@ -125,10 +149,31 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
     const el = streamRef.current;
     const prevHeight = el?.scrollHeight || 0;
     const prevTop = el?.scrollTop || 0;
+    const persisted = messages.filter(m => m && !isOptimisticDraftMessage(m));
+    const oldestPersisted = persisted.reduce<typeof messages[number] | undefined>((oldest, cur) => {
+      if (!oldest) return cur;
+      const diff = toSafeMessageTimestampMs(cur.timestamp) - toSafeMessageTimestampMs(oldest.timestamp);
+      if (diff !== 0) return diff < 0 ? cur : oldest;
+      return String(cur.id || '') < String(oldest.id || '') ? cur : oldest;
+    }, undefined);
+    const storedCursor = nextCursorRef.current || getTicketPaginationCursor?.(activeTicket.id) || null;
+    const beforeCursor =
+      storedCursor?.nextCursor || storedCursor?.nextCursorCreatedAt || oldestPersisted?.timestamp;
+    const beforeId = storedCursor?.nextCursor
+      ? undefined
+      : storedCursor?.nextCursorId || oldestPersisted?.id;
     setIsLoadingOlder(true);
     try {
-      const res = await loadOlderTicketMessages(activeTicket.id, messages[0]?.timestamp, 50);
+      const res = await loadOlderTicketMessages(activeTicket.id, beforeCursor, 50, beforeId);
       setHasOlderMessages(res.hasMore);
+      nextCursorRef.current =
+        res.hasMore && (res.nextCursor || (res.nextCursorCreatedAt && res.nextCursorId))
+          ? {
+              nextCursor: res.nextCursor || null,
+              nextCursorCreatedAt: res.nextCursorCreatedAt || null,
+              nextCursorId: res.nextCursorId || null
+            }
+          : null;
       if (el && res.messages.length > 0) {
         window.requestAnimationFrame(() => {
           el.scrollTop = prevTop + (el.scrollHeight - prevHeight);

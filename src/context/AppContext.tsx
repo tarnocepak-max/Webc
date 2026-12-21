@@ -826,12 +826,25 @@ interface AppContextType {
   retryTicketMessage: (localMessageId: string) => Promise<{ success: boolean; error?: string; message?: TicketMessage; hasProgressTrigger?: boolean }>;
   sendTypingIndicator: (ticketId: string, isTyping: boolean) => Promise<void>;
   loadOlderTicketMessages: (ticketId: string, beforeCursor?: string, limit?: number, beforeId?: string) => Promise<{ messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null; nextCursorCreatedAt?: string | null; nextCursorId?: string | null; isComplete?: boolean; truncated?: boolean; error?: string }>;
+  getTicketPaginationCursor?: (ticketId: string) => { hasMore: boolean; nextCursor: string | null; nextCursorCreatedAt: string | null; nextCursorId: string | null } | null;
   uploadChatAttachment: (ticketId: string, file: File) => Promise<{ success: boolean; attachment?: ChatAttachment; error?: string }>;
   getMessagesForTicket: (ticketId: string) => TicketMessage[];
   refreshMessagesForTicket: (
     ticketId: string,
     options?: { signal?: AbortSignal }
-  ) => Promise<{ ok?: boolean; messages: TicketMessage[]; hasProgressTrigger: boolean; error?: string; aborted?: boolean }>;
+  ) => Promise<{
+    ok?: boolean;
+    messages: TicketMessage[];
+    hasProgressTrigger: boolean;
+    hasMore?: boolean;
+    nextCursor?: string | null;
+    nextCursorCreatedAt?: string | null;
+    nextCursorId?: string | null;
+    isComplete?: boolean;
+    truncated?: boolean;
+    error?: string;
+    aborted?: boolean;
+  }>;
   markTicketMessagesAsRead: (ticketId: string) => void;
   getTicketUnreadCount: (ticketId: string) => number;
   getTicketAuthoritativeChatCount: (ticketId: string) => number | null;
@@ -1371,6 +1384,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pendingTicketChatMetaRef.current.clear();
       partialHistoryTicketIdsRef.current.clear();
       completeHistoryTicketIdsRef.current.clear();
+      ticketPaginationCursorRef.current.clear();
       setServerUnreadByTicket(null);
       installerGpsTracker.stopTracking();
       setInstallerAutoGpsStage(null);
@@ -1394,6 +1408,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pendingTicketChatMetaRef.current.clear();
       partialHistoryTicketIdsRef.current.clear();
       completeHistoryTicketIdsRef.current.clear();
+      ticketPaginationCursorRef.current.clear();
       setServerUnreadByTicket(null);
       setKpiSummary(null);
       installerGpsTracker.stopTracking();
@@ -1598,6 +1613,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pendingTicketChatMetaRef = React.useRef<Map<string, TicketChatMetadataFields>>(new Map());
   const partialHistoryTicketIdsRef = React.useRef<Set<string>>(new Set());
   const completeHistoryTicketIdsRef = React.useRef<Set<string>>(new Set());
+  const ticketPaginationCursorRef = React.useRef<
+    Map<string, { hasMore?: boolean; nextCursor: string | null; nextCursorCreatedAt: string | null; nextCursorId: string | null }>
+  >(new Map());
+  const LIVECHAT_INITIAL_HISTORY_LIMIT = 50;
+
+  const getTicketPaginationCursor = React.useCallback((ticketId: string) => {
+    const cleanId = String(ticketId || '').trim();
+    if (!cleanId) return null;
+    const matched = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
+    const canonicalId = matched?.id || cleanId;
+    const stored =
+      ticketPaginationCursorRef.current.get(canonicalId) ||
+      ticketPaginationCursorRef.current.get(cleanId);
+    if (!stored) return null;
+    return {
+      hasMore: stored.hasMore !== false,
+      nextCursor: stored.nextCursor,
+      nextCursorCreatedAt: stored.nextCursorCreatedAt,
+      nextCursorId: stored.nextCursorId
+    };
+  }, []);
 
   const clearTicketChatState = React.useCallback((ticketId: string) => {
     const cleanId = String(ticketId || '').trim();
@@ -1607,6 +1643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pendingTicketChatMetaRef.current.delete(cleanId);
     partialHistoryTicketIdsRef.current.delete(cleanId);
     completeHistoryTicketIdsRef.current.delete(cleanId);
+    ticketPaginationCursorRef.current.delete(cleanId);
   }, []);
 
   // Prune monotonic same-tick chat metadata overlays once React has committed them to `tickets`
@@ -2270,15 +2307,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               }
 
-              // When a WO becomes newly accessible (e.g., reassignment to this Installer), fetch its messages immediately
+              // When a WO becomes newly accessible (e.g., reassignment to this Installer), fetch bounded latest messages
               if (!wasPresent && !rec.isDeleted && !rec.isArchived) {
-                fetch(`/api/tickets/${encodeURIComponent(rec.id)}/messages`, { credentials: 'include', headers: getAuthHeaders() })
+                const recId = String(rec.id);
+                fetch(
+                  `/api/tickets/${encodeURIComponent(recId)}/messages?limit=${LIVECHAT_INITIAL_HISTORY_LIMIT}&includeCount=false`,
+                  { credentials: 'include', headers: getAuthHeaders() }
+                )
                   .then(r => (r.ok ? r.json() : null))
                   .then(data => {
                     if (!isCancelled && data?.success && Array.isArray(data.messages)) {
                       const fetchedMsgs: TicketMessage[] = data.messages;
-                      const recId = String(rec.id);
                       const completeness = classifyHistoryResponseCompleteness(data);
+                      const respHasMore = Boolean(data.hasMore);
+                      const respNextCursor = typeof data.nextCursor === 'string' && data.nextCursor ? data.nextCursor : null;
+                      const respNextCursorCreatedAt =
+                        typeof data.nextCursorCreatedAt === 'string' && data.nextCursorCreatedAt
+                          ? data.nextCursorCreatedAt
+                          : null;
+                      const respNextCursorId =
+                        typeof data.nextCursorId === 'string' && data.nextCursorId ? data.nextCursorId : null;
+                      if (respHasMore && (respNextCursor || (respNextCursorCreatedAt && respNextCursorId))) {
+                        if (!ticketPaginationCursorRef.current.has(recId)) {
+                          ticketPaginationCursorRef.current.set(recId, {
+                            hasMore: true,
+                            nextCursor: respNextCursor,
+                            nextCursorCreatedAt: respNextCursorCreatedAt,
+                            nextCursorId: respNextCursorId
+                          });
+                        }
+                      } else if (completeness === 'complete' || !respHasMore) {
+                        ticketPaginationCursorRef.current.set(recId, {
+                          hasMore: false,
+                          nextCursor: null,
+                          nextCursorCreatedAt: null,
+                          nextCursorId: null
+                        });
+                      }
                       if (completeness === 'partial') {
                         partialHistoryTicketIdsRef.current.add(recId);
                         completeHistoryTicketIdsRef.current.delete(recId);
@@ -9400,12 +9465,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!cleanId) return { messages: [], hasMore: false, nextCursor: null, isComplete: false, truncated: false };
       const matched = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
       const canonicalId = matched?.id || cleanId;
+      const storedCursor =
+        ticketPaginationCursorRef.current.get(canonicalId) ||
+        ticketPaginationCursorRef.current.get(cleanId) ||
+        null;
+      const cleanRawBefore = String(beforeCursor || '').trim();
+      const cleanRawBeforeId = String(beforeId || '').trim();
+      const shouldReuseStoredComposite = Boolean(
+        storedCursor?.nextCursor?.startsWith('c1.') &&
+          (!cleanRawBefore ||
+            (cleanRawBefore === storedCursor.nextCursorCreatedAt &&
+              (!cleanRawBeforeId || cleanRawBeforeId === storedCursor.nextCursorId)))
+      );
+      const effectiveBeforeCursor = shouldReuseStoredComposite ? storedCursor!.nextCursor! : beforeCursor;
+      const effectiveBeforeId = shouldReuseStoredComposite ? undefined : beforeId;
       const resolvedBoundary = resolvePaginationBeforeTarget({
         messages: ticketMessagesRef.current,
         ticketId: canonicalId,
         woNumber: matched?.woNumber,
-        beforeCursor,
-        beforeId
+        beforeCursor: effectiveBeforeCursor,
+        beforeId: effectiveBeforeId
       });
       const res = await supabaseDb.getTicketMessagesPaginated(cleanId, {
         limit,
@@ -9417,6 +9496,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           messages: [],
           hasMore: false,
           nextCursor: null,
+          nextCursorCreatedAt: null,
+          nextCursorId: null,
           isComplete: false,
           truncated: false,
           error: res.error
@@ -9424,10 +9505,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const cursorStalled = Boolean(
         res.hasMore &&
-          res.nextCursor &&
           resolvedBoundary.before &&
-          res.nextCursor === resolvedBoundary.before
+          ((res.nextCursor && res.nextCursor === resolvedBoundary.before) ||
+            (resolvedBoundary.beforeId &&
+              res.nextCursorCreatedAt === resolvedBoundary.before &&
+              res.nextCursorId === resolvedBoundary.beforeId))
       );
+      if (res.hasMore && !cursorStalled && (res.nextCursor || (res.nextCursorCreatedAt && res.nextCursorId))) {
+        const savedCursor = {
+          hasMore: true,
+          nextCursor: res.nextCursor,
+          nextCursorCreatedAt: res.nextCursorCreatedAt || null,
+          nextCursorId: res.nextCursorId || null
+        };
+        ticketPaginationCursorRef.current.set(canonicalId, savedCursor);
+        if (cleanId !== canonicalId) {
+          ticketPaginationCursorRef.current.set(cleanId, savedCursor);
+        }
+      } else {
+        const exhaustedCursor = {
+          hasMore: false,
+          nextCursor: null,
+          nextCursorCreatedAt: null,
+          nextCursorId: null
+        };
+        ticketPaginationCursorRef.current.set(canonicalId, exhaustedCursor);
+        if (cleanId !== canonicalId) {
+          ticketPaginationCursorRef.current.set(cleanId, exhaustedCursor);
+        }
+      }
       const completeness = classifyHistoryResponseCompleteness(res);
       if (completeness === 'partial' || cursorStalled) {
         partialHistoryTicketIdsRef.current.add(canonicalId);
@@ -9456,8 +9562,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         messages: olderMsgs,
         hasMore: cursorStalled ? false : res.hasMore,
         nextCursor: cursorStalled ? null : res.nextCursor,
-        nextCursorCreatedAt: cursorStalled ? null : res.nextCursorCreatedAt,
-        nextCursorId: cursorStalled ? null : res.nextCursorId,
+        nextCursorCreatedAt: cursorStalled ? null : res.nextCursorCreatedAt ?? null,
+        nextCursorId: cursorStalled ? null : res.nextCursorId ?? null,
         isComplete: cursorStalled ? false : res.isComplete === true,
         truncated: res.truncated === true
       };
@@ -9561,7 +9667,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (
       ticketId: string,
       options?: { signal?: AbortSignal }
-    ): Promise<{ ok?: boolean; messages: TicketMessage[]; hasProgressTrigger: boolean; error?: string; aborted?: boolean }> => {
+    ): Promise<{
+      ok?: boolean;
+      messages: TicketMessage[];
+      hasProgressTrigger: boolean;
+      hasMore?: boolean;
+      nextCursor?: string | null;
+      nextCursorCreatedAt?: string | null;
+      nextCursorId?: string | null;
+      isComplete?: boolean;
+      truncated?: boolean;
+      error?: string;
+      aborted?: boolean;
+    }> => {
       const cleanId = String(ticketId || '').trim();
       if (!cleanId) return { ok: false, messages: [], hasProgressTrigger: false, error: 'ID tiket tidak valid.' };
       if (!hasActiveAuthSession()) {
@@ -9570,22 +9688,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const matchedTicket = ticketsRef.current.find(t => t.id === cleanId || t.woNumber === cleanId);
       const canonicalId = matchedTicket?.id || cleanId;
-      const woUpper = String(matchedTicket?.woNumber || '').trim().toUpperCase();
       const capturedSessionEpoch = chatRefreshSessionEpochRef.current;
       const reqSeq = ++chatRefreshGlobalSeqRef.current;
       chatRefreshSeqByTicketRef.current.set(canonicalId, reqSeq);
       const headers = getAuthHeaders();
 
       try {
-        const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(cleanId)}/messages`, {
-          headers,
-          cache: 'no-store',
-          timeoutMs: 15_000,
-          idempotent: true,
-          maxRetries: 1,
-          signal: options?.signal,
-          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
-        });
+        const apiRes = await apiFetchJson<any>(
+          `/api/tickets/${encodeURIComponent(cleanId)}/messages?limit=${LIVECHAT_INITIAL_HISTORY_LIMIT}&includeCount=false`,
+          {
+            headers,
+            cache: 'no-store',
+            timeoutMs: 15_000,
+            idempotent: true,
+            maxRetries: 0,
+            signal: options?.signal,
+            fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
+          }
+        );
         if (
           !isTicketRefreshStillCurrent({
             signalAborted: options?.signal?.aborted,
@@ -9611,6 +9731,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         const fetchedMsgs: TicketMessage[] = data.messages;
         const completeness = classifyHistoryResponseCompleteness(data);
+        const respHasMore = Boolean(data.hasMore);
+        const respNextCursor = typeof data.nextCursor === 'string' && data.nextCursor ? data.nextCursor : null;
+        const respNextCursorCreatedAt =
+          typeof data.nextCursorCreatedAt === 'string' && data.nextCursorCreatedAt
+            ? data.nextCursorCreatedAt
+            : null;
+        const respNextCursorId =
+          typeof data.nextCursorId === 'string' && data.nextCursorId ? data.nextCursorId : null;
+        const existingCursor = ticketPaginationCursorRef.current.get(canonicalId);
+        if (respHasMore && (respNextCursor || (respNextCursorCreatedAt && respNextCursorId))) {
+          const hasExistingCompositeCursor = Boolean(
+            existingCursor &&
+              (existingCursor.nextCursor ||
+                (existingCursor.nextCursorCreatedAt && existingCursor.nextCursorId))
+          );
+          // Preserve an already-advanced older-page cursor during reconnect refreshes
+          if (!hasExistingCompositeCursor && existingCursor?.hasMore !== false) {
+            const savedCursor = {
+              hasMore: true,
+              nextCursor: respNextCursor,
+              nextCursorCreatedAt: respNextCursorCreatedAt,
+              nextCursorId: respNextCursorId
+            };
+            ticketPaginationCursorRef.current.set(canonicalId, savedCursor);
+            if (cleanId !== canonicalId) {
+              ticketPaginationCursorRef.current.set(cleanId, savedCursor);
+            }
+          }
+        } else if (completeness === 'complete' || !respHasMore) {
+          const exhaustedCursor = {
+            hasMore: false,
+            nextCursor: null,
+            nextCursorCreatedAt: null,
+            nextCursorId: null
+          };
+          ticketPaginationCursorRef.current.set(canonicalId, exhaustedCursor);
+          if (cleanId !== canonicalId) {
+            ticketPaginationCursorRef.current.set(cleanId, exhaustedCursor);
+          }
+        }
         if (completeness === 'partial') {
           partialHistoryTicketIdsRef.current.add(canonicalId);
           completeHistoryTicketIdsRef.current.delete(canonicalId);
@@ -9640,14 +9800,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         });
 
-        const replaceTicketIds = new Set<string>([cleanId, canonicalId]);
-        const replaceWoNumbers = woUpper ? new Set<string>([woUpper]) : undefined;
-        commitTicketMessages(prev =>
-          mergeTicketMessagesSafe(prev, fetchedMsgs, {
-            replaceTicketIds,
-            replaceWoNumbers
-          })
-        );
+        // Bounded refresh MUST merge non-destructively so SSE messages arriving during fetch
+        // and previously loaded older pages are never overwritten or deleted.
+        commitTicketMessages(prev => mergeTicketMessagesSafe(prev, fetchedMsgs));
 
         reconcileAuthoritativeTicketCount(canonicalId, data, fetchedMsgs.length);
 
@@ -9656,7 +9811,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ok: true,
           aborted: false,
           messages: fetchedMsgs,
-          hasProgressTrigger: Boolean(data.hasProgressTrigger)
+          hasProgressTrigger: Boolean(data.hasProgressTrigger),
+          hasMore: respHasMore,
+          nextCursor: respNextCursor,
+          nextCursorCreatedAt: respNextCursorCreatedAt,
+          nextCursorId: respNextCursorId,
+          isComplete: data.isComplete === true,
+          truncated: data.truncated === true
         };
       } catch (err: any) {
         if (
@@ -13288,6 +13449,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         retryTicketMessage,
         sendTypingIndicator,
         loadOlderTicketMessages,
+        getTicketPaginationCursor,
         uploadChatAttachment,
         getMessagesForTicket,
         refreshMessagesForTicket,

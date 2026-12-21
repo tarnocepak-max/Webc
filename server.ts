@@ -85,6 +85,7 @@ import {
   getTicketMessagesForTicketsFromSupabase,
   getTicketMessagesDeltaForTicketsFromSupabase,
   countTicketMessagesInSupabase,
+  updateWorkOrderChatCountMonotonicInSupabase,
   compareTicketMessagesChronological,
   parseTicketMessageCursor,
   buildTicketMessageNextCursor,
@@ -2261,6 +2262,235 @@ export function broadcastSupabaseChange(
     previousRecord: options?.previousRecord,
     timestamp: new Date().toISOString()
   });
+}
+
+export interface LiveChatPostDeliveryPipelineDeps {
+  ticketData: any;
+  prevTicketSnapshot: any;
+  newMsg: any;
+  insertSucceeded: boolean;
+  isDeduplicated: boolean;
+  ticketUpdates: Record<string, any>;
+  broadcastMessageInsert: (msg: any, scopeTicket: any) => void;
+  broadcastWorkOrderUpdate: (updatedTicket: any, prevSnapshot: any) => void;
+  countMessages: (ticketId: string) => Promise<{ success: boolean; data?: { count: number } | null }>;
+  updateCountMonotonic: (
+    ticketId: string,
+    count: number
+  ) => Promise<{ success: boolean; data?: { currentCount: number | null; count?: number; updated?: boolean } | null; error?: any }>;
+  updateWorkOrderMetadata: (
+    ticketId: string,
+    updates: Record<string, any>,
+    options: { preloadedExistingTicket: any }
+  ) => Promise<{ success: boolean; data?: any; error?: any }>;
+  nowMs?: () => number;
+}
+
+export interface LiveChatPostDeliveryPipelineResult {
+  ticketData: any;
+  authoritativeCount: number | null;
+  chatMessagesCountSource: 'server_exact' | 'unknown';
+  chatMessagesCountIsExact: boolean;
+  broadcastCalled: boolean;
+  timings: {
+    broadcastMs: number;
+    countMs: number;
+    monoUpdateMs: number;
+    metadataUpdateMs: number;
+  };
+}
+
+export function buildLiveChatRequestId(prefix: 'get' | 'post'): string {
+  return `lc_${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export function logLiveChatTiming(entry: {
+  requestId: string;
+  route: 'GET /api/tickets/:id/messages' | 'POST /api/tickets/:id/messages';
+  role?: string;
+  status: number;
+  timings: Record<string, number | boolean | string | null | undefined>;
+}): void {
+  if (process.env.LIVECHAT_TIMING_LOGS === 'false') return;
+  try {
+    console.info(
+      '[LiveChat][Timing]',
+      JSON.stringify({
+        requestId: entry.requestId,
+        route: entry.route,
+        role: entry.role || 'unknown',
+        status: entry.status,
+        ...entry.timings
+      })
+    );
+  } catch {
+    // Timing logging must never break LiveChat requests
+  }
+}
+
+/**
+ * Decouples critical LiveChat message delivery (SSE INSERT broadcast) from secondary
+ * Work Order metadata and exact-count maintenance WITHOUT using fire-and-forget promises
+ * or timers that Vercel serverless may terminate after response completion.
+ *
+ * Guarantees:
+ * - Broadcasts `ticket_messages` INSERT strictly AFTER durable insert success and ONLY when !isDeduplicated.
+ * - Never waits on count query, monotonic count update, or WO metadata update before broadcasting.
+ * - Runs WO metadata update (disjoint columns) concurrently with count -> monotonic guard.
+ * - Preserves `unknown` count provenance if count query fails; never regresses `chat_messages_count`.
+ * - Awaits secondary tasks before returning so serverless runtimes remain durable.
+ */
+export async function runLiveChatPostDeliveryPipeline(
+  deps: LiveChatPostDeliveryPipelineDeps
+): Promise<LiveChatPostDeliveryPipelineResult> {
+  const clock = deps.nowMs || (() => Date.now());
+  let ticketData = deps.ticketData;
+  let authoritativeCount: number | null = null;
+  let chatMessagesCountSource: 'server_exact' | 'unknown' = 'unknown';
+  let chatMessagesCountIsExact = false;
+  let broadcastCalled = false;
+  let broadcastMs = 0;
+  let countMs = 0;
+  let monoUpdateMs = 0;
+  let metadataUpdateMs = 0;
+
+  if (deps.insertSucceeded && !deps.isDeduplicated) {
+    const tBroadcast = clock();
+    deps.broadcastMessageInsert(deps.newMsg, ticketData);
+    broadcastMs = Math.max(0, clock() - tBroadcast);
+    broadcastCalled = true;
+  }
+
+  if (deps.insertSucceeded && !deps.isDeduplicated) {
+    const hasMetadataUpdates = Object.keys(deps.ticketUpdates).length > 0;
+
+    const countTask = (async () => {
+      const tCount = clock();
+      let countRes: { success: boolean; data?: { count: number } | null } | null = null;
+      try {
+        countRes = await deps.countMessages(ticketData.id);
+      } catch {
+        countRes = { success: false };
+      } finally {
+        countMs = Math.max(0, clock() - tCount);
+      }
+
+      if (countRes?.success && countRes.data && typeof countRes.data.count === 'number') {
+        const exactCount = countRes.data.count;
+        let resolvedCount = exactCount;
+        const tMono = clock();
+        try {
+          const monoRes = await deps.updateCountMonotonic(ticketData.id, exactCount);
+          if (monoRes?.success && monoRes.data && typeof monoRes.data.currentCount === 'number') {
+            resolvedCount = Math.max(exactCount, monoRes.data.currentCount);
+          } else if (monoRes && !monoRes.success) {
+            console.warn(
+              '[LiveChat] Gagal memperbarui chat_messages_count secara monotonik:',
+              monoRes.error?.code || 'ERR',
+              monoRes.error?.message || ''
+            );
+          }
+        } catch (monoErr: any) {
+          console.warn(
+            '[LiveChat] Exception saat memperbarui chat_messages_count secara monotonik:',
+            monoErr?.code || 'ERR'
+          );
+        } finally {
+          monoUpdateMs = Math.max(0, clock() - tMono);
+        }
+        return {
+          exact: true as const,
+          count: resolvedCount
+        };
+      }
+      return { exact: false as const, count: null };
+    })();
+
+    const metadataTask = (async () => {
+      if (!hasMetadataUpdates) return null;
+      const tMeta = clock();
+      try {
+        return await deps.updateWorkOrderMetadata(ticketData.id, deps.ticketUpdates, {
+          preloadedExistingTicket: ticketData
+        });
+      } catch (metaErr: any) {
+        console.warn(
+          '[LiveChat] Gagal memperbarui metadata Work Order setelah pesan tersimpan:',
+          metaErr?.code || 'ERR'
+        );
+        return { success: false, error: metaErr };
+      } finally {
+        metadataUpdateMs = Math.max(0, clock() - tMeta);
+      }
+    })();
+
+    const [countOutcome, upRes] = await Promise.all([countTask, metadataTask]);
+
+    if (countOutcome.exact) {
+      authoritativeCount = countOutcome.count;
+      chatMessagesCountSource = 'server_exact';
+      chatMessagesCountIsExact = true;
+    }
+
+    if (hasMetadataUpdates) {
+      if (upRes?.success && upRes.data) {
+        const dbCount =
+          typeof upRes.data.chatMessagesCount === 'number' && Number.isFinite(upRes.data.chatMessagesCount)
+            ? Math.floor(upRes.data.chatMessagesCount)
+            : null;
+        const trackedCount =
+          authoritativeCount !== null
+            ? authoritativeCount
+            : typeof ticketData.chatMessagesCount === 'number' && Number.isFinite(ticketData.chatMessagesCount)
+            ? Math.floor(ticketData.chatMessagesCount)
+            : null;
+        const preservedCount =
+          dbCount !== null && trackedCount !== null
+            ? Math.max(dbCount, trackedCount)
+            : dbCount ?? trackedCount;
+        ticketData = {
+          ...upRes.data,
+          ...(preservedCount !== null ? { chatMessagesCount: preservedCount } : {})
+        };
+        if (
+          chatMessagesCountIsExact &&
+          authoritativeCount !== null &&
+          preservedCount !== null &&
+          preservedCount > authoritativeCount
+        ) {
+          authoritativeCount = preservedCount;
+        }
+      } else {
+        Object.assign(ticketData, deps.ticketUpdates);
+        if (authoritativeCount !== null) {
+          ticketData.chatMessagesCount = Math.max(
+            Number(ticketData.chatMessagesCount) || 0,
+            authoritativeCount
+          );
+        }
+      }
+      deps.broadcastWorkOrderUpdate(ticketData, deps.prevTicketSnapshot);
+    } else if (authoritativeCount !== null) {
+      ticketData = {
+        ...ticketData,
+        chatMessagesCount: Math.max(Number(ticketData.chatMessagesCount) || 0, authoritativeCount)
+      };
+    }
+  }
+
+  return {
+    ticketData,
+    authoritativeCount,
+    chatMessagesCountSource,
+    chatMessagesCountIsExact,
+    broadcastCalled,
+    timings: {
+      broadcastMs,
+      countMs,
+      monoUpdateMs,
+      metadataUpdateMs
+    }
+  };
 }
 
 // --- Session Store ---
@@ -26945,6 +27175,9 @@ export async function createExpressApp(options?: {
 
   // --- Live Chat Messages with RBAC, Cursor Pagination, Idempotency & Auto Check-in Engine ---
   app.get('/api/tickets/:id/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const requestId = buildLiveChatRequestId('get');
+    const reqStartMs = Date.now();
+    res.setHeader('X-Request-Id', requestId);
     const { id } = req.params;
     const rawLimit = req.query.limit ? Number(req.query.limit) : undefined;
     const rawBefore = req.query.before !== undefined ? String(req.query.before).trim() : undefined;
@@ -26970,9 +27203,18 @@ export async function createExpressApp(options?: {
 
     if (isSupabaseMode()) {
       try {
+        const tLookupStart = Date.now();
         const tRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+        const ticketLookupMs = Date.now() - tLookupStart;
         if (!tRes.success) {
           if (!isLocalJsonModeAllowed()) {
+            logLiveChatTiming({
+              requestId,
+              route: 'GET /api/tickets/:id/messages',
+              role: req.user?.role,
+              status: 503,
+              timings: { ticketLookupMs, historyQueryMs: 0, totalMs: Date.now() - reqStartMs, paginated: usePagination }
+            });
             return res.status(503).json({
               success: false,
               error: 'Database authoritative Supabase tidak tersedia.',
@@ -27004,13 +27246,31 @@ export async function createExpressApp(options?: {
 
             const lookupKey = ticketObj.id;
             if (usePagination) {
+              const tHistoryStart = Date.now();
               const pageRes = await getTicketMessagesPaginatedFromSupabase(lookupKey, {
                 limit: rawLimit || 50,
                 before: rawBefore,
                 beforeId: rawBeforeId,
                 ...(includeCount !== undefined ? { includeCount } : {})
               });
+              const historyQueryMs = Date.now() - tHistoryStart;
               if (pageRes.success && pageRes.data) {
+                logLiveChatTiming({
+                  requestId,
+                  route: 'GET /api/tickets/:id/messages',
+                  role: req.user?.role,
+                  status: 200,
+                  timings: {
+                    ticketLookupMs,
+                    historyQueryMs,
+                    totalMs: Date.now() - reqStartMs,
+                    paginated: true,
+                    limit: rawLimit || 50,
+                    includeCount: includeCount ?? (rawBefore || rawBeforeId ? false : true),
+                    returnedCount: pageRes.data.messages.length,
+                    hasMore: pageRes.data.hasMore
+                  }
+                });
                 return res.json({
                   success: true,
                   messages: pageRes.data.messages,
@@ -27058,8 +27318,25 @@ export async function createExpressApp(options?: {
                 });
               }
             } else {
+              const tHistoryStart = Date.now();
               const msgRes = await getTicketMessagesFromSupabase(lookupKey);
+              const historyQueryMs = Date.now() - tHistoryStart;
               if (msgRes.success && msgRes.data) {
+                logLiveChatTiming({
+                  requestId,
+                  route: 'GET /api/tickets/:id/messages',
+                  role: req.user?.role,
+                  status: 200,
+                  timings: {
+                    ticketLookupMs,
+                    historyQueryMs,
+                    totalMs: Date.now() - reqStartMs,
+                    paginated: false,
+                    returnedCount: msgRes.data.length,
+                    hasMore: Boolean(msgRes.hasMore),
+                    truncated: Boolean(msgRes.truncated)
+                  }
+                });
                 return res.json({
                   success: true,
                   messages: msgRes.data,
@@ -27188,7 +27465,11 @@ export async function createExpressApp(options?: {
   });
 
   app.post('/api/tickets/:id/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const requestId = buildLiveChatRequestId('post');
+    const reqStartMs = Date.now();
+    res.setHeader('X-Request-Id', requestId);
     if (!(await requireInstallerVerifiedGps(req, res))) return;
+    const authGpsMs = Date.now() - reqStartMs;
     const { id } = req.params;
     const { text, attachments, category, clientMessageId } = req.body || {};
     const user = req.user!;
@@ -27257,22 +27538,12 @@ export async function createExpressApp(options?: {
     const isInstallerRole = user.role === 'installer';
     let selectedCategory: string | undefined = rawCategory ? rawCategory.toUpperCase() : undefined;
 
-    if (isInstallerRole) {
-      if (!selectedCategory || selectedCategory === 'UNCLASSIFIED') {
-        return res.status(400).json({
-          success: false,
-          error: 'Pilih kategori chat terlebih dahulu sebelum mengirim pesan.',
-          code: 'CATEGORY_REQUIRED'
-        });
-      }
-      const validCategories = await getActiveMasterChatCategories();
-      if (!validCategories.includes(selectedCategory)) {
-        return res.status(400).json({
-          success: false,
-          error: `Kategori chat "${selectedCategory}" tidak terdaftar atau tidak aktif dalam master kategori.`,
-          code: 'INVALID_CATEGORY'
-        });
-      }
+    if (isInstallerRole && (!selectedCategory || selectedCategory === 'UNCLASSIFIED')) {
+      return res.status(400).json({
+        success: false,
+        error: 'Pilih kategori chat terlebih dahulu sebelum mengirim pesan.',
+        code: 'CATEGORY_REQUIRED'
+      });
     }
 
     // Chat category PROGRESS is strictly a LiveChat communication category; it never triggers WO Check-In
@@ -27281,7 +27552,22 @@ export async function createExpressApp(options?: {
 
     if (isSupabaseMode()) {
       try {
-        const woRes = await getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true });
+        // Overlap installer category lookup and Work Order lookup while preserving exact validation precedence.
+        const tLookupStart = Date.now();
+        const [validCategories, woRes] = await Promise.all([
+          isInstallerRole ? getActiveMasterChatCategories() : Promise.resolve<string[] | null>(null),
+          getWorkOrderByIdOrWoNumberFromSupabase(id, { includeDeleted: true })
+        ]);
+        const woLookupMs = Date.now() - tLookupStart;
+
+        if (isInstallerRole && validCategories && !validCategories.includes(selectedCategory!)) {
+          return res.status(400).json({
+            success: false,
+            error: `Kategori chat "${selectedCategory}" tidak terdaftar atau tidak aktif dalam master kategori.`,
+            code: 'INVALID_CATEGORY'
+          });
+        }
+
         if (!woRes.success) {
           if (!isLocalJsonModeAllowed()) {
             return res.status(503).json({
@@ -27291,7 +27577,7 @@ export async function createExpressApp(options?: {
             });
           }
         } else {
-          const ticketData = woRes.data;
+          let ticketData = woRes.data;
           if (!ticketData) {
             if (!isLocalJsonModeAllowed()) {
               return res.status(404).json({
@@ -27321,6 +27607,7 @@ export async function createExpressApp(options?: {
 
             // Strictly derive ticketId, woNumber, senderId, senderName, senderRole from authoritative DB ticket & req.user
             const newMsgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+            const tInsertStart = Date.now();
             const insertRes = await insertTicketMessageToSupabase({
               id: newMsgId,
               clientMessageId: cleanClientMessageId,
@@ -27334,8 +27621,16 @@ export async function createExpressApp(options?: {
               isCheckIn: false,
               attachments: safeAttachments
             });
+            const insertMs = Date.now() - tInsertStart;
 
             if (!insertRes.success && !isLocalJsonModeAllowed()) {
+              logLiveChatTiming({
+                requestId,
+                route: 'POST /api/tickets/:id/messages',
+                role: user.role,
+                status: 503,
+                timings: { authGpsMs, woLookupMs, insertMs, totalMs: Date.now() - reqStartMs, insertSuccess: false }
+              });
               return res.status(503).json({
                 success: false,
                 error: 'Gagal menyimpan pesan ke database authoritative Supabase.',
@@ -27349,33 +27644,14 @@ export async function createExpressApp(options?: {
             clearTypingEntryForUser(String(ticketData.id), user.id, true);
 
             const ticketUpdates: Record<string, any> = {};
-            let chatMessagesCountSource: 'server_exact' | 'unknown' = 'unknown';
-            let chatMessagesCountIsExact = false;
-            let authoritativeCount: number | null = null;
-
             if (!isDeduplicated) {
               if (selectedCategory) {
                 ticketUpdates.chatCategory = selectedCategory;
-              }
-              if (insertRes.success) {
-                const countRes = await countTicketMessagesInSupabase(ticketData.id);
-                if (countRes.success && countRes.data) {
-                  ticketUpdates.chatMessagesCount = countRes.data.count;
-                  authoritativeCount = countRes.data.count;
-                  chatMessagesCountSource = 'server_exact';
-                  chatMessagesCountIsExact = true;
-                }
               }
               ticketUpdates.lastMessageAt = nowIso;
               ticketUpdates.lastMessageSnippet = msgSnippet;
               ticketUpdates.updatedAt = nowIso;
               ticketUpdates.updatedBy = user.name;
-            }
-
-            if (Object.keys(ticketUpdates).length > 0 && insertRes.success) {
-              await updateWorkOrderInSupabase(ticketData.id, ticketUpdates);
-              Object.assign(ticketData, ticketUpdates);
-              broadcastSupabaseChange('work_orders', 'UPDATE', ticketData, { previousRecord: prevTicketSnapshot });
             }
 
             const newMsg = insertRes.data || {
@@ -27397,9 +27673,44 @@ export async function createExpressApp(options?: {
               isCheckIn: triggeredCheckIn
             };
 
-            if (insertRes.success && !isDeduplicated) {
-              broadcastSupabaseChange('ticket_messages', 'INSERT', newMsg, { scopeTicket: ticketData });
-            }
+            const pipelineResult = await runLiveChatPostDeliveryPipeline({
+              ticketData,
+              prevTicketSnapshot,
+              newMsg,
+              insertSucceeded: Boolean(insertRes.success),
+              isDeduplicated,
+              ticketUpdates,
+              broadcastMessageInsert: (msg, scopeTicket) =>
+                broadcastSupabaseChange('ticket_messages', 'INSERT', msg, { scopeTicket }),
+              broadcastWorkOrderUpdate: (updatedTicket, prevSnapshot) =>
+                broadcastSupabaseChange('work_orders', 'UPDATE', updatedTicket, { previousRecord: prevSnapshot }),
+              countMessages: (ticketId) => countTicketMessagesInSupabase(ticketId),
+              updateCountMonotonic: (ticketId, count) => updateWorkOrderChatCountMonotonicInSupabase(ticketId, count),
+              updateWorkOrderMetadata: (ticketId, updates, opts) => updateWorkOrderInSupabase(ticketId, updates, opts)
+            });
+
+            ticketData = pipelineResult.ticketData;
+            const totalMs = Date.now() - reqStartMs;
+
+            logLiveChatTiming({
+              requestId,
+              route: 'POST /api/tickets/:id/messages',
+              role: user.role,
+              status: 200,
+              timings: {
+                authGpsMs,
+                woLookupMs,
+                insertMs,
+                broadcastMs: pipelineResult.timings.broadcastMs,
+                countMs: pipelineResult.timings.countMs,
+                monoUpdateMs: pipelineResult.timings.monoUpdateMs,
+                metadataUpdateMs: pipelineResult.timings.metadataUpdateMs,
+                totalMs,
+                deduplicated: isDeduplicated,
+                broadcastCalled: pipelineResult.broadcastCalled,
+                countSource: pipelineResult.chatMessagesCountSource
+              }
+            });
 
             if (!isLocalJsonModeAllowed()) {
               return res.json({
@@ -27407,9 +27718,9 @@ export async function createExpressApp(options?: {
                 deduplicated: isDeduplicated,
                 message: newMsg,
                 ticket: ticketData,
-                chatMessagesCount: authoritativeCount,
-                chatMessagesCountSource,
-                chatMessagesCountIsExact,
+                chatMessagesCount: pipelineResult.authoritativeCount,
+                chatMessagesCountSource: pipelineResult.chatMessagesCountSource,
+                chatMessagesCountIsExact: pipelineResult.chatMessagesCountIsExact,
                 checkInTriggered: false,
                 checkedIn: false,
                 hasProgressTrigger: false
@@ -27419,12 +27730,28 @@ export async function createExpressApp(options?: {
         }
       } catch (err: any) {
         if (!isLocalJsonModeAllowed()) {
+          logLiveChatTiming({
+            requestId,
+            route: 'POST /api/tickets/:id/messages',
+            role: user.role,
+            status: 503,
+            timings: { authGpsMs, totalMs: Date.now() - reqStartMs, error: true }
+          });
           return res.status(503).json({
             success: false,
             error: 'Database authoritative Supabase tidak tersedia.',
             code: 'DATABASE_UNAVAILABLE'
           });
         }
+      }
+    } else if (isInstallerRole) {
+      const validCategories = await getActiveMasterChatCategories();
+      if (!validCategories.includes(selectedCategory!)) {
+        return res.status(400).json({
+          success: false,
+          error: `Kategori chat "${selectedCategory}" tidak terdaftar atau tidak aktif dalam master kategori.`,
+          code: 'INVALID_CATEGORY'
+        });
       }
     }
 

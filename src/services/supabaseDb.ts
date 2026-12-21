@@ -3322,7 +3322,7 @@ export class SupabaseRepository {
       `/api/tickets/${encodeURIComponent(ticketIdOrWo)}/messages${suffix}`,
       {},
       15_000,
-      { maxRetries: 1 }
+      { maxRetries: 0 }
     );
     if (networkError) {
       return {
@@ -3330,6 +3330,8 @@ export class SupabaseRepository {
         messages: [],
         hasMore: false,
         nextCursor: null,
+        nextCursorCreatedAt: null,
+        nextCursorId: null,
         isComplete: false,
         truncated: false,
         error: networkError
@@ -3341,6 +3343,8 @@ export class SupabaseRepository {
         messages: [],
         hasMore: false,
         nextCursor: null,
+        nextCursorCreatedAt: null,
+        nextCursorId: null,
         isComplete: false,
         truncated: false,
         code: json?.code,
@@ -3351,9 +3355,12 @@ export class SupabaseRepository {
       success: true,
       messages: Array.isArray(json.messages) ? json.messages : [],
       hasMore: Boolean(json.hasMore),
-      nextCursor: json.nextCursor || null,
-      nextCursorCreatedAt: json.nextCursorCreatedAt || null,
-      nextCursorId: json.nextCursorId || null,
+      nextCursor: typeof json.nextCursor === 'string' && json.nextCursor ? json.nextCursor : null,
+      nextCursorCreatedAt:
+        typeof json.nextCursorCreatedAt === 'string' && json.nextCursorCreatedAt
+          ? json.nextCursorCreatedAt
+          : null,
+      nextCursorId: typeof json.nextCursorId === 'string' && json.nextCursorId ? json.nextCursorId : null,
       isComplete: json.isComplete === true,
       truncated: json.truncated === true,
       ...(json.totalMessagesCount !== undefined

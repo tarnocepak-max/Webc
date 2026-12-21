@@ -123,7 +123,7 @@ import {
   mergeTicketMessagesSafe,
   reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
-  recordMessagesInProcessedLedger,
+  recordMessagesWithCategoryOutcomes,
   syncTicketsMetadataFromMessages,
   TicketChatCountInfo,
   TicketChatMetadataFields,
@@ -2299,8 +2299,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const mergedMsgsSnapshot = commitTicketMessages(prev =>
                 mergeTicketMessagesSafe(prev, [incomingMsg])
               );
-              // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
-              recordMessagesInProcessedLedger(
+              // Record ledger & compute countInfo/category outcomes strictly OUTSIDE setTickets (StrictMode purity)
+              const sseMessageOutcomes = recordMessagesWithCategoryOutcomes(
                 processedChatMessageLedgerRef.current,
                 ticketsRef.current,
                 [incomingMsg]
@@ -2315,7 +2315,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 sseBaselineTickets,
                 [incomingMsg],
                 mergedMsgsSnapshot,
-                metaSnapshot
+                {
+                  ...metaSnapshot,
+                  messageOutcomes: sseMessageOutcomes
+                }
               );
               commitChatMetadataUpdates(
                 sseReconciled.countInfoUpdates,
@@ -2324,6 +2327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setTickets(prevTickets =>
                 syncTicketsMetadataFromMessages(prevTickets, [incomingMsg], mergedMsgsSnapshot, {
                   countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+                  messageOutcomes: sseMessageOutcomes,
                   partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
                   completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
                   mutateCountInfo: false
@@ -3403,8 +3407,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const mergedDeltaMsgsSnapshot = commitTicketMessages(prev =>
             mergeTicketMessagesSafe(prev, deltaMessages)
           );
-          // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
-          recordMessagesInProcessedLedger(
+          // Record ledger & compute countInfo/category outcomes strictly OUTSIDE setTickets (StrictMode purity)
+          const deltaMessageOutcomes = recordMessagesWithCategoryOutcomes(
             processedChatMessageLedgerRef.current,
             ticketsRef.current,
             deltaMessages
@@ -3419,7 +3423,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             deltaBaselineTickets,
             deltaMessages,
             mergedDeltaMsgsSnapshot,
-            metaSnapshot
+            {
+              ...metaSnapshot,
+              messageOutcomes: deltaMessageOutcomes
+            }
           );
           commitChatMetadataUpdates(
             deltaReconciled.countInfoUpdates,
@@ -3428,6 +3435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setTickets(prevTickets =>
             syncTicketsMetadataFromMessages(prevTickets, deltaMessages, mergedDeltaMsgsSnapshot, {
               countInfoByTicketId: metaSnapshot.countInfoByTicketId,
+              messageOutcomes: deltaMessageOutcomes,
               partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
               completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,
               mutateCountInfo: false
@@ -9187,8 +9195,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         mergeTicketMessagesSafe(prev, [savedMessage])
       );
 
-      // Record ledger & compute countInfo updates strictly OUTSIDE setTickets (StrictMode purity)
-      const isNewlyProcessed = processedChatMessageLedgerRef.current.record(ticketId, savedMessage);
+      // Record ledger & compute countInfo/category outcomes strictly OUTSIDE setTickets (StrictMode purity)
+      const sendOutcome = processedChatMessageLedgerRef.current.recordWithOutcome(
+        ticketId,
+        savedMessage,
+        effectiveCategory || savedMessage.category
+      );
       const metaSnapshot = captureChatMetadataSnapshot({
         countInfoByTicketId: ticketChatCountInfoRef.current,
         partialHistoryTicketIds: partialHistoryTicketIdsRef.current,
@@ -9203,7 +9215,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         serverTicket: json.ticket || null,
         deduplicated: Boolean(json.deduplicated),
         effectiveCategory: effectiveCategory || undefined,
-        isNewlyProcessed,
+        isNewlyProcessed: sendOutcome.isNewlyProcessed,
+        isCategoryEnrichment: sendOutcome.isCategoryEnrichment,
+        hadPriorValidCategory: sendOutcome.hadPriorValidCategory,
         ...metaSnapshot
       });
       commitChatMetadataUpdates(
@@ -9220,7 +9234,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           serverTicket: json.ticket || null,
           deduplicated: Boolean(json.deduplicated),
           effectiveCategory: effectiveCategory || undefined,
-          isNewlyProcessed,
+          isNewlyProcessed: sendOutcome.isNewlyProcessed,
+          isCategoryEnrichment: sendOutcome.isCategoryEnrichment,
+          hadPriorValidCategory: sendOutcome.hadPriorValidCategory,
           countInfoByTicketId: metaSnapshot.countInfoByTicketId,
           partialHistoryTicketIds: metaSnapshot.partialHistoryTicketIds,
           completeHistoryTicketIds: metaSnapshot.completeHistoryTicketIds,

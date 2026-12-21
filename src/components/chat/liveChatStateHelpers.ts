@@ -98,11 +98,26 @@ export function mergeTicketMessagesSafe(
         ])
       );
 
+      const incomingCategoryClean = String(msg.category || '').trim();
+      const hasValidIncomingMsgCategory = Boolean(
+        incomingCategoryClean && incomingCategoryClean.toUpperCase() !== 'UNCLASSIFIED'
+      );
+      const hasValidExistingMsgCategory = Boolean(
+        String(effectiveExisting.category || '').trim() &&
+          String(effectiveExisting.category || '').trim().toUpperCase() !== 'UNCLASSIFIED'
+      );
+      const resolvedCategory = hasValidIncomingMsgCategory
+        ? msg.category
+        : hasValidExistingMsgCategory
+        ? effectiveExisting.category
+        : msg.category ?? effectiveExisting.category;
+
       const merged: TicketMessage = {
         ...effectiveExisting,
         ...msg,
         id: resolvedId,
         clientMessageId: clientId || effectiveExisting.clientMessageId,
+        ...(resolvedCategory !== undefined ? { category: resolvedCategory } : {}),
         deliveredTo: mergedDelivered.length > 0 ? mergedDelivered : msg.deliveredTo || effectiveExisting.deliveredTo,
         readBy: mergedReadBy.length > 0 ? mergedReadBy : msg.readBy || effectiveExisting.readBy,
         deliveredAt: {
@@ -362,11 +377,48 @@ export interface TicketChatCountInfo {
   observedCount: number;
 }
 
+export function normalizeValidChatCategory(raw?: string | null): string | undefined {
+  const clean = String(raw || '').trim();
+  if (!clean || clean.toUpperCase() === 'UNCLASSIFIED') return undefined;
+  return clean;
+}
+
+export type TicketChatCategoryOrigin =
+  | 'new_message'
+  | 'same_message_enrichment'
+  | 'replay'
+  | 'server_authoritative'
+  | 'pending_overlay'
+  | 'unknown';
+
+export interface TicketChatCategoryContext {
+  /** Message server id associated with the incoming category update (when known). */
+  messageId?: string;
+  /** Client idempotency key associated with the incoming category update (when known). */
+  clientMessageId?: string;
+  /** Server id of the message that currently owns `existing.chatCategory` (when known). */
+  existingMessageId?: string;
+  /** Client idempotency key of the message that currently owns `existing.chatCategory` (when known). */
+  existingClientMessageId?: string;
+  /** Classification of the incoming category update relative to message lifecycle. */
+  origin?: TicketChatCategoryOrigin;
+  /** True when the incoming message identity was freshly observed for this ticket. */
+  isNewlyProcessed?: boolean;
+  /** True when the incoming update explicitly represents a replay/retry of an already-processed message. */
+  isReplay?: boolean;
+  /**
+   * True when the same message identity was previously recorded WITHOUT a valid category
+   * (e.g., SSE arrived first without category) and this call is the first time a valid category is supplied.
+   */
+  isCategoryEnrichment?: boolean;
+}
+
 export interface MergeTicketChatMetadataOptions {
   existingSource?: TicketChatCountSource;
   incomingSource?: TicketChatCountSource;
   countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
   observedCount?: number;
+  categoryContext?: TicketChatCategoryContext;
   /**
    * When false, `countInfoByTicketId` is treated as read-only and never mutated.
    * Always set to `false` inside React state updaters (StrictMode safety).
@@ -430,6 +482,45 @@ function resolveTicketIndexForMessage(
   return -1;
 }
 
+export function getProcessedMessageOutcomeKey(
+  msg: Partial<TicketMessage> | null | undefined
+): string {
+  if (!msg) return '';
+  const rawClient = String(msg.clientMessageId || '').trim();
+  if (rawClient) return `client:${rawClient}`;
+  const rawId = String(msg.id || '').trim();
+  return rawId ? `id:${rawId}` : '';
+}
+
+/**
+ * Records persisted incoming messages into the deduplication ledger OUTSIDE React state updaters
+ * and returns per-message recording & category-enrichment outcomes for pure reconciliation.
+ */
+export function recordMessagesWithCategoryOutcomes(
+  ledger: ProcessedChatMessageLedger,
+  tickets: ReadonlyArray<Ticket>,
+  incomingMessages: ReadonlyArray<TicketMessage>
+): Map<string, ProcessedMessageRecordOutcome> {
+  const outcomes = new Map<string, ProcessedMessageRecordOutcome>();
+  if (!Array.isArray(incomingMessages) || incomingMessages.length === 0) return outcomes;
+  const { idToIdx, woToIdx } = buildTicketIndexLookups(tickets);
+  for (const m of incomingMessages) {
+    if (!m || isOptimisticDraftMessage(m)) continue;
+    const idx = resolveTicketIndexForMessage(m, idToIdx, woToIdx);
+    const canonicalTicketId =
+      idx >= 0 && tickets[idx]?.id ? String(tickets[idx].id) : String(m.ticketId || '').trim();
+    if (!canonicalTicketId) continue;
+    const outcome = ledger.recordWithOutcome(canonicalTicketId, m);
+    const key = getProcessedMessageOutcomeKey(m);
+    if (key) outcomes.set(key, outcome);
+    const rawId = String(m.id || '').trim();
+    if (rawId) outcomes.set(`id:${rawId}`, outcome);
+    const rawClient = String(m.clientMessageId || '').trim();
+    if (rawClient) outcomes.set(`client:${rawClient}`, outcome);
+  }
+  return outcomes;
+}
+
 /**
  * Records persisted incoming messages into the deduplication ledger OUTSIDE React state updaters.
  * Returns the number of newly recorded distinct message identities.
@@ -462,7 +553,9 @@ export function applyPendingChatMetaOverlay(
   pending: Partial<TicketChatMetadataFields> | undefined
 ): Ticket {
   if (!pending) return ticket;
-  return computeTicketChatMetadataMonotonic(ticket, pending).ticket;
+  return computeTicketChatMetadataMonotonic(ticket, pending, {
+    categoryContext: { origin: 'pending_overlay' }
+  }).ticket;
 }
 
 function toChatMetaFields(ticket: Ticket): TicketChatMetadataFields {
@@ -487,9 +580,25 @@ export const DEFAULT_LEDGER_MAX_TICKETS = 200;
 export const DEFAULT_LEDGER_MAX_ENTRIES_PER_TICKET = 500;
 export const DEFAULT_LEDGER_MAX_TOTAL_ENTRIES = 20_000;
 
+export interface ProcessedMessageRecordOutcome {
+  /** True when neither `id` nor `clientMessageId` existed in the ticket ledger bucket. */
+  isNewlyProcessed: boolean;
+  /** True when the matched ledger entry had already been observed with a valid non-UNCLASSIFIED category. */
+  hadPriorValidCategory: boolean;
+  /** Previously recorded valid category for this message identity, if any. */
+  priorCategory?: string;
+  /** True when an already-recorded message without a valid category receives a valid category for the first time. */
+  isCategoryEnrichment: boolean;
+}
+
 export interface ProcessedChatMessageLedger {
   has: (ticketId: string, msg: Partial<TicketMessage> | null | undefined) => boolean;
   record: (ticketId: string, msg: Partial<TicketMessage> | null | undefined) => boolean;
+  recordWithOutcome: (
+    ticketId: string,
+    msg: Partial<TicketMessage> | null | undefined,
+    candidateCategory?: string
+  ) => ProcessedMessageRecordOutcome;
   recordMany: (ticketId: string, msgs: Array<Partial<TicketMessage> | null | undefined>) => number;
   deleteTicket: (ticketId: string) => void;
   clear: () => void;
@@ -500,6 +609,10 @@ export interface ProcessedChatMessageLedger {
 interface LedgerEntry {
   idKey?: string;
   clientKey?: string;
+  /** First valid non-UNCLASSIFIED category observed for this message identity. */
+  category?: string;
+  /** Safe epoch ms timestamp observed for this message identity (0 if unknown). */
+  timestampMs?: number;
 }
 
 interface LedgerTicketBucket {
@@ -640,9 +753,20 @@ export function createProcessedChatMessageLedger(
       }
       return false;
     },
-    record(ticketId, msg) {
+    recordWithOutcome(ticketId, msg, candidateCategory) {
       const keys = extractKeys(msg);
-      if (!keys) return false;
+      if (!keys) {
+        return {
+          isNewlyProcessed: false,
+          hadPriorValidCategory: false,
+          priorCategory: undefined,
+          isCategoryEnrichment: false
+        };
+      }
+      const incomingValidCategory = normalizeValidChatCategory(
+        candidateCategory !== undefined ? candidateCategory : msg?.category
+      );
+      const incomingTsMs = toSafeMessageTimestampMs(msg?.timestamp);
       const ticketKey = normalizeTicketKey(ticketId);
       const bucket = getOrCreateBucket(ticketKey);
 
@@ -661,7 +785,24 @@ export function createProcessedChatMessageLedger(
           if (secondaryEntry?.clientKey && !primaryEntry.clientKey) {
             primaryEntry.clientKey = secondaryEntry.clientKey;
           }
+          if (secondaryEntry?.category && !primaryEntry.category) {
+            primaryEntry.category = secondaryEntry.category;
+          }
+          if (secondaryEntry?.timestampMs && !primaryEntry.timestampMs) {
+            primaryEntry.timestampMs = secondaryEntry.timestampMs;
+          }
           removeSeqFromBucket(ticketKey, bucket, seqByClient);
+        }
+
+        const hadPriorValidCategory = Boolean(primaryEntry.category);
+        const priorCategory = primaryEntry.category;
+        const isCategoryEnrichment = !hadPriorValidCategory && Boolean(incomingValidCategory);
+
+        if (isCategoryEnrichment && incomingValidCategory) {
+          primaryEntry.category = incomingValidCategory;
+        }
+        if (incomingTsMs > 0 && (!primaryEntry.timestampMs || incomingTsMs > primaryEntry.timestampMs)) {
+          primaryEntry.timestampMs = incomingTsMs;
         }
 
         if (keys.idKey) {
@@ -676,11 +817,19 @@ export function createProcessedChatMessageLedger(
         bucket.order.delete(primarySeq);
         bucket.order.set(primarySeq, primaryEntry);
         evictIfNeeded(ticketKey);
-        return false;
+        return {
+          isNewlyProcessed: false,
+          hadPriorValidCategory,
+          priorCategory,
+          isCategoryEnrichment
+        };
       }
 
       const seq = nextSeq++;
-      const entry: LedgerEntry = {};
+      const entry: LedgerEntry = {
+        ...(incomingValidCategory ? { category: incomingValidCategory } : {}),
+        ...(incomingTsMs > 0 ? { timestampMs: incomingTsMs } : {})
+      };
       if (keys.idKey) {
         entry.idKey = keys.idKey;
         bucket.keyToSeq.set(keys.idKey, seq);
@@ -692,7 +841,15 @@ export function createProcessedChatMessageLedger(
       bucket.order.set(seq, entry);
       totalEntries += 1;
       evictIfNeeded(ticketKey);
-      return true;
+      return {
+        isNewlyProcessed: true,
+        hadPriorValidCategory: false,
+        priorCategory: undefined,
+        isCategoryEnrichment: false
+      };
+    },
+    record(ticketId, msg) {
+      return this.recordWithOutcome(ticketId, msg).isNewlyProcessed;
     },
     recordMany(ticketId, msgs) {
       let added = 0;
@@ -843,22 +1000,80 @@ export function computeTicketChatMetadataMonotonic(
     ? incoming.lastMessageSnippet
     : existing.lastMessageSnippet;
 
-  const existingCategoryClean = String(existing.chatCategory || '').trim();
-  const incomingCategoryClean = String(incoming.chatCategory || '').trim();
-  const hasValidExistingCategory = Boolean(
-    existingCategoryClean && existingCategoryClean.toUpperCase() !== 'UNCLASSIFIED'
-  );
-  const hasValidIncomingCategory = Boolean(
-    incomingCategoryClean && incomingCategoryClean.toUpperCase() !== 'UNCLASSIFIED'
-  );
+  const existingCategoryClean = normalizeValidChatCategory(existing.chatCategory);
+  const incomingCategoryClean = normalizeValidChatCategory(incoming.chatCategory);
+  const hasValidExistingCategory = Boolean(existingCategoryClean);
+  const hasValidIncomingCategory = Boolean(incomingCategoryClean);
   const isIncomingOlderThanExisting =
     incomingLastMs > 0 && existingLastMs > 0 && incomingLastMs < existingLastMs;
+  const isSameTimestamp = incomingLastMs === existingLastMs;
 
-  // Never let an older replay overwrite a newer valid chatCategory
-  const nextChatCategory =
-    hasValidIncomingCategory && (!hasValidExistingCategory || !isIncomingOlderThanExisting)
-      ? incoming.chatCategory
-      : existing.chatCategory;
+  const ctx = options?.categoryContext;
+  const incomingMsgId = String(ctx?.messageId || '').trim();
+  const incomingClientId = String(ctx?.clientMessageId || '').trim();
+  const existingMsgId = String(ctx?.existingMessageId || '').trim();
+  const existingClientId = String(ctx?.existingClientMessageId || '').trim();
+  const isSameMessageIdentity = Boolean(
+    (incomingClientId && existingClientId && incomingClientId === existingClientId) ||
+      (incomingMsgId && existingMsgId && incomingMsgId === existingMsgId)
+  );
+  const origin: TicketChatCategoryOrigin = ctx?.origin || 'unknown';
+  const isExplicitReplay = Boolean(ctx?.isReplay) || origin === 'replay';
+  const isCategoryEnrichment =
+    Boolean(ctx?.isCategoryEnrichment) || origin === 'same_message_enrichment';
+  const isConfirmedNewMessage =
+    !isExplicitReplay &&
+    !isSameMessageIdentity &&
+    (origin === 'new_message' || ctx?.isNewlyProcessed === true);
+
+  let nextChatCategory = existing.chatCategory;
+  if (!hasValidIncomingCategory) {
+    // UNCLASSIFIED or empty category NEVER overwrites an existing category
+    nextChatCategory = existing.chatCategory;
+  } else if (!hasValidExistingCategory) {
+    // Fill missing/UNCLASSIFIED category unless incoming is an explicitly older replay
+    if (!(isExplicitReplay && isIncomingOlderThanExisting)) {
+      nextChatCategory = incoming.chatCategory;
+    }
+  } else if (existingCategoryClean!.toUpperCase() === incomingCategoryClean!.toUpperCase()) {
+    // Preserve stable reference & casing when normalized category matches
+    nextChatCategory = existing.chatCategory;
+  } else if (isIncomingOlderThanExisting) {
+    // Older message or replay never overwrites a newer valid category
+    nextChatCategory = existing.chatCategory;
+  } else if (incomingLastMs > existingLastMs && existingLastMs >= 0) {
+    // Strictly newer timestamp: apply only if it is not an explicit replay
+    if (!isExplicitReplay) {
+      nextChatCategory = incoming.chatCategory;
+    }
+  } else if (existingLastMs > 0 && incomingLastMs === 0) {
+    // Incoming lacks timestamp while existing is timestamped: reject unless authoritative non-replay
+    if (origin === 'server_authoritative' && !isExplicitReplay && !isSameMessageIdentity) {
+      nextChatCategory = incoming.chatCategory;
+    }
+  } else if (isSameTimestamp) {
+    // Deterministic same-timestamp conflict resolution:
+    // 1. Explicit replays NEVER overwrite an existing valid category.
+    // 2. Same-message HTTP enrichment (after uncategorized SSE) MAY fill the message's first valid category
+    //    when not strictly older and not already recorded with a valid category.
+    // 3. Same message identity that already owns a valid category keeps existing.
+    // 4. Verified same-tick pending overlay (already vetted before queuing) applies cleanly.
+    // 5. Confirmed new messages with valid category apply cleanly.
+    // 6. Unknown origin at identical timestamp defaults conservatively to keeping existing (prevents random flips).
+    if (isExplicitReplay) {
+      nextChatCategory = existing.chatCategory;
+    } else if (isCategoryEnrichment) {
+      nextChatCategory = incoming.chatCategory;
+    } else if (isSameMessageIdentity) {
+      nextChatCategory = existing.chatCategory;
+    } else if (origin === 'pending_overlay') {
+      nextChatCategory = incoming.chatCategory;
+    } else if (isConfirmedNewMessage) {
+      nextChatCategory = incoming.chatCategory;
+    } else {
+      nextChatCategory = existing.chatCategory;
+    }
+  }
 
   let countInfo: TicketChatCountInfo | undefined;
   if (existing.id && options?.countInfoByTicketId) {
@@ -912,6 +1127,11 @@ export function mergeTicketChatMetadataMonotonic(
 export interface SyncTicketsMetadataOptions {
   countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
   ledger?: ProcessedChatMessageLedger;
+  /**
+   * Precomputed per-message ledger outcomes captured OUTSIDE React state updaters.
+   * Keyed by `getProcessedMessageOutcomeKey(msg)`, `id:<id>`, or `client:<clientMessageId>`.
+   */
+  messageOutcomes?: ReadonlyMap<string, ProcessedMessageRecordOutcome>;
   /** Tickets known to have only partial history loaded in memory */
   partialHistoryTicketIds?: ReadonlySet<string>;
   /**
@@ -1087,10 +1307,50 @@ export function computeSyncedTicketsMetadataFromMessages(
         ? snippet
         : existingTicket.lastMessageSnippet;
 
+    const latestValidCategory = normalizeValidChatCategory(latestMsg.category);
+    const outcomeLookupKey = getProcessedMessageOutcomeKey(latestMsg);
+    const msgOutcome =
+      (outcomeLookupKey ? options?.messageOutcomes?.get(outcomeLookupKey) : undefined) ||
+      (latestMsg.clientMessageId
+        ? options?.messageOutcomes?.get(`client:${String(latestMsg.clientMessageId).trim()}`)
+        : undefined) ||
+      (latestMsg.id ? options?.messageOutcomes?.get(`id:${String(latestMsg.id).trim()}`) : undefined);
+
+    let nextChatCategory = existingTicket.chatCategory;
+    if (latestValidCategory) {
+      const catResult = computeTicketChatMetadataMonotonic(
+        existingTicket,
+        {
+          chatCategory: latestValidCategory,
+          ...(latestMsg.timestamp ? { lastMessageAt: latestMsg.timestamp } : {})
+        },
+        {
+          categoryContext: {
+            messageId: latestMsg.id,
+            clientMessageId: latestMsg.clientMessageId,
+            origin: msgOutcome?.isCategoryEnrichment
+              ? 'same_message_enrichment'
+              : msgOutcome?.isNewlyProcessed
+              ? 'new_message'
+              : msgOutcome
+              ? 'replay'
+              : 'unknown',
+            isNewlyProcessed: msgOutcome?.isNewlyProcessed,
+            isCategoryEnrichment: msgOutcome?.isCategoryEnrichment,
+            isReplay: msgOutcome
+              ? !msgOutcome.isNewlyProcessed && !msgOutcome.isCategoryEnrichment
+              : false
+          }
+        }
+      );
+      nextChatCategory = catResult.ticket.chatCategory;
+    }
+
     const changed =
       nextCount !== existingCount ||
       nextLastMessageAt !== existingTicket.lastMessageAt ||
-      nextSnippet !== existingTicket.lastMessageSnippet;
+      nextSnippet !== existingTicket.lastMessageSnippet ||
+      nextChatCategory !== existingTicket.chatCategory;
 
     if (changed) {
       if (!nextTickets) nextTickets = [...tickets];
@@ -1098,7 +1358,8 @@ export function computeSyncedTicketsMetadataFromMessages(
         ...existingTicket,
         chatMessagesCount: nextCount,
         lastMessageAt: nextLastMessageAt,
-        lastMessageSnippet: nextSnippet
+        lastMessageSnippet: nextSnippet,
+        chatCategory: nextChatCategory
       };
       nextTickets[idx] = updatedTicket;
       if (existingTicket.id) {
@@ -1124,11 +1385,12 @@ export function syncTicketsMetadataFromMessages(
   mergedMessages: TicketMessage[],
   options?: SyncTicketsMetadataOptions
 ): Ticket[] {
-  if (options?.ledger) {
-    recordMessagesInProcessedLedger(options.ledger, tickets, incomingMessages);
-  }
+  const messageOutcomes = options?.ledger
+    ? recordMessagesWithCategoryOutcomes(options.ledger, tickets, incomingMessages)
+    : options?.messageOutcomes;
   const result = computeSyncedTicketsMetadataFromMessages(tickets, incomingMessages, mergedMessages, {
     countInfoByTicketId: options?.countInfoByTicketId,
+    messageOutcomes,
     partialHistoryTicketIds: options?.partialHistoryTicketIds,
     completeHistoryTicketIds: options?.completeHistoryTicketIds
   });
@@ -1154,10 +1416,17 @@ export interface ReconcileSendTicketMessageParams {
   deduplicated?: boolean;
   effectiveCategory?: string;
   /**
-   * Precomputed deduplication result captured from `ledger.record(...)` OUTSIDE React state updaters.
+   * Precomputed deduplication result captured from `ledger.recordWithOutcome(...)` OUTSIDE React state updaters.
    * When provided, the helper never touches `ledger` and remains 100% pure across StrictMode replays.
    */
   isNewlyProcessed?: boolean;
+  /**
+   * Precomputed flag indicating the same message identity was previously recorded WITHOUT a valid category
+   * (e.g., SSE-first without category) and this HTTP response supplies its first valid category.
+   */
+  isCategoryEnrichment?: boolean;
+  /** Optional flag indicating the previously recorded message identity already had a valid category. */
+  hadPriorValidCategory?: boolean;
   ledger?: ProcessedChatMessageLedger;
   countInfoByTicketId?: ReadonlyMap<string, TicketChatCountInfo>;
   partialHistoryTicketIds?: ReadonlySet<string>;
@@ -1187,6 +1456,8 @@ export function computeSendTicketMessageReconciliation(
     deduplicated,
     effectiveCategory,
     isNewlyProcessed,
+    isCategoryEnrichment,
+    hadPriorValidCategory,
     countInfoByTicketId,
     partialHistoryTicketIds,
     completeHistoryTicketIds
@@ -1196,10 +1467,38 @@ export function computeSendTicketMessageReconciliation(
   const chatMetaUpdates = new Map<string, TicketChatMetadataFields>();
   const workingCountInfo = countInfoByTicketId ? new Map(countInfoByTicketId) : undefined;
 
+  // Use explicit effectiveCategory when supplied; otherwise fall back to savedMessage.category
+  const hasExplicitEffectiveCategory = Boolean(String(effectiveCategory || '').trim());
+  const resolvedIncomingCategory = hasExplicitEffectiveCategory
+    ? normalizeValidChatCategory(effectiveCategory)
+    : normalizeValidChatCategory(savedMessage.category);
+
+  const isReplay = Boolean(
+    deduplicated || (!isNewlyProcessed && !isCategoryEnrichment && hadPriorValidCategory !== false)
+  );
+  // If caller explicitly passed isCategoryEnrichment=true (from ledger.recordWithOutcome),
+  // allow reconciling the HTTP category even when SSE recorded the message id/clientMessageId first.
+  const canEnrichFromHttp = Boolean(isCategoryEnrichment) && Boolean(resolvedIncomingCategory);
+  const categoryContext: TicketChatCategoryContext = {
+    messageId: savedMessage.id,
+    clientMessageId: savedMessage.clientMessageId,
+    isNewlyProcessed,
+    isCategoryEnrichment: canEnrichFromHttp,
+    isReplay: canEnrichFromHttp ? false : isReplay,
+    origin: canEnrichFromHttp
+      ? 'same_message_enrichment'
+      : deduplicated || (!isNewlyProcessed && !canEnrichFromHttp)
+      ? 'replay'
+      : serverTicket
+      ? 'server_authoritative'
+      : 'new_message'
+  };
+
   if (serverTicket) {
+    const serverHasValidCategory = Boolean(normalizeValidChatCategory(serverTicket.chatCategory));
     const incomingWithCategory =
-      effectiveCategory && !serverTicket.chatCategory
-        ? { ...serverTicket, chatCategory: effectiveCategory }
+      resolvedIncomingCategory && !serverHasValidCategory
+        ? { ...serverTicket, chatCategory: resolvedIncomingCategory }
         : serverTicket;
     const nextTickets = tickets.map(t => {
       if (t.id !== ticketId) return t;
@@ -1208,7 +1507,8 @@ export function computeSendTicketMessageReconciliation(
         incomingWithCategory,
         {
           incomingSource: 'server_exact',
-          countInfoByTicketId: workingCountInfo
+          countInfoByTicketId: workingCountInfo,
+          categoryContext
         }
       );
       if (countInfo) {
@@ -1243,18 +1543,27 @@ export function computeSendTicketMessageReconciliation(
     chatMetaUpdates.set(id, meta);
   }
 
-  // If the message was newly processed, not deduplicated, and a valid category was supplied,
-  // merge only chatCategory (guarded by message timestamp) without touching chatMessagesCount or non-chat fields.
-  if (effectiveCategory && !deduplicated && isNewlyProcessed) {
+  // Apply valid category when:
+  // - message is newly processed and not deduplicated, OR
+  // - message was recorded earlier by SSE without a valid category and HTTP supplies its first valid category
+  // Always guarded by deterministic timestamp/identity rules without touching chatMessagesCount or non-chat fields.
+  const shouldApplyCategory =
+    Boolean(resolvedIncomingCategory) &&
+    ((!deduplicated && isNewlyProcessed) || canEnrichFromHttp);
+
+  if (shouldApplyCategory && resolvedIncomingCategory) {
     nextTickets = nextTickets.map(t => {
       if (t.id !== ticketId) return t;
       const { ticket: updated, countInfo } = computeTicketChatMetadataMonotonic(
         t,
         {
-          chatCategory: effectiveCategory,
+          chatCategory: resolvedIncomingCategory,
           ...(savedMessage.timestamp ? { lastMessageAt: savedMessage.timestamp } : {})
         },
-        { countInfoByTicketId: workingCountInfo }
+        {
+          countInfoByTicketId: workingCountInfo,
+          categoryContext
+        }
       );
       if (countInfo) {
         countInfoUpdates.set(ticketId, countInfo);
@@ -1271,21 +1580,43 @@ export function computeSendTicketMessageReconciliation(
 
 /**
  * Reconciles ticket chat metadata after an HTTP sendTicketMessage response.
- * Guarantees order-independence with SSE, idempotency on retries, and never blindly does count + 1
- * when the message identity (id or clientMessageId) was already processed or history is partial.
+ * Guarantees order-independence with SSE, idempotency on retries, safe SSE-first then HTTP-second
+ * category enrichment, and never blindly does count + 1 when the message identity (id or clientMessageId)
+ * was already processed or history is partial.
  *
- * For React StrictMode safety inside `setTickets(prev => ...)`, pass precomputed `isNewlyProcessed`,
- * omit `ledger`, and set `mutateCountInfo: false`.
+ * For React StrictMode safety inside `setTickets(prev => ...)`, pass precomputed `isNewlyProcessed`
+ * and `isCategoryEnrichment`, omit `ledger`, and set `mutateCountInfo: false`.
  */
 export function reconcileSendTicketMessageMetadata(
   params: ReconcileSendTicketMessageParams
 ): Ticket[] {
-  const isNewlyProcessed =
-    params.isNewlyProcessed !== undefined
-      ? params.isNewlyProcessed
-      : params.ledger
-      ? params.ledger.record(params.ticketId, params.savedMessage)
-      : false;
+  const hasExplicitEffectiveCategory = Boolean(String(params.effectiveCategory || '').trim());
+  const candidateCategory = hasExplicitEffectiveCategory
+    ? normalizeValidChatCategory(params.effectiveCategory)
+    : normalizeValidChatCategory(params.savedMessage.category);
+
+  let isNewlyProcessed: boolean;
+  let isCategoryEnrichment = params.isCategoryEnrichment;
+  let hadPriorValidCategory = params.hadPriorValidCategory;
+
+  if (params.isNewlyProcessed !== undefined) {
+    isNewlyProcessed = params.isNewlyProcessed;
+  } else if (params.ledger) {
+    const outcome = params.ledger.recordWithOutcome(
+      params.ticketId,
+      params.savedMessage,
+      candidateCategory
+    );
+    isNewlyProcessed = outcome.isNewlyProcessed;
+    if (isCategoryEnrichment === undefined) {
+      isCategoryEnrichment = outcome.isCategoryEnrichment;
+    }
+    if (hadPriorValidCategory === undefined) {
+      hadPriorValidCategory = outcome.hadPriorValidCategory;
+    }
+  } else {
+    isNewlyProcessed = false;
+  }
 
   const result = computeSendTicketMessageReconciliation({
     tickets: params.tickets,
@@ -1296,6 +1627,8 @@ export function reconcileSendTicketMessageMetadata(
     deduplicated: params.deduplicated,
     effectiveCategory: params.effectiveCategory,
     isNewlyProcessed,
+    isCategoryEnrichment,
+    hadPriorValidCategory,
     countInfoByTicketId: params.countInfoByTicketId,
     partialHistoryTicketIds: params.partialHistoryTicketIds,
     completeHistoryTicketIds: params.completeHistoryTicketIds
@@ -1423,7 +1756,7 @@ export function computeKendalaReportReconciliation(
       chatMetaUpdates.set(id, meta);
     }
 
-    const msgCategory = String(normalizedMsg.category || '').trim();
+    const msgCategory = normalizeValidChatCategory(normalizedMsg.category);
     if (msgCategory && isNewlyProcessed) {
       nextTickets = nextTickets.map(t => {
         if (t.id !== ticketId) return t;
@@ -1433,7 +1766,16 @@ export function computeKendalaReportReconciliation(
             chatCategory: msgCategory,
             ...(normalizedMsg.timestamp ? { lastMessageAt: normalizedMsg.timestamp } : {})
           },
-          { countInfoByTicketId: workingCountInfo }
+          {
+            countInfoByTicketId: workingCountInfo,
+            categoryContext: {
+              messageId: normalizedMsg.id,
+              clientMessageId: normalizedMsg.clientMessageId,
+              isNewlyProcessed,
+              isReplay: !isNewlyProcessed,
+              origin: isNewlyProcessed ? 'new_message' : 'replay'
+            }
+          }
         );
         if (countInfo) {
           countInfoUpdates.set(ticketId, countInfo);

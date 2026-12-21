@@ -26,6 +26,7 @@ import {
   reconcileKendalaReportMetadata,
   reconcileSendTicketMessageMetadata,
   recordMessagesInProcessedLedger,
+  recordMessagesWithCategoryOutcomes,
   resolveDraftAfterTicketSend,
   syncTicketsMetadataFromMessages,
   type TicketChatCountInfo,
@@ -1447,7 +1448,7 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
 
       const stepHttp = () => {
         const merged = store.apply(prev => mergeTicketMessagesSafe(prev, [m2Http]));
-        const isNew = ledger.record('tkt-order', m2Http);
+        const outcome = ledger.recordWithOutcome('tkt-order', m2Http, 'ISSUE');
         const snap = captureChatMetadataSnapshot({
           countInfoByTicketId: countInfo,
           partialHistoryTicketIds: new Set(),
@@ -1459,7 +1460,9 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
           savedMessage: m2Http,
           mergedMessages: merged,
           effectiveCategory: 'ISSUE',
-          isNewlyProcessed: isNew,
+          isNewlyProcessed: outcome.isNewlyProcessed,
+          isCategoryEnrichment: outcome.isCategoryEnrichment,
+          hadPriorValidCategory: outcome.hadPriorValidCategory,
           ...snap
         });
         for (const [id, info] of pre.countInfoUpdates.entries()) countInfo.set(id, info);
@@ -1470,7 +1473,9 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
             savedMessage: m2Http,
             mergedMessages: merged,
             effectiveCategory: 'ISSUE',
-            isNewlyProcessed: isNew,
+            isNewlyProcessed: outcome.isNewlyProcessed,
+            isCategoryEnrichment: outcome.isCategoryEnrichment,
+            hadPriorValidCategory: outcome.hadPriorValidCategory,
             ...snap,
             mutateCountInfo: false
           })
@@ -1479,17 +1484,21 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
 
       const stepSse = () => {
         const merged = store.apply(prev => mergeTicketMessagesSafe(prev, [m2SseAltId]));
-        recordMessagesInProcessedLedger(ledger, tickets, [m2SseAltId]);
+        const messageOutcomes = recordMessagesWithCategoryOutcomes(ledger, tickets, [m2SseAltId]);
         const snap = captureChatMetadataSnapshot({
           countInfoByTicketId: countInfo,
           partialHistoryTicketIds: new Set(),
           completeHistoryTicketIds: complete
         });
-        const pre = computeSyncedTicketsMetadataFromMessages(tickets, [m2SseAltId], merged, snap);
+        const pre = computeSyncedTicketsMetadataFromMessages(tickets, [m2SseAltId], merged, {
+          ...snap,
+          messageOutcomes
+        });
         for (const [id, info] of pre.countInfoUpdates.entries()) countInfo.set(id, info);
         applyUpdaterDoubleInvoked(prev =>
           syncTicketsMetadataFromMessages(prev, [m2SseAltId], merged, {
             ...snap,
+            messageOutcomes,
             mutateCountInfo: false
           })
         );
@@ -1505,7 +1514,7 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
 
       // Old replay arriving AFTER newer message must NOT overwrite snippet, timestamp, or chatCategory
       const mergedReplay = store.apply(prev => mergeTicketMessagesSafe(prev, [oldReplay]));
-      const replayNew = ledger.record('tkt-order', oldReplay);
+      const replayOutcome = ledger.recordWithOutcome('tkt-order', oldReplay, 'ESCALATION');
       const replaySnap = captureChatMetadataSnapshot({
         countInfoByTicketId: countInfo,
         partialHistoryTicketIds: new Set(),
@@ -1518,7 +1527,9 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
           savedMessage: oldReplay,
           mergedMessages: mergedReplay,
           effectiveCategory: 'ESCALATION',
-          isNewlyProcessed: replayNew,
+          isNewlyProcessed: replayOutcome.isNewlyProcessed,
+          isCategoryEnrichment: replayOutcome.isCategoryEnrichment,
+          hadPriorValidCategory: replayOutcome.hadPriorValidCategory,
           ...replaySnap,
           mutateCountInfo: false
         })
@@ -1543,9 +1554,9 @@ describe('B1R6 Unit Tests — Pure Reconciliation & Double-Invocation Idempotenc
     assert.equal(sseFirstResult.ticket.lastMessageSnippet, 'Pesan 2');
     // HTTP-first sets ISSUE and old replay ESCALATION must NOT overwrite it
     assert.equal(httpFirstResult.ticket.chatCategory, 'ISSUE');
-    // SSE-first had no category on SSE, so when HTTP recorded the same clientMessageId first via SSE,
-    // existing category PROGRESS stays intact and old replay ESCALATION must NOT overwrite it!
-    assert.equal(sseFirstResult.ticket.chatCategory, 'PROGRESS');
+    // B1R6R1: SSE-first had no category on SSE, so when HTTP supplies ISSUE for the same clientMessageId,
+    // category enrichment safely applies ISSUE without double counting, and old replay ESCALATION cannot overwrite it.
+    assert.equal(sseFirstResult.ticket.chatCategory, 'ISSUE');
     assert.equal(httpFirstResult.ledgerSize, 2); // cm-2 unified + m0-old
     assert.equal(sseFirstResult.ledgerSize, 2);
   });
@@ -1756,7 +1767,11 @@ describe('B1R6 Static Wiring Contracts — State Updater Purity', () => {
   test('AppContext keeps all 4 LiveChat setTickets updaters free of ledger and countInfo mutations', () => {
     const appCtx = readSrc('src/context/AppContext.tsx');
     assert.ok(appCtx.includes('captureChatMetadataSnapshot({'));
-    assert.ok(appCtx.includes('recordMessagesInProcessedLedger('));
+    assert.ok(appCtx.includes('recordMessagesWithCategoryOutcomes('));
+    assert.ok(appCtx.includes('recordWithOutcome('));
+    assert.ok(appCtx.includes('isCategoryEnrichment: sendOutcome.isCategoryEnrichment'));
+    assert.ok(appCtx.includes('messageOutcomes: sseMessageOutcomes'));
+    assert.ok(appCtx.includes('messageOutcomes: deltaMessageOutcomes'));
     assert.ok(appCtx.includes('pendingTicketChatMetaRef'));
     assert.ok(appCtx.includes('computeSyncedTicketsMetadataFromMessages('));
     assert.ok(appCtx.includes('computeKendalaReportReconciliation({'));
@@ -1801,4 +1816,696 @@ describe('B1R6 Static Wiring Contracts — State Updater Purity', () => {
     }
   });
 });
+
+// ============================================================================
+// PART 5: LIVECHAT-02B1R6R1 — CHAT CATEGORY RECONCILIATION EDGE-CASE CORRECTION
+// Uses exact production API contract shapes from:
+// - POST /api/tickets/:id/messages (server.ts:27277-27285, 27380-27388)
+// - mapSupabaseMessageToModel (server/appFlowHelpers.ts:256-302)
+// NOTE: Runtime React DOM / Browser StrictMode tests are NOT TESTED here because
+// jsdom/@testing-library/react/playwright/Chromium are not installed.
+// ============================================================================
+describe('B1R6R1 Unit Tests — Category Conflict Rules & SSE/HTTP Ordering (API Contract Shapes)', () => {
+  // Mirrors POST /api/tickets/:id/messages JSON response contract
+  interface SendMessageApiResponse {
+    success: true;
+    deduplicated: boolean;
+    message: TicketMessage;
+    ticket: Ticket;
+    checkInTriggered: false;
+    checkedIn: false;
+    hasProgressTrigger: false;
+  }
+
+  // Mirrors mapSupabaseMessageToModel output (message carries `category`, never `chatCategory`)
+  function makeApiMessage(overrides: Partial<TicketMessage> = {}): TicketMessage {
+    return {
+      id: overrides.id ?? 'msg_1766304300000_ab12',
+      ...(overrides.clientMessageId !== undefined ? { clientMessageId: overrides.clientMessageId } : {}),
+      ticketId: overrides.ticketId ?? 'tkt-r1',
+      woNumber: overrides.woNumber ?? 'WO-R1-01',
+      senderId: overrides.senderId ?? 'inst-1',
+      senderName: overrides.senderName ?? 'Teknisi A',
+      senderRole: overrides.senderRole ?? 'installer',
+      text: overrides.text ?? 'Update instalasi ODP',
+      category: overrides.category, // intentionally own-property `undefined` when omitted (matches mapSupabaseMessageToModel)
+      attachments: overrides.attachments ?? [],
+      timestamp: overrides.timestamp ?? '2026-12-21T02:05:00.000Z',
+      updatedAt: overrides.updatedAt ?? overrides.timestamp ?? '2026-12-21T02:05:00.000Z',
+      deliveredTo: overrides.deliveredTo ?? ['inst-1'],
+      deliveredAt: overrides.deliveredAt ?? { 'inst-1': '2026-12-21T02:05:00.000Z' },
+      readBy: overrides.readBy ?? ['inst-1'],
+      readAt: overrides.readAt ?? { 'inst-1': '2026-12-21T02:05:00.000Z' },
+      isCheckIn: Boolean(overrides.isCheckIn)
+    };
+  }
+
+  function makeSendResponse(
+    msg: TicketMessage,
+    ticket: Ticket,
+    deduplicated = false
+  ): SendMessageApiResponse {
+    return {
+      success: true,
+      deduplicated,
+      message: msg,
+      ticket,
+      checkInTriggered: false,
+      checkedIn: false,
+      hasProgressTrigger: false
+    };
+  }
+
+  test('R1-1: HTTP-first then SSE applies HTTP category once, ignores SSE duplicate/conflict, zero double count', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-r1',
+      woNumber: 'WO-R1-01',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      lastMessageSnippet: 'Awal',
+      chatCategory: 'PROGRESS'
+    });
+    const m1 = makeApiMessage({
+      id: 'msg_1',
+      timestamp: '2026-12-21T02:00:00.000Z',
+      text: 'Awal',
+      category: 'PROGRESS'
+    });
+    const m2Http = makeApiMessage({
+      id: 'msg_2',
+      clientMessageId: 'cmsg_2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Kendala kabel putus',
+      category: 'ISSUE'
+    });
+    const httpRes = makeSendResponse(m2Http, {
+      ...baseTicket,
+      chatMessagesCount: 2,
+      lastMessageAt: '2026-12-21T02:05:00.000Z',
+      lastMessageSnippet: 'Kendala kabel putus',
+      chatCategory: 'ISSUE'
+    });
+    // SSE duplicate arrives after HTTP with conflicting category PROGRESS
+    const m2Sse = makeApiMessage({
+      ...m2Http,
+      category: 'PROGRESS'
+    });
+
+    const store = createTicketMessagesSnapshotStore([m1]);
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-r1', { count: 1, source: 'server_exact', isExact: true, observedCount: 1 }]
+    ]);
+    const complete = new Set(['tkt-r1']);
+
+    // HTTP arrives first
+    const mergedAfterHttp = store.apply(prev => mergeTicketMessagesSafe(prev, [httpRes.message]));
+    const sendOutcome = ledger.recordWithOutcome('tkt-r1', httpRes.message, 'ISSUE');
+    const snapHttp = captureChatMetadataSnapshot({
+      countInfoByTicketId: countInfo,
+      partialHistoryTicketIds: new Set(),
+      completeHistoryTicketIds: complete
+    });
+    const ticketsAfterHttp = reconcileSendTicketMessageMetadata({
+      tickets: [baseTicket],
+      ticketId: 'tkt-r1',
+      savedMessage: httpRes.message,
+      mergedMessages: mergedAfterHttp,
+      serverTicket: httpRes.ticket,
+      deduplicated: httpRes.deduplicated,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed: sendOutcome.isNewlyProcessed,
+      isCategoryEnrichment: sendOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: sendOutcome.hadPriorValidCategory,
+      ...snapHttp,
+      mutateCountInfo: false
+    });
+    assert.equal(ticketsAfterHttp[0].chatCategory, 'ISSUE');
+    assert.equal(ticketsAfterHttp[0].chatMessagesCount, 2);
+    assert.equal(sendOutcome.isNewlyProcessed, true);
+    assert.equal(ledger.size(), 1);
+
+    // SSE arrives second with conflicting category
+    const mergedAfterSse = store.apply(prev => mergeTicketMessagesSafe(prev, [m2Sse]));
+    const sseOutcomes = recordMessagesWithCategoryOutcomes(ledger, ticketsAfterHttp, [m2Sse]);
+    const ticketsAfterSse = syncTicketsMetadataFromMessages(ticketsAfterHttp, [m2Sse], mergedAfterSse, {
+      countInfoByTicketId: countInfo,
+      messageOutcomes: sseOutcomes,
+      completeHistoryTicketIds: complete,
+      mutateCountInfo: false
+    });
+    assert.equal(mergedAfterSse.length, 2);
+    assert.equal(ticketsAfterSse[0].chatMessagesCount, 2, 'No double count when SSE follows HTTP');
+    assert.equal(ticketsAfterSse[0].chatCategory, 'ISSUE', 'SSE replay must not overwrite HTTP category ISSUE');
+    assert.equal(ledger.size(), 1);
+  });
+
+  test('R1-2: SSE-first WITHOUT category then HTTP WITH category enriches chatCategory safely (both serverTicket and null fallback)', () => {
+    for (const includeServerTicket of [true, false]) {
+      const baseTicket = makeTicket({
+        id: 'tkt-r1',
+        woNumber: 'WO-R1-01',
+        chatMessagesCount: 1,
+        lastMessageAt: '2026-12-21T02:00:00.000Z',
+        lastMessageSnippet: 'Awal',
+        chatCategory: 'PROGRESS'
+      });
+      const m1 = makeApiMessage({
+        id: 'msg_1',
+        timestamp: '2026-12-21T02:00:00.000Z',
+        text: 'Awal',
+        category: 'PROGRESS'
+      });
+      const optimistic = makeApiMessage({
+        id: 'optimistic_cmsg_2',
+        clientMessageId: 'cmsg_2',
+        timestamp: '2026-12-21T02:04:55.000Z',
+        text: 'Laporan kendala ODP',
+        category: 'ISSUE',
+        deliveryStatus: 'sending'
+      });
+      // SSE arrives without category (own-property `category: undefined` like mapSupabaseMessageToModel)
+      const m2SseNoCategory = makeApiMessage({
+        id: 'msg_2',
+        clientMessageId: 'cmsg_2',
+        timestamp: '2026-12-21T02:05:00.000Z',
+        text: 'Laporan kendala ODP',
+        category: undefined
+      });
+      const m2HttpWithCategory = makeApiMessage({
+        id: 'msg_2',
+        clientMessageId: 'cmsg_2',
+        timestamp: '2026-12-21T02:05:00.000Z',
+        text: 'Laporan kendala ODP',
+        category: 'ISSUE'
+      });
+      const httpRes = makeSendResponse(m2HttpWithCategory, {
+        ...baseTicket,
+        chatMessagesCount: 2,
+        lastMessageAt: '2026-12-21T02:05:00.000Z',
+        lastMessageSnippet: 'Laporan kendala ODP',
+        chatCategory: 'ISSUE'
+      });
+
+      const store = createTicketMessagesSnapshotStore([m1, optimistic]);
+      const ledger = createProcessedChatMessageLedger();
+      const countInfo = new Map<string, TicketChatCountInfo>([
+        ['tkt-r1', { count: 1, source: 'memory_lower_bound', isExact: false, observedCount: 1 }]
+      ]);
+      const complete = new Set(['tkt-r1']);
+
+      // Step 1: SSE arrives FIRST without category
+      const mergedAfterSse = store.apply(prev => mergeTicketMessagesSafe(prev, [m2SseNoCategory]));
+      // Message-level category preserved from optimistic draft instead of being wiped by category: undefined
+      assert.equal(mergedAfterSse.find(m => m.id === 'msg_2')?.category, 'ISSUE');
+
+      const sseOutcomes = recordMessagesWithCategoryOutcomes(ledger, [baseTicket], [m2SseNoCategory]);
+      const snapSse = captureChatMetadataSnapshot({
+        countInfoByTicketId: countInfo,
+        partialHistoryTicketIds: new Set(),
+        completeHistoryTicketIds: complete
+      });
+      const ticketsAfterSse = syncTicketsMetadataFromMessages([baseTicket], [m2SseNoCategory], mergedAfterSse, {
+        ...snapSse,
+        messageOutcomes: sseOutcomes,
+        mutateCountInfo: false
+      });
+      assert.equal(ticketsAfterSse[0].chatMessagesCount, 2);
+      assert.equal(ticketsAfterSse[0].lastMessageAt, '2026-12-21T02:05:00.000Z');
+      assert.equal(ticketsAfterSse[0].chatCategory, 'PROGRESS', 'Uncategorized SSE leaves prior ticket category');
+      assert.equal(ledger.size(), 1);
+
+      // Step 2: HTTP arrives SECOND with same clientMessageId and valid category ISSUE
+      const mergedAfterHttp = store.apply(prev => mergeTicketMessagesSafe(prev, [httpRes.message]));
+      const httpOutcome = ledger.recordWithOutcome('tkt-r1', httpRes.message, 'ISSUE');
+      assert.equal(httpOutcome.isNewlyProcessed, false, 'Ledger must still deduplicate message identity');
+      assert.equal(httpOutcome.hadPriorValidCategory, false);
+      assert.equal(httpOutcome.isCategoryEnrichment, true);
+      assert.equal(ledger.size(), 1, 'Ledger must stay at 1 unified entry');
+
+      const snapHttp = captureChatMetadataSnapshot({
+        countInfoByTicketId: countInfo,
+        partialHistoryTicketIds: new Set(),
+        completeHistoryTicketIds: complete
+      });
+      const pre = computeSendTicketMessageReconciliation({
+        tickets: ticketsAfterSse,
+        ticketId: 'tkt-r1',
+        savedMessage: httpRes.message,
+        mergedMessages: mergedAfterHttp,
+        serverTicket: includeServerTicket ? httpRes.ticket : null,
+        deduplicated: false,
+        effectiveCategory: 'ISSUE',
+        isNewlyProcessed: httpOutcome.isNewlyProcessed,
+        isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+        hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+        ...snapHttp
+      });
+      const ticketsAfterHttp = reconcileSendTicketMessageMetadata({
+        tickets: ticketsAfterSse,
+        ticketId: 'tkt-r1',
+        savedMessage: httpRes.message,
+        mergedMessages: mergedAfterHttp,
+        serverTicket: includeServerTicket ? httpRes.ticket : null,
+        deduplicated: false,
+        effectiveCategory: 'ISSUE',
+        isNewlyProcessed: httpOutcome.isNewlyProcessed,
+        isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+        hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+        ...snapHttp,
+        mutateCountInfo: false
+      });
+
+      assert.deepEqual(pre.tickets, ticketsAfterHttp);
+      assert.equal(mergedAfterHttp.length, 2, 'No duplicate message rows');
+      assert.equal(ticketsAfterHttp[0].chatMessagesCount, 2, 'No double count after SSE-first then HTTP-second');
+      assert.equal(
+        ticketsAfterHttp[0].chatCategory,
+        'ISSUE',
+        `HTTP category ISSUE must apply after uncategorized SSE (includeServerTicket=${includeServerTicket})`
+      );
+
+      // Step 3: Late retry after a newer message (RESOLVED at 02:10) must NOT overwrite RESOLVED
+      const ticketWithNewer = makeTicket({
+        ...ticketsAfterHttp[0],
+        lastMessageAt: '2026-12-21T02:10:00.000Z',
+        lastMessageSnippet: 'Selesai',
+        chatCategory: 'RESOLVED'
+      });
+      const retryOutcome = ledger.recordWithOutcome('tkt-r1', httpRes.message, 'ISSUE');
+      assert.equal(retryOutcome.isNewlyProcessed, false);
+      assert.equal(retryOutcome.hadPriorValidCategory, true);
+      assert.equal(retryOutcome.isCategoryEnrichment, false);
+      const afterLateRetry = reconcileSendTicketMessageMetadata({
+        tickets: [ticketWithNewer],
+        ticketId: 'tkt-r1',
+        savedMessage: httpRes.message,
+        mergedMessages: mergedAfterHttp,
+        serverTicket: includeServerTicket ? httpRes.ticket : null,
+        deduplicated: true,
+        effectiveCategory: 'ISSUE',
+        isNewlyProcessed: retryOutcome.isNewlyProcessed,
+        isCategoryEnrichment: retryOutcome.isCategoryEnrichment,
+        hadPriorValidCategory: retryOutcome.hadPriorValidCategory,
+        ...snapHttp,
+        mutateCountInfo: false
+      });
+      assert.equal(afterLateRetry[0].chatCategory, 'RESOLVED');
+    }
+  });
+
+  test('R1-3: SSE-first WITH category then HTTP with conflicting category preserves first valid category without double count', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-r1',
+      woNumber: 'WO-R1-01',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      chatCategory: 'PROGRESS'
+    });
+    const m1 = makeApiMessage({
+      id: 'msg_1',
+      timestamp: '2026-12-21T02:00:00.000Z',
+      text: 'Awal',
+      category: 'PROGRESS'
+    });
+    const m2SseWithCategory = makeApiMessage({
+      id: 'msg_2',
+      clientMessageId: 'cmsg_2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan berkategori dari SSE',
+      category: 'ISSUE'
+    });
+    const m2HttpConflicting = makeApiMessage({
+      id: 'msg_2',
+      clientMessageId: 'cmsg_2',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Pesan berkategori dari SSE',
+      category: 'ESCALATION'
+    });
+    const httpRes = makeSendResponse(m2HttpConflicting, {
+      ...baseTicket,
+      chatMessagesCount: 2,
+      lastMessageAt: '2026-12-21T02:05:00.000Z',
+      lastMessageSnippet: 'Pesan berkategori dari SSE',
+      chatCategory: 'ESCALATION'
+    });
+
+    const store = createTicketMessagesSnapshotStore([m1]);
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-r1', { count: 1, source: 'memory_lower_bound', isExact: false, observedCount: 1 }]
+    ]);
+    const complete = new Set(['tkt-r1']);
+
+    // SSE arrives FIRST with category ISSUE
+    const mergedAfterSse = store.apply(prev => mergeTicketMessagesSafe(prev, [m2SseWithCategory]));
+    const sseOutcomes = recordMessagesWithCategoryOutcomes(ledger, [baseTicket], [m2SseWithCategory]);
+    const ticketsAfterSse = syncTicketsMetadataFromMessages([baseTicket], [m2SseWithCategory], mergedAfterSse, {
+      countInfoByTicketId: countInfo,
+      messageOutcomes: sseOutcomes,
+      completeHistoryTicketIds: complete,
+      mutateCountInfo: false
+    });
+    assert.equal(ticketsAfterSse[0].chatCategory, 'ISSUE');
+    assert.equal(ticketsAfterSse[0].chatMessagesCount, 2);
+
+    // HTTP arrives SECOND with conflicting category ESCALATION for same clientMessageId
+    const mergedAfterHttp = store.apply(prev => mergeTicketMessagesSafe(prev, [httpRes.message]));
+    const httpOutcome = ledger.recordWithOutcome('tkt-r1', httpRes.message, 'ESCALATION');
+    assert.equal(httpOutcome.isNewlyProcessed, false);
+    assert.equal(httpOutcome.hadPriorValidCategory, true);
+    assert.equal(httpOutcome.priorCategory, 'ISSUE');
+    assert.equal(httpOutcome.isCategoryEnrichment, false);
+
+    const ticketsAfterHttp = reconcileSendTicketMessageMetadata({
+      tickets: ticketsAfterSse,
+      ticketId: 'tkt-r1',
+      savedMessage: httpRes.message,
+      mergedMessages: mergedAfterHttp,
+      serverTicket: httpRes.ticket,
+      deduplicated: false,
+      effectiveCategory: 'ESCALATION',
+      isNewlyProcessed: httpOutcome.isNewlyProcessed,
+      isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+      countInfoByTicketId: countInfo,
+      completeHistoryTicketIds: complete,
+      mutateCountInfo: false
+    });
+    assert.equal(ticketsAfterHttp[0].chatCategory, 'ISSUE', 'SSE valid category must not be flipped by HTTP');
+    assert.equal(ticketsAfterHttp[0].chatMessagesCount, 2, 'No double count');
+    assert.equal(ledger.size(), 1);
+  });
+
+  test('R1-4, R1-5 & R1-6: older replay, identical-timestamp replay, identical-timestamp new message, and UNCLASSIFIED guard', () => {
+    const existing = Object.freeze(
+      makeTicket({
+        id: 'tkt-conflict',
+        chatMessagesCount: 5,
+        lastMessageAt: '2026-12-21T05:00:00.000Z',
+        lastMessageSnippet: 'Latest',
+        chatCategory: 'ISSUE'
+      })
+    );
+
+    // 4. Older replay (smaller timestamp)
+    const olderReplay = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'PROGRESS', lastMessageAt: '2026-12-21T04:59:59.000Z', lastMessageSnippet: 'Old' },
+      { categoryContext: { messageId: 'm-old', isReplay: true, isNewlyProcessed: false } }
+    );
+    assert.equal(olderReplay.ticket.chatCategory, 'ISSUE');
+
+    // 5a. Identical timestamp explicit replay
+    const sameTsExplicitReplay = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'PROGRESS', lastMessageAt: '2026-12-21T05:00:00.000Z' },
+      {
+        categoryContext: {
+          messageId: 'm-5',
+          clientMessageId: 'cm-5',
+          origin: 'replay',
+          isReplay: true,
+          isNewlyProcessed: false
+        }
+      }
+    );
+    assert.equal(sameTsExplicitReplay.ticket.chatCategory, 'ISSUE');
+
+    // 5b. Identical timestamp unknown origin defaults conservatively (no random overwrite)
+    const sameTsUnknown = computeTicketChatMetadataMonotonic(existing, {
+      chatCategory: 'PROGRESS',
+      lastMessageAt: '2026-12-21T05:00:00.000Z'
+    });
+    assert.equal(sameTsUnknown.ticket.chatCategory, 'ISSUE');
+
+    // 5c. Identical timestamp same message identity with valid existing category keeps existing
+    const sameTsSameId = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'ESCALATION', lastMessageAt: '2026-12-21T05:00:00.000Z' },
+      {
+        categoryContext: {
+          messageId: 'm-5',
+          clientMessageId: 'cm-5',
+          existingMessageId: 'm-5',
+          existingClientMessageId: 'cm-5',
+          origin: 'new_message',
+          isNewlyProcessed: true
+        }
+      }
+    );
+    assert.equal(sameTsSameId.ticket.chatCategory, 'ISSUE');
+
+    // 6. Identical timestamp NEW message with valid category DOES apply
+    const sameTsNewMsg = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'RESOLVED', lastMessageAt: '2026-12-21T05:00:00.000Z' },
+      {
+        categoryContext: {
+          messageId: 'm-6',
+          clientMessageId: 'cm-6',
+          existingMessageId: 'm-5',
+          existingClientMessageId: 'cm-5',
+          origin: 'new_message',
+          isNewlyProcessed: true
+        }
+      }
+    );
+    assert.equal(sameTsNewMsg.ticket.chatCategory, 'RESOLVED');
+
+    // UNCLASSIFIED never overwrites valid category (even on strictly newer timestamp or new message)
+    const unclassifiedNewer = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'UNCLASSIFIED', lastMessageAt: '2026-12-21T06:00:00.000Z' },
+      { categoryContext: { messageId: 'm-7', origin: 'new_message', isNewlyProcessed: true } }
+    );
+    assert.equal(unclassifiedNewer.ticket.chatCategory, 'ISSUE');
+
+    // Timestampless replay never overwrites timestamped valid category
+    const noTsReplay = computeTicketChatMetadataMonotonic(
+      existing,
+      { chatCategory: 'PROGRESS', lastMessageAt: undefined },
+      { categoryContext: { messageId: 'm-nots', isReplay: true } }
+    );
+    assert.equal(noTsReplay.ticket.chatCategory, 'ISSUE');
+  });
+
+  test('R1-7: same clientMessageId with different server IDs unifies identity, enriches category once, and never double counts', () => {
+    const baseTicket = makeTicket({
+      id: 'tkt-r1',
+      woNumber: 'WO-R1-01',
+      chatMessagesCount: 1,
+      lastMessageAt: '2026-12-21T02:00:00.000Z',
+      chatCategory: 'PROGRESS'
+    });
+    const m1 = makeApiMessage({ id: 'srv-1', timestamp: '2026-12-21T02:00:00.000Z', category: 'PROGRESS' });
+    const sseAlt = makeApiMessage({
+      id: 'srv-2-sse-alt',
+      clientMessageId: 'cm-shared',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Status ODP',
+      category: undefined
+    });
+    const httpCanonical = makeApiMessage({
+      id: 'srv-2-http',
+      clientMessageId: 'cm-shared',
+      timestamp: '2026-12-21T02:05:00.000Z',
+      text: 'Status ODP',
+      category: 'ISSUE'
+    });
+
+    const store = createTicketMessagesSnapshotStore([m1]);
+    const ledger = createProcessedChatMessageLedger();
+    const countInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-r1', { count: 1, source: 'memory_lower_bound', isExact: false, observedCount: 1 }]
+    ]);
+    const complete = new Set(['tkt-r1']);
+
+    const afterSseMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [sseAlt]));
+    const sseOutcomes = recordMessagesWithCategoryOutcomes(ledger, [baseTicket], [sseAlt]);
+    const afterSseTickets = syncTicketsMetadataFromMessages([baseTicket], [sseAlt], afterSseMsgs, {
+      countInfoByTicketId: countInfo,
+      messageOutcomes: sseOutcomes,
+      completeHistoryTicketIds: complete,
+      mutateCountInfo: false
+    });
+    assert.equal(ledger.size(), 1);
+    assert.equal(afterSseTickets[0].chatMessagesCount, 2);
+    assert.equal(afterSseTickets[0].chatCategory, 'PROGRESS');
+
+    // HTTP arrives with DIFFERENT server id, SAME clientMessageId, and valid category ISSUE
+    const afterHttpMsgs = store.apply(prev => mergeTicketMessagesSafe(prev, [httpCanonical]));
+    const httpOutcome = ledger.recordWithOutcome('tkt-r1', httpCanonical, 'ISSUE');
+    assert.equal(afterHttpMsgs.length, 2, 'Messages must collapse by clientMessageId');
+    assert.equal(ledger.size(), 1, 'Ledger must unify both server ids onto 1 entry');
+    assert.equal(ledger.has('tkt-r1', { id: 'srv-2-sse-alt' }), true);
+    assert.equal(ledger.has('tkt-r1', { id: 'srv-2-http' }), true);
+    assert.equal(httpOutcome.isNewlyProcessed, false);
+    assert.equal(httpOutcome.isCategoryEnrichment, true);
+
+    const afterHttpTickets = reconcileSendTicketMessageMetadata({
+      tickets: afterSseTickets,
+      ticketId: 'tkt-r1',
+      savedMessage: httpCanonical,
+      mergedMessages: afterHttpMsgs,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed: httpOutcome.isNewlyProcessed,
+      isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+      countInfoByTicketId: countInfo,
+      completeHistoryTicketIds: complete,
+      mutateCountInfo: false
+    });
+    assert.equal(afterHttpTickets[0].chatMessagesCount, 2);
+    assert.equal(afterHttpTickets[0].chatCategory, 'ISSUE');
+  });
+
+  test('R1-8 & R1-9: double invocation determinism and zero mutation of ledger or snapshot during pure helpers', () => {
+    const frozenTicket = Object.freeze(
+      makeTicket({
+        id: 'tkt-freeze',
+        chatMessagesCount: 2,
+        lastMessageAt: '2026-12-21T02:05:00.000Z',
+        lastMessageSnippet: 'Uncat SSE',
+        chatCategory: 'PROGRESS'
+      })
+    );
+    const frozenMsg = Object.freeze(
+      makeApiMessage({
+        id: 'msg-freeze-2',
+        clientMessageId: 'cm-freeze-2',
+        ticketId: 'tkt-freeze',
+        timestamp: '2026-12-21T02:05:00.000Z',
+        text: 'Uncat SSE',
+        category: 'ISSUE'
+      })
+    );
+    const frozenTickets = Object.freeze([frozenTicket]) as unknown as Ticket[];
+    const frozenMerged = Object.freeze([frozenMsg]) as unknown as TicketMessage[];
+
+    const baseCountInfo = new Map<string, TicketChatCountInfo>([
+      ['tkt-freeze', Object.freeze({ count: 2, source: 'server_exact', isExact: true, observedCount: 1 })]
+    ]);
+    const snapshot = captureChatMetadataSnapshot({
+      countInfoByTicketId: baseCountInfo,
+      partialHistoryTicketIds: new Set(),
+      completeHistoryTicketIds: new Set(['tkt-freeze'])
+    });
+    const ledger = createProcessedChatMessageLedger();
+    // Simulate SSE-first uncategorized already recorded
+    ledger.recordWithOutcome('tkt-freeze', { ...frozenMsg, category: undefined });
+    const httpOutcome = ledger.recordWithOutcome('tkt-freeze', frozenMsg, 'ISSUE');
+    assert.equal(httpOutcome.isCategoryEnrichment, true);
+
+    const ledgerSizeBefore = ledger.size();
+    const ledgerTicketCountBefore = ledger.ticketCount();
+    const snapshotCountBefore = Array.from(snapshot.countInfoByTicketId.entries());
+    const snapshotPartialBefore = Array.from(snapshot.partialHistoryTicketIds.values());
+    const snapshotCompleteBefore = Array.from(snapshot.completeHistoryTicketIds.values());
+
+    const mono1 = computeTicketChatMetadataMonotonic(
+      frozenTicket,
+      { chatCategory: 'ISSUE', lastMessageAt: '2026-12-21T02:05:00.000Z' },
+      {
+        countInfoByTicketId: snapshot.countInfoByTicketId,
+        categoryContext: {
+          messageId: frozenMsg.id,
+          clientMessageId: frozenMsg.clientMessageId,
+          origin: 'same_message_enrichment',
+          isCategoryEnrichment: true,
+          isNewlyProcessed: false,
+          isReplay: false
+        }
+      }
+    );
+    const mono2 = computeTicketChatMetadataMonotonic(
+      frozenTicket,
+      { chatCategory: 'ISSUE', lastMessageAt: '2026-12-21T02:05:00.000Z' },
+      {
+        countInfoByTicketId: snapshot.countInfoByTicketId,
+        categoryContext: {
+          messageId: frozenMsg.id,
+          clientMessageId: frozenMsg.clientMessageId,
+          origin: 'same_message_enrichment',
+          isCategoryEnrichment: true,
+          isNewlyProcessed: false,
+          isReplay: false
+        }
+      }
+    );
+    assert.deepEqual(mono1, mono2);
+    assert.equal(mono1.ticket.chatCategory, 'ISSUE');
+
+    const comp1 = computeSendTicketMessageReconciliation({
+      tickets: frozenTickets,
+      ticketId: 'tkt-freeze',
+      savedMessage: frozenMsg,
+      mergedMessages: frozenMerged,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed: httpOutcome.isNewlyProcessed,
+      isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+      ...snapshot
+    });
+    const comp2 = computeSendTicketMessageReconciliation({
+      tickets: frozenTickets,
+      ticketId: 'tkt-freeze',
+      savedMessage: frozenMsg,
+      mergedMessages: frozenMerged,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed: httpOutcome.isNewlyProcessed,
+      isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+      ...snapshot
+    });
+    assert.deepEqual(comp1.tickets, comp2.tickets);
+    assert.deepEqual(Array.from(comp1.countInfoUpdates.entries()), Array.from(comp2.countInfoUpdates.entries()));
+    assert.deepEqual(Array.from(comp1.chatMetaUpdates.entries()), Array.from(comp2.chatMetaUpdates.entries()));
+
+    const rec1 = reconcileSendTicketMessageMetadata({
+      tickets: frozenTickets,
+      ticketId: 'tkt-freeze',
+      savedMessage: frozenMsg,
+      mergedMessages: frozenMerged,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed: httpOutcome.isNewlyProcessed,
+      isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+      ...snapshot,
+      mutateCountInfo: false
+    });
+    const rec2 = reconcileSendTicketMessageMetadata({
+      tickets: frozenTickets,
+      ticketId: 'tkt-freeze',
+      savedMessage: frozenMsg,
+      mergedMessages: frozenMerged,
+      serverTicket: null,
+      deduplicated: false,
+      effectiveCategory: 'ISSUE',
+      isNewlyProcessed: httpOutcome.isNewlyProcessed,
+      isCategoryEnrichment: httpOutcome.isCategoryEnrichment,
+      hadPriorValidCategory: httpOutcome.hadPriorValidCategory,
+      ...snapshot,
+      mutateCountInfo: false
+    });
+    assert.deepEqual(rec1, rec2);
+    assert.equal(rec1[0].chatCategory, 'ISSUE');
+
+    // Verify ZERO mutation of ledger or snapshot across all pure helper invocations
+    assert.equal(ledger.size(), ledgerSizeBefore);
+    assert.equal(ledger.ticketCount(), ledgerTicketCountBefore);
+    assert.deepEqual(Array.from(snapshot.countInfoByTicketId.entries()), snapshotCountBefore);
+    assert.deepEqual(Array.from(snapshot.partialHistoryTicketIds.values()), snapshotPartialBefore);
+    assert.deepEqual(Array.from(snapshot.completeHistoryTicketIds.values()), snapshotCompleteBefore);
+  });
+});
+
 
